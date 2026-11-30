@@ -22,6 +22,19 @@ go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@latest
 
 Single static binary, zero dependencies outside the Go standard library.
 
+Prebuilt binaries for Linux, macOS and Windows (amd64, arm64) are attached to each [GitHub release](https://github.com/Vdtry-06/origin-trace/releases), with a `checksums.txt` (SHA-256).
+
+### Verifying a release binary
+
+Each binary has SLSA build provenance, signed through GitHub Artifact Attestations by the [release workflow](.github/workflows/release.yml). To check that a file was built by that workflow from this repository:
+
+```sh
+gh attestation verify origin-trace_v0.3.1_linux_amd64 --repo Vdtry-06/origin-trace
+sha256sum -c checksums.txt --ignore-missing
+```
+
+The first command checks the provenance signature and that the file's digest matches it. The second only checks the download against `checksums.txt`, which comes from the same release and so does not prove origin on its own.
+
 ## Example
 
 [`examples/model-lineage/graph.json`](examples/model-lineage/graph.json):

@@ -1,0 +1,56 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write      # create the release and upload assets
+  id-token: write      # OIDC token for signing the provenance
+  attestations: write  # store the build provenance attestation
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}  # passed via env, never inlined into scripts
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: test
+        run: |
+          go vet ./...
+          go test ./...
+      - name: build
+        run: |
+          mkdir -p dist
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              ext=""
+              if [ "$os" = windows ]; then ext=".exe"; fi
+              out="dist/origin-trace_${TAG}_${os}_${arch}${ext}"
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+                go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "$out" ./cmd/origin-trace
+            done
+          done
+          ls -l dist
+      - name: checksums
+        working-directory: dist
+        run: sha256sum origin-trace_* > checksums.txt && cat checksums.txt
+      - name: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/origin-trace_*
+      - name: release
+        run: |
+          # A release created by hand is kept as is; only the files are added.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          fi
+          # --clobber replaces only assets with the same names, so the workflow can be re-run.
+          gh release upload "$TAG" dist/* --clobber
