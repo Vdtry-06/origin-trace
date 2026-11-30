@@ -96,3 +96,27 @@ func TestImportIntoto(t *testing.T) {
 		t.Fatal("-o should write the merged graph elsewhere and leave -into unchanged")
 	}
 }
+
+func TestImportIntotoRefIsCleaned(t *testing.T) {
+	dir := t.TempDir()
+	plain, dotted := filepath.Join(dir, "plain.json"), filepath.Join(dir, "dotted.json")
+	for _, c := range []struct{ file, into string }{{slsa, plain}, {"./" + slsa, dotted}} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"import", "intoto", c.file, "-into", c.into}, &out, &errb); code != 0 {
+			t.Fatalf("%s: exit %d: %s", c.file, code, errb.String())
+		}
+	}
+	a, _ := os.ReadFile(plain)
+	b, _ := os.ReadFile(dotted)
+	if len(a) == 0 || string(a) != string(b) {
+		t.Fatalf("./x and x gave different graphs:\n%s\n---\n%s", a, b)
+	}
+	if strings.Contains(string(a), `"ref": "./`) {
+		t.Fatal("ref not cleaned")
+	}
+	// The atomic write leaves no temporary files behind.
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Fatalf("unexpected files in %s: %v", dir, entries)
+	}
+}

@@ -227,7 +227,8 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for i := range got {
-			got[i].Source = filepath.ToSlash(path)
+			// Clean so "./x" and "x" give the same evidence ref (and the same graph).
+			got[i].Source = filepath.ToSlash(filepath.Clean(path))
 		}
 		stmts = append(stmts, got...)
 	}
@@ -254,13 +255,41 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	if *out != "" {
 		dest = *out
 	}
-	if err := os.WriteFile(dest, append(b, '\n'), 0o644); err != nil {
+	if err := writeFileAtomic(dest, append(b, '\n')); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges)\n",
 		len(stmts), dest, len(g.Artifacts), len(g.Edges))
 	return 0
+}
+
+// writeFileAtomic writes data to a temporary file next to path and renames it
+// over path, so a failed or interrupted write never leaves a truncated graph.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func cmdDot(args []string, stdout, stderr io.Writer) int {
