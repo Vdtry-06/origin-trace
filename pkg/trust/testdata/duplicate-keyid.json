@@ -1,0 +1,16 @@
+{
+  "keys": [
+    {
+      "algorithm": "ecdsa-p256-sha256",
+      "keyid": "dsse-test-vector",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ805D3eqNZywjCI19lInBJOp7YMr\nCrzAH3CVTAOQ0jgMeCvVTiaRJaRPRDOv8UMs6U4SvKc6pnrIDOoSYI3fdA==\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    },
+    {
+      "algorithm": "ecdsa-p256-sha256",
+      "keyid": "dsse-test-vector",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ805D3eqNZywjCI19lInBJOp7YMr\nCrzAH3CVTAOQ0jgMeCvVTiaRJaRPRDOv8UMs6U4SvKc6pnrIDOoSYI3fdA==\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    }
+  ]
+}
