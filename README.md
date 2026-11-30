@@ -63,9 +63,43 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 |---|---|
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-o text\|json]` | Revocation impact analysis |
+| `origin-trace import intoto <attestation>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
 Exit code `3` means the event affects something. You can use it as a CI gate.
+
+## Importing in-toto / SLSA provenance
+
+`import intoto` builds the graph from attestations, so you don't have to write the JSON by hand. It reads [in-toto Statements v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) whose predicate is [SLSA Provenance v1](https://slsa.dev/spec/v1.0/provenance) (`https://slsa.dev/provenance/v1`). It accepts them in these forms:
+
+- bare Statements;
+- [DSSE envelopes](https://github.com/secure-systems-lab/dsse/blob/master/envelope.md);
+- JSON Lines [bundles](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) (`.intoto.jsonl`).
+
+```console
+$ cd examples/slsa-build
+$ origin-trace import intoto provenance.intoto.jsonl -into graph.json
+ok: 2 statements -> graph.json (6 artifacts, 5 edges)
+```
+
+The import maps each part of the attestation as follows:
+
+| Attestation | Graph |
+|---|---|
+| `subject[]` | artifact |
+| `buildDefinition.resolvedDependencies[]` | artifact, plus an edge dependency → subject with relation `built_from` |
+| the attested run | `execution` evidence; `ref` = attestation file, `signer` = first DSSE `keyid` |
+| subject and dependency digests | `integrity` evidence (`from_digest`, `to_digest`) |
+
+The import follows these rules:
+
+- **Matching is by digest only**, never by name. `sha256` is preferred. Other secure algorithms and git object IDs are also accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the [DigestSet spec](https://github.com/in-toto/attestation/blob/main/spec/v1/digest_set.md) requires.
+- New artifacts get the ID `<alg>:<first 12 hex chars>`. The full digest goes in `digest`, and the subject's `name` (or `uri`) goes in `name`.
+- A dependency with no accepted digest is skipped with a warning, because nothing would bind it to the build.
+- In a bundle, lines that are not in-toto attestations are ignored. Statements with other predicate types (SBOMs, scans, …) are skipped with a warning. A malformed attestation is an error: bad base64, wrong `_type`, or a subject without a digest.
+- Merging is idempotent: importing the same files twice gives the same graph. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.
+
+**DSSE signatures are decoded but not verified yet.** The `keyid` is recorded as stated by the envelope. The signatures in `examples/slsa-build` are placeholders.
 
 ## How propagation works
 
@@ -87,7 +121,8 @@ An artifact's status is the best path from the source, and each path is only as 
 
 ## Roadmap
 
-- [ ] Import in-toto / SLSA provenance (DSSE envelopes) and OpenLineage RunEvents into the graph
+- [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
+- [ ] Import OpenLineage RunEvents into the graph
 - [ ] Verify DSSE signatures against a trust root; drop evidence from untrusted or revoked keys
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
