@@ -1,0 +1,52 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "model.safetensors",
+      "digest": {
+        "sha256": "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4"
+      }
+    }
+  ],
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://example.com/ml-training/v1",
+      "externalParameters": {
+        "recipe": "train.yaml"
+      },
+      "resolvedDependencies": [
+        {
+          "name": "dataset.tar",
+          "digest": {
+            "sha256": "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7",
+            "md5": "00000000000000000000000000000000"
+          }
+        },
+        {
+          "uri": "git+https://example.com/train@refs/heads/main",
+          "digest": {
+            "gitCommit": "5694d08a2e53ffcae0c3103e5ad6f6076abd960e"
+          }
+        },
+        {
+          "uri": "https://example.com/docs"
+        },
+        {
+          "name": "legacy.bin",
+          "digest": {
+            "md5": "11111111111111111111111111111111"
+          }
+        }
+      ]
+    },
+    "runDetails": {
+      "builder": {
+        "id": "https://ci.example.com/runners/gpu-a100"
+      },
+      "metadata": {
+        "invocationId": "run-0042"
+      }
+    }
+  }
+}

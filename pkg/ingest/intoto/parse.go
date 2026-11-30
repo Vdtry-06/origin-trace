@@ -1,0 +1,225 @@
+// Package intoto parses in-toto attestations that carry SLSA Provenance and
+// merges them into an origin-trace lineage graph.
+//
+// Specifications this parser follows (checked 2026-11-30):
+//
+//	in-toto Statement v1        https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md
+//	in-toto ResourceDescriptor  https://github.com/in-toto/attestation/blob/main/spec/v1/resource_descriptor.md
+//	in-toto DigestSet           https://github.com/in-toto/attestation/blob/main/spec/v1/digest_set.md
+//	in-toto Envelope            https://github.com/in-toto/attestation/blob/main/spec/v1/envelope.md
+//	DSSE envelope v1.0.2        https://github.com/secure-systems-lab/dsse/blob/master/envelope.md
+//	in-toto Bundle (JSON Lines) https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md
+//	SLSA Provenance v1.0        https://slsa.dev/spec/v1.0/provenance
+//	                            (predicateType https://slsa.dev/provenance/v1, shared by v1.1 and v1.2)
+//
+// DSSE signatures are decoded but NOT verified: the key ID is recorded as the
+// evidence signer so key-revocation analysis can find what it backs.
+package intoto
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// Spec constants.
+const (
+	StatementType   = "https://in-toto.io/Statement/v1"
+	PayloadType     = "application/vnd.in-toto+json"
+	SLSAProvenance1 = "https://slsa.dev/provenance/v1"
+)
+
+// Statement is an in-toto Statement v1 plus what origin-trace needs from the
+// envelope around it.
+type Statement struct {
+	Type          string               `json:"_type"`
+	Subject       []ResourceDescriptor `json:"subject"`
+	PredicateType string               `json:"predicateType"`
+	Predicate     json.RawMessage      `json:"predicate,omitempty"`
+
+	// Signer is the first non-empty DSSE signature keyid; "" for unsigned
+	// statements or envelopes whose signatures carry no keyid.
+	Signer string `json:"-"`
+	// Source locates the attestation (typically the file path). Parse leaves
+	// it empty; the caller sets it. It becomes the evidence ref.
+	Source string `json:"-"`
+}
+
+// ResourceDescriptor is an in-toto ResourceDescriptor (fields origin-trace uses).
+type ResourceDescriptor struct {
+	Name   string            `json:"name,omitempty"`
+	URI    string            `json:"uri,omitempty"`
+	Digest map[string]string `json:"digest,omitempty"`
+}
+
+type envelope struct {
+	PayloadType string `json:"payloadType"`
+	Payload     string `json:"payload"`
+	Signatures  []struct {
+		KeyID string `json:"keyid"`
+	} `json:"signatures"`
+}
+
+// Parse reads in-toto attestations from r: a single JSON document or JSON
+// Lines (an attestation bundle). Each value may be a DSSE envelope or a bare
+// Statement.
+//
+// Values that are not attestations, and DSSE envelopes with a non-in-toto
+// payloadType, are ignored, as the bundle spec requires ("Consumers MUST ignore
+// unrecognized lines"). A recognised attestation that is malformed (bad
+// base64, wrong _type, subject without digest) is an error. Finding no
+// attestation at all is an error.
+func Parse(r io.Reader) ([]Statement, error) {
+	dec := json.NewDecoder(r)
+	var out []Statement
+	for n := 1; ; n++ {
+		var raw json.RawMessage
+		err := dec.Decode(&raw)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("attestation %d: %w", n, err)
+		}
+		st, ok, err := parseValue(raw)
+		if err != nil {
+			return nil, fmt.Errorf("attestation %d: %w", n, err)
+		}
+		if ok {
+			out = append(out, st)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no in-toto attestation found")
+	}
+	return out, nil
+}
+
+func parseValue(raw json.RawMessage) (Statement, bool, error) {
+	var probe struct {
+		PayloadType *string `json:"payloadType"`
+		Type        *string `json:"_type"`
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			return Statement{}, false, err
+		}
+	}
+	switch {
+	case probe.PayloadType != nil:
+		var env envelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return Statement{}, false, fmt.Errorf("DSSE envelope: %w", err)
+		}
+		if !inTotoPayload(env.PayloadType) {
+			return Statement{}, false, nil
+		}
+		payload, err := decodeBase64(env.Payload)
+		if err != nil {
+			return Statement{}, false, fmt.Errorf("DSSE payload is not base64: %w", err)
+		}
+		st, err := parseStatement(payload)
+		if err != nil {
+			return Statement{}, false, err
+		}
+		for _, s := range env.Signatures {
+			if s.KeyID != "" {
+				st.Signer = s.KeyID
+				break
+			}
+		}
+		return st, true, nil
+	case probe.Type != nil:
+		st, err := parseStatement(raw)
+		return st, err == nil, err
+	}
+	return Statement{}, false, nil
+}
+
+// inTotoPayload accepts application/vnd.in-toto+json and the
+// predicate-specific application/vnd.in-toto.<predicate>+json.
+func inTotoPayload(t string) bool {
+	return t == PayloadType ||
+		(strings.HasPrefix(t, "application/vnd.in-toto.") && strings.HasSuffix(t, "+json"))
+}
+
+// decodeBase64 accepts standard and URL-safe encodings, padded or not
+// (DSSE: "Either standard or URL-safe encoding is allowed").
+func decodeBase64(s string) ([]byte, error) {
+	var first error
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
+		b, err := enc.DecodeString(s)
+		if err == nil {
+			return b, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, first
+}
+
+func parseStatement(b []byte) (Statement, error) {
+	var st Statement
+	if err := json.Unmarshal(b, &st); err != nil {
+		return st, fmt.Errorf("in-toto statement: %w", err)
+	}
+	if st.Type != StatementType {
+		return st, fmt.Errorf("_type %q is not %s", st.Type, StatementType)
+	}
+	if st.PredicateType == "" {
+		return st, errors.New("statement has no predicateType")
+	}
+	if len(st.Subject) == 0 {
+		return st, errors.New("statement has no subject")
+	}
+	for i, s := range st.Subject {
+		if len(s.Digest) == 0 {
+			return st, fmt.Errorf("subject[%d] %q has no digest", i, s.Name)
+		}
+	}
+	return st, nil
+}
+
+// Provenance is the part of a SLSA Provenance v1 predicate lineage needs.
+type Provenance struct {
+	BuilderID            string
+	ResolvedDependencies []ResourceDescriptor
+}
+
+// ErrNotProvenance marks statements whose predicate is not SLSA Provenance v1.
+var ErrNotProvenance = errors.New("predicate is not SLSA Provenance v1")
+
+// ParseProvenance extracts the SLSA Provenance v1 predicate of st.
+func ParseProvenance(st Statement) (Provenance, error) {
+	if st.PredicateType != SLSAProvenance1 {
+		return Provenance{}, fmt.Errorf("%w (predicateType %q)", ErrNotProvenance, st.PredicateType)
+	}
+	var p struct {
+		BuildDefinition *struct {
+			ResolvedDependencies []ResourceDescriptor `json:"resolvedDependencies"`
+		} `json:"buildDefinition"`
+		RunDetails struct {
+			Builder struct {
+				ID string `json:"id"`
+			} `json:"builder"`
+		} `json:"runDetails"`
+	}
+	if len(st.Predicate) == 0 {
+		return Provenance{}, errors.New("SLSA provenance without predicate")
+	}
+	if err := json.Unmarshal(st.Predicate, &p); err != nil {
+		return Provenance{}, fmt.Errorf("SLSA provenance: %w", err)
+	}
+	if p.BuildDefinition == nil {
+		return Provenance{}, errors.New("SLSA provenance has no buildDefinition")
+	}
+	if p.RunDetails.Builder.ID == "" {
+		return Provenance{}, errors.New("SLSA provenance has no runDetails.builder.id")
+	}
+	return Provenance{BuilderID: p.RunDetails.Builder.ID, ResolvedDependencies: p.BuildDefinition.ResolvedDependencies}, nil
+}
