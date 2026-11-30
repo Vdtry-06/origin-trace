@@ -5,9 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"time"
 )
+
+// Version is the graph format version this package reads and writes.
+const Version = "origin-trace/v0"
+
+// digestRE is the conventional artifact digest form: <alg>:<lowercase hex>,
+// with in-toto DigestSet algorithm names (sha256, sha3_256, gitCommit, ...).
+var digestRE = regexp.MustCompile(`^[A-Za-z0-9_-]+:[0-9a-f]+$`)
 
 // Index is a validated, queryable view of a Graph.
 type Index struct {
@@ -58,6 +66,10 @@ func Build(g *Graph) (*Index, []Issue) {
 		issues = append(issues, Issue{"warning", where, fmt.Sprintf(f, a...)})
 	}
 
+	if g.Version != Version {
+		warnf("graph", "version %q is not %q; fields may be read differently", g.Version, Version)
+	}
+
 	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
@@ -66,6 +78,9 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 		if _, dup := ix.artifacts[a.ID]; dup {
 			errf("artifact "+a.ID, "duplicate id")
+		}
+		if a.Digest != "" && !digestRE.MatchString(a.Digest) {
+			warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", a.Digest)
 		}
 		ix.artifacts[a.ID] = a
 	}
@@ -81,6 +96,9 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 		if e.From == e.To {
 			errf(where, "self-derivation")
+		}
+		if e.Relation == "" {
+			errf(where, "empty relation")
 		}
 		if len(e.Evidence) == 0 {
 			warnf(where, "no evidence; impact analysis can only mark descendants via this edge as needs_review")
@@ -122,8 +140,16 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 	}
 
-	for _, p := range g.Policies {
+	policyIDs := map[string]bool{}
+	for i, p := range g.Policies {
 		where := "policy " + p.ID
+		if p.ID == "" {
+			where = fmt.Sprintf("policies[%d]", i)
+			errf(where, "empty id")
+		} else if policyIDs[p.ID] {
+			errf(where, "duplicate id")
+		}
+		policyIDs[p.ID] = true
 		if !ix.has(p.Source) {
 			errf(where, "unknown source artifact %q", p.Source)
 		}

@@ -208,7 +208,7 @@ func sameRecord(evs []lineage.Evidence, ev lineage.Evidence) int {
 }
 
 func clone(g *lineage.Graph) (*lineage.Graph, error) {
-	out := &lineage.Graph{Version: "origin-trace/v0"}
+	out := &lineage.Graph{Version: lineage.Version}
 	if g == nil {
 		return out, nil
 	}
@@ -220,7 +220,7 @@ func clone(g *lineage.Graph) (*lineage.Graph, error) {
 		return nil, err
 	}
 	if out.Version == "" {
-		out.Version = "origin-trace/v0"
+		out.Version = lineage.Version
 	}
 	return out, nil
 }

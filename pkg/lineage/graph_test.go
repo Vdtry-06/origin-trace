@@ -32,6 +32,14 @@ func TestValidationErrors(t *testing.T) {
 		"influence without threshold": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"influence"}]}`,
 		"duplicate id": `{"artifacts":[{"id":"A"},{"id":"A"}],"edges":[]}`,
+		"empty relation": `{"artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","relation":"","evidence":[{"type":"declared"}]}]}`,
+		"missing relation": `{"artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","evidence":[{"type":"declared"}]}]}`,
+		"empty policy id": `{"artifacts":[{"id":"A"}],"edges":[],
+			"policies":[{"source":"A","trigger":"use"}]}`,
+		"duplicate policy id": `{"artifacts":[{"id":"A"}],"edges":[],
+			"policies":[{"id":"p","source":"A","trigger":"use"},{"id":"p","source":"A","trigger":"use"}]}`,
 		"unknown verification": `{"artifacts":[{"id":"A"},{"id":"B"}],
 			"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"execution","verification":"trusted-ish"}]}]}`,
 		"bad claimed_at": `{"artifacts":[{"id":"A"},{"id":"B"}],
@@ -95,10 +103,39 @@ func TestNewEvidenceFieldsRoundTrip(t *testing.T) {
 }
 
 func TestBuilderOnNonExecutionWarns(t *testing.T) {
-	g, _ := Parse([]byte(`{"artifacts":[{"id":"A"},{"id":"B"}],
+	g, _ := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A"},{"id":"B"}],
 		"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"declared","builder":"b"}]}]}`))
 	_, issues := Build(g)
 	if HasErrors(issues) || len(issues) != 1 || !strings.Contains(issues[0].Message, "builder") {
 		t.Fatal(issues)
+	}
+}
+
+func TestValidationWarnings(t *testing.T) {
+	cases := map[string]struct{ doc, want string }{
+		"missing version": {`{"artifacts":[{"id":"A"}],"edges":[]}`, `version "" is not`},
+		"other version":   {`{"version":"origin-trace/v9","artifacts":[{"id":"A"}],"edges":[]}`, `version "origin-trace/v9"`},
+		"digest no alg":   {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"abcd"}],"edges":[]}`, "not <alg>:<lowercase hex>"},
+		"digest upper":    {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"sha256:ABCD"}],"edges":[]}`, "not <alg>:<lowercase hex>"},
+		"digest not hex":  {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"sha256:xyz"}],"edges":[]}`, "not <alg>:<lowercase hex>"},
+		"empty evidence": {`{"version":"origin-trace/v0","artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","relation":"r","evidence":[]}]}`, "no evidence"},
+	}
+	for name, c := range cases {
+		g, err := Parse([]byte(c.doc))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, issues := Build(g)
+		if HasErrors(issues) || len(issues) != 1 || !strings.Contains(issues[0].Message, c.want) {
+			t.Errorf("%s: want one warning containing %q, got %v", name, c.want, issues)
+		}
+	}
+	// Accepted digest forms produce no warning.
+	for _, d := range []string{"sha256:1d9f0c7a", "sha3_256:00ff", "gitCommit:695252f664b9"} {
+		g, _ := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"` + d + `"}],"edges":[]}`))
+		if _, issues := Build(g); len(issues) != 0 {
+			t.Errorf("%s: unexpected %v", d, issues)
+		}
 	}
 }

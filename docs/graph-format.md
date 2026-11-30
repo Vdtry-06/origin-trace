@@ -1,6 +1,6 @@
 # Graph format (`graph.json`)
 
-This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). Unknown fields are rejected. Fields marked *optional* may be omitted.
+This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). Unknown fields are rejected. `origin-trace validate` reports **errors**, which make the graph unusable for `impact` and `dot`, and **warnings**, which do not. The rules are listed per field below and summarised in [Validation](#validation).
 
 ```json
 {
@@ -11,14 +11,16 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 }
 ```
 
+`version` should be `origin-trace/v0`. Any other value, including a missing one, is a warning.
+
 ## Artifact
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Unique ID. Imported artifacts get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. |
+| `id` | string | yes | Unique ID. Empty or duplicate → error. Imported artifacts get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. |
 | `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder. |
 | `name` | string | no | Human-readable name (imported: the descriptor's `name`, else its `uri`). |
-| `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`. Integrity evidence is checked against it. |
+| `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`, `sha3_256:…`, `gitCommit:…`. Another form is a warning. Integrity evidence is checked against it. |
 
 ## Edge
 
@@ -26,9 +28,9 @@ An edge states that `to` was derived, at least in part, from `from`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `from`, `to` | string | yes | Artifact IDs. Self-edges and cycles are errors. |
-| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. Imports use `built_from`. |
-| `evidence` | Evidence[] | yes | May be empty. If it is, validation warns, and descendants reached only through this edge become `needs_review`. |
+| `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle is an error. |
+| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. Imports use `built_from`. Empty or missing → error. |
+| `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 ## Evidence
 
@@ -41,7 +43,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
 | `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
-| `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`. |
+| `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. |
 | `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`. |
 
 ### Evidence types
@@ -72,7 +74,7 @@ The types are independent. Execution (the input was read) does not imply influen
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Policy ID. |
+| `id` | string | yes | Policy ID. Empty or duplicate → error. |
 | `source` | string | yes | Artifact the policy is attached to. |
 | `trigger` | enum | yes | `use`: any derivation carries the policy. `influence`: only edges whose influence score ≥ `threshold`. |
 | `threshold` | number in (0,1] | for `influence` | Minimum influence score. |
@@ -102,6 +104,22 @@ Under a policy, each edge gets one verdict:
 | block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
 An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.
+
+## Validation
+
+| Check | Severity |
+|---|---|
+| Artifact `id` empty or duplicate | error |
+| Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
+| Cycle anywhere in the graph | error |
+| Unknown evidence `type` or `verification`; `claimed_at` not RFC 3339 | error |
+| `influence` evidence without `score`, or `score` outside [0,1] | error |
+| `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
+| Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence` | error |
+| `version` is not `origin-trace/v0` | warning |
+| Artifact `digest` not `<alg>:<lowercase hex>` | warning |
+| Edge without evidence | warning |
+| `score` on non-influence evidence; `builder` on non-execution evidence | warning |
 
 ## Example
 
