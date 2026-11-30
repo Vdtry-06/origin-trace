@@ -12,7 +12,7 @@ Most lineage tools answer by walking ancestry: every descendant is "affected". T
 
 The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
 
-> **Scope, honestly stated.** origin-trace is an integration layer over existing standards (in-toto / SLSA attestations, OpenLineage, W3C PROV, ODRL concepts). It is not a new provenance standard. Today it does **not** cryptographically verify attestations; signer IDs are recorded and used for key-revocation analysis, and integrity evidence is checked against artifact digests. See the [roadmap](#roadmap).
+> **Scope, honestly stated.** origin-trace is an integration layer over existing standards (in-toto / SLSA attestations, OpenLineage, W3C PROV, ODRL concepts). It is not a new provenance standard. It verifies DSSE signatures against a trust root of raw public keys (ECDSA P-256, Ed25519). It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps. See [Verifying signatures](#verifying-signatures) and the [roadmap](#roadmap).
 
 ## Install
 
@@ -62,8 +62,10 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 | Command | Purpose |
 |---|---|
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
-| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-o text\|json]` | Revocation impact analysis |
-| `origin-trace import intoto <attestation>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json] [-o text\|json]` | Revocation impact analysis |
+| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+
+The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
 Exit code `3` means the event affects something. You can use it as a CI gate.
@@ -78,8 +80,9 @@ Exit code `3` means the event affects something. You can use it as a CI gate.
 
 ```console
 $ cd examples/slsa-build
-$ origin-trace import intoto provenance.intoto.jsonl -into graph.json
+$ origin-trace import intoto provenance.intoto.jsonl -into graph.json -trust trust.json
 ok: 2 statements -> graph.json (6 artifacts, 5 edges)
+verification: valid=2
 ```
 
 The import maps each part of the attestation as follows:
@@ -88,8 +91,10 @@ The import maps each part of the attestation as follows:
 |---|---|
 | `subject[]` | artifact |
 | `buildDefinition.resolvedDependencies[]` | artifact, plus an edge dependency → subject with relation `built_from` |
-| the attested run | `execution` evidence; `ref` = attestation file, `signer` = first DSSE `keyid` |
+| the attested run | `execution` evidence; `ref` = attestation file, `builder` = `runDetails.builder.id` |
 | subject and dependency digests | `integrity` evidence (`from_digest`, `to_digest`) |
+| the signature check | `verification` and `signer` on both evidence types (see below) |
+| `runDetails.metadata.finishedOn` | `claimed_at`: the time the attestation states for itself, **not verified** |
 
 The import follows these rules:
 
@@ -97,11 +102,57 @@ The import follows these rules:
 - New artifacts get the ID `<alg>:<first 12 hex chars>`. The full digest goes in `digest`, and the subject's `name` (or `uri`) goes in `name`.
 - A dependency with no accepted digest is skipped with a warning, because nothing would bind it to the build.
 - In a bundle, lines that are not in-toto attestations are ignored. Statements with other predicate types (SBOMs, scans, …) are skipped with a warning. A malformed attestation is an error: bad base64, wrong `_type`, or a subject without a digest.
-- Merging is idempotent: importing the same files twice gives the same graph. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.
+- Merging is idempotent: importing the same files twice gives the same graph. Evidence from the same attestation is updated in place, so importing again with `-trust` replaces an earlier result. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.
 
-**DSSE signatures are decoded but not verified yet.** The `keyid` is recorded as stated by the envelope. The signatures in `examples/slsa-build` are placeholders.
+**Without `-trust`, imported evidence is `unverified`.** It shows only what the attestation states. Anyone who can write an attestation can claim any digests, so its `integrity` evidence proves nothing until the signature is verified.
 
-**Integrity evidence from an import has no verified value until signatures are verified (roadmap stage 2).** Anyone who can write an attestation can claim any digests, so the `integrity` evidence it yields shows only what the attestation states, not that the build happened.
+## Verifying signatures
+
+A trust root lists the public keys you accept:
+
+```json
+{
+  "keys": [
+    { "keyid": "ci-runner-2026", "algorithm": "ecdsa-p256-sha256",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...", "status": "trusted" },
+    { "keyid": "alice-2026", "algorithm": "ed25519", "public_key_pem": "...",
+      "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z" }
+  ]
+}
+```
+
+With `import intoto -trust trust.json`, each DSSE envelope is verified as specified by [DSSE v1.0.2](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md): the signature is checked over `PAE(payloadType, payload)`. Each imported evidence gets one `verification` status:
+
+| `verification` | Meaning |
+|---|---|
+| `valid` | a `trusted` key verifies the signature |
+| `revoked_key` | the signature verifies, but only with a `revoked` key |
+| `invalid_signature` | the envelope names a key in the trust root, but no key verifies it (e.g. the payload was altered) |
+| `unknown_key` | no key in the trust root verifies it |
+| `unsigned` | a bare Statement, with no DSSE envelope |
+| `unverified` | imported without `-trust` |
+
+The verifier handles keys and signatures as follows:
+
+- ECDSA P-256 signatures are accepted both as ASN.1 DER (cosign / Sigstore style) and as raw `r||s` (the DSSE reference implementation's form).
+- `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
+- If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
+- With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `unknown_key`.
+
+A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
+
+**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
+
+**The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. Re-verifying from the attestation files themselves is on the [roadmap](#roadmap).
+
+What is **not** verified:
+
+- X.509 certificate chains;
+- Sigstore (Fulcio certificates, Rekor inclusion);
+- trusted timestamps (RFC 3161), so `claimed_at` is never trustworthy;
+- thresholds above one signature.
+
+The keys in `examples/slsa-build/trust.json` were generated once to sign the example. Their private keys were discarded.
 
 ## How propagation works
 
@@ -113,19 +164,21 @@ For each edge, the policy gives a verdict:
 | review | no accepted evidence, or `influence` trigger without a measurement |
 | block | `influence` trigger and measured score < threshold |
 
-An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored.
+An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored. Under a `require_verified` policy, evidence whose `verification` is not `valid` is not accepted either.
 
 | Event | Rule |
 |---|---|
 | `dataset_right_revoked`, `derived_right_revoked` | Propagate the source's attached policies (default: `use`) |
 | `artifact_revoked` | Built-in `use` policy: anything derived from a withdrawn artifact is affected |
-| `key_revoked` | Edges with evidence signed by the key → target `needs_review`. Revoking a key does not by itself revoke a usage right |
+| `key_revoked` | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each evidence is noted as claimed before or after the key's `revoked_at`. Revoking a key does not by itself revoke a usage right |
 
 ## Roadmap
 
 - [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
 - [ ] Import OpenLineage RunEvents into the graph
-- [ ] Verify DSSE signatures against a trust root; drop evidence from untrusted or revoked keys
+- [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
+- [ ] Re-verify recorded evidence from its `ref` attestation instead of trusting the stored status
+- [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
 - [ ] Synthetic benchmark: precision/recall of affected sets against retrain-ablation ground truth, vs. the ancestry baseline

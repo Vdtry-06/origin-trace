@@ -30,6 +30,6 @@ jobs:
         working-directory: examples/slsa-build
         run: |
           # The committed graph must be exactly what importing the attestations produces.
-          ../../bin/origin-trace import intoto provenance.intoto.jsonl -into "$RUNNER_TEMP/graph.json"
+          ../../bin/origin-trace import intoto provenance.intoto.jsonl -into "$RUNNER_TEMP/graph.json" -trust trust.json
           diff -u graph.json "$RUNNER_TEMP/graph.json"
           ../../bin/origin-trace validate graph.json

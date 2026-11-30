@@ -1,0 +1,16 @@
+{
+  "keys": [
+    {
+      "algorithm": "ecdsa-p256-sha256",
+      "keyid": "ci-runner-2026",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeRdytY3zpGBDceMvZdtvf9oVnB38\n1UDcRl7afT+FftMsiefM/i423MIqi2stloXGlaofZ9mLFl9pHgNztJurBg==\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    },
+    {
+      "algorithm": "ed25519",
+      "keyid": "gpu-runner-2026",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEek4+kU7QCEpn6nbqm082mwZGeue+KLGGYEZTwRimQM=\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    }
+  ]
+}
