@@ -138,7 +138,7 @@ func TestTamperedIntegrityEvidenceIsIgnored(t *testing.T) {
 	if !lineage.HasErrors(issues) {
 		t.Fatal("digest mismatch must be reported by validation")
 	}
-	v, _ := verdict(ix, g.Edges[0], lineage.Policy{Trigger: lineage.TriggerUse}, ModeEvidence)
+	v, _ := verdict(ix, g.Edges[0], lineage.Policy{Trigger: lineage.TriggerUse}, Options{Mode: ModeEvidence})
 	if v != NeedsReview {
 		t.Fatalf("mismatched integrity evidence must not count, got %s", v)
 	}
