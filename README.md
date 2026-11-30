@@ -50,12 +50,12 @@ policy consent-D (trigger=influence, threshold=0.05)  affected=1 needs_review=3 
   NEEDS_REVIEW  M2  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M4  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
-  CLEARED       M6  influence 0 < threshold 0.05
+  CLEARED       M6  influence 0 < threshold 0.05 (unverified)
 ```
 
 Compare with the ancestry baseline (`-mode ancestry`), which marks all five descendants affected under both policies.
 
-The same data shows why the evidence types must stay separate. M6 *read* D (execution evidence), so the licence applies. Ablation shows D did not *influence* M6, so the consent obligation does not.
+The same data shows why the evidence types must stay separate. M6 *read* D (execution evidence), so the licence applies. Ablation shows D did not *influence* M6, so the consent obligation does not. `(unverified)` marks a clearance that rests on an influence measurement whose `verification` is not `valid`. Here the ablation report is unsigned, so check it before relying on the clearance.
 
 ## Commands
 

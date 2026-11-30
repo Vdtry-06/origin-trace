@@ -215,6 +215,7 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	}
 	var have, accepted, notVerified []string
 	var best *float64
+	var bestVerified bool // the decisive (highest-score) influence evidence is valid
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -230,9 +231,13 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 			}
 		}
 		accepted = append(accepted, string(ev.Type))
-		if ev.Type == lineage.Influence && ev.Score != nil && (best == nil || *ev.Score > *best) {
-			s := *ev.Score
-			best = &s
+		if ev.Type == lineage.Influence && ev.Score != nil {
+			valid := verification(ev, opt.Trust) == lineage.SignatureValid
+			// Highest score decides; on a tie, a valid measurement is preferred.
+			if best == nil || *ev.Score > *best || (*ev.Score == *best && valid && !bestVerified) {
+				s := *ev.Score
+				best, bestVerified = &s, valid
+			}
 		}
 	}
 	if len(accepted) == 0 {
@@ -253,7 +258,12 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if *best >= p.Threshold {
 		return Affected, fmt.Sprintf("influence %.3g >= threshold %.3g", *best, p.Threshold)
 	}
-	return Cleared, fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
+	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
+	if !bestVerified {
+		// Clearing rests on a measurement nobody verified: say so.
+		note += " (unverified)"
+	}
+	return Cleared, note
 }
 
 func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) PolicyResult {

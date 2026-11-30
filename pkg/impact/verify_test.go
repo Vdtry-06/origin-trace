@@ -157,3 +157,58 @@ func TestKeyRevokedBeforeAfter(t *testing.T) {
 		t.Errorf("reason %q", got)
 	}
 }
+
+func TestClearedNoteMarksUnverifiedInfluence(t *testing.T) {
+	score := func(f float64) *float64 { return &f }
+	influence := func(s float64, v lineage.Verification) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Influence, Score: score(s), Signer: "ci", Verification: v}
+	}
+	p := lineage.Policy{ID: "consent", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.05}
+	cases := []struct {
+		name     string
+		evidence []lineage.Evidence
+		root     *trust.Root
+		want     string
+	}{
+		{"valid measurement", []lineage.Evidence{influence(0.01, lineage.SignatureValid)}, nil,
+			"influence 0.01 < threshold 0.05"},
+		{"unverified measurement", []lineage.Evidence{influence(0.01, lineage.Unverified)}, nil,
+			"influence 0.01 < threshold 0.05 (unverified)"},
+		{"no recorded verification", []lineage.Evidence{{Type: lineage.Influence, Score: score(0)}}, nil,
+			"influence 0 < threshold 0.05 (unverified)"},
+		{"decisive is the highest score", []lineage.Evidence{influence(0.01, lineage.SignatureValid), influence(0.02, lineage.UnknownKey)}, nil,
+			"influence 0.02 < threshold 0.05 (unverified)"},
+		{"tie prefers the valid one", []lineage.Evidence{influence(0.02, lineage.Unverified), influence(0.02, lineage.SignatureValid)}, nil,
+			"influence 0.02 < threshold 0.05"},
+		{"valid but signer now revoked", []lineage.Evidence{influence(0.01, lineage.SignatureValid)},
+			trustRoot(t, "revoked", "2026-11-01T00:00:00Z"), "influence 0.01 < threshold 0.05 (unverified)"},
+	}
+	for _, c := range cases {
+		g := &lineage.Graph{
+			Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "X"}},
+			Edges:     []lineage.Edge{{From: "S", To: "X", Relation: "r", Evidence: c.evidence}},
+			Policies:  []lineage.Policy{p},
+		}
+		ix, issues := lineage.Build(g)
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		rep := analyze(t, ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, c.root)
+		r := rep.Results[0]
+		if statuses(r)["X"] != Cleared || reason(r, "X") != c.want {
+			t.Errorf("%s: %s %q, want cleared %q", c.name, statuses(r)["X"], reason(r, "X"), c.want)
+		}
+	}
+
+	// Affected verdicts are not annotated.
+	g := &lineage.Graph{
+		Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "X"}},
+		Edges:     []lineage.Edge{{From: "S", To: "X", Relation: "r", Evidence: []lineage.Evidence{influence(0.5, lineage.Unverified)}}},
+		Policies:  []lineage.Policy{p},
+	}
+	ix, _ := lineage.Build(g)
+	rep := analyze(t, ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, nil)
+	if got := reason(rep.Results[0], "X"); strings.Contains(got, "unverified") {
+		t.Errorf("affected note annotated: %q", got)
+	}
+}

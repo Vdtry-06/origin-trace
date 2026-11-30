@@ -99,7 +99,7 @@ Under a policy, each edge gets one verdict:
 |---|---|
 | propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
 | review (`needs_review`) | no accepted evidence (including evidence excluded by `require_verified`), or `influence` trigger without a measurement |
-| block (`cleared`) | `influence` trigger and measured score < threshold |
+| block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
 An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.
 
