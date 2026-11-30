@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
 // Status of a descendant after an event. Ordered: Cleared < NeedsReview < Affected.
@@ -114,6 +116,11 @@ type Options struct {
 	Mode Mode
 	// PolicyID restricts analysis to one attached policy (rights events only).
 	PolicyID string
+	// Trust, if set, is the current trust root. It can only downgrade the
+	// verification stored in the graph: valid evidence whose signer is now
+	// revoked counts as revoked_key. It never upgrades; re-import to do that.
+	// It also supplies revoked_at for key_revoked events.
+	Trust *trust.Root
 }
 
 // Analyze computes the impact of ev on the lineage in ix.
@@ -128,11 +135,19 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		return nil, fmt.Errorf("unknown event type %q", ev.Type)
 	}
 	rep := &Report{Event: ev, Mode: opt.Mode}
+	if opt.Trust != nil {
+		rep.Notes = append(rep.Notes,
+			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key (downgrade only; re-import to upgrade)")
+	}
 
 	if ev.Type == lineage.KeyRevoked {
-		rep.Results = []PolicyResult{keyRevocation(ix, ev.Target)}
+		res, note := keyRevocation(ix, ev.Target, opt.Trust)
+		rep.Results = []PolicyResult{res}
 		rep.Notes = append(rep.Notes,
 			"key revocation invalidates evidence signed by the key; it does not by itself revoke any usage right")
+		if note != "" {
+			rep.Notes = append(rep.Notes, note)
+		}
 		if len(rep.Results[0].Findings) == 0 {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("no evidence in the graph is signed by %q", ev.Target))
 		}
@@ -163,7 +178,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	for _, p := range policies {
-		rep.Results = append(rep.Results, propagate(ix, ev.Target, p, opt.Mode))
+		rep.Results = append(rep.Results, propagate(ix, ev.Target, p, opt))
 	}
 	return rep, nil
 }
@@ -177,13 +192,30 @@ func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
 	return nil
 }
 
+// verification returns the status of ev for analysis: the stored result,
+// downgraded from valid to revoked_key when the trust root now lists the
+// signer as revoked. Evidence with no recorded result counts as unverified.
+func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
+	v := ev.Verification
+	if v == "" {
+		return lineage.Unverified
+	}
+	if v == lineage.SignatureValid {
+		if k, ok := root.Key(ev.Signer); ok && k.Status == trust.Revoked {
+			return lineage.RevokedKey
+		}
+	}
+	return v
+}
+
 // verdict decides how policy p crosses edge e.
-func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, mode Mode) (Status, string) {
-	if mode == ModeAncestry {
+func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
+	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
-	var have, accepted []string
+	var have, accepted, notVerified []string
 	var best *float64
+	var bestVerified bool // the decisive (highest-score) influence evidence is valid
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -192,15 +224,28 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, mode Mode) (St
 		if !p.Accepts(ev.Type) {
 			continue
 		}
+		if p.RequireVerified {
+			if v := verification(ev, opt.Trust); v != lineage.SignatureValid {
+				notVerified = append(notVerified, fmt.Sprintf("%s:%s", ev.Type, v))
+				continue
+			}
+		}
 		accepted = append(accepted, string(ev.Type))
-		if ev.Type == lineage.Influence && ev.Score != nil && (best == nil || *ev.Score > *best) {
-			s := *ev.Score
-			best = &s
+		if ev.Type == lineage.Influence && ev.Score != nil {
+			valid := verification(ev, opt.Trust) == lineage.SignatureValid
+			// Highest score decides; on a tie, a valid measurement is preferred.
+			if best == nil || *ev.Score > *best || (*ev.Score == *best && valid && !bestVerified) {
+				s := *ev.Score
+				best, bestVerified = &s, valid
+			}
 		}
 	}
 	if len(accepted) == 0 {
 		if len(have) == 0 {
 			return NeedsReview, "no valid evidence"
+		}
+		if len(notVerified) > 0 {
+			return NeedsReview, fmt.Sprintf("policy requires verified evidence; [%s] not valid", strings.Join(uniq(notVerified), ","))
 		}
 		return NeedsReview, fmt.Sprintf("evidence [%s] not accepted by policy", strings.Join(uniq(have), ","))
 	}
@@ -213,10 +258,15 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, mode Mode) (St
 	if *best >= p.Threshold {
 		return Affected, fmt.Sprintf("influence %.3g >= threshold %.3g", *best, p.Threshold)
 	}
-	return Cleared, fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
+	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
+	if !bestVerified {
+		// Clearing rests on a measurement nobody verified: say so.
+		note += " (unverified)"
+	}
+	return Cleared, note
 }
 
-func propagate(ix *lineage.Index, src string, p lineage.Policy, mode Mode) PolicyResult {
+func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) PolicyResult {
 	const unreached Status = -1
 	status := map[string]Status{src: Affected}
 	via := map[string]lineage.Edge{}
@@ -232,7 +282,7 @@ func propagate(ix *lineage.Index, src string, p lineage.Policy, mode Mode) Polic
 			if !ok {
 				continue
 			}
-			v, note := verdict(ix, e, p, mode)
+			v, note := verdict(ix, e, p, opt)
 			s := min(ps, v)
 			if s > best {
 				best = s
@@ -264,23 +314,72 @@ func propagate(ix *lineage.Index, src string, p lineage.Policy, mode Mode) Polic
 	return res
 }
 
-func keyRevocation(ix *lineage.Index, key string) PolicyResult {
+// keyRevocation marks every artifact with evidence signed by key as
+// needs_review. When the trust root gives the key's revoked_at, each piece of
+// evidence is described as claimed before or after revocation by its
+// claimed_at; evidence without claimed_at is assumed to be after. claimed_at is
+// self-reported (a holder of the key can backdate it), so the status is
+// needs_review either way; only the note differs.
+func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResult, string) {
 	res := PolicyResult{Policy: lineage.Policy{ID: "builtin:key-revoked", Trigger: lineage.TriggerUse}}
+	var revokedAt time.Time
+	var hasTime bool
+	var reportNote string
+	if root != nil {
+		k, ok := root.Key(key)
+		if ok {
+			revokedAt, hasTime = k.RevocationTime()
+		}
+		if hasTime {
+			reportNote = fmt.Sprintf("trust root: %s revoked_at %s; claimed_at is self-reported and unverified, missing claimed_at is assumed after revocation",
+				key, revokedAt.Format(time.RFC3339))
+		} else {
+			reportNote = fmt.Sprintf("trust root does not list %s as revoked; no revocation time used", key)
+		}
+	}
+
 	seen := map[string]int{}
 	for _, e := range ix.Graph.Edges {
-		var dropped, kept []string
+		var dropped, kept, before, after, assumed []string
 		for _, ev := range e.Evidence {
-			if ev.Signer == key {
-				dropped = append(dropped, string(ev.Type))
-			} else if ix.ValidEvidence(e, ev) {
-				kept = append(kept, string(ev.Type))
+			if ev.Signer != key {
+				if ix.ValidEvidence(e, ev) {
+					kept = append(kept, string(ev.Type))
+				}
+				continue
+			}
+			dropped = append(dropped, string(ev.Type))
+			if !hasTime {
+				continue
+			}
+			claimed, err := time.Parse(time.RFC3339, ev.ClaimedAt)
+			switch {
+			case ev.ClaimedAt == "" || err != nil:
+				assumed = append(assumed, string(ev.Type))
+			case claimed.Before(revokedAt):
+				before = append(before, string(ev.Type))
+			default:
+				after = append(after, string(ev.Type))
 			}
 		}
 		if len(dropped) == 0 {
 			continue
 		}
-		note := fmt.Sprintf("evidence [%s] signed by revoked key %s; remaining [%s] — re-verify",
-			strings.Join(uniq(dropped), ","), key, strings.Join(uniq(kept), ","))
+		note := fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key)
+		if hasTime {
+			var parts []string
+			if len(before) > 0 {
+				parts = append(parts, fmt.Sprintf("[%s] claimed before revocation", strings.Join(uniq(before), ",")))
+			}
+			if len(after) > 0 {
+				parts = append(parts, fmt.Sprintf("[%s] claimed after revocation", strings.Join(uniq(after), ",")))
+			}
+			if len(assumed) > 0 {
+				parts = append(parts, fmt.Sprintf("[%s] no claimed_at, assumed after revocation", strings.Join(uniq(assumed), ",")))
+			}
+			note += " (" + strings.Join(parts, "; ") + ")"
+		}
+		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
 		if i, ok := seen[e.To]; ok {
 			res.Findings[i].Path = append(res.Findings[i].Path, hop)
@@ -290,7 +389,7 @@ func keyRevocation(ix *lineage.Index, key string) PolicyResult {
 		res.Findings = append(res.Findings, Finding{Artifact: e.To, Status: NeedsReview, Path: []Hop{hop}})
 	}
 	sortFindings(res.Findings)
-	return res
+	return res, reportNote
 }
 
 func sortFindings(fs []Finding) {

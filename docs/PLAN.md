@@ -123,6 +123,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 - C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
 - Xác minh chuỗi X.509 và Sigstore/Rekor.
+- `-reverify` từ `ref`: xác minh lại chữ ký từ chính file attestation mà evidence trỏ tới, thay vì tin `verification` đã lưu trong graph.json.
 - Chạy dạng server/API, UI hiển thị graph.
 
 ## Việc của người dùng (Claude không tự làm)

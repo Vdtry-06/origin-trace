@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"time"
 )
 
 // Index is a validated, queryable view of a Graph.
@@ -97,6 +98,17 @@ func Build(g *Graph) (*Index, []Issue) {
 				}
 			} else if ev.Score != nil {
 				warnf(where, "score set on %s evidence is ignored", ev.Type)
+			}
+			if ev.Verification != "" && !ev.Verification.Known() {
+				errf(where, "unknown verification %q", ev.Verification)
+			}
+			if ev.ClaimedAt != "" {
+				if _, err := time.Parse(time.RFC3339, ev.ClaimedAt); err != nil {
+					errf(where, "claimed_at %q is not RFC 3339", ev.ClaimedAt)
+				}
+			}
+			if ev.Builder != "" && ev.Type != Execution {
+				warnf(where, "builder set on %s evidence is ignored", ev.Type)
 			}
 			if ev.Type == Integrity && okFrom && okTo {
 				if msg := ix.integrityMismatch(e, ev); msg != "" {

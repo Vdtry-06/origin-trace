@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "algorithm": "ed25519",
+      "keyid": "k",
+      "public_key_pem": "not a pem",
+      "status": "trusted"
+    }
+  ]
+}

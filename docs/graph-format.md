@@ -1,0 +1,131 @@
+# Graph format (`graph.json`)
+
+This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). Unknown fields are rejected. Fields marked *optional* may be omitted.
+
+```json
+{
+  "version": "origin-trace/v0",
+  "artifacts": [ /* Artifact */ ],
+  "edges":     [ /* Edge */ ],
+  "policies":  [ /* Policy, optional */ ]
+}
+```
+
+## Artifact
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Unique ID. Imported artifacts get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. |
+| `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder. |
+| `name` | string | no | Human-readable name (imported: the descriptor's `name`, else its `uri`). |
+| `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`. Integrity evidence is checked against it. |
+
+## Edge
+
+An edge states that `to` was derived, at least in part, from `from`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `from`, `to` | string | yes | Artifact IDs. Self-edges and cycles are errors. |
+| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. Imports use `built_from`. |
+| `evidence` | Evidence[] | yes | May be empty. If it is, validation warns, and descendants reached only through this edge become `needs_review`. |
+
+## Evidence
+
+| Field | Type | Applies to | Meaning |
+|---|---|---|---|
+| `type` | enum | all | `declared`, `integrity`, `execution` or `influence`. See below. |
+| `ref` | string | all | Pointer to the underlying record (attestation file, report URL). |
+| `signer` | string | all | Key ID behind the record. When `verification` is `valid` or `revoked_key`, it is the trust-root key that verified the signature. Otherwise it is the key ID the record claims. |
+| `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
+| `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
+| `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
+| `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
+| `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`. |
+| `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`. |
+
+### Evidence types
+
+| Type | Supports |
+|---|---|
+| `declared` | Someone states the relation; nothing else backs it. |
+| `integrity` | Content digests bind the input and/or the output to the record. |
+| `execution` | An attested run consumed the input. |
+| `influence` | A measurement of how much the input changed the output. |
+
+The types are independent. Execution (the input was read) does not imply influence (the input changed the output).
+
+### Verification statuses
+
+| Value | Meaning |
+|---|---|
+| `valid` | A `trusted` key in the trust root verifies the DSSE signature. |
+| `revoked_key` | The signature verifies, but only with a `revoked` key. |
+| `invalid_signature` | The envelope names a key in the trust root, but no key verifies the signature (for example, the payload was altered). |
+| `unknown_key` | No key in the trust root verifies the signature. |
+| `unsigned` | Imported with a trust root from a bare Statement that has no DSSE envelope. |
+| `unverified` | Imported without a trust root. |
+
+`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that.
+
+## Policy
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Policy ID. |
+| `source` | string | yes | Artifact the policy is attached to. |
+| `trigger` | enum | yes | `use`: any derivation carries the policy. `influence`: only edges whose influence score ≥ `threshold`. |
+| `threshold` | number in (0,1] | for `influence` | Minimum influence score. |
+| `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |
+| `require_verified` | bool | no | Count only evidence whose `verification` is `valid`. |
+| `obligations`, `restrictions`, `permissions` | string[] | no | Free text carried into reports. |
+
+**Consequence of `require_verified`.** It applies to every evidence type. Unsigned evidence, such as `declared` statements or `influence` reports, therefore never counts under such a policy. An `influence`-trigger policy with `require_verified` leaves edges `needs_review` until the influence measurement itself is signed and verified.
+
+## Events (`impact -e <type>:<target>`)
+
+| Type | Target | Rule |
+|---|---|---|
+| `dataset_right_revoked` | dataset ID | Propagate the target's attached policies (default: a `use` policy). |
+| `derived_right_revoked` | artifact ID | Same as above. |
+| `artifact_revoked` | artifact ID | Built-in `use` policy: anything derived from the artifact is affected. |
+| `key_revoked` | key ID | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
+
+## Edge verdicts and artifact statuses
+
+Under a policy, each edge gets one verdict:
+
+| Verdict | When |
+|---|---|
+| propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
+| review (`needs_review`) | no accepted evidence (including evidence excluded by `require_verified`), or `influence` trigger without a measurement |
+| block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
+
+An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.
+
+## Example
+
+```json
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    { "id": "D", "kind": "dataset", "digest": "sha256:1d9f0c7a" },
+    { "id": "M", "kind": "model",   "digest": "sha256:51c0de77" }
+  ],
+  "edges": [
+    { "from": "D", "to": "M", "relation": "trained_on", "evidence": [
+      { "type": "execution", "ref": "train.intoto.jsonl", "signer": "ci-runner-2026",
+        "builder": "https://ci.example.com/runners/gpu", "verification": "valid",
+        "claimed_at": "2026-11-02T18:40:00Z" },
+      { "type": "integrity", "ref": "train.intoto.jsonl", "signer": "ci-runner-2026",
+        "verification": "valid", "from_digest": "sha256:1d9f0c7a", "to_digest": "sha256:51c0de77" },
+      { "type": "influence", "score": 0.31, "method": "ablation-retrain" }
+    ]}
+  ],
+  "policies": [
+    { "id": "lic-D", "source": "D", "trigger": "use", "require_verified": true }
+  ]
+}
+```
+
+Under `lic-D`, M is `affected`, because the execution and integrity evidence are `valid`. The unsigned influence evidence does not count toward `require_verified`.

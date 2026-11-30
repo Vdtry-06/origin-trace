@@ -36,8 +36,21 @@ type Evidence struct {
 	Type EvidenceType `json:"type"`
 	// Ref points to the underlying record (attestation file, run ID, report URL).
 	Ref string `json:"ref,omitempty"`
-	// Signer is the key ID that signed the underlying record, if any.
+	// Signer is the key ID that signed the underlying record, if any. When
+	// Verification is valid or revoked_key it is the trust-root key that
+	// verified the signature; otherwise it is the key ID the record claims.
 	Signer string `json:"signer,omitempty"`
+	// Builder identifies the system that ran the attested build (execution
+	// evidence), e.g. the SLSA runDetails.builder.id.
+	Builder string `json:"builder,omitempty"`
+	// Verification is the signature check recorded when the evidence was
+	// imported. It is a stored result, not proof: whoever can edit the graph
+	// can edit it. Empty means no check was recorded.
+	Verification Verification `json:"verification,omitempty"`
+	// ClaimedAt is the time the attestation states for itself (RFC 3339),
+	// e.g. SLSA runDetails.metadata.finishedOn. It is self-reported and
+	// unverified: a holder of the signing key can choose any value.
+	ClaimedAt string `json:"claimed_at,omitempty"`
 	// FromDigest / ToDigest are the digests the record commits to (integrity).
 	FromDigest string `json:"from_digest,omitempty"`
 	ToDigest   string `json:"to_digest,omitempty"`
@@ -45,6 +58,33 @@ type Evidence struct {
 	Score *float64 `json:"score,omitempty"`
 	// Method describes how the influence was measured (e.g. "ablation-retrain").
 	Method string `json:"method,omitempty"`
+}
+
+// Verification is the outcome of checking the signature behind evidence.
+type Verification string
+
+const (
+	// Unverified: imported without a trust root.
+	Unverified Verification = "unverified"
+	// Unsigned: checked against a trust root, but the record carries no signature.
+	Unsigned Verification = "unsigned"
+	// SignatureValid: a trusted key verified the signature.
+	SignatureValid Verification = "valid"
+	// InvalidSignature: the record names a known key, but no key verifies it.
+	InvalidSignature Verification = "invalid_signature"
+	// UnknownKey: no key in the trust root verifies the signature.
+	UnknownKey Verification = "unknown_key"
+	// RevokedKey: the signature verifies, but only with a revoked key.
+	RevokedKey Verification = "revoked_key"
+)
+
+// Known reports whether v is a defined verification status.
+func (v Verification) Known() bool {
+	switch v {
+	case Unverified, Unsigned, SignatureValid, InvalidSignature, UnknownKey, RevokedKey:
+		return true
+	}
+	return false
 }
 
 // Artifact is any digital object in the lineage: dataset, model, code, output.
@@ -89,9 +129,13 @@ type Policy struct {
 	// An edge backed only by other types is "insufficient" → needs review.
 	// Empty means every type is accepted.
 	AcceptEvidence []EvidenceType `json:"accept_evidence,omitempty"`
-	Obligations    []string       `json:"obligations,omitempty"`
-	Restrictions   []string       `json:"restrictions,omitempty"`
-	Permissions    []string       `json:"permissions,omitempty"`
+	// RequireVerified counts only evidence whose Verification is valid. It
+	// applies to every evidence type, so unsigned declared or influence
+	// evidence never counts under such a policy.
+	RequireVerified bool     `json:"require_verified,omitempty"`
+	Obligations     []string `json:"obligations,omitempty"`
+	Restrictions    []string `json:"restrictions,omitempty"`
+	Permissions     []string `json:"permissions,omitempty"`
 }
 
 // Accepts reports whether evidence of type t counts under this policy.

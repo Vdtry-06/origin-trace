@@ -32,6 +32,10 @@ func TestValidationErrors(t *testing.T) {
 		"influence without threshold": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"influence"}]}`,
 		"duplicate id": `{"artifacts":[{"id":"A"},{"id":"A"}],"edges":[]}`,
+		"unknown verification": `{"artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"execution","verification":"trusted-ish"}]}]}`,
+		"bad claimed_at": `{"artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"execution","claimed_at":"yesterday"}]}]}`,
 	}
 	for name, doc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -64,5 +68,37 @@ func TestTopologicalOrder(t *testing.T) {
 	}
 	if got := strings.Join(ix.Order(), ","); got != "A,B,C" {
 		t.Fatalf("order = %s", got)
+	}
+}
+
+func TestNewEvidenceFieldsRoundTrip(t *testing.T) {
+	doc := `{"version":"origin-trace/v0","artifacts":[{"id":"A"},{"id":"B"}],
+		"edges":[{"from":"A","to":"B","relation":"r","evidence":[
+			{"type":"execution","signer":"k","builder":"https://ci/b","verification":"valid","claimed_at":"2026-11-01T10:00:00Z"}]}],
+		"policies":[{"id":"p","source":"A","trigger":"use","require_verified":true}]}`
+	g, err := Parse([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, issues := Build(g); HasErrors(issues) || len(issues) != 0 {
+		t.Fatal(issues)
+	}
+	ev := g.Edges[0].Evidence[0]
+	if ev.Builder != "https://ci/b" || ev.Verification != SignatureValid || ev.ClaimedAt == "" || !g.Policies[0].RequireVerified {
+		t.Fatalf("fields not decoded: %+v %+v", ev, g.Policies[0])
+	}
+	for _, v := range []Verification{Unverified, Unsigned, SignatureValid, InvalidSignature, UnknownKey, RevokedKey} {
+		if !v.Known() {
+			t.Errorf("%s not known", v)
+		}
+	}
+}
+
+func TestBuilderOnNonExecutionWarns(t *testing.T) {
+	g, _ := Parse([]byte(`{"artifacts":[{"id":"A"},{"id":"B"}],
+		"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"declared","builder":"b"}]}]}`))
+	_, issues := Build(g)
+	if HasErrors(issues) || len(issues) != 1 || !strings.Contains(issues[0].Message, "builder") {
+		t.Fatal(issues)
 	}
 }

@@ -125,8 +125,10 @@ func TestToGraphNew(t *testing.T) {
 	}
 	e := g.Edges[0]
 	want := []lineage.Evidence{
-		{Type: lineage.Execution, Ref: "envelope.json", Signer: "ci-runner-2026"},
-		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest, ToDigest: m.Digest},
+		{Type: lineage.Execution, Ref: "envelope.json", Signer: "ci-runner-2026",
+			Builder: "https://ci.example.com/runners/gpu-a100", Verification: lineage.Unverified},
+		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest, ToDigest: m.Digest,
+			Verification: lineage.Unverified},
 	}
 	if e.From != g.Artifacts[1].ID || e.To != m.ID || e.Relation != Relation || !reflect.DeepEqual(e.Evidence, want) {
 		t.Errorf("edge %+v", e)

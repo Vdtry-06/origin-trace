@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "algorithm": "ecdsa-p256-sha256",
+      "keyid": "k",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEK9p6+Iu9I8alR6OMF4zsbiK1+cVdrZdo\naXH3gNb6XrZaBJWcwfLvGcNSAmfqqYj98swQbIZ7A8pSgso4pgRs38NiCp6GFj6f\nfqGGlqKp9oM7sFgbrTmEHJDQl4Q32rk9\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    }
+  ]
+}

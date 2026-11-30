@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
@@ -34,11 +35,15 @@ var accepted = []string{
 //     digest only (sha256 preferred), never by name;
 //   - every resolvedDependencies entry becomes an artifact and an edge
 //     dependency -> subject with relation "built_from";
-//   - the edge gets execution evidence (ref = Source, signer = Signer) and
-//     integrity evidence binding both digests.
+//   - the edge gets execution evidence (ref = Source, signer = Signer,
+//     builder = runDetails.builder.id) and integrity evidence binding both
+//     digests; both carry the statement's Verification and, when present,
+//     claimed_at = runDetails.metadata.finishedOn (self-reported, unverified).
 //
 // New artifacts get the ID "<alg>:<first 12 hex chars>". Merging is
-// idempotent: the same statements merged twice give the same graph.
+// idempotent: the same statements merged twice give the same graph. Evidence
+// from the same attestation (same type, ref and digests) is updated in place,
+// so importing again with a trust root replaces an earlier verification result.
 func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
 	g, err := clone(existing)
 	if err != nil {
@@ -95,6 +100,13 @@ func (m *merger) add(st Statement) {
 	if len(prov.ResolvedDependencies) == 0 {
 		m.issue("warning", st, "provenance lists no resolvedDependencies; no edges added")
 	}
+	claimedAt := prov.FinishedOn
+	if claimedAt != "" {
+		if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+			m.issue("warning", st, "runDetails.metadata.finishedOn %q is not RFC 3339; claimed_at not recorded", claimedAt)
+			claimedAt = ""
+		}
+	}
 	for i, d := range prov.ResolvedDependencies {
 		from, err := m.resolve(d)
 		if err != nil {
@@ -106,7 +118,7 @@ func (m *merger) add(st Statement) {
 				m.issue("warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
 				continue
 			}
-			m.attach(from, to, st)
+			m.attach(from, to, st, prov.BuilderID, claimedAt)
 		}
 	}
 }
@@ -153,12 +165,15 @@ func (m *merger) resolve(d ResourceDescriptor) (int, error) {
 }
 
 // attach adds execution and integrity evidence to the built_from edge
-// from -> to, creating the edge if needed. Identical evidence is not repeated.
-func (m *merger) attach(from, to int, st Statement) {
+// from -> to, creating the edge if needed. Evidence from the same attestation
+// is updated in place rather than repeated.
+func (m *merger) attach(from, to int, st Statement, builder, claimedAt string) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
 	evs := []lineage.Evidence{
-		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer},
-		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest},
+		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
+			Verification: st.Verification, ClaimedAt: claimedAt},
+		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
+			Verification: st.Verification, ClaimedAt: claimedAt},
 	}
 	idx := -1
 	for i, e := range m.g.Edges {
@@ -173,19 +188,23 @@ func (m *merger) attach(from, to int, st Statement) {
 	}
 	e := &m.g.Edges[idx]
 	for _, ev := range evs {
-		if !contains(e.Evidence, ev) {
+		if i := sameRecord(e.Evidence, ev); i >= 0 {
+			e.Evidence[i] = ev
+		} else {
 			e.Evidence = append(e.Evidence, ev)
 		}
 	}
 }
 
-func contains(evs []lineage.Evidence, ev lineage.Evidence) bool {
-	for _, x := range evs {
-		if x.Score == nil && x == ev {
-			return true
+// sameRecord returns the index of the evidence that comes from the same
+// attestation as ev (same type, ref and digests), or -1.
+func sameRecord(evs []lineage.Evidence, ev lineage.Evidence) int {
+	for i, x := range evs {
+		if x.Type == ev.Type && x.Ref == ev.Ref && x.FromDigest == ev.FromDigest && x.ToDigest == ev.ToDigest {
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 func clone(g *lineage.Graph) (*lineage.Graph, error) {
