@@ -1,0 +1,24 @@
+{
+  "eventType": "COMPLETE",
+  "eventTime": "2026-11-06T10:00:00Z",
+  "producer": "https://github.com/example/pipeline/v1",
+  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+  "run": {
+    "runId": "r"
+  },
+  "job": {
+    "namespace": "airflow",
+    "name": "etl.x"
+  },
+  "inputs": [
+    {
+      "name": "a"
+    }
+  ],
+  "outputs": [
+    {
+      "namespace": "postgres://db:5432",
+      "name": "app.public.b"
+    }
+  ]
+}

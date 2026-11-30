@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
@@ -27,6 +28,7 @@ Usage:
   origin-trace validate <graph.json>
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
+  origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace dot <graph.json>
   origin-trace version
 
@@ -43,6 +45,14 @@ now revoked counts as revoked_key. It never upgrades unverified or failed
 evidence; import again with -trust to do that. It also supplies revoked_at for
 key_revoked events. The verification stored in graph.json is a recorded
 result, not proof: whoever can edit the graph can edit it.
+
+import openlineage reads OpenLineage RunEvents (one JSON object, JSON Lines or
+a JSON array). Events are grouped by runId and their inputs and outputs
+merged; only runs that reached COMPLETE create edges, one per input x output
+pair, with relation job.namespace/job.name and unsigned execution evidence
+(ref = runId). OpenLineage shows a job read its inputs, not that they
+influenced its outputs, so no influence evidence is created. Import all
+events of a run together.
 
 Event types:
   key_revoked            target = signing key ID
@@ -194,15 +204,19 @@ func printReport(w io.Writer, rep *impact.Report) {
 }
 
 func cmdImport(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "intoto" {
-		fmt.Fprint(stderr, "import: supported formats: intoto\n\n"+usage)
+	if len(args) == 0 || (args[0] != "intoto" && args[0] != "openlineage") {
+		fmt.Fprint(stderr, "import: supported formats: intoto, openlineage\n\n"+usage)
 		return 2
 	}
-	fs := flag.NewFlagSet("import intoto", flag.ContinueOnError)
+	format := args[0]
+	fs := flag.NewFlagSet("import "+format, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	into := fs.String("into", "", "graph to merge into; created if it does not exist")
 	out := fs.String("o", "", "write the merged graph here instead of -into")
-	trustPath := fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
+	var trustPath *string
+	if format == "intoto" {
+		trustPath = fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
+	}
 	// Accept flags before, between and after file arguments.
 	var files []string
 	rest := args[1:]
@@ -221,10 +235,6 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	root, ok := loadTrust(*trustPath, stderr)
-	if !ok {
-		return 1
-	}
 	var existing *lineage.Graph
 	if g, err := lineage.Load(*into); err == nil {
 		existing = g
@@ -232,7 +242,24 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	dest := *into
+	if *out != "" {
+		dest = *out
+	}
+	if format == "openlineage" {
+		return importOpenLineage(files, existing, dest, stdout, stderr)
+	}
+	return importIntoto(files, existing, dest, *trustPath, stdout, stderr)
+}
 
+// refOf cleans a file path so "./x" and "x" give the same evidence ref.
+func refOf(path string) string { return filepath.ToSlash(filepath.Clean(path)) }
+
+func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
+	root, ok := loadTrust(trustPath, stderr)
+	if !ok {
+		return 1
+	}
 	var stmts []intoto.Statement
 	for _, path := range files {
 		f, err := os.Open(path)
@@ -247,37 +274,14 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for i := range got {
-			// Clean so "./x" and "x" give the same evidence ref (and the same graph).
-			got[i].Source = filepath.ToSlash(filepath.Clean(path))
+			got[i].Source = refOf(path)
 		}
 		stmts = append(stmts, got...)
 	}
 
 	intoto.Verify(stmts, root)
 	g, issues := intoto.ToGraph(stmts, existing)
-	if !lineage.HasErrors(issues) {
-		_, more := lineage.Build(g)
-		issues = append(issues, more...)
-	}
-	for _, i := range issues {
-		fmt.Fprintln(stderr, i)
-	}
-	if lineage.HasErrors(issues) {
-		fmt.Fprintln(stderr, "error: nothing written")
-		return 1
-	}
-
-	b, err := json.MarshalIndent(g, "", "  ")
-	if err != nil {
-		fmt.Fprintln(stderr, "error:", err)
-		return 1
-	}
-	dest := *into
-	if *out != "" {
-		dest = *out
-	}
-	if err := writeFileAtomic(dest, append(b, '\n')); err != nil {
-		fmt.Fprintln(stderr, "error:", err)
+	if !saveGraph(g, issues, dest, stderr) {
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges)\n",
@@ -295,6 +299,62 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "verification: %s\n", strings.Join(parts, " "))
 	return 0
+}
+
+func importOpenLineage(files []string, existing *lineage.Graph, dest string, stdout, stderr io.Writer) int {
+	var events []openlineage.Event
+	for _, path := range files {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		got, err := openlineage.Parse(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
+			return 1
+		}
+		for i := range got {
+			got[i].Source = refOf(path)
+		}
+		events = append(events, got...)
+	}
+
+	g, issues, st := openlineage.ToGraph(events, existing)
+	if !saveGraph(g, issues, dest, stderr) {
+		return 1
+	}
+	fmt.Fprintf(stdout, "ok: %d events, %d runs -> %s (%d artifacts, %d edges)\n",
+		len(events), st.Runs, dest, len(g.Artifacts), len(g.Edges))
+	fmt.Fprintf(stdout, "runs: complete=%d failed=%d skipped=%d; static events skipped=%d\n",
+		st.Complete, st.Failed, st.Skipped, st.Static)
+	return 0
+}
+
+// saveGraph prints issues, validates g and writes it atomically to dest.
+// Nothing is written if there is any error.
+func saveGraph(g *lineage.Graph, issues []lineage.Issue, dest string, stderr io.Writer) bool {
+	if !lineage.HasErrors(issues) {
+		_, more := lineage.Build(g)
+		issues = append(issues, more...)
+	}
+	for _, i := range issues {
+		fmt.Fprintln(stderr, i)
+	}
+	if lineage.HasErrors(issues) {
+		fmt.Fprintln(stderr, "error: nothing written")
+		return false
+	}
+	b, err := json.MarshalIndent(g, "", "  ")
+	if err == nil {
+		err = writeFileAtomic(dest, append(b, '\n'))
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return false
+	}
+	return true
 }
 
 // loadTrust loads the trust root at path; an empty path means no trust root.

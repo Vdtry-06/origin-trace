@@ -17,7 +17,7 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Unique ID. Empty or duplicate → error. Imported artifacts get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. |
+| `id` | string | yes | Unique ID. Empty or duplicate → error. Artifacts imported from in-toto get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. Datasets imported from OpenLineage get `<namespace>/<name>`, unchanged, e.g. `s3://bucket/path`, unless their `originTrace_digest` facet matches an artifact already in the graph. |
 | `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder. |
 | `name` | string | no | Human-readable name (imported: the descriptor's `name`, else its `uri`). |
 | `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`, `sha3_256:…`, `gitCommit:…`. Another form is a warning. Integrity evidence is checked against it. |
@@ -29,7 +29,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle is an error. |
-| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. Imports use `built_from`. Empty or missing → error. |
+| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. Empty or missing → error. |
 | `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 ## Evidence
@@ -37,7 +37,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | Field | Type | Applies to | Meaning |
 |---|---|---|---|
 | `type` | enum | all | `declared`, `integrity`, `execution` or `influence`. See below. |
-| `ref` | string | all | Pointer to the underlying record (attestation file, report URL). |
+| `ref` | string | all | Pointer to the underlying record (attestation file, report URL, OpenLineage `runId`). |
 | `signer` | string | all | Key ID behind the record. When `verification` is `valid` or `revoked_key`, it is the trust-root key that verified the signature. Otherwise it is the key ID the record claims. |
 | `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
@@ -65,7 +65,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `revoked_key` | The signature verifies, but only with a `revoked` key. |
 | `invalid_signature` | The envelope names a key in the trust root, but no key verifies the signature (for example, the payload was altered). |
 | `unknown_key` | No key in the trust root verifies the signature. |
-| `unsigned` | Imported with a trust root from a bare Statement that has no DSSE envelope. |
+| `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root. |
 
 `verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that.

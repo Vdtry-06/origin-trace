@@ -1,0 +1,408 @@
+package openlineage
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+)
+
+// Stats counts what an import did with the runs it saw.
+type Stats struct {
+	Runs     int // distinct runIds
+	Complete int // runs that produced edges
+	Failed   int // runs that ended FAIL or ABORT
+	Skipped  int // runs without a usable terminal event, or streaming jobs
+	Static   int // DatasetEvents and JobEvents
+}
+
+// run accumulates every event of one runId.
+type run struct {
+	id, where    string
+	job          Job
+	types        map[string]bool
+	completeTime string
+	streaming    bool
+	inputs       []Dataset
+	outputs      []Dataset
+}
+
+// ToGraph merges events into a copy of existing (nil starts an empty graph).
+// existing is not modified. If any issue is an error the graph must not be used.
+//
+// Mapping:
+//   - events are grouped by run.runId; inputs and outputs are the union over
+//     all events of the run (events are accumulative);
+//   - only runs that reached COMPLETE produce edges; FAIL / ABORT runs, runs
+//     without a terminal event, runs with conflicting terminal events and
+//     STREAMING / SERVICE jobs are skipped with a warning;
+//   - each dataset becomes an artifact with ID namespace/name and kind
+//     dataset, unless its originTrace_digest facet matches the digest of an
+//     artifact already in the graph (e.g. one imported from in-toto);
+//   - every input × output pair of a run gets an edge with relation
+//     job.namespace/job.name and execution evidence: ref = runId,
+//     verification = unsigned (OpenLineage defines no signatures),
+//     claimed_at = the COMPLETE event's eventTime.
+//
+// OpenLineage says a job read its inputs; it does not show that an input
+// influenced an output, so no influence evidence is ever produced.
+func ToGraph(events []Event, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue, Stats) {
+	var st Stats
+	g, err := existing.Clone()
+	if err != nil {
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st
+	}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, names: map[string]string{}}
+	for i, a := range g.Artifacts {
+		m.byID[a.ID] = i
+		if a.Digest != "" {
+			m.byDigest[a.Digest] = i
+		}
+	}
+
+	runs := m.group(events, &st)
+	imported := map[string]bool{}
+	for _, r := range runs {
+		if m.add(r, &st) {
+			imported[r.id] = true
+		}
+	}
+	if len(imported) > 0 {
+		m.checkCycle(imported)
+	}
+	return g, m.issues, st
+}
+
+type merger struct {
+	g        *lineage.Graph
+	byID     map[string]int
+	byDigest map[string]int
+	names    map[string]string // artifact ID -> "namespace\x00name" seen in this import
+	issues   []lineage.Issue
+}
+
+func (m *merger) issue(sev, where, f string, a ...any) {
+	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
+}
+
+var specVersion = regexp.MustCompile(`/spec/(\d+)-\d+-\d+/`)
+
+// group collects run events by runId in order of first appearance.
+func (m *merger) group(events []Event, st *Stats) []*run {
+	byID := map[string]*run{}
+	var order []*run
+	warnedSchema := map[string]bool{}
+	for _, ev := range events {
+		if v := specVersion.FindStringSubmatch(ev.SchemaURL); v != nil && v[1] != "1" && v[1] != "2" && !warnedSchema[v[1]] {
+			warnedSchema[v[1]] = true
+			m.issue("warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
+		}
+		switch ev.Kind() {
+		case "dataset":
+			st.Static++
+			m.issue("warning", ev.Source, "skipped: DatasetEvent (static lineage, no run)")
+			continue
+		case "job":
+			st.Static++
+			m.issue("warning", ev.Source, "skipped: JobEvent %s/%s (static lineage, no run)", ev.Job.Namespace, ev.Job.Name)
+			continue
+		}
+		r := byID[ev.Run.RunID]
+		if r == nil {
+			r = &run{id: ev.Run.RunID, where: ev.Source + " run " + ev.Run.RunID, job: *ev.Job, types: map[string]bool{}}
+			byID[r.id] = r
+			order = append(order, r)
+		} else if r.job.Namespace != ev.Job.Namespace || r.job.Name != ev.Job.Name {
+			m.issue("warning", r.where, "events name different jobs (%s/%s and %s/%s); using the first",
+				r.job.Namespace, r.job.Name, ev.Job.Namespace, ev.Job.Name)
+		}
+		r.types[ev.EventType] = true
+		if ev.EventType == Complete && later(ev.EventTime, r.completeTime) {
+			r.completeTime = ev.EventTime
+		}
+		if jt := ev.Job.Facets.JobType; jt != nil && (jt.ProcessingType == "STREAMING" || jt.ProcessingType == "SERVICE") {
+			r.streaming = true
+		}
+		r.inputs = union(r.inputs, ev.Inputs)
+		r.outputs = union(r.outputs, ev.Outputs)
+	}
+	st.Runs = len(order)
+	return order
+}
+
+// later reports whether eventTime a is after b, so a resent COMPLETE gives
+// the same claimed_at whatever order the events are read in. Times that do
+// not parse compare as strings.
+func later(a, b string) bool {
+	if b == "" {
+		return a != ""
+	}
+	ta, errA := time.Parse(time.RFC3339, a)
+	tb, errB := time.Parse(time.RFC3339, b)
+	if errA == nil && errB == nil {
+		return ta.After(tb)
+	}
+	return a > b
+}
+
+// union adds the datasets of b missing from a (by namespace/name). A dataset
+// seen first without and later with an originTrace_digest facet keeps the facet.
+func union(a, b []Dataset) []Dataset {
+	for _, d := range b {
+		found := false
+		for i := range a {
+			if a[i].Namespace == d.Namespace && a[i].Name == d.Name {
+				if _, has := a[i].Facets[DigestFacet]; !has {
+					if _, ok := d.Facets[DigestFacet]; ok {
+						a[i] = d
+					}
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			a = append(a, d)
+		}
+	}
+	return a
+}
+
+// add maps one run; it reports whether the run produced edges.
+func (m *merger) add(r *run, st *Stats) bool {
+	var terminal []string
+	for _, t := range []string{Complete, Fail, Abort} {
+		if r.types[t] {
+			terminal = append(terminal, t)
+		}
+	}
+	switch {
+	case r.streaming:
+		st.Skipped++
+		m.issue("warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
+		return false
+	case len(terminal) > 1:
+		st.Skipped++
+		m.issue("warning", r.where, "skipped: conflicting terminal events %v", terminal)
+		return false
+	case len(terminal) == 0:
+		st.Skipped++
+		m.issue("warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
+		return false
+	case terminal[0] != Complete:
+		st.Failed++
+		m.issue("warning", r.where, "skipped: run ended %s; no edges", terminal[0])
+		return false
+	}
+	if len(r.inputs) == 0 || len(r.outputs) == 0 {
+		st.Complete++
+		m.issue("warning", r.where, "run has %d inputs and %d outputs; no edges", len(r.inputs), len(r.outputs))
+		return false
+	}
+
+	claimedAt := r.completeTime
+	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+		m.issue("warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
+		claimedAt = ""
+	}
+	resolve := func(ds []Dataset, side string) ([]int, bool) {
+		var out []int
+		for i, d := range ds {
+			idx, err := m.resolve(d, r.where)
+			if err != nil {
+				m.issue("error", r.where, "%s[%d] %s: %v", side, i, d.ID(), err)
+				return nil, false
+			}
+			out = append(out, idx)
+		}
+		return out, true
+	}
+	ins, ok1 := resolve(r.inputs, "inputs")
+	outs, ok2 := resolve(r.outputs, "outputs")
+	if !ok1 || !ok2 {
+		return false
+	}
+	st.Complete++
+	relation := r.job.Namespace + "/" + r.job.Name
+	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt}
+	edges := false
+	for _, in := range ins {
+		for _, out := range outs {
+			if in == out {
+				m.issue("warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
+				continue
+			}
+			m.attach(in, out, relation, ev)
+			edges = true
+		}
+	}
+	return edges
+}
+
+// resolve returns the artifact for d, creating it if needed.
+func (m *merger) resolve(d Dataset, where string) (int, error) {
+	ds, hasFacet, err := d.Digest()
+	if err != nil {
+		return 0, err
+	}
+	var digests []string
+	if hasFacet {
+		if digests, err = lineage.AcceptedDigests(ds); err != nil {
+			return 0, fmt.Errorf("%s facet: %w", DigestFacet, err)
+		}
+		if len(digests) == 0 {
+			m.issue("warning", where, "%s: %s facet has no accepted algorithm; matched by name", d.ID(), DigestFacet)
+		}
+	}
+	for _, dg := range digests {
+		if i, ok := m.byDigest[dg]; ok {
+			return i, nil
+		}
+	}
+
+	id := d.ID()
+	pair := d.Namespace + "\x00" + d.Name
+	if prev, seen := m.names[id]; seen && prev != pair {
+		p := strings.SplitN(prev, "\x00", 2)
+		return 0, fmt.Errorf("ID %q also comes from namespace %q, name %q; namespace/name is ambiguous here", id, p[0], p[1])
+	}
+	m.names[id] = pair
+	if i, ok := m.byID[id]; ok {
+		a := m.g.Artifacts[i]
+		if len(digests) > 0 {
+			if a.Digest != "" {
+				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: namespace/name names a table across versions, and versioned IDs are not supported yet", a.Digest, digests[0])
+			}
+			m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
+		}
+		return i, nil
+	}
+	a := lineage.Artifact{ID: id, Kind: "dataset"}
+	if len(digests) > 0 {
+		a.Digest = digests[0]
+	}
+	m.g.Artifacts = append(m.g.Artifacts, a)
+	i := len(m.g.Artifacts) - 1
+	m.byID[id] = i
+	if a.Digest != "" {
+		m.byDigest[a.Digest] = i
+	}
+	return i, nil
+}
+
+// attach adds ev to the edge from -> to with relation, creating the edge if
+// needed. Evidence for the same run (type and ref) is updated in place.
+func (m *merger) attach(from, to int, relation string, ev lineage.Evidence) {
+	f, t := m.g.Artifacts[from].ID, m.g.Artifacts[to].ID
+	idx := -1
+	for i, e := range m.g.Edges {
+		if e.From == f && e.To == t && e.Relation == relation {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		m.g.Edges = append(m.g.Edges, lineage.Edge{From: f, To: t, Relation: relation})
+		idx = len(m.g.Edges) - 1
+	}
+	e := &m.g.Edges[idx]
+	for i, x := range e.Evidence {
+		if x.Type == ev.Type && x.Ref == ev.Ref {
+			e.Evidence[i] = ev
+			return
+		}
+	}
+	e.Evidence = append(e.Evidence, ev)
+}
+
+// checkCycle reports a cycle that involves edges from the imported runs,
+// naming the runs and datasets and the likely cause.
+func (m *merger) checkCycle(imported map[string]bool) {
+	cycle := findCycle(m.g)
+	if cycle == nil {
+		return
+	}
+	var path, runs []string
+	seenRun := map[string]bool{}
+	for k, ei := range cycle {
+		e := m.g.Edges[ei]
+		if k == 0 {
+			path = append(path, e.From)
+		}
+		path = append(path, fmt.Sprintf("-[%s]-> %s", e.Relation, e.To))
+		for _, ev := range e.Evidence {
+			if imported[ev.Ref] && !seenRun[ev.Ref] {
+				seenRun[ev.Ref] = true
+				runs = append(runs, fmt.Sprintf("%s (%s -> %s)", ev.Ref, e.From, e.To))
+			}
+		}
+	}
+	if len(runs) == 0 {
+		return // a cycle that predates this import; validation reports it
+	}
+	m.issue("error", "openlineage",
+		"cycle: %s; runs: %s. OpenLineage names datasets by namespace/name, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Import such runs into separate graphs; versioned dataset IDs are not supported yet",
+		strings.Join(path, " "), strings.Join(runs, ", "))
+}
+
+// findCycle returns the edge indices of one cycle, or nil. Deterministic:
+// nodes and edges are visited in sorted order.
+func findCycle(g *lineage.Graph) []int {
+	out := map[string][]int{}
+	nodes := map[string]bool{}
+	for i, e := range g.Edges {
+		out[e.From] = append(out[e.From], i)
+		nodes[e.From], nodes[e.To] = true, true
+	}
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, es := range out {
+		sort.Slice(es, func(a, b int) bool { return g.Edges[es[a]].To < g.Edges[es[b]].To })
+	}
+
+	const (
+		white = iota
+		grey
+		black
+	)
+	state := map[string]int{}
+	var stack []int
+	var visit func(n string) []int
+	visit = func(n string) []int {
+		state[n] = grey
+		for _, ei := range out[n] {
+			to := g.Edges[ei].To
+			switch state[to] {
+			case grey:
+				path := append(append([]int(nil), stack...), ei)
+				for k := range path {
+					if g.Edges[path[k]].From == to {
+						return path[k:]
+					}
+				}
+			case white:
+				stack = append(stack, ei)
+				if c := visit(to); c != nil {
+					return c
+				}
+				stack = stack[:len(stack)-1]
+			}
+		}
+		state[n] = black
+		return nil
+	}
+	for _, id := range ids {
+		if state[id] == white {
+			if c := visit(id); c != nil {
+				return c
+			}
+		}
+	}
+	return nil
+}

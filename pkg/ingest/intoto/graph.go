@@ -1,7 +1,6 @@
 package intoto
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,16 +14,6 @@ const Relation = "built_from"
 
 // idHexLen is how many hex characters of the digest a generated artifact ID keeps.
 const idHexLen = 12
-
-// accepted lists the digest algorithms origin-trace trusts, in order of
-// preference. DigestSet: "Consumers MUST only accept algorithms that they
-// consider secure and MUST ignore unrecognized or unaccepted algorithms."
-// md5 and plain sha1 are therefore ignored; git object IDs are accepted as
-// immutable references.
-var accepted = []string{
-	"sha256", "sha512", "sha384", "sha3_256", "sha3_384", "sha3_512", "sha512_256",
-	"gitCommit", "gitTree", "gitBlob", "gitTag",
-}
 
 // ToGraph merges stmts into a copy of existing (nil starts an empty graph) and
 // returns it with the issues found. existing is not modified. If any issue is
@@ -45,7 +34,7 @@ var accepted = []string{
 // from the same attestation (same type, ref and digests) is updated in place,
 // so importing again with a trust root replaces an earlier verification result.
 func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
-	g, err := clone(existing)
+	g, err := existing.Clone()
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}
 	}
@@ -127,27 +116,19 @@ var errNoDigest = errors.New("no digest with an accepted algorithm")
 
 // resolve returns the index of the artifact d refers to, creating it if needed.
 func (m *merger) resolve(d ResourceDescriptor) (int, error) {
-	var first string
-	for _, alg := range accepted {
-		hex, ok := d.Digest[alg]
-		if !ok {
-			continue
-		}
-		hex = strings.ToLower(hex)
-		if !isHex(hex) {
-			return 0, fmt.Errorf("digest %s is not hex", alg)
-		}
-		dg := alg + ":" + hex
+	digests, err := lineage.AcceptedDigests(d.Digest)
+	if err != nil {
+		return 0, err
+	}
+	for _, dg := range digests {
 		if i, ok := m.byDigest[dg]; ok {
 			return i, nil
 		}
-		if first == "" {
-			first = dg
-		}
 	}
-	if first == "" {
+	if len(digests) == 0 {
 		return 0, errNoDigest
 	}
+	first := digests[0]
 	alg, hex, _ := strings.Cut(first, ":")
 	id := alg + ":" + hex[:min(idHexLen, len(hex))]
 	if _, taken := m.byID[id]; taken {
@@ -205,36 +186,6 @@ func sameRecord(evs []lineage.Evidence, ev lineage.Evidence) int {
 		}
 	}
 	return -1
-}
-
-func clone(g *lineage.Graph) (*lineage.Graph, error) {
-	out := &lineage.Graph{Version: lineage.Version}
-	if g == nil {
-		return out, nil
-	}
-	b, err := json.Marshal(g)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, out); err != nil {
-		return nil, err
-	}
-	if out.Version == "" {
-		out.Version = lineage.Version
-	}
-	return out, nil
-}
-
-func isHex(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 func label(d ResourceDescriptor) string {

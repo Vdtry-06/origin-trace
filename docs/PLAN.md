@@ -75,11 +75,11 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 **Mục tiêu:** lấy lineage từ data pipeline (Airflow, Spark, dbt…).
 
-- Đọc OpenLineage `RunEvent` dạng JSON hoặc JSON Lines. Chỉ dùng event có `eventType: COMPLETE`.
+- Đọc OpenLineage `RunEvent` dạng JSON, JSON Lines hoặc mảng JSON. Event của một run là cộng dồn, nên gộp inputs/outputs từ mọi event cùng `runId`. Chỉ run đã có `COMPLETE` mới tạo cạnh; run FAIL/ABORT, run chưa kết thúc và job STREAMING/SERVICE bị bỏ qua kèm cảnh báo.
 - Mỗi `inputs[]` / `outputs[]` trở thành artifact. ID là `namespace/name`, `kind: dataset`.
-- Mỗi cặp input → output trong cùng một run trở thành một cạnh, relation là `job.name`, evidence là `execution` với `ref` = `run.runId`. Không có `signer`, vì OpenLineage không định nghĩa chữ ký.
+- Mỗi cặp input → output trong cùng một run trở thành một cạnh, relation là `job.namespace/job.name`, evidence là `execution` với `ref` = `run.runId`. Không có `signer`, vì OpenLineage không định nghĩa chữ ký.
 - Ghi chú vào README: OpenLineage cho biết job **đã đọc** input chứ không chứng minh input **ảnh hưởng** đến output. Vì vậy cạnh từ OpenLineage không bao giờ sinh ra evidence `influence`.
-- Lệnh `origin-trace import openlineage <file>... -into graph.json`. Merge chung graph với in-toto, ghép artifact theo digest nếu facet có digest.
+- Lệnh `origin-trace import openlineage <file>... -into graph.json`. Merge chung graph với in-toto, ghép artifact theo digest qua custom facet `originTrace_digest` (schema tại `docs/facets/originTrace_digest.json`).
 
 **Tiêu chí hoàn thành:** có fixture 2 job nối nhau (A → B → C), import xong `impact` chạy đúng; có test idempotent.
 
@@ -121,6 +121,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ## Để sau (chưa làm)
 
+- OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
+- OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
+- OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.
 - C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
 - Xác minh chuỗi X.509 và Sigstore/Rekor.
 - `-reverify` từ `ref`: xác minh lại chữ ký từ chính file attestation mà evidence trỏ tới, thay vì tin `verification` đã lưu trong graph.json.

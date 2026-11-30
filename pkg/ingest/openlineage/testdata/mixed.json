@@ -1,0 +1,177 @@
+[
+  {
+    "eventTime": "2026-11-04T09:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/DatasetEvent",
+    "dataset": {
+      "namespace": "s3://lake",
+      "name": "raw/a.csv"
+    }
+  },
+  {
+    "eventTime": "2026-11-04T09:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/JobEvent",
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.design"
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ],
+    "outputs": [
+      {
+        "namespace": "postgres://db:5432",
+        "name": "app.public.b"
+      }
+    ]
+  },
+  {
+    "eventType": "START",
+    "eventTime": "2026-11-04T10:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-open"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.open"
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ],
+    "outputs": [
+      {
+        "namespace": "postgres://db:5432",
+        "name": "app.public.b"
+      }
+    ]
+  },
+  {
+    "eventType": "COMPLETE",
+    "eventTime": "2026-11-04T10:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-stream"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.stream",
+      "facets": {
+        "jobType": {
+          "_producer": "https://github.com/example/pipeline/v1",
+          "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json",
+          "processingType": "STREAMING",
+          "integration": "FLINK",
+          "jobType": "JOB"
+        }
+      }
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ],
+    "outputs": [
+      {
+        "namespace": "postgres://db:5432",
+        "name": "app.public.b"
+      }
+    ]
+  },
+  {
+    "eventType": "COMPLETE",
+    "eventTime": "2026-11-04T10:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-both"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.both"
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ],
+    "outputs": [
+      {
+        "namespace": "postgres://db:5432",
+        "name": "app.public.b"
+      }
+    ]
+  },
+  {
+    "eventType": "FAIL",
+    "eventTime": "2026-11-04T10:00:01Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-both"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.both"
+    }
+  },
+  {
+    "eventType": "COMPLETE",
+    "eventTime": "2026-11-04T10:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-self"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.merge"
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      },
+      {
+        "namespace": "postgres://db:5432",
+        "name": "app.public.b"
+      }
+    ],
+    "outputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ]
+  },
+  {
+    "eventType": "COMPLETE",
+    "eventTime": "2026-11-04T10:00:00Z",
+    "producer": "https://github.com/example/pipeline/v1",
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+    "run": {
+      "runId": "run-noout"
+    },
+    "job": {
+      "namespace": "airflow",
+      "name": "etl.check"
+    },
+    "inputs": [
+      {
+        "namespace": "s3://lake",
+        "name": "raw/a.csv"
+      }
+    ]
+  }
+]
