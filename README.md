@@ -77,6 +77,7 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json] [-o text\|json]` | Revocation impact analysis |
 | `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
 
 The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
@@ -119,6 +120,47 @@ The import follows these rules:
 
 **Without `-trust`, imported evidence is `unverified`.** It shows only what the attestation states. Anyone who can write an attestation can claim any digests, so its `integrity` evidence proves nothing until the signature is verified.
 
+## Importing OpenLineage
+
+`import openlineage` reads OpenLineage [RunEvents](https://openlineage.io/spec/2-0-2/OpenLineage.json) (spec 2-0-2) from data pipelines such as Airflow, Spark and dbt. A file can hold one event, JSON Lines (as the file transport writes them) or a JSON array.
+
+```console
+$ cd examples/openlineage
+$ origin-trace import openlineage events.jsonl -into graph.json
+ok: 4 events, 2 runs -> graph.json (8 artifacts, 7 edges)
+runs: complete=1 failed=1 skipped=0; static events skipped=0
+```
+
+| OpenLineage | Graph |
+|---|---|
+| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent |
+| every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
+| the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
+| `originTrace_digest` dataset facet | match an artifact with the same digest, e.g. one imported from in-toto |
+
+The import follows these rules:
+
+- **Events are merged per run.** The [run cycle](https://openlineage.io/docs/spec/run-cycle) says events of one run are accumulative, so inputs and outputs are collected from every event with the same `runId` (`START`, `RUNNING`, `OTHER`, `COMPLETE`). Import all events of a run together.
+- **Only runs that reached `COMPLETE` create edges.** The following runs are skipped with a warning:
+  - runs that end in `FAIL` or `ABORT`;
+  - runs without a terminal event;
+  - runs with conflicting terminal events;
+  - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
+- **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
+- **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
+- **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest.json`](docs/facets/originTrace_digest.json):
+
+  ```json
+  "facets": { "originTrace_digest": {
+    "_producer": "https://github.com/example/pipeline",
+    "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json#/$defs/OriginTraceDigestDatasetFacet",
+    "sha256": "840bef31…" } }
+  ```
+
+**OpenLineage shows that a job *read* an input, not that the input *influenced* the output.** Edges from OpenLineage therefore never carry `influence` evidence. They also carry no signer: OpenLineage defines no signatures, so `require_verified` policies never count them.
+
+**`namespace/name` names a table, not a version.** Every version of a table that is rewritten over time is the same artifact, so affected sets can be larger than the truth but do not miss anything. This also means a run that writes a table an earlier run read can close a cycle. The import then fails, naming the runs and datasets involved. A dataset already in the graph under its name with a different digest is also an error. Versioned dataset IDs are on the roadmap.
+
 ## Verifying signatures
 
 A trust root lists the public keys you accept:
@@ -142,7 +184,7 @@ With `import intoto -trust trust.json`, each DSSE envelope is verified as specif
 | `revoked_key` | the signature verifies, but only with a `revoked` key |
 | `invalid_signature` | the envelope names a key in the trust root, but no key verifies it (e.g. the payload was altered) |
 | `unknown_key` | no key in the trust root verifies it |
-| `unsigned` | a bare Statement, with no DSSE envelope |
+| `unsigned` | a bare Statement with no DSSE envelope, or any OpenLineage run (OpenLineage has no signatures) |
 | `unverified` | imported without `-trust` |
 
 The verifier handles keys and signatures as follows:
@@ -188,7 +230,8 @@ An artifact's status is the best path from the source, and each path is only as 
 ## Roadmap
 
 - [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
-- [ ] Import OpenLineage RunEvents into the graph
+- [x] Import OpenLineage RunEvents (merged per run, COMPLETE runs only); match in-toto artifacts through the `originTrace_digest` facet
+- [ ] Versioned OpenLineage dataset IDs (`namespace/name@version`); use `columnLineage` to annotate edges
 - [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
 - [ ] Re-verify recorded evidence from its `ref` attestation instead of trusting the stored status
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps

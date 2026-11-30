@@ -43,3 +43,16 @@ jobs:
           "../../bin/origin-trace${EXE}" import intoto provenance.intoto.jsonl -into ../../bin/slsa-graph.json -trust trust.json
           diff -u graph.json ../../bin/slsa-graph.json
           "../../bin/origin-trace${EXE}" validate graph.json
+      - name: example openlineage
+        shell: bash
+        working-directory: examples/openlineage
+        run: |
+          # Rebuild the joined in-toto + OpenLineage graph and compare with the committed one.
+          out=../../bin/ol-graph.json
+          rm -f "$out"
+          "../../bin/origin-trace${EXE}" import intoto ../slsa-build/provenance.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json
+          "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into "$out"
+          diff -u graph.json "$out"
+          rc=0
+          "../../bin/origin-trace${EXE}" impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" || rc=$?
+          if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
