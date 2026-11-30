@@ -1,0 +1,250 @@
+package lineage
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+)
+
+// Index is a validated, queryable view of a Graph.
+type Index struct {
+	Graph     *Graph
+	artifacts map[string]Artifact
+	out       map[string][]int // artifact ID -> indices into Graph.Edges
+	in        map[string][]int
+	order     []string // topological order
+}
+
+// Load reads a JSON lineage document from path.
+func Load(path string) (*Graph, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(b)
+}
+
+// Parse decodes a JSON lineage document, rejecting unknown fields.
+func Parse(b []byte) (*Graph, error) {
+	var g Graph
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&g); err != nil {
+		return nil, fmt.Errorf("parse lineage: %w", err)
+	}
+	return &g, nil
+}
+
+// Issue is a validation finding.
+type Issue struct {
+	Severity string `json:"severity"` // "error" or "warning"
+	Where    string `json:"where"`
+	Message  string `json:"message"`
+}
+
+func (i Issue) String() string { return fmt.Sprintf("%s: %s: %s", i.Severity, i.Where, i.Message) }
+
+// Build validates g and returns an Index. Errors make the index unusable;
+// warnings are returned alongside a usable index.
+func Build(g *Graph) (*Index, []Issue) {
+	var issues []Issue
+	errf := func(where, f string, a ...any) {
+		issues = append(issues, Issue{"error", where, fmt.Sprintf(f, a...)})
+	}
+	warnf := func(where, f string, a ...any) {
+		issues = append(issues, Issue{"warning", where, fmt.Sprintf(f, a...)})
+	}
+
+	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{}}
+	for _, a := range g.Artifacts {
+		if a.ID == "" {
+			errf("artifacts", "artifact with empty id")
+			continue
+		}
+		if _, dup := ix.artifacts[a.ID]; dup {
+			errf("artifact "+a.ID, "duplicate id")
+		}
+		ix.artifacts[a.ID] = a
+	}
+
+	for i, e := range g.Edges {
+		where := "edge " + e.Key()
+		okFrom, okTo := ix.has(e.From), ix.has(e.To)
+		if !okFrom {
+			errf(where, "unknown artifact %q", e.From)
+		}
+		if !okTo {
+			errf(where, "unknown artifact %q", e.To)
+		}
+		if e.From == e.To {
+			errf(where, "self-derivation")
+		}
+		if len(e.Evidence) == 0 {
+			warnf(where, "no evidence; impact analysis can only mark descendants via this edge as needs_review")
+		}
+		for _, ev := range e.Evidence {
+			if !ev.Type.Valid() {
+				errf(where, "unknown evidence type %q", ev.Type)
+				continue
+			}
+			if ev.Type == Influence {
+				if ev.Score == nil {
+					errf(where, "influence evidence without score")
+				} else if *ev.Score < 0 || *ev.Score > 1 {
+					errf(where, "influence score %v outside [0,1]", *ev.Score)
+				}
+			} else if ev.Score != nil {
+				warnf(where, "score set on %s evidence is ignored", ev.Type)
+			}
+			if ev.Type == Integrity && okFrom && okTo {
+				if msg := ix.integrityMismatch(e, ev); msg != "" {
+					errf(where, "%s", msg)
+				}
+			}
+		}
+		if okFrom && okTo {
+			ix.out[e.From] = append(ix.out[e.From], i)
+			ix.in[e.To] = append(ix.in[e.To], i)
+		}
+	}
+
+	for _, p := range g.Policies {
+		where := "policy " + p.ID
+		if !ix.has(p.Source) {
+			errf(where, "unknown source artifact %q", p.Source)
+		}
+		switch p.Trigger {
+		case TriggerUse:
+		case TriggerInfluence:
+			if p.Threshold <= 0 || p.Threshold > 1 {
+				errf(where, "influence trigger needs threshold in (0,1]")
+			}
+		default:
+			errf(where, "unknown trigger %q", p.Trigger)
+		}
+		for _, t := range p.AcceptEvidence {
+			if !t.Valid() {
+				errf(where, "unknown evidence type %q", t)
+			}
+		}
+		if p.Trigger == TriggerInfluence && len(p.AcceptEvidence) > 0 && !p.Accepts(Influence) {
+			errf(where, "influence trigger must accept influence evidence")
+		}
+	}
+
+	if cyc := ix.topo(); cyc != "" {
+		errf("graph", "cycle through %q; lineage must be acyclic", cyc)
+	}
+	return ix, issues
+}
+
+// HasErrors reports whether any issue is an error.
+func HasErrors(issues []Issue) bool {
+	for _, i := range issues {
+		if i.Severity == "error" {
+			return true
+		}
+	}
+	return false
+}
+
+func (ix *Index) has(id string) bool { _, ok := ix.artifacts[id]; return ok }
+
+// Artifact returns the artifact with the given ID.
+func (ix *Index) Artifact(id string) (Artifact, bool) { a, ok := ix.artifacts[id]; return a, ok }
+
+// Out returns the edges leaving id.
+func (ix *Index) Out(id string) []Edge { return ix.edges(ix.out[id]) }
+
+// In returns the edges entering id.
+func (ix *Index) In(id string) []Edge { return ix.edges(ix.in[id]) }
+
+// Order returns artifact IDs in topological order (sources first).
+func (ix *Index) Order() []string { return ix.order }
+
+// PoliciesFor returns the policies attached to source.
+func (ix *Index) PoliciesFor(source string) []Policy {
+	var ps []Policy
+	for _, p := range ix.Graph.Policies {
+		if p.Source == source {
+			ps = append(ps, p)
+		}
+	}
+	return ps
+}
+
+func (ix *Index) edges(idx []int) []Edge {
+	es := make([]Edge, len(idx))
+	for i, j := range idx {
+		es[i] = ix.Graph.Edges[j]
+	}
+	return es
+}
+
+// ValidEvidence reports whether ev still holds on edge e: integrity evidence
+// must match the current artifact digests.
+func (ix *Index) ValidEvidence(e Edge, ev Evidence) bool {
+	if !ev.Type.Valid() {
+		return false
+	}
+	if ev.Type == Integrity {
+		return ix.integrityMismatch(e, ev) == ""
+	}
+	return true
+}
+
+func (ix *Index) integrityMismatch(e Edge, ev Evidence) string {
+	if ev.FromDigest == "" && ev.ToDigest == "" {
+		return "integrity evidence commits to no digest"
+	}
+	if ev.FromDigest != "" && ev.FromDigest != ix.artifacts[e.From].Digest {
+		return fmt.Sprintf("from_digest does not match artifact %s", e.From)
+	}
+	if ev.ToDigest != "" && ev.ToDigest != ix.artifacts[e.To].Digest {
+		return fmt.Sprintf("to_digest does not match artifact %s", e.To)
+	}
+	return ""
+}
+
+// topo computes a deterministic topological order (Kahn). It returns the ID
+// of a node on a cycle, or "" if the graph is acyclic.
+func (ix *Index) topo() string {
+	indeg := map[string]int{}
+	ids := make([]string, 0, len(ix.artifacts))
+	for id := range ix.artifacts {
+		ids = append(ids, id)
+		indeg[id] = len(ix.in[id])
+	}
+	sort.Strings(ids)
+	var queue []string
+	for _, id := range ids {
+		if indeg[id] == 0 {
+			queue = append(queue, id)
+		}
+	}
+	ix.order = ix.order[:0]
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		ix.order = append(ix.order, id)
+		var next []string
+		for _, e := range ix.Out(id) {
+			indeg[e.To]--
+			if indeg[e.To] == 0 {
+				next = append(next, e.To)
+			}
+		}
+		sort.Strings(next)
+		queue = append(queue, next...)
+	}
+	if len(ix.order) != len(ids) {
+		for _, id := range ids {
+			if indeg[id] > 0 {
+				return id
+			}
+		}
+	}
+	return ""
+}
