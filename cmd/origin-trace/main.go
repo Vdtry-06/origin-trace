@@ -4,14 +4,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
@@ -22,8 +25,14 @@ const usage = `origin-trace — evidence-typed lineage and revocation impact for
 Usage:
   origin-trace validate <graph.json>
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-o text|json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-o out.json]
   origin-trace dot <graph.json>
   origin-trace version
+
+import intoto reads in-toto Statements carrying SLSA Provenance v1, bare or in
+DSSE envelopes, one per file or as JSON Lines (.intoto.jsonl). The merged graph
+replaces -into (created if missing) unless -o is given. DSSE signatures are
+decoded but not verified.
 
 Event types:
   key_revoked            target = signing key ID
@@ -46,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdValidate(args[1:], stdout, stderr)
 	case "impact":
 		return cmdImpact(args[1:], stdout, stderr)
+	case "import":
+		return cmdImport(args[1:], stdout, stderr)
 	case "dot":
 		return cmdDot(args[1:], stdout, stderr)
 	case "version":
@@ -165,6 +176,120 @@ func printReport(w io.Writer, rep *impact.Report) {
 		}
 		tw.Flush()
 	}
+}
+
+func cmdImport(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "intoto" {
+		fmt.Fprint(stderr, "import: supported formats: intoto\n\n"+usage)
+		return 2
+	}
+	fs := flag.NewFlagSet("import intoto", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	into := fs.String("into", "", "graph to merge into; created if it does not exist")
+	out := fs.String("o", "", "write the merged graph here instead of -into")
+	// Accept flags before, between and after file arguments.
+	var files []string
+	rest := args[1:]
+	for {
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		files = append(files, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
+	if *into == "" || len(files) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+
+	var existing *lineage.Graph
+	if g, err := lineage.Load(*into); err == nil {
+		existing = g
+	} else if !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+
+	var stmts []intoto.Statement
+	for _, path := range files {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		got, err := intoto.Parse(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
+			return 1
+		}
+		for i := range got {
+			// Clean so "./x" and "x" give the same evidence ref (and the same graph).
+			got[i].Source = filepath.ToSlash(filepath.Clean(path))
+		}
+		stmts = append(stmts, got...)
+	}
+
+	g, issues := intoto.ToGraph(stmts, existing)
+	if !lineage.HasErrors(issues) {
+		_, more := lineage.Build(g)
+		issues = append(issues, more...)
+	}
+	for _, i := range issues {
+		fmt.Fprintln(stderr, i)
+	}
+	if lineage.HasErrors(issues) {
+		fmt.Fprintln(stderr, "error: nothing written")
+		return 1
+	}
+
+	b, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	dest := *into
+	if *out != "" {
+		dest = *out
+	}
+	if err := writeFileAtomic(dest, append(b, '\n')); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges)\n",
+		len(stmts), dest, len(g.Artifacts), len(g.Edges))
+	return 0
+}
+
+// writeFileAtomic writes data to a temporary file next to path and renames it
+// over path, so a failed or interrupted write never leaves a truncated graph.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func cmdDot(args []string, stdout, stderr io.Writer) int {

@@ -1,0 +1,14 @@
+{
+  "payloadType": "application/vnd.in-toto+json",
+  "payload": "%%% not base64 %%%",
+  "signatures": [
+    {
+      "keyid": "",
+      "sig": "AA=="
+    },
+    {
+      "keyid": "ci-runner-2026",
+      "sig": "cGxhY2Vob2xkZXIsIG5vdCBhIHJlYWwgc2lnbmF0dXJl"
+    }
+  ]
+}

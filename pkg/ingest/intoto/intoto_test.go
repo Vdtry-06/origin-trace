@@ -1,0 +1,215 @@
+package intoto
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+)
+
+func parseFile(t *testing.T, name string) ([]Statement, error) {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	stmts, err := Parse(f)
+	for i := range stmts {
+		stmts[i].Source = name
+	}
+	return stmts, err
+}
+
+func mustParse(t *testing.T, name string) []Statement {
+	t.Helper()
+	stmts, err := parseFile(t, name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return stmts
+}
+
+func TestParseFormats(t *testing.T) {
+	cases := []struct {
+		file    string
+		n       int
+		signers []string
+	}{
+		{"statement.json", 1, []string{""}},
+		{"envelope.json", 1, []string{"ci-runner-2026"}},                      // first non-empty keyid
+		{"bundle.intoto.jsonl", 2, []string{"ci-runner-2026", "distill-key"}}, // cyclonedx line ignored
+	}
+	for _, c := range cases {
+		stmts := mustParse(t, c.file)
+		if len(stmts) != c.n {
+			t.Fatalf("%s: %d statements, want %d", c.file, len(stmts), c.n)
+		}
+		for i, s := range stmts {
+			if s.Signer != c.signers[i] {
+				t.Errorf("%s[%d]: signer %q, want %q", c.file, i, s.Signer, c.signers[i])
+			}
+			if s.Type != StatementType || s.PredicateType != SLSAProvenance1 {
+				t.Errorf("%s[%d]: %s / %s", c.file, i, s.Type, s.PredicateType)
+			}
+		}
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	cases := map[string]string{
+		"bad-type.json":       "_type",
+		"bad-base64.json":     "base64",
+		"missing-digest.json": "no digest",
+	}
+	for file, want := range cases {
+		if _, err := parseFile(t, file); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want it to mention %q", file, err, want)
+		}
+	}
+	inline := map[string]string{
+		"empty":          "",
+		"only unknown":   `{"hello":"world"}` + "\n" + `[1,2]`,
+		"syntax":         `{"_type":`,
+		"no subject":     `{"_type":"` + StatementType + `","predicateType":"x","subject":[]}`,
+		"no predType":    `{"_type":"` + StatementType + `","subject":[{"digest":{"sha256":"aa"}}]}`,
+		"subject string": `{"_type":"` + StatementType + `","predicateType":"x","subject":"nope"}`,
+	}
+	for name, doc := range inline {
+		if _, err := Parse(strings.NewReader(doc)); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}
+
+func TestParseURLSafeBase64AndPredicatePayloadType(t *testing.T) {
+	st := `{"_type":"` + StatementType + `","subject":[{"digest":{"sha256":"aa"}}],"predicateType":"x"}`
+	env := `{"payloadType":"application/vnd.in-toto.provenance+json","payload":"` +
+		base64.RawURLEncoding.EncodeToString([]byte(st)) + `","signatures":[]}`
+	stmts, err := Parse(strings.NewReader(env))
+	if err != nil || len(stmts) != 1 || stmts[0].Signer != "" {
+		t.Fatalf("stmts=%+v err=%v", stmts, err)
+	}
+}
+
+func TestToGraphNew(t *testing.T) {
+	g, issues := ToGraph(mustParse(t, "envelope.json"), nil)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	// model, dataset, code; the uri-only and md5-only dependencies are skipped.
+	if len(g.Artifacts) != 3 || len(g.Edges) != 2 {
+		t.Fatalf("artifacts=%+v edges=%+v", g.Artifacts, g.Edges)
+	}
+	warned := 0
+	for _, i := range issues {
+		if strings.Contains(i.Message, "no digest with an accepted algorithm") {
+			warned++
+		}
+	}
+	if warned != 2 {
+		t.Errorf("want 2 skipped-dependency warnings, got %v", issues)
+	}
+	m := g.Artifacts[0]
+	if !strings.HasPrefix(m.ID, "sha256:") || len(m.ID) != len("sha256:")+12 || m.Name != "model.safetensors" ||
+		!strings.HasPrefix(m.Digest, m.ID) || len(m.Digest) != len("sha256:")+64 {
+		t.Errorf("subject artifact %+v", m)
+	}
+	if code := g.Artifacts[2]; !strings.HasPrefix(code.ID, "gitCommit:") || code.Name != "git+https://example.com/train@refs/heads/main" {
+		t.Errorf("code artifact %+v", code)
+	}
+	e := g.Edges[0]
+	want := []lineage.Evidence{
+		{Type: lineage.Execution, Ref: "envelope.json", Signer: "ci-runner-2026"},
+		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest, ToDigest: m.Digest},
+	}
+	if e.From != g.Artifacts[1].ID || e.To != m.ID || e.Relation != Relation || !reflect.DeepEqual(e.Evidence, want) {
+		t.Errorf("edge %+v", e)
+	}
+	if _, more := lineage.Build(g); lineage.HasErrors(more) {
+		t.Fatal(more)
+	}
+}
+
+func TestToGraphMatchesByDigestNotName(t *testing.T) {
+	stmts := mustParse(t, "statement.json")
+	modelDigest := "sha256:" + stmts[0].Subject[0].Digest["sha256"]
+	existing := &lineage.Graph{
+		Version: "origin-trace/v0",
+		Artifacts: []lineage.Artifact{
+			{ID: "M", Kind: "model", Digest: modelDigest},
+			{ID: "dataset.tar", Kind: "dataset", Digest: "sha256:ffff"}, // same name, other digest
+		},
+	}
+	g, issues := ToGraph(stmts, existing)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	if len(existing.Artifacts) != 2 || len(existing.Edges) != 0 {
+		t.Fatal("existing graph was modified")
+	}
+	if len(g.Artifacts) != 4 || g.Edges[0].To != "M" || g.Edges[0].From == "dataset.tar" {
+		t.Fatalf("artifacts=%+v edges=%+v", g.Artifacts, g.Edges)
+	}
+}
+
+func TestToGraphIdempotent(t *testing.T) {
+	stmts := mustParse(t, "bundle.intoto.jsonl")
+	once, issues := ToGraph(stmts, nil)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	twice, _ := ToGraph(stmts, once)
+	a, _ := json.Marshal(once)
+	b, _ := json.Marshal(twice)
+	if string(a) != string(b) {
+		t.Fatalf("second import changed the graph:\n%s\n%s", a, b)
+	}
+	// The bundle chains dataset -> model -> small via two statements.
+	if len(once.Edges) != 3 {
+		t.Fatalf("edges %+v", once.Edges)
+	}
+}
+
+func TestToGraphSkipsOtherPredicates(t *testing.T) {
+	g, issues := ToGraph(mustParse(t, "sbom.json"), nil)
+	if lineage.HasErrors(issues) || len(issues) != 1 || !strings.Contains(issues[0].Message, "skipped") ||
+		len(g.Artifacts) != 0 {
+		t.Fatalf("issues=%v graph=%+v", issues, g)
+	}
+}
+
+func TestToGraphErrors(t *testing.T) {
+	base := mustParse(t, "statement.json")[0]
+	pred := func(p string) Statement { s := base; s.Predicate = json.RawMessage(p); return s }
+	cases := map[string]Statement{
+		"no predicate":       pred(""),
+		"bad predicate":      pred(`[]`),
+		"no buildDefinition": pred(`{"runDetails":{"builder":{"id":"b"}}}`),
+		"no builder id":      pred(`{"buildDefinition":{}}`),
+	}
+	s := base
+	s.Subject = []ResourceDescriptor{{Name: "x", Digest: map[string]string{"md5": "00"}}}
+	cases["subject md5 only"] = s
+	s = base
+	s.Subject = []ResourceDescriptor{{Name: "x", Digest: map[string]string{"sha256": "XYZ"}}}
+	cases["subject not hex"] = s
+	for name, st := range cases {
+		if _, issues := ToGraph([]Statement{st}, nil); !lineage.HasErrors(issues) {
+			t.Errorf("%s: expected an error, got %v", name, issues)
+		}
+	}
+
+	// A generated ID that collides with an existing artifact of another digest.
+	st := mustParse(t, "statement.json")[0]
+	hex := st.Subject[0].Digest["sha256"]
+	existing := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "sha256:" + hex[:12], Digest: "sha256:other"}}}
+	if _, issues := ToGraph([]Statement{st}, existing); !lineage.HasErrors(issues) {
+		t.Errorf("id collision: expected an error, got %v", issues)
+	}
+}

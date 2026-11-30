@@ -1,0 +1,132 @@
+# Kế hoạch phát triển origin-trace
+
+Trạng thái hiện tại là **v0.1.0**: model, validate, impact (evidence/ancestry), CLI `validate | impact | dot`, ví dụ, CI.
+
+Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một tag. Giai đoạn chỉ được coi là xong khi mọi mục *Tiêu chí hoàn thành* đều đạt. Gặp chỗ nào mơ hồ thì ghi vào mục *Câu hỏi mở* trong PR, không tự đoán.
+
+---
+
+## Giai đoạn 0: Dọn nền (v0.1.1) — nhánh `chore/foundation`
+
+**Mục tiêu:** định dạng graph được tài liệu hóa và có bản release tải về được.
+
+- `docs/graph-format.md`: mô tả đầy đủ các field trong `graph.json` (artifact, edge, evidence, policy), giá trị hợp lệ của từng enum, ý nghĩa của 3 verdict và 4 loại sự kiện. Kèm một ví dụ nhỏ.
+- `.github/workflows/release.yml`: khi push tag `v*`, build bằng `CGO_ENABLED=0` cho linux/darwin/windows × amd64/arm64, nhúng version qua `-ldflags "-X main.version=..."`, đính kèm binary và `checksums.txt` (sha256) vào GitHub Release. Chỉ dùng `go build` và `gh release`, không dùng goreleaser.
+- Thêm `CONTRIBUTING.md` ngắn: cách chạy test, quy ước nhánh và commit.
+
+**Tiêu chí hoàn thành:** push tag thử `v0.1.1` thì release có đủ 6 binary và file checksum; `docs/graph-format.md` khớp với struct trong `pkg/lineage/model.go`.
+
+---
+
+## Giai đoạn 1: Import in-toto / SLSA (v0.2.0) — nhánh `feat/intoto-import`
+
+**Mục tiêu:** dựng graph từ attestation thật thay vì viết JSON bằng tay.
+
+**Đầu vào cần hỗ trợ** (xác minh lại từng đặc tả trước khi code):
+- in-toto Statement v1 (`_type: https://in-toto.io/Statement/v1`), dạng JSON thuần hoặc JSON Lines (`.jsonl`, mỗi dòng một bản ghi).
+- DSSE envelope (`payloadType`, `payload` base64, `signatures[].keyid`) bọc Statement. Ở giai đoạn này **chỉ giải mã, chưa xác minh chữ ký**.
+- Predicate SLSA Provenance v1 (`https://slsa.dev/provenance/v1`).
+
+**Quy tắc ánh xạ:**
+- Mỗi `subject` trở thành artifact. Ghép với artifact đã có theo digest (ưu tiên `sha256`), không ghép theo tên.
+- Mỗi `resolvedDependencies[]` trở thành artifact (nếu chưa có) và một cạnh `dependency → subject`, relation `built_from`.
+- Evidence trên cạnh:
+  - `execution`: `ref` là đường dẫn file attestation, `signer` là `keyid` đầu tiên của DSSE (nếu có).
+  - `integrity`: `from_digest` / `to_digest` lấy từ digest trong attestation.
+- Artifact mới tạo có ID ổn định, sinh từ digest, ví dụ `sha256:abcd1234ef56` (12 ký tự hex đầu).
+
+**Phần cần làm:**
+- `pkg/ingest/intoto/`: hàm `Parse(r io.Reader) ([]Statement, error)` và `ToGraph(stmts, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue)`.
+- Lệnh CLI `origin-trace import intoto <file>... -into graph.json [-o out.json]`. Nếu `-into` chưa tồn tại thì tạo graph mới. Merge phải idempotent: import cùng một file hai lần thì kết quả không đổi.
+- Fixture trong `testdata/`: một Statement SLSA hợp lệ, một DSSE envelope, một file `.jsonl` có 2 dòng, và các case lỗi (sai `_type`, base64 hỏng, thiếu digest).
+- Ví dụ `examples/slsa-build/` gồm attestation và graph sinh ra.
+
+**Tiêu chí hoàn thành:** chạy `import` với fixture rồi `validate` thì không có lỗi; import 2 lần cho cùng một graph; coverage của `pkg/ingest/intoto` ≥ 80%; README có phần hướng dẫn import.
+
+---
+
+## Giai đoạn 2: Xác minh chữ ký DSSE và trust root (v0.3.0) — nhánh `feat/dsse-verify`
+
+**Mục tiêu:** chỉ những bằng chứng có chữ ký hợp lệ từ khóa đáng tin mới được tính. Đây là cách tách *integrity*, *authenticity* và *trust* như rubric H2 yêu cầu.
+
+**Trust root** là file `trust.json`:
+```json
+{
+  "keys": [
+    { "keyid": "ci-runner-2026", "algorithm": "ecdsa-p256-sha256", "public_key_pem": "...", "status": "trusted" },
+    { "keyid": "alice-2026", "algorithm": "ed25519", "public_key_pem": "...", "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z" }
+  ]
+}
+```
+
+**Phần cần làm:**
+- `pkg/trust/`: load trust root; triển khai DSSE PAE (Pre-Authentication Encoding) đúng theo đặc tả DSSE; xác minh ECDSA P-256 và Ed25519 bằng `crypto/*` của stdlib.
+- Thêm vào `lineage.Evidence` field `verification` (omitempty), với các giá trị `unverified | valid | invalid_signature | unknown_key | revoked_key`.
+- `import intoto -trust trust.json` ghi kết quả xác minh vào evidence.
+- Policy thêm field `require_verified: bool`. Khi bật, evidence không phải `valid` sẽ không được tính và edge chuyển sang `needs_review`.
+- Sự kiện `key_revoked` dùng trust root nếu có. Evidence ký **trước** `revoked_at` và evidence ký **sau** phải được ghi chú khác nhau. Nếu attestation không có thời điểm ký thì coi là sau, và ghi rõ giả định đó.
+- Test: dùng cặp khóa sinh trong test (`crypto/ecdsa.GenerateKey`, `ed25519.GenerateKey`) để ký fixture lúc chạy test, không commit private key. Phải có case sửa 1 byte payload thì ra `invalid_signature`.
+
+**Tiêu chí hoàn thành:** đủ 5 trạng thái xác minh đều có test; README ghi đúng những gì đã xác minh và chưa xác minh (ví dụ: chưa kiểm tra chuỗi chứng thư X.509 hay Sigstore/Rekor).
+
+---
+
+## Giai đoạn 3: Import OpenLineage (v0.4.0) — nhánh `feat/openlineage-import`
+
+**Mục tiêu:** lấy lineage từ data pipeline (Airflow, Spark, dbt…).
+
+- Đọc OpenLineage `RunEvent` dạng JSON hoặc JSON Lines. Chỉ dùng event có `eventType: COMPLETE`.
+- Mỗi `inputs[]` / `outputs[]` trở thành artifact. ID là `namespace/name`, `kind: dataset`.
+- Mỗi cặp input → output trong cùng một run trở thành một cạnh, relation là `job.name`, evidence là `execution` với `ref` = `run.runId`. Không có `signer`, vì OpenLineage không định nghĩa chữ ký.
+- Ghi chú vào README: OpenLineage cho biết job **đã đọc** input chứ không chứng minh input **ảnh hưởng** đến output. Vì vậy cạnh từ OpenLineage không bao giờ sinh ra evidence `influence`.
+- Lệnh `origin-trace import openlineage <file>... -into graph.json`. Merge chung graph với in-toto, ghép artifact theo digest nếu facet có digest.
+
+**Tiêu chí hoàn thành:** có fixture 2 job nối nhau (A → B → C), import xong `impact` chạy đúng; có test idempotent.
+
+---
+
+## Giai đoạn 4: Import bằng chứng influence (v0.5.0) — nhánh `feat/influence-import`
+
+**Mục tiêu:** đưa kết quả đo ảnh hưởng (ablation, TDA) vào graph theo một định dạng trung lập.
+
+- Định nghĩa `influence-report.json`: `{ "method": "...", "measured_at": "...", "results": [{ "from": "<id|digest>", "to": "<id|digest>", "score": 0.0-1.0, "ref": "..." }] }`. Tài liệu hóa trong `docs/graph-format.md`.
+- Lệnh `origin-trace import influence <file> -into graph.json`. Nếu cạnh chưa tồn tại thì báo lỗi, không tự tạo cạnh mới, vì influence là bằng chứng cho một cạnh đã có chứ không tự sinh ra quan hệ derivation.
+- Script mẫu `examples/influence/ablation.py` (Python, không bắt buộc chạy trong CI) minh họa cách sinh report từ việc train lại có và không có một dataset trên một model nhỏ (sklearn). Ghi rõ đây chỉ là minh họa, không phải phương pháp attribution chuẩn.
+
+**Tiêu chí hoàn thành:** import xong thì `impact` với policy `influence` đổi được ít nhất một artifact từ `needs_review` sang `affected` hoặc `cleared` trong ví dụ.
+
+---
+
+## Giai đoạn 5: Benchmark so với baseline (v0.6.0) — nhánh `feat/bench`
+
+**Mục tiêu:** có số liệu để trả lời câu hỏi: cách dùng bằng chứng có tốt hơn duyệt tổ tiên không, và tốt hơn bao nhiêu? Đây là phần "Evaluation / baseline" trong rubric §7.
+
+- `cmd/origin-bench/`: sinh DAG ngẫu nhiên có seed cố định. Tham số gồm số node, mật độ, tỉ lệ cạnh có/không có influence, phân phối score. Ground truth: một node là "bị ảnh hưởng thật" khi tồn tại đường đi mà mọi cạnh có score thật ≥ threshold. Evidence quan sát được có nhiễu và có thể thiếu (tham số hóa).
+- So sánh 3 chiến lược: `ancestry`, `evidence`, và `evidence` mà coi `needs_review` là affected (bảo thủ). Đo precision, recall, số node cần review thủ công và thời gian chạy.
+- Xuất CSV và một bảng Markdown vào `docs/benchmark.md`, kèm lệnh để tái tạo kết quả.
+- **Ghi rõ giới hạn:** dữ liệu tổng hợp không thay được ground truth thật bằng retrain.
+
+**Tiêu chí hoàn thành:** chạy lại cùng seed ra cùng số liệu; có test cho generator và cho hàm tính metric.
+
+---
+
+## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.7.0) — nhánh `feat/odrl`
+
+- Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
+- Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
+
+**Tiêu chí hoàn thành:** có fixture xung đột được phát hiện; tài liệu ghi rõ những phần ODRL không hỗ trợ.
+
+---
+
+## Để sau (chưa làm)
+
+- C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
+- Xác minh chuỗi X.509 và Sigstore/Rekor.
+- Chạy dạng server/API, UI hiển thị graph.
+
+## Việc của người dùng (Claude không tự làm)
+
+- Review và merge PR, tạo tag release.
+- Quyết định có thêm dependency hay không.
+- Mọi tuyên bố mang tính nghiên cứu trong báo cáo ORIGIN.

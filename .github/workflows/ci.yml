@@ -26,3 +26,10 @@ jobs:
           rc=0
           ./bin/origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D || rc=$?
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
+      - name: example slsa-build
+        working-directory: examples/slsa-build
+        run: |
+          # The committed graph must be exactly what importing the attestations produces.
+          ../../bin/origin-trace import intoto provenance.intoto.jsonl -into "$RUNNER_TEMP/graph.json"
+          diff -u graph.json "$RUNNER_TEMP/graph.json"
+          ../../bin/origin-trace validate graph.json

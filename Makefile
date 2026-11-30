@@ -12,5 +12,6 @@ lint:
 demo: build
 	-$(BIN) impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
 	-$(BIN) impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D -mode ancestry -policy consent-D
+	cd examples/slsa-build && ../../$(BIN) import intoto provenance.intoto.jsonl -into ../../bin/slsa-graph.json
 clean:
 	rm -rf bin
