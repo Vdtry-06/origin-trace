@@ -12,8 +12,9 @@
 //	SLSA Provenance v1.0        https://slsa.dev/spec/v1.0/provenance
 //	                            (predicateType https://slsa.dev/provenance/v1, shared by v1.1 and v1.2)
 //
-// DSSE signatures are decoded but NOT verified: the key ID is recorded as the
-// evidence signer so key-revocation analysis can find what it backs.
+// Parse only decodes. Verify checks DSSE signatures against a trust root
+// (package trust); without one, statements stay "unverified" and the claimed
+// key ID is recorded as the evidence signer.
 package intoto
 
 import (
@@ -24,6 +25,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
 // Spec constants.
@@ -41,9 +45,14 @@ type Statement struct {
 	PredicateType string               `json:"predicateType"`
 	Predicate     json.RawMessage      `json:"predicate,omitempty"`
 
-	// Signer is the first non-empty DSSE signature keyid; "" for unsigned
-	// statements or envelopes whose signatures carry no keyid.
+	// Signer is the first non-empty DSSE signature keyid after Parse; Verify
+	// replaces it with the trust-root key that verified the envelope.
 	Signer string `json:"-"`
+	// Verification is unverified after Parse and set by Verify.
+	Verification lineage.Verification `json:"-"`
+	// Envelope is the DSSE envelope the statement came from; nil for bare
+	// statements.
+	Envelope *Envelope `json:"-"`
 	// Source locates the attestation (typically the file path). Parse leaves
 	// it empty; the caller sets it. It becomes the evidence ref.
 	Source string `json:"-"`
@@ -56,12 +65,19 @@ type ResourceDescriptor struct {
 	Digest map[string]string `json:"digest,omitempty"`
 }
 
+// Envelope keeps what signature verification needs. Payload holds the exact
+// decoded bytes the Statement was parsed from (DSSE: the verified body must be
+// the one passed on; the envelope is never re-parsed).
+type Envelope struct {
+	PayloadType string
+	Payload     []byte
+	Signatures  []trust.Signature
+}
+
 type envelope struct {
-	PayloadType string `json:"payloadType"`
-	Payload     string `json:"payload"`
-	Signatures  []struct {
-		KeyID string `json:"keyid"`
-	} `json:"signatures"`
+	PayloadType string            `json:"payloadType"`
+	Payload     string            `json:"payload"`
+	Signatures  []trust.Signature `json:"signatures"`
 }
 
 // Parse reads in-toto attestations from r: a single JSON document or JSON
@@ -132,6 +148,7 @@ func parseValue(raw json.RawMessage) (Statement, bool, error) {
 				break
 			}
 		}
+		st.Envelope = &Envelope{PayloadType: env.PayloadType, Payload: payload, Signatures: env.Signatures}
 		return st, true, nil
 	case probe.Type != nil:
 		st, err := parseStatement(raw)
@@ -164,7 +181,7 @@ func decodeBase64(s string) ([]byte, error) {
 }
 
 func parseStatement(b []byte) (Statement, error) {
-	var st Statement
+	st := Statement{Verification: lineage.Unverified}
 	if err := json.Unmarshal(b, &st); err != nil {
 		return st, fmt.Errorf("in-toto statement: %w", err)
 	}
@@ -189,6 +206,8 @@ func parseStatement(b []byte) (Statement, error) {
 type Provenance struct {
 	BuilderID            string
 	ResolvedDependencies []ResourceDescriptor
+	// FinishedOn is runDetails.metadata.finishedOn as written (optional).
+	FinishedOn string
 }
 
 // ErrNotProvenance marks statements whose predicate is not SLSA Provenance v1.
@@ -207,6 +226,9 @@ func ParseProvenance(st Statement) (Provenance, error) {
 			Builder struct {
 				ID string `json:"id"`
 			} `json:"builder"`
+			Metadata struct {
+				FinishedOn string `json:"finishedOn"`
+			} `json:"metadata"`
 		} `json:"runDetails"`
 	}
 	if len(st.Predicate) == 0 {
@@ -221,5 +243,9 @@ func ParseProvenance(st Statement) (Provenance, error) {
 	if p.RunDetails.Builder.ID == "" {
 		return Provenance{}, errors.New("SLSA provenance has no runDetails.builder.id")
 	}
-	return Provenance{BuilderID: p.RunDetails.Builder.ID, ResolvedDependencies: p.BuildDefinition.ResolvedDependencies}, nil
+	return Provenance{
+		BuilderID:            p.RunDetails.Builder.ID,
+		ResolvedDependencies: p.BuildDefinition.ResolvedDependencies,
+		FinishedOn:           p.RunDetails.Metadata.FinishedOn,
+	}, nil
 }
