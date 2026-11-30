@@ -101,6 +101,8 @@ The import follows these rules:
 
 **DSSE signatures are decoded but not verified yet.** The `keyid` is recorded as stated by the envelope. The signatures in `examples/slsa-build` are placeholders.
 
+**Integrity evidence from an import has no verified value until signatures are verified (roadmap stage 2).** Anyone who can write an attestation can claim any digests, so the `integrity` evidence it yields shows only what the attestation states, not that the build happened.
+
 ## How propagation works
 
 For each edge, the policy gives a verdict:
