@@ -19,5 +19,10 @@ jobs:
       - run: go test -race -cover ./...
       - name: example
         run: |
-          go run ./cmd/origin-trace validate examples/model-lineage/graph.json
-          go run ./cmd/origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D || [ $? -eq 3 ]
+          # go run collapses non-zero exit codes to 1, so build and run the binary directly.
+          go build -o ./bin/origin-trace ./cmd/origin-trace
+          ./bin/origin-trace validate examples/model-lineage/graph.json
+          # impact exits 3 when artifacts are affected; that is the expected result here.
+          rc=0
+          ./bin/origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D || rc=$?
+          if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
