@@ -3,11 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const example = "../../examples/model-lineage/graph.json"
+const (
+	example = "../../examples/model-lineage/graph.json"
+	slsa    = "../../examples/slsa-build/provenance.intoto.jsonl"
+)
 
 func TestCLI(t *testing.T) {
 	cases := []struct {
@@ -22,6 +27,12 @@ func TestCLI(t *testing.T) {
 		{[]string{"impact", "-g", example, "-e", "key_revoked:nobody"}, 0, "no evidence in the graph is signed"},
 		{[]string{"impact", "-g", example, "-e", "bogus"}, 2, ""},
 		{[]string{"dot", example}, 0, "digraph lineage"},
+		{[]string{"import"}, 2, ""},
+		{[]string{"import", "spdx", "x"}, 2, ""},
+		{[]string{"import", "intoto", slsa}, 2, ""}, // -into missing
+		{[]string{"import", "intoto", "-into", "x.json"}, 2, ""},
+		{[]string{"import", "intoto", "no-such-file.jsonl", "-into", "x.json"}, 1, ""},
+		{[]string{"import", "intoto", "../../pkg/ingest/intoto/testdata/bad-base64.json", "-into", "x.json"}, 1, ""},
 	}
 	for _, c := range cases {
 		var out, errb bytes.Buffer
@@ -53,5 +64,35 @@ func TestImpactJSON(t *testing.T) {
 	}
 	if len(rep.Results) != 2 || rep.Results[0].Findings[0].Status != "affected" {
 		t.Fatalf("unexpected report: %s", out.String())
+	}
+}
+
+func TestImportIntoto(t *testing.T) {
+	dir := t.TempDir()
+	into := filepath.Join(dir, "graph.json")
+	for i := 0; i < 2; i++ { // second run must not change the graph
+		var out, errb bytes.Buffer
+		if code := run([]string{"import", "intoto", slsa, "-into", into}, &out, &errb); code != 0 {
+			t.Fatalf("run %d: exit %d: %s", i, code, errb.String())
+		}
+		if !strings.Contains(out.String(), "6 artifacts, 5 edges") {
+			t.Fatalf("run %d: %s", i, out.String())
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"validate", into}, &out, &errb); code != 0 {
+		t.Fatalf("validate: %s%s", out.String(), errb.String())
+	}
+
+	// -o leaves -into untouched; flags may come before the files.
+	other := filepath.Join(dir, "other.json")
+	before, _ := os.ReadFile(into)
+	if code := run([]string{"import", "intoto", "-into", into, "-o", other, slsa}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	after, _ := os.ReadFile(into)
+	written, _ := os.ReadFile(other)
+	if string(before) != string(after) || string(written) != string(before) {
+		t.Fatal("-o should write the merged graph elsewhere and leave -into unchanged")
 	}
 }
