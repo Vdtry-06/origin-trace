@@ -16,6 +16,7 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
 var version = "dev"
@@ -24,15 +25,24 @@ const usage = `origin-trace — evidence-typed lineage and revocation impact for
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-o text|json]
-  origin-trace import intoto <attestation>... -into <graph.json> [-o out.json]
+  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace dot <graph.json>
   origin-trace version
 
 import intoto reads in-toto Statements carrying SLSA Provenance v1, bare or in
 DSSE envelopes, one per file or as JSON Lines (.intoto.jsonl). The merged graph
-replaces -into (created if missing) unless -o is given. DSSE signatures are
-decoded but not verified.
+replaces -into (created if missing) unless -o is given. With -trust, DSSE
+signatures are verified against the trust root and each evidence records
+valid | invalid_signature | unknown_key | revoked_key, or unsigned for bare
+statements; without it, evidence is recorded as unverified. Importing again
+replaces the recorded result.
+
+impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
+now revoked counts as revoked_key. It never upgrades unverified or failed
+evidence; import again with -trust to do that. It also supplies revoked_at for
+key_revoked events. The verification stored in graph.json is a recorded
+result, not proof: whoever can edit the graph can edit it.
 
 Event types:
   key_revoked            target = signing key ID
@@ -107,6 +117,7 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 	event := fs.String("e", "", "event as <type>:<target>")
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
+	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys, never upgrades")
 	out := fs.String("o", "text", "text | json")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -126,8 +137,12 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
+	root, ok := loadTrust(*trustPath, stderr)
+	if !ok {
+		return 1
+	}
 	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.EventType(typ), Target: target},
-		impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy})
+		impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -187,6 +202,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	into := fs.String("into", "", "graph to merge into; created if it does not exist")
 	out := fs.String("o", "", "write the merged graph here instead of -into")
+	trustPath := fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
 	// Accept flags before, between and after file arguments.
 	var files []string
 	rest := args[1:]
@@ -205,6 +221,10 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	root, ok := loadTrust(*trustPath, stderr)
+	if !ok {
+		return 1
+	}
 	var existing *lineage.Graph
 	if g, err := lineage.Load(*into); err == nil {
 		existing = g
@@ -233,6 +253,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		stmts = append(stmts, got...)
 	}
 
+	intoto.Verify(stmts, root)
 	g, issues := intoto.ToGraph(stmts, existing)
 	if !lineage.HasErrors(issues) {
 		_, more := lineage.Build(g)
@@ -261,7 +282,32 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges)\n",
 		len(stmts), dest, len(g.Artifacts), len(g.Edges))
+	counts := map[lineage.Verification]int{}
+	for _, st := range stmts {
+		counts[st.Verification]++
+	}
+	var parts []string
+	for _, v := range []lineage.Verification{lineage.SignatureValid, lineage.RevokedKey, lineage.InvalidSignature,
+		lineage.UnknownKey, lineage.Unsigned, lineage.Unverified} {
+		if counts[v] > 0 {
+			parts = append(parts, fmt.Sprintf("%s=%d", v, counts[v]))
+		}
+	}
+	fmt.Fprintf(stdout, "verification: %s\n", strings.Join(parts, " "))
 	return 0
+}
+
+// loadTrust loads the trust root at path; an empty path means no trust root.
+func loadTrust(path string, stderr io.Writer) (*trust.Root, bool) {
+	if path == "" {
+		return nil, true
+	}
+	root, err := trust.Load(path)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, false
+	}
+	return root, true
 }
 
 // writeFileAtomic writes data to a temporary file next to path and renames it
