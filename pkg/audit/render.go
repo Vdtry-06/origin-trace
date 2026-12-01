@@ -202,8 +202,8 @@ func (r *Report) Markdown(w io.Writer) error {
 		p("Did not run: no trust root was given.")
 	} else {
 		p("%s", mdText(verifyLine(r.Verify)))
-		p("")
 		if len(r.Verify.Findings) > 0 {
+			p("")
 			p("| | Result | Edge | Evidence | Reason |")
 			p("|---|---|---|---|---|")
 			for _, f := range r.Verify.Findings {
