@@ -1,0 +1,329 @@
+package bench
+
+import (
+	"encoding/csv"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+func f4(x float64) string { return strconv.FormatFloat(x, 'f', 4, 64) }
+func f3(x float64) string { return strconv.FormatFloat(x, 'f', 3, 64) }
+func f1(x float64) string { return strconv.FormatFloat(x, 'f', 1, 64) }
+
+func opt(x float64, ok bool) string {
+	if !ok {
+		return ""
+	}
+	return f4(x)
+}
+
+// WriteResultsCSV writes one row per (configuration, ground truth, strategy).
+// The output is deterministic for a given seed.
+func WriteResultsCSV(w io.Writer, results []Result) error {
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"group", "param", "value", "gt", "strategy", "queries", "gt_affected", "flagged", "tp", "fp", "fn",
+		"false_clear", "review", "precision", "recall",
+		"precision_min", "precision_max", "precision_std", "precision_graphs",
+		"recall_min", "recall_max", "recall_std", "recall_graphs"})
+	for _, r := range results {
+		t := r.Total
+		p, pok := t.Precision()
+		rc, rok := t.Recall()
+		cw.Write([]string{r.Config.Group, r.Config.Param, r.Config.Value, string(r.GT), string(r.Strategy),
+			strconv.Itoa(t.Queries), strconv.Itoa(t.GTAffected), strconv.Itoa(t.Flagged),
+			strconv.Itoa(t.TP), strconv.Itoa(t.FP), strconv.Itoa(t.FN), strconv.Itoa(t.FalseClear), strconv.Itoa(t.Review),
+			opt(p, pok), opt(rc, rok),
+			f4(r.Precision.Min), f4(r.Precision.Max), f4(r.Precision.Std), strconv.Itoa(r.Precision.N),
+			f4(r.Recall.Min), f4(r.Recall.Max), f4(r.Recall.Std), strconv.Itoa(r.Recall.N)})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+// WriteTimingCSV writes machine-dependent run times.
+func WriteTimingCSV(w io.Writer, timings []Timing) error {
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"group", "param", "value", "mode", "queries", "total_ms", "per_query_us"})
+	for _, t := range timings {
+		ms := float64(t.Elapsed.Microseconds()) / 1000
+		per := float64(t.Elapsed.Microseconds()) / float64(t.Queries)
+		cw.Write([]string{t.Config.Group, t.Config.Param, t.Config.Value, string(t.Mode), strconv.Itoa(t.Queries), f1(ms), f1(per)})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+// find returns the result for a configuration group/value, GT and strategy.
+func find(results []Result, group, value string, gt GT, s Strategy) Result {
+	for _, r := range results {
+		if r.Config.Group == group && r.Config.Value == value && r.GT == gt && r.Strategy == s {
+			return r
+		}
+	}
+	return Result{}
+}
+
+func pr(r Result) (p, rc string) {
+	if x, ok := r.Total.Precision(); ok {
+		p = f3(x)
+	} else {
+		p = "–"
+	}
+	if x, ok := r.Total.Recall(); ok {
+		rc = f3(x)
+	} else {
+		rc = "–"
+	}
+	return
+}
+
+func perQuery(n, q int) string { return f1(float64(n) / float64(q)) }
+
+// Comparison of one evidence strategy with ancestry under one config and GT.
+type Comparison struct {
+	Group, Param, Value string
+	GT                  GT
+	Strategy            Strategy
+	DRecall, DPrecision float64
+	Verdict             string
+}
+
+// Compare classifies every (config, GT) for each evidence strategy:
+// "loses recall" when its recall is lower than ancestry's by more than 0.005,
+// otherwise "better" when its precision is higher by more than 0.01,
+// otherwise "tie".
+func Compare(results []Result) []Comparison {
+	var out []Comparison
+	for _, a := range results {
+		if a.Strategy != Ancestry {
+			continue
+		}
+		for _, s := range []Strategy{EvidenceStrict, EvidenceConservative} {
+			e := find(results, a.Config.Group, a.Config.Value, a.GT, s)
+			ar, _ := a.Total.Recall()
+			er, _ := e.Total.Recall()
+			ap, _ := a.Total.Precision()
+			ep, eok := e.Total.Precision()
+			if !eok {
+				ep = 0
+			}
+			c := Comparison{Group: a.Config.Group, Param: a.Config.Param, Value: a.Config.Value, GT: a.GT, Strategy: s,
+				DRecall: er - ar, DPrecision: ep - ap}
+			switch {
+			case c.DRecall < -0.005:
+				c.Verdict = "loses recall"
+			case c.DPrecision > 0.01:
+				c.Verdict = "better"
+			default:
+				c.Verdict = "tie"
+			}
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Sweeps lists the sweep groups in report order, with their descriptions.
+var Sweeps = [][2]string{
+	{"p_measured", "share of real edges with an influence measurement"},
+	{"noise_sd", "standard deviation of measurement noise"},
+	{"p_declared_only", "share of real edges with only declared evidence"},
+	{"p_false_edge", "false edges declared, as a share of real edges"},
+	{"p_bad_sig", "share of measurements altered after signing (invalid signature, arbitrary score)"},
+	{"p_missing_edge", "share of real edges missing from the observed graph"},
+	{"p_read_only", "read-only dataset edges per model (structure of the true world)"},
+	{"tau", "policy threshold, also used by the ground truth"},
+}
+
+// WriteMarkdown writes docs/benchmark.md.
+func WriteMarkdown(w io.Writer, o Options, results []Result, timings []Timing) error {
+	var b strings.Builder
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+	q := o.Graphs * o.Queries
+
+	p("# Benchmark: evidence-typed impact vs ancestry (synthetic)\n\n")
+	p("<!-- Generated by `go run ./cmd/origin-bench -seed %d -graphs %d -queries %d -out docs`. Do not edit by hand. -->\n\n", o.Seed, o.Graphs, o.Queries)
+	p("**Question.** When a dataset's right is withdrawn under an influence-based obligation (consent, unlearning), does ")
+	p("analysing typed evidence find the truly affected artifacts better than flagging every descendant (ancestry)? ")
+	p("And how does the answer depend on the quality of the evidence?\n\n")
+	p("**All data here is synthetic.** Read [Limitations](#limitations) before using these numbers.\n\n")
+
+	p("## Setup\n\n")
+	p("**True world (hidden).** Each world is a DAG shaped like an ML pipeline, with about 200 nodes and 550–650 edges: ")
+	p("30 raw datasets → 40 processed datasets → 10 base models (pre-trained on 4–12 datasets) → 60 fine-tuned models ")
+	p("(1 base model + 1–3 datasets) → 40 derived models (merge, distil or quantize) → 20 applications (1 model + 0–2 retrieval corpora). ")
+	p("Every edge has a hidden true influence score drawn per relation: high for filtering, fine-tuning, distillation, quantization and serving; ")
+	p("low for each of many pre-training datasets; medium for fine-tuning data, merges and retrieval. ")
+	p("Each model and application may also read datasets that do not influence it (evaluation sets, deduplication references), ")
+	p("with true score ≤ 0.01.\n\n")
+	p("**Ground truth.** A query revokes one raw dataset. Two models of how influence carries over several hops:\n\n")
+	p("- `bottleneck`: a node is affected when some path has every true score ≥ τ. This is the rule `impact` applies to observed scores, ")
+	p("so with perfect evidence `evidence` is exact by construction; see [Upper bound](#upper-bound-perfect-evidence).\n")
+	p("- `product`: influence attenuates; a node is affected when some path's product of true scores is ≥ τ. `impact` does not model this, ")
+	p("so it shows the tool under a wrong influence model.\n\n")
+	p("**Observed graph (what the tools see).** Derived from the true world:\n\n")
+	p("| Parameter | Default | Meaning |\n|---|---|---|\n")
+	p("| `p_measured` | %g | real edges with an influence measurement (method `ablation`) |\n", DefaultEvidence.PMeasured)
+	p("| `noise_sd` | %g | observed score = clamp(true + N(0, sd)) |\n", DefaultEvidence.NoiseSD)
+	p("| `p_declared_only` | %g | real edges with only `declared` evidence |\n", DefaultEvidence.PDeclaredOnly)
+	p("| `p_false_edge` | %g | edges declared that do not exist (×real edges), `declared` only |\n", DefaultEvidence.PFalseEdge)
+	p("| `p_bad_sig` | %g | measurements altered after signing: `invalid_signature`, arbitrary score, no valid copy |\n", DefaultEvidence.PBadSig)
+	p("| `p_missing_edge` | %g | real edges absent from the observed graph |\n", DefaultEvidence.PMissingEdge)
+	p("| `p_read_only` | %g | chance, 3 times per model/application, of a read-only dataset edge |\n", DefaultShape.PReadOnly)
+	p("| τ | %g | policy threshold (`influence` trigger, `influence_methods: [ablation]`) |\n\n", DefaultTau)
+	p("**Strategies.** All run the real `pkg/impact` code on the observed graph:\n\n")
+	p("- `ancestry`: every descendant (`-mode ancestry`).\n")
+	p("- `evidence`: only artifacts the analysis marks `affected`.\n")
+	p("- `evidence-conservative`: `affected` plus `needs_review` (everything a human must look at is treated as affected).\n\n")
+	p("**Metrics.** Micro-averaged over %d queries per configuration (%d worlds × %d revoked datasets). ", q, o.Graphs, o.Queries)
+	p("**Recall comes first**: a missed artifact (false negative) keeps using withdrawn data, which is worse than extra remediation. ")
+	p("`false_clear` counts artifacts the analysis marked `cleared` that are truly affected; these are misses that look like a decision. ")
+	p("`review` counts `needs_review` artifacts: manual work. Ranges are min–max of the per-world value over the %d worlds.\n\n", o.Graphs)
+
+	p("## Reproduce\n\n```sh\ngo run ./cmd/origin-bench -seed %d -graphs %d -queries %d -out docs\n# or: make bench\n```\n\n", o.Seed, o.Graphs, o.Queries)
+	p("This rewrites this file, `docs/bench/results.csv` (deterministic: the same seed gives the same bytes on every platform; CI checks it on Linux, macOS and Windows) ")
+	p("and `docs/bench/timing.csv` (machine-dependent). Worlds and observation noise are shared across configurations, so sweep points differ only in the parameter varied.\n\n")
+
+	mainTable := func(group, value string) {
+		p("| GT | Strategy | Recall | FN / query | false_clear / query | Precision | Flagged / query | Review / query | Recall range | Precision range |\n")
+		p("|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, gt := range GTs {
+			for _, s := range Strategies {
+				r := find(results, group, value, gt, s)
+				pp, rr := pr(r)
+				t := r.Total
+				p("| %s | %s | **%s** | %s | %s | %s | %s | %s | %s–%s | %s–%s |\n", gt, s, rr,
+					perQuery(t.FN, t.Queries), perQuery(t.FalseClear, t.Queries), pp,
+					perQuery(t.Flagged, t.Queries), perQuery(t.Review, t.Queries),
+					f3(r.Recall.Min), f3(r.Recall.Max), f3(r.Precision.Min), f3(r.Precision.Max))
+			}
+		}
+		p("\n")
+	}
+	p("## Main result (default evidence quality)\n\n")
+	mainTable("default", "")
+	{
+		a := find(results, "default", "", Bottleneck, Ancestry)
+		e := find(results, "default", "", Bottleneck, EvidenceStrict)
+		c := find(results, "default", "", Bottleneck, EvidenceConservative)
+		_, ar := pr(a)
+		ap, _ := pr(a)
+		_, er := pr(e)
+		cp, cr := pr(c)
+		p("Under `bottleneck`: `evidence` has recall %s, because a path counts only if every edge on it carries an accepted measurement. ", er)
+		p("`evidence-conservative` has recall %s against %s for ancestry, and precision %s against %s, ", cr, ar, cp, ap)
+		p("flagging %s artifacts per query instead of %s, of which %s need manual review.\n\n",
+			perQuery(c.Total.Flagged, c.Total.Queries), perQuery(a.Total.Flagged, a.Total.Queries), perQuery(c.Total.Review, c.Total.Queries))
+	}
+
+	p("## Upper bound (perfect evidence)\n\n")
+	p("Every real edge measured without noise, no declared-only, false, tampered or missing edges. ")
+	p("**This is a ceiling, not a result**: under `bottleneck` the ground truth uses the same rule as the tool, so `evidence` is exact by construction. ")
+	p("Under `product` it shows what a wrong influence model costs even with perfect measurements.\n\n")
+	mainTable("upper-bound", "")
+
+	p("## Sweeps\n\n")
+	p("One parameter varies; the others keep their defaults. Recall / precision per strategy; `FN/q` and `clr/q` (false_clear per query) for `evidence-conservative`.\n\n")
+	for _, sw := range Sweeps {
+		group, desc := sw[0], sw[1]
+		p("### `%s`: %s\n\n", group, desc)
+		sweepTable(&b, results, group)
+	}
+
+	p("## Where evidence does not beat ancestry\n\n")
+	p("A strategy *loses recall* when its recall is lower than ancestry's by more than 0.005; otherwise it is *better* when its precision is higher by more than 0.01; otherwise it is a *tie*. ")
+	var strictOK []string
+	for _, c := range Compare(results) {
+		if c.Strategy == EvidenceStrict && c.Verdict != "loses recall" && c.Group != "lying_signer" {
+			name := c.Group
+			if c.Param != "" {
+				name = c.Param + " = " + c.Value
+			}
+			strictOK = append(strictOK, fmt.Sprintf("%s (`%s`)", name, c.GT))
+		}
+	}
+	if len(strictOK) == 0 {
+		p("`evidence` (strict) loses recall in every configuration. ")
+	} else {
+		p("`evidence` (strict) loses recall in every configuration except: %s. ", strings.Join(strictOK, ", "))
+	}
+	p("The list below is for `evidence-conservative`, the strategy one would deploy.\n\n")
+	var lines []string
+	better := 0
+	for _, c := range Compare(results) {
+		if c.Strategy != EvidenceConservative || c.Group == "lying_signer" {
+			continue
+		}
+		if c.Verdict == "better" {
+			better++
+			continue
+		}
+		name := c.Group
+		if c.Param != "" {
+			name = fmt.Sprintf("`%s` = %s", c.Param, c.Value)
+		}
+		lines = append(lines, fmt.Sprintf("| %s | %s | **%s** | %+.3f | %+.3f |", name, c.GT, c.Verdict, c.DRecall, c.DPrecision))
+	}
+	p("`evidence-conservative` is *better* in %d of %d (configuration, GT) pairs. The others:\n\n", better, better+len(lines))
+	if len(lines) > 0 {
+		p("| Configuration | GT | Verdict | Δ recall | Δ precision |\n|---|---|---|---|---|\n%s\n\n", strings.Join(lines, "\n"))
+	}
+
+	p("## Trusted but lying signer (outside the threat model)\n\n")
+	p("False edges carry a fake measurement with a **valid** signature from a trusted key: the signer lies. ")
+	p("Signature checks cannot detect this; trusting a key means trusting what it signs. The tool treats these as real evidence, ")
+	p("so it marks downstream artifacts affected (false positives) and the false edges add paths. Shown to make the limit explicit.\n\n")
+	sweepTable(&b, results, "lying_signer")
+
+	if len(timings) > 0 {
+		p("## Run time (indicative)\n\n")
+		p("Wall time of `impact.Analyze` per query, default configuration, on the machine that generated this file. It depends on the machine and is not part of the reproducible output.\n\n")
+		p("| Mode | Queries | µs / query |\n|---|---|---|\n")
+		for _, t := range timings {
+			if t.Config.Group == "default" {
+				p("| %s | %d | %s |\n", t.Mode, t.Queries, f1(float64(t.Elapsed.Microseconds())/float64(t.Queries)))
+			}
+		}
+		p("\n`evidence-conservative` reuses the evidence run. All configurations: `docs/bench/timing.csv`.\n\n")
+	}
+
+	p("## Limitations\n\n")
+	p("- **Synthetic data.** Worlds, relations and score distributions are invented to resemble ML pipelines; no real lineage was measured.\n")
+	p("- **The influence model is an assumption.** True scores per relation and the two ways influence carries over hops (`bottleneck`, `product`) are modelling choices. ")
+	p("Real influence is neither a single number per edge nor known.\n")
+	p("- **No substitute for retraining.** The only real ground truth for influence is retraining without the data (or a validated attribution method). ")
+	p("This benchmark cannot replace that; it shows how the strategies behave *if* the assumptions hold.\n")
+	p("- **`bottleneck` matches the tool's own rule**, so results under it flatter `evidence`; the upper bound is exact by construction.\n")
+	p("- **Noise and errors are independent per edge.** Real evidence errors are correlated (one bad pipeline, one careless team).\n")
+	p("- **Run time** covers `impact.Analyze` only, on small graphs, on one machine.\n")
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func sweepTable(b *strings.Builder, results []Result, group string) {
+	p := func(format string, a ...any) { fmt.Fprintf(b, format, a...) }
+	var values []string
+	for _, r := range results {
+		if r.Config.Group == group && r.GT == Bottleneck && r.Strategy == Ancestry {
+			values = append(values, r.Config.Value)
+		}
+	}
+	p("| value | GT | ancestry R / P | evidence R / P | conservative R / P | FN/q | clr/q | review/q |\n")
+	p("|---|---|---|---|---|---|---|---|\n")
+	for _, v := range values {
+		for _, gt := range GTs {
+			a := find(results, group, v, gt, Ancestry)
+			e := find(results, group, v, gt, EvidenceStrict)
+			c := find(results, group, v, gt, EvidenceConservative)
+			ap, ar := pr(a)
+			ep, er := pr(e)
+			cp, cr := pr(c)
+			t := c.Total
+			p("| %s | %s | %s / %s | %s / %s | %s / %s | %s | %s | %s |\n", v, gt, ar, ap, er, ep, cr, cp,
+				perQuery(t.FN, t.Queries), perQuery(t.FalseClear, t.Queries), perQuery(t.Review, t.Queries))
+		}
+	}
+	p("\n")
+}
