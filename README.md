@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Vdtry-06/origin-trace)](https://github.com/Vdtry-06/origin-trace/releases/latest)
 [![License](https://img.shields.io/github/license/Vdtry-06/origin-trace)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/Vdtry-06/origin-trace)](go.mod)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Vdtry-06/origin-trace/badge)](https://scorecard.dev/viewer/?uri=github.com/Vdtry-06/origin-trace)
 
 **Integrate, verify and audit lineage for AI/ML artifacts.**
 
@@ -108,12 +109,14 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
+- [Comparison](docs/comparison.md): GUAC, Marquez / OpenLineage, Apache Atlas, and when not to use origin-trace
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
 ## Roadmap

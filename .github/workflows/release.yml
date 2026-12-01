@@ -39,10 +39,31 @@ jobs:
             done
           done
           ls -l dist
+      - name: install syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      - name: sbom
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          # One SBOM per binary, SPDX 2.3 JSON (asked for explicitly: Syft also
+          # writes 2.2 and 3.0). It covers the Go binary only: the main module,
+          # its dependencies and the Go standard library, read from the
+          # binary's build info. case-study/ (Python) is not shipped and not covered.
+          for bin in dist/origin-trace_*; do
+            "$SYFT" scan --from file "$bin" -o "spdx-json@2.3=${bin}.spdx.json" -q
+            v=$(jq -r .spdxVersion "${bin}.spdx.json")
+            if [ "$v" != "SPDX-2.3" ]; then echo "${bin}.spdx.json is $v, expected SPDX-2.3"; exit 1; fi
+          done
+          ls -l dist
       - name: checksums
         working-directory: dist
         run: sha256sum origin-trace_* > checksums.txt && cat checksums.txt
       - name: provenance
+        # Subjects are the binaries and their SBOMs, so each SBOM can be
+        # checked with `gh attestation verify` like the binary it describes.
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/origin-trace_*
