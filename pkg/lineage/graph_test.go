@@ -154,7 +154,7 @@ func TestValidationWarnings(t *testing.T) {
 
 func TestInfluenceMethods(t *testing.T) {
 	g, err := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A"}],"edges":[],
-		"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.1,"influence_methods":["ablation-retrain","tracin"]}]}`))
+		"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.1,"clear_margin":0.02,"influence_methods":["ablation-retrain","tracin"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,5 +188,25 @@ func TestStdErrAndClearMargin(t *testing.T) {
 	}
 	if g.Policies[0].ClearMargin != 0.05 {
 		t.Fatal("clear_margin not decoded")
+	}
+}
+
+func TestNoClearMarginWarns(t *testing.T) {
+	cases := map[string]bool{
+		`{"id":"p","source":"A","trigger":"influence","threshold":0.1}`:                     true,
+		`{"id":"p","source":"A","trigger":"influence","threshold":0.1,"clear_margin":0.02}`: false,
+		`{"id":"p","source":"A","trigger":"use"}`:                                           false,
+	}
+	for policy, warn := range cases {
+		g, err := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A"}],"edges":[],"policies":[` + policy + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, issues := Build(g)
+		got := len(issues) == 1 && issues[0].Severity == "warning" &&
+			issues[0].Message == "no clear_margin: noisy measurements near the threshold can clear affected artifacts; see docs/benchmark.md"
+		if got != warn || HasErrors(issues) || (!warn && len(issues) != 0) {
+			t.Errorf("%s: issues %v, want warning %v", policy, issues, warn)
+		}
 	}
 }

@@ -86,7 +86,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |
 | `require_verified` | bool | no | Count only evidence whose `verification` is `valid`. |
 | `influence_methods` | string[] | no | Influence trigger only. Count only influence evidence whose `method` is listed; empty means every method. **Recommended**, because a threshold chosen for one method says nothing about scores from another. |
-| `clear_margin` | number in [0,1] | no | Influence trigger only. A measurement clears an edge only when score + max(`clear_margin`, 2 × `stderr`) < `threshold`; closer scores leave it `needs_review`. Default 0. |
+| `clear_margin` | number in [0,1] | no | Influence trigger only. A measurement clears an edge only when score + max(`clear_margin`, 2 × `stderr`) < `threshold`; closer scores leave it `needs_review`. Default 0, which gives a warning on influence-trigger policies: in the [benchmark](benchmark.md), noisy measurements near the threshold cleared truly affected artifacts when there was no margin. |
 | `obligations`, `restrictions`, `permissions` | string[] | no | Free text carried into reports. |
 
 **Consequence of `require_verified`.** It applies to every evidence type. Unsigned evidence, such as `declared` statements or `influence` reports, therefore never counts under such a policy. An `influence`-trigger policy with `require_verified` leaves edges `needs_review` until the influence measurement itself is signed and verified.
@@ -126,6 +126,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` is not `origin-trace/v0` | warning |
 | Artifact `digest` not `<alg>:<lowercase hex>` | warning |
 | Edge without evidence | warning |
+| `influence` trigger without `clear_margin` ("no clear_margin: noisy measurements near the threshold can clear affected artifacts") | warning |
 | `score` or `stderr` on non-influence evidence; `builder` on non-execution evidence | warning |
 
 ## Influence reports

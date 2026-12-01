@@ -190,6 +190,9 @@ func Build(g *Graph) (*Index, []Issue) {
 		} else if p.ClearMargin > 0 && p.Trigger != TriggerInfluence {
 			errf(where, "clear_margin is only valid with the influence trigger")
 		}
+		if p.Trigger == TriggerInfluence && p.ClearMargin == 0 {
+			warnf(where, "no clear_margin: noisy measurements near the threshold can clear affected artifacts; see docs/benchmark.md")
+		}
 	}
 
 	if cyc := ix.topo(); cyc != "" {

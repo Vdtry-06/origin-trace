@@ -1,6 +1,6 @@
 # Example: importing influence measurements
 
-This example adds a signed influence report to the [model-lineage](../model-lineage) graph. Under the consent policy `consent-D` (influence trigger, threshold 0.05, `influence_methods: ["ablation-retrain"]`), two artifacts that were `needs_review` get a decision:
+This example adds a signed influence report to the [model-lineage](../model-lineage) graph. Under the consent policy `consent-D` (influence trigger, threshold 0.05, `clear_margin` 0.02, `influence_methods: ["ablation-retrain"]`), two artifacts that were `needs_review` get a decision:
 
 | Artifact | Before | After | Why |
 |---|---|---|---|
@@ -19,7 +19,7 @@ This example adds a signed influence report to the [model-lineage](../model-line
 
 ## The numbers are an illustration
 
-`ablation.py` trains a logistic regression on scikit-learn's digits dataset, with and without part of the training data, and reports the relative accuracy drop. It repeats this over 5 train/test splits and reports the mean score with its standard error (`stderr`). M7 is cleared only because 0.0008 + 2 × 0.0008 is below the threshold. It is **not** a training-data attribution method. Its scores were measured on toy data, not on the artifacts D, M1, M2 or M7, which are fictional. The point is the shape of a measurement and of the report.
+`ablation.py` trains a logistic regression on scikit-learn's digits dataset, with and without part of the training data, and reports the relative accuracy drop. It repeats this over 5 train/test splits and reports the mean score with its standard error (`stderr`). M7 is cleared only because 0.0008 + max(`clear_margin` 0.02, 2 × 0.0008) is below the threshold 0.05. It is **not** a training-data attribution method. Its scores were measured on toy data, not on the artifacts D, M1, M2 or M7, which are fictional. The point is the shape of a measurement and of the report.
 
 The report refers to artifacts by full digest, so the signature binds the measured content rather than a name in the graph. The subject of the signed Statement lists the `to` digests.
 
@@ -47,8 +47,8 @@ policy consent-D (trigger=influence, threshold=0.05)  affected=2 needs_review=1 
   AFFECTED      M1  influence 0.31 >= threshold 0.05
   AFFECTED      M2  influence 0.195 >= threshold 0.05
   NEEDS_REVIEW  M4  influence measured only by [teacher-agreement], not in influence_methods [ablation-retrain]
-  CLEARED       M6  influence 0 < threshold 0.05 (unverified)
-  CLEARED       M7  influence 0.0008 + margin 0.0016 < threshold 0.05
+  CLEARED       M6  influence 0 + margin 0.02 < threshold 0.05 (unverified)
+  CLEARED       M7  influence 0.0008 + margin 0.02 < threshold 0.05
 ```
 
 M7's clearance has no `(unverified)` mark: it rests on a measurement whose signature verified. M6's rests on the unsigned report in the original graph.

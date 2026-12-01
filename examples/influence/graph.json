@@ -218,6 +218,7 @@
       "influence_methods": [
         "ablation-retrain"
       ],
+      "clear_margin": 0.02,
       "obligations": [
         "retrain-or-unlearn-on-withdrawal"
       ]

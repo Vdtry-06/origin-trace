@@ -56,7 +56,7 @@ D ──read_during_preprocessing──▶ M6   (influence measured: 0.0)
 D ──trained_on (declared only)──▶ M7
 ```
 
-D has two policies: a non-commercial licence (`use` trigger) and a consent obligation (`influence` trigger, threshold 0.05). The owner withdraws the right to use D:
+D has two policies: a non-commercial licence (`use` trigger) and a consent obligation (`influence` trigger, threshold 0.05, `clear_margin` 0.02). The owner withdraws the right to use D:
 
 ```console
 $ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
@@ -73,7 +73,7 @@ policy consent-D (trigger=influence, threshold=0.05)  affected=1 needs_review=3 
   NEEDS_REVIEW  M2  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M4  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
-  CLEARED       M6  influence 0 < threshold 0.05 (unverified)
+  CLEARED       M6  influence 0 + margin 0.02 < threshold 0.05 (unverified)
 ```
 
 Compare with the ancestry baseline (`-mode ancestry`), which marks all five descendants affected under both policies.
