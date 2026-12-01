@@ -229,3 +229,20 @@ func TestSourceFields(t *testing.T) {
 		t.Fatalf("fields not decoded: %+v", ev)
 	}
 }
+
+func TestDeclaredOnlyAndModelsWithoutInputs(t *testing.T) {
+	if !(Edge{}).DeclaredOnly() || !(Edge{Evidence: []Evidence{{Type: Declared}, {Type: Declared}}}).DeclaredOnly() {
+		t.Error("empty or declared-only edge")
+	}
+	if (Edge{Evidence: []Evidence{{Type: Declared}, {Type: Execution}}}).DeclaredOnly() {
+		t.Error("edge with execution evidence is not declared-only")
+	}
+	g, err := Load("../../examples/model-lineage/graph.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _ := Build(g)
+	if got := ix.ModelsWithoutInputs(); len(got) != 2 || got[0] != "M0" || got[1] != "M3" {
+		t.Fatalf("orphan models %v", got)
+	}
+}
