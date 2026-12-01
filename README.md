@@ -105,6 +105,7 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - **`cleared` only holds within the graph.** It means "no influence along any path the graph records". Missing lineage cannot be seen; run [`coverage`](docs/coverage.md) before relying on a clearance.
 - **It tells you what needs action and why; it does not act.** It does not retrain, unlearn or delete anything.
 - **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](docs/case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
+- **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](docs/rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](docs/propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
 - **It verifies raw public keys only.** It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps.
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted for development-set trials of (a) and (d) ([§7](#7-development-set-protocol-fixed-before-running)). No code yet. |
+| Status | Development-set trials concluded: (a) rejected, (d) step 2 stopped, (d) step 1 passed its criterion but cleared no additional pair and avoided a false clear only through the score clamp; direction paused. Results: [0001-dev-results.md](0001-dev-results.md). |
 | Created | 2026-12-01 |
 | Amended | 2026-12-01: §7 added; the (d) stopping criterion counts distinct artifacts; (a) is named budgeted ground truth. All before any trial was run. |
 | Depends on | [Case study](../case-study.md) (v0.9.0), [influence report v0](../schemas/influence-report.json) |
