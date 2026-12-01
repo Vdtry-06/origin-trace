@@ -193,25 +193,7 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "impact: -reverify needs -trust")
 			return 2
 		}
-		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		for _, f := range vr.Findings {
-			if f.Discrepancy {
-				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
-			}
-		}
-		g, err := reverify.Apply(ix.Graph, vr)
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
-			for _, i := range issues {
-				fmt.Fprintln(stderr, i)
-			}
+		if ix, _, ok = reverifiedIndex(ix, *graph, *base, root, stderr); !ok {
 			return 1
 		}
 	}
@@ -603,25 +585,7 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "coverage: -reverify needs -trust")
 			return 2
 		}
-		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		for _, f := range vr.Findings {
-			if f.Discrepancy {
-				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
-			}
-		}
-		g, err := reverify.Apply(ix.Graph, vr)
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
-			for _, i := range issues {
-				fmt.Fprintln(stderr, i)
-			}
+		if ix, _, ok = reverifiedIndex(ix, *graph, *base, root, stderr); !ok {
 			return 1
 		}
 	}
@@ -665,6 +629,35 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// reverifiedIndex re-verifies the evidence of ix from its source records and
+// returns an index of a copy of the graph with the re-verified statuses, plus
+// the verify report. Discrepancies are printed to stderr as warnings.
+func reverifiedIndex(ix *lineage.Index, graphPath, base string, root *trust.Root, stderr io.Writer) (*lineage.Index, *reverify.Report, bool) {
+	vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(graphPath), Base: base, Trust: root})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	for _, f := range vr.Findings {
+		if f.Discrepancy {
+			fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
+		}
+	}
+	g, err := reverify.Apply(ix.Graph, vr)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	out, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		for _, i := range issues {
+			fmt.Fprintln(stderr, i)
+		}
+		return nil, nil, false
+	}
+	return out, vr, true
 }
 
 // loadTrust loads the trust root at path; an empty path means no trust root.
