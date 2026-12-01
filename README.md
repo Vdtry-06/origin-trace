@@ -84,6 +84,7 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
 | `coverage` | Lists what the graph does not back: declared-only edges, missing digests, models without recorded inputs | [coverage](docs/coverage.md) |
 | Benchmark | Compares evidence-typed analysis with ancestry on synthetic graphs, including where it loses | [benchmark](docs/benchmark.md) |
+| Case study | Checks the tool on a real Fashion-MNIST pipeline against re-training ground truth | [case study](docs/case-study.md) |
 
 ## Commands
 
@@ -112,6 +113,7 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
+- [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
 ## Roadmap
@@ -128,7 +130,8 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
-- [ ] Benchmark on real lineage with retraining as ground truth
+- [x] Case study on a real (small) ML pipeline with retraining as ground truth ([docs/case-study.md](docs/case-study.md))
+- [ ] Case study on an enterprise-scale pipeline
 
 ## License
 

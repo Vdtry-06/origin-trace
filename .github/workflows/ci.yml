@@ -83,6 +83,15 @@ jobs:
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
           grep -Eq '^  CLEARED +M7 ' ../../bin/infl-impact.txt
           grep -Eq '^  AFFECTED +M2 ' ../../bin/infl-impact.txt
+      - name: case study (re-evaluate the committed results)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          # The ML pipeline is not re-run in CI (no torch, no data download). The committed graph must
+          # verify, and re-evaluating it against the committed ground truth must reproduce the report.
+          ./bin/origin-trace validate case-study/lineage/graph.json
+          (cd case-study/lineage && ../../bin/origin-trace verify -g graph.json -trust trust.json)
+          python3 case-study/evaluate.py --bin bin/origin-trace --check
       - name: benchmark is reproducible
         shell: bash
         run: |
