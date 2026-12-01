@@ -117,6 +117,13 @@ func Build(g *Graph) (*Index, []Issue) {
 			} else if ev.Score != nil {
 				warnf(where, "score set on %s evidence is ignored", ev.Type)
 			}
+			if ev.StdErr != nil {
+				if *ev.StdErr < 0 || *ev.StdErr > 1 {
+					errf(where, "stderr %v outside [0,1]", *ev.StdErr)
+				} else if ev.Type != Influence {
+					warnf(where, "stderr set on %s evidence is ignored", ev.Type)
+				}
+			}
 			if ev.Verification != "" && !ev.Verification.Known() {
 				errf(where, "unknown verification %q", ev.Verification)
 			}
@@ -177,6 +184,11 @@ func Build(g *Graph) (*Index, []Issue) {
 			if m == "" {
 				errf(where, "influence_methods contains an empty method")
 			}
+		}
+		if p.ClearMargin < 0 || p.ClearMargin > 1 {
+			errf(where, "clear_margin %v outside [0,1]", p.ClearMargin)
+		} else if p.ClearMargin > 0 && p.Trigger != TriggerInfluence {
+			errf(where, "clear_margin is only valid with the influence trigger")
 		}
 	}
 
