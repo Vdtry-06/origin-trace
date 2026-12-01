@@ -112,9 +112,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: (chuyển thành Giai đoạn 11)
+## Giai đoạn 6: (chuyển thành Giai đoạn 12)
 
-Policy kiểu ODRL được hoãn sau Giai đoạn 10, nên lấy số Giai đoạn 11 (v0.11.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.11.
+Policy kiểu ODRL được hoãn sau Giai đoạn 10 và 11, nên lấy số Giai đoạn 12 (v0.12.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.12.
 
 ---
 
@@ -187,9 +187,25 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 ---
 
-## Giai đoạn 11: Policy kiểu ODRL và xung đột (v0.11.0) — nhánh `feat/odrl`
+## Giai đoạn 11: ID dataset theo version (v0.11.0) — nhánh `feat/versioned-ids`
 
-Trước đây là Giai đoạn 6.
+Đặc tả: OpenLineage `DatasetVersionDatasetFacet` 1-0-1 (https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json, đọc ở release 1.55.0): key `version` trong `facets` của dataset, field bắt buộc `datasetVersion` (string).
+
+- OpenLineage: dataset có facet `version` (input lẫn output) được ID `namespace/name@<datasetVersion>`, kèm hai field mới của artifact: `version` và `series` (= `namespace/name`). Không có facet thì giữ `namespace/name`. `datasetVersion` rỗng coi như không có (cảnh báo); hai version khác nhau cho cùng dataset trong một run là lỗi.
+- Chống trùng ID: (ns, name `b@c`, không version) và (ns, name `b`, version `c`) cùng ra `ns/b@c`. ID đã có mà series/version khác là lỗi, in cả hai bộ.
+- Các version của một bảng chỉ được nhóm theo `series`, **không** có cạnh `version_of` (OpenLineage không ghi version sau dẫn xuất từ version trước). Job đọc `T@v1` ghi `T@v2` tạo cạnh thật, nên bảng tự cập nhật không còn tạo chu trình.
+- Sự kiện trên tên bảng (`namespace/name`) áp cho mọi version của bảng; `namespace/name@vX` chỉ áp cho version đó, và version không tồn tại là lỗi (exit 1), không ra kết quả rỗng. Policy có `source` là tên bảng áp cho mọi version.
+- Coverage: `datasets_without_version` = dataset không có digest và không có `version`.
+- Audit: cột Version; ghi rõ sự kiện trên bảng mở rộng ra những version nào.
+- Tương thích ngược (field `omitempty`, graph cũ đọc như trước), idempotent; `examples/openlineage` giữ nguyên từng byte; ví dụ mới `examples/openlineage-versions`.
+
+**Tiêu chí hoàn thành:** test cho facet (có, không, rỗng, sai kiểu), ID trùng, idempotent, graph cũ cộng event mới, bảng tự cập nhật không vòng, mở rộng sự kiện theo bảng/version, version không tồn tại; CI dựng lại ví dụ mới và báo cáo audit giống hệt; ví dụ cũ không đổi.
+
+---
+
+## Giai đoạn 12: Policy kiểu ODRL và xung đột (v0.12.0) — nhánh `feat/odrl`
+
+Trước đây là Giai đoạn 6, rồi 11.
 
 - Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
 - Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
@@ -205,7 +221,6 @@ Trước đây là Giai đoạn 6.
 - Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
 - **Phương sai seed theo từng bước** cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
 - **Nhiễu loạn giữ khởi tạo chung cho merge** khi đo hệ số suy giảm (RFC 0001, (d) bước 2): thay input của merge bằng bản cùng khởi tạo, vì thay bằng bản của seed khác làm hệ số qua M thành phóng đại (2,6–5,6). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
-- OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
 - OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
 - OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.
 - C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
