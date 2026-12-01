@@ -125,7 +125,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
 		if a.Digest != "" {
-			v.byDigest[strings.ToLower(a.Digest)] = a
+			v.byDigest[normDigest(a.Digest)] = a
 		}
 	}
 	rep := &Report{Base: filepath.ToSlash(opt.Base)}
@@ -339,6 +339,17 @@ func (v *verifier) within(path string) (string, bool) {
 	return rel, true
 }
 
+// normDigest lower-cases the hex part of "<alg>:<hex>" and keeps the
+// algorithm name as is (in-toto names such as gitCommit are case-sensitive),
+// matching lineage.AcceptedDigests.
+func normDigest(d string) string {
+	alg, hex, ok := strings.Cut(d, ":")
+	if !ok {
+		return d
+	}
+	return alg + ":" + strings.ToLower(hex)
+}
+
 // pathLike reports whether a ref looks like a file path rather than an
 // identifier such as an OpenLineage runId or a URL.
 func pathLike(ref string) bool {
@@ -418,7 +429,7 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	var m []string
 	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
-	if from.Digest == "" || to.Digest == "" || !deps[strings.ToLower(from.Digest)] || !subj[strings.ToLower(to.Digest)] {
+	if from.Digest == "" || to.Digest == "" || !deps[normDigest(from.Digest)] || !subj[normDigest(to.Digest)] {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn

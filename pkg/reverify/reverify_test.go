@@ -425,3 +425,33 @@ func TestReportCounts(t *testing.T) {
 		t.Error("missing base should fail")
 	}
 }
+
+// Digests keep the algorithm's case (gitCommit); only hex is case-folded.
+func TestGitCommitDigests(t *testing.T) {
+	if got := normDigest("gitCommit:ABCD"); got != "gitCommit:abcd" {
+		t.Fatalf("normDigest %q", got)
+	}
+	f := newFixture(t, true)
+	commit := strings.Repeat("d", 40)
+	prov := strings.Replace(provenance(), `"resolvedDependencies":[`,
+		`"resolvedDependencies":[{"uri":"git+https://example.com/train","digest":{"gitCommit":"`+commit+`"}},`, 1)
+	f.write(t, "git.intoto.jsonl", envelope(f.key, prov, prov))
+	stmts := f.parseIntoto(t, "git.intoto.jsonl")
+	intoto.Verify(stmts, f.root)
+	g, issues := intoto.ToGraph(stmts, f.graph)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep := f.verify(t, g)
+	if rep.Discrepancies != 0 {
+		for _, fd := range rep.Findings {
+			if fd.Discrepancy {
+				t.Errorf("%s %s: %s %s", fd.Edge, fd.Type, fd.Result, fd.Reason)
+			}
+		}
+	}
+	ei, vi := evidence(g, "gitCommit:"+commit[:12], "M1", lineage.Execution)
+	if ei < 0 || finding(rep, ei, vi).Result != OK {
+		t.Fatalf("git dependency edge: %d %+v", ei, finding(rep, ei, vi))
+	}
+}
