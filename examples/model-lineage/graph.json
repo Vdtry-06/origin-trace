@@ -71,6 +71,7 @@
       "trigger": "influence",
       "threshold": 0.05,
       "accept_evidence": ["influence"],
+      "influence_methods": ["ablation-retrain"],
       "obligations": ["retrain-or-unlearn-on-withdrawal"]
     }
   ]

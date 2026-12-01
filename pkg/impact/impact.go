@@ -213,7 +213,7 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
-	var have, accepted, notVerified []string
+	var have, accepted, notVerified, otherMethods []string
 	var best *float64
 	var bestVerified bool // the decisive (highest-score) influence evidence is valid
 	for _, ev := range e.Evidence {
@@ -222,6 +222,15 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		}
 		have = append(have, string(ev.Type))
 		if !p.Accepts(ev.Type) {
+			continue
+		}
+		if ev.Type == lineage.Influence && !p.AcceptsMethod(ev.Method) {
+			// Scores from different methods are not comparable with this threshold.
+			m := ev.Method
+			if m == "" {
+				m = "(no method)"
+			}
+			otherMethods = append(otherMethods, m)
 			continue
 		}
 		if p.RequireVerified {
@@ -247,12 +256,18 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		if len(notVerified) > 0 {
 			return NeedsReview, fmt.Sprintf("policy requires verified evidence; [%s] not valid", strings.Join(uniq(notVerified), ","))
 		}
+		if len(otherMethods) > 0 {
+			return NeedsReview, methodNote(otherMethods, p)
+		}
 		return NeedsReview, fmt.Sprintf("evidence [%s] not accepted by policy", strings.Join(uniq(have), ","))
 	}
 	if p.Trigger == lineage.TriggerUse {
 		return Affected, fmt.Sprintf("use trigger; backed by [%s]", strings.Join(uniq(accepted), ","))
 	}
 	if best == nil {
+		if len(otherMethods) > 0 {
+			return NeedsReview, methodNote(otherMethods, p)
+		}
 		return NeedsReview, fmt.Sprintf("influence trigger but no influence measurement (have [%s])", strings.Join(uniq(have), ","))
 	}
 	if *best >= p.Threshold {
@@ -264,6 +279,11 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		note += " (unverified)"
 	}
 	return Cleared, note
+}
+
+func methodNote(other []string, p lineage.Policy) string {
+	return fmt.Sprintf("influence measured only by [%s], not in influence_methods [%s]",
+		strings.Join(uniq(other), ","), strings.Join(p.InfluenceMethods, ","))
 }
 
 func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) PolicyResult {
