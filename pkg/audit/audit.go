@@ -66,16 +66,18 @@ type Hop struct {
 
 // Finding is the outcome for one artifact under one policy.
 type Finding struct {
-	Artifact string        `json:"artifact"`
-	Name     string        `json:"name,omitempty"`
-	Kind     string        `json:"kind,omitempty"`
-	Digest   string        `json:"digest,omitempty"`
-	Version  string        `json:"version,omitempty"`
-	Series   string        `json:"series,omitempty"`
-	Status   impact.Status `json:"status"`
-	Reason   string        `json:"reason"`
-	Caveat   string        `json:"caveat,omitempty"`
-	Path     []Hop         `json:"path"`
+	Artifact string `json:"artifact"`
+	Name     string `json:"name,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Series   string `json:"series,omitempty"`
+	// Aliases are other versions of the series with the same content.
+	Aliases []string      `json:"aliases,omitempty"`
+	Status  impact.Status `json:"status"`
+	Reason  string        `json:"reason"`
+	Caveat  string        `json:"caveat,omitempty"`
+	Path    []Hop         `json:"path"`
 }
 
 // PolicyResult is the outcome under one policy.
@@ -187,7 +189,7 @@ func Build(in Input) *Report {
 		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
 		for _, f := range pr.Findings {
 			a := artifacts[f.Artifact]
-			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series,
+			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases,
 				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, Path: []Hop{}}
 			for _, h := range f.Path {
 				hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}

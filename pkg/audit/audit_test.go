@@ -351,3 +351,10 @@ func TestVersionsInReport(t *testing.T) {
 		t.Errorf("version cell missing:\n%s", md)
 	}
 }
+
+func TestAliasesInReport(t *testing.T) {
+	f := Finding{Version: "1", Series: "t", Aliases: []string{"t@2", "t@3"}}
+	if got := versionCell(f); got != "1 of t; same content as t@2, t@3" {
+		t.Errorf("versionCell = %q", got)
+	}
+}

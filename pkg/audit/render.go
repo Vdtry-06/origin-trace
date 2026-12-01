@@ -235,7 +235,11 @@ func versionCell(f Finding) string {
 	if f.Version == "" {
 		return ""
 	}
-	return f.Version + " of " + f.Series
+	s := f.Version + " of " + f.Series
+	if len(f.Aliases) > 0 {
+		s += "; same content as " + strings.Join(f.Aliases, ", ")
+	}
+	return s
 }
 
 func sourcesLine(s []string) string {
