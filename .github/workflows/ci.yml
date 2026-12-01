@@ -75,6 +75,27 @@ jobs:
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
           done
+      - name: example openlineage-versions
+        shell: bash
+        working-directory: examples/openlineage-versions
+        run: |
+          # Versioned dataset IDs: rebuild the graph, then check events on the table and on versions.
+          rm -f ci-graph.json
+          "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into ci-graph.json
+          diff -u graph.json ci-graph.json
+          rm ci-graph.json
+          "../../bin/origin-trace${EXE}" validate graph.json
+          expect() { want=$1; shift; rc=0; "../../bin/origin-trace${EXE}" "$@" >/dev/null || rc=$?; if [ "$rc" -ne "$want" ]; then echo "$*: expected exit $want, got $rc"; exit 1; fi; }
+          expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders"
+          expect 0 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
+          expect 1 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@999"
+          for f in md html; do
+            expect 3 audit -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -o "$f" -out "ci-audit.$f"
+            diff -u "audit.$f" "ci-audit.$f"
+            rm "ci-audit.$f"
+          done
+        env:
+          SOURCE_DATE_EPOCH: "1796083200"
       - name: example influence
         shell: bash
         working-directory: examples/influence
