@@ -178,6 +178,8 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 - **Source-conditional multi-hop influence:** đo ảnh hưởng của một nguồn lên artifact cách nhiều bước với chi phí thấp, có điều kiện theo nguồn đó. Case study cho thấy điểm theo từng cạnh không ghép được: bỏ một phần input khác bỏ cả input (P2 → B score 1 trong khi câu hỏi là bỏ S6), và ảnh hưởng bị loãng qua merge/distill.
 - Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
+- **Phương sai seed theo từng bước** cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
+- **Nhiễu loạn giữ khởi tạo chung cho merge** khi đo hệ số suy giảm (RFC 0001, (d) bước 2): thay input của merge bằng bản cùng khởi tạo, vì thay bằng bản của seed khác làm hệ số qua M thành phóng đại (2,6–5,6). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
 - OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
 - OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
 - OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.

@@ -373,6 +373,26 @@ def report(out, gt, ev):
       'That reimplementation reproduces all 27 case-study statuses of origin-trace before any result below is computed.')
     p('')
 
+    M0 = out['metrics']
+    s1 = [d['step1'][k.split('/')[0]][k.split('/')[1]] for k in FM1]
+    s1_cleared = s1.count('cleared')
+    clamp = sorted(k for k, v in d['detail'].items() if 'cond_score' in v and v['cond'] != 'cleared'
+                   and verdict(v['cond_score'], v['cond_stderr']) == 'cleared' and out['labels'][k] != 'not_affected')
+    cons1, consa = M0['d_step1']['conservative/affected'], M0['ancestry']['conservative/affected']
+    same_as_ancestry = (cons1['flagged'], cons1['tp'], cons1['fp']) == (consa['flagged'], consa['tp'], consa['fp'])
+    p('## Summary')
+    p('')
+    p(f"- **(a), the budgeted ground truth, is rejected:** it clears a pair wrongly in {crit['a_false_clear_windows_heldout']} of 8 seed windows (held-out labels).")
+    p("- **(d) step 2 (attenuation) is stopped:** M and D stay `affected` for S1, and full (d) clears "
+      f"{', '.join(pair(k) for k in crit['d_false_clears_full']) or 'nothing'} wrongly.")
+    p(f"- **(d) step 1 alone passes its criterion through the score clamp, not through the measurement.** "
+      + (f"It reverses {crit['d_step1_reversed_of_9']} of 9 errors, all to `needs_review`: it clears no additional pair. " if s1_cleared == 0
+         else f"It reverses {crit['d_step1_reversed_of_9']} of 9 errors; {s1_cleared} become `cleared`, the others `needs_review`. ")
+      + (f"It avoids a false clearance of {', '.join(pair(k) for k in clamp)} only because conditional scores are clamped at 0: the unclamped measurement would have cleared it. " if clamp else '')
+      + (f"In `conservative` mode it is identical to ancestry ({cons1['flagged']} of {len(out['labels'])} pairs flagged, same precision)." if same_as_ancestry
+         else f"In `conservative` mode it flags {cons1['flagged']} pairs against ancestry's {consa['flagged']}."))
+    p('- **The direction is paused.** Two variants are deferred to a new pipeline, with predictions written first ([PLAN](../PLAN.md)); none is tried on this development set.')
+    p('')
     p('## Stopping criteria (RFC §6)')
     p('')
     p('| Criterion | Result | Decision |')
