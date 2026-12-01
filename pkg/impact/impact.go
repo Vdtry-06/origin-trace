@@ -244,6 +244,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	var have, accepted, notVerified, otherMethods []string
 	var best *float64
 	var bestVerified bool // the decisive (highest-score) influence evidence is valid
+	// upper is the largest score + safety margin over accepted measurements;
+	// an edge is cleared only when it is below the threshold.
+	var upper *float64
+	var upperScore, upperMargin float64
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -275,6 +279,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 				s := *ev.Score
 				best, bestVerified = &s, valid
 			}
+			if m := clearMargin(ev, p); upper == nil || *ev.Score+m > *upper {
+				u := *ev.Score + m
+				upper, upperScore, upperMargin = &u, *ev.Score, m
+			}
 		}
 	}
 	if len(accepted) == 0 {
@@ -301,12 +309,31 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	if *best >= p.Threshold {
 		return Affected, fmt.Sprintf("influence %.3g >= threshold %.3g", *best, p.Threshold)
 	}
+	if *upper >= p.Threshold {
+		return NeedsReview, fmt.Sprintf("influence %.3g + margin %.3g >= threshold %.3g: too close to clear",
+			upperScore, upperMargin, p.Threshold)
+	}
 	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
+	if upperMargin > 0 {
+		note = fmt.Sprintf("influence %.3g + margin %.3g < threshold %.3g", upperScore, upperMargin, p.Threshold)
+	}
 	if !bestVerified {
 		// Clearing rests on a measurement nobody verified: say so.
 		note += " (unverified)"
 	}
 	return Cleared, note
+}
+
+// clearMargin is the safety margin a measurement needs below the threshold to
+// clear an edge: max(policy clear_margin, 2 × the measurement's stderr).
+func clearMargin(ev lineage.Evidence, p lineage.Policy) float64 {
+	m := p.ClearMargin
+	if ev.StdErr != nil {
+		// Explicit conversion: no fused multiply-add, so results are the
+		// same on every platform.
+		m = max(m, float64(2**ev.StdErr))
+	}
+	return m
 }
 
 func methodNote(other []string, p lineage.Policy) string {
