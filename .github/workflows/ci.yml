@@ -92,6 +92,8 @@ jobs:
           ./bin/origin-trace validate case-study/lineage/graph.json
           (cd case-study/lineage && ../../bin/origin-trace verify -g graph.json -trust trust.json)
           python3 case-study/evaluate.py --bin bin/origin-trace --check
+          # RFC 0001 development-set results: re-derived from committed measurements (standard library only).
+          python3 case-study/dev/evaluate_dev.py --check
       - name: benchmark is reproducible
         shell: bash
         run: |
