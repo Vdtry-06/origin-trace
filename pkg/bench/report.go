@@ -232,6 +232,52 @@ func WriteMarkdown(w io.Writer, o Options, results []Result, timings []Timing) e
 		sweepTable(&b, results, group)
 	}
 
+	p("## Clearing margin\n\n")
+	p("Misses by `evidence-conservative` are false clearances: a noisy measurement falls below τ while the true score is above it. ")
+	p("A policy can require a margin: an edge is cleared only when score + max(`clear_margin`, 2·`stderr`) < τ, otherwise it is `needs_review`. ")
+	p("Rows `margin=x` set `clear_margin`; rows `stderr` leave it at 0 and let each measurement report `stderr` = its method's noise (the lab knows its own noise). ")
+	p("Other parameters keep their defaults.\n\n")
+	p("| setting | GT | ancestry flagged/q | conservative R / P | flagged/q | review/q | FN/q | clr/q |\n|---|---|---|---|---|---|---|---|\n")
+	for _, r := range results {
+		if r.Config.Group != "clear_margin" || r.Strategy != EvidenceConservative {
+			continue
+		}
+		a := find(results, r.Config.Group, r.Config.Value, r.GT, Ancestry)
+		cp, cr := pr(r)
+		t := r.Total
+		p("| %s | %s | %s | %s / %s | %s | %s | %s | %s |\n", r.Config.Value, r.GT, perQuery(a.Total.Flagged, a.Total.Queries),
+			cr, cp, perQuery(t.Flagged, t.Queries), perQuery(t.Review, t.Queries), perQuery(t.FN, t.Queries), perQuery(t.FalseClear, t.Queries))
+	}
+	p("\n")
+
+	p("## Ancestry's recall with less work\n\n")
+	p("Configurations where `evidence-conservative` reaches recall ≥ 0.995 **and** flags fewer artifacts per query than ancestry ")
+	p("(flagged = affected + needs_review: everything someone must remediate or review). The upper bound is excluded.\n\n")
+	var low []string
+	for _, r := range results {
+		if r.Strategy != EvidenceConservative || r.Config.Group == "upper-bound" {
+			continue
+		}
+		rc, ok := r.Total.Recall()
+		a := find(results, r.Config.Group, r.Config.Value, r.GT, Ancestry)
+		if !ok || rc < 0.995 || r.Total.Flagged >= a.Total.Flagged {
+			continue
+		}
+		name := r.Config.Group
+		if r.Config.Param != "" {
+			name = fmt.Sprintf("`%s` = %s", r.Config.Param, r.Config.Value)
+		}
+		saved := a.Total.Flagged - r.Total.Flagged
+		low = append(low, fmt.Sprintf("| %s | %s | %s | %s | %s | −%s (−%s%%) | %s |", name, r.GT, f3(rc),
+			perQuery(r.Total.Flagged, r.Total.Queries), perQuery(a.Total.Flagged, a.Total.Queries),
+			perQuery(saved, r.Total.Queries), f1(100*float64(saved)/float64(a.Total.Flagged)), perQuery(r.Total.Review, r.Total.Queries)))
+	}
+	if len(low) == 0 {
+		p("None.\n\n")
+	} else {
+		p("| Configuration | GT | Recall | Flagged/q | Ancestry flagged/q | Difference | Of which review/q |\n|---|---|---|---|---|---|---|\n%s\n\n", strings.Join(low, "\n"))
+	}
+
 	p("## Where evidence does not beat ancestry\n\n")
 	p("A strategy *loses recall* when its recall is lower than ancestry's by more than 0.005; otherwise it is *better* when its precision is higher by more than 0.01; otherwise it is a *tie*. ")
 	var strictOK []string

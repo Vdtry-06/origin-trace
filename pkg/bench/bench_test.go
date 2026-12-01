@@ -297,3 +297,48 @@ func TestMarkdown(t *testing.T) {
 		t.Errorf("timing csv: %v %q", err, tb.String())
 	}
 }
+
+func TestStdErrAndMarginConfigs(t *testing.T) {
+	w := Generate(DefaultShape, newRNG(1, 0))
+	q := DefaultEvidence
+	q.ReportStdErr = true
+	withSE, plain := 0, 0
+	for _, e := range Observe(w, q, newRNG(1, 1), newRNG(1, 2)).Edges {
+		for _, ev := range e.Evidence {
+			if ev.Type != lineage.Influence {
+				continue
+			}
+			switch {
+			case ev.Verification == lineage.SignatureValid && ev.StdErr != nil && *ev.StdErr == q.NoiseSD:
+				withSE++
+			case ev.Verification == lineage.InvalidSignature && ev.StdErr == nil:
+				plain++
+			default:
+				t.Fatalf("unexpected measurement %+v", ev)
+			}
+		}
+	}
+	if withSE == 0 {
+		t.Fatal("no measurement carries stderr")
+	}
+	for _, e := range Observe(w, DefaultEvidence, newRNG(1, 1), newRNG(1, 2)).Edges {
+		for _, ev := range e.Evidence {
+			if ev.StdErr != nil {
+				t.Fatal("stderr recorded without ReportStdErr")
+			}
+		}
+	}
+
+	n := 0
+	for _, c := range Configs() {
+		if c.Group == "clear_margin" {
+			n++
+			if c.ClearMargin > 0 && c.Evid.ReportStdErr {
+				t.Errorf("%s mixes margin and stderr", c.Value)
+			}
+		}
+	}
+	if n != len(MarginNoise)*(len(MarginValues)+1) {
+		t.Errorf("clear_margin configs %d", n)
+	}
+}

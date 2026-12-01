@@ -18,6 +18,9 @@ type Evidence struct {
 	// signature (a trusted signer who lies). Outside the threat model: the
 	// tool cannot detect it.
 	LyingSigner bool
+	// ReportStdErr: valid measurements carry stderr = NoiseSD (the lab knows
+	// the noise of its own method).
+	ReportStdErr bool
 }
 
 // Method is the influence method of observed measurements.
@@ -53,7 +56,11 @@ func Observe(w World, q Evidence, g, gFalse *rng) *lineage.Graph {
 				} else {
 					n := float64(q.NoiseSD * noise)
 					s := round4(clamp01(e.Score + n))
-					oe.Evidence = append(oe.Evidence, measurement(s, "lab", lineage.SignatureValid))
+					m := measurement(s, "lab", lineage.SignatureValid)
+					if q.ReportStdErr {
+						m = withStdErr(m, q.NoiseSD)
+					}
+					oe.Evidence = append(oe.Evidence, m)
 				}
 			}
 		}
@@ -88,4 +95,9 @@ func measurement(score float64, signer string, v lineage.Verification) lineage.E
 	s := score
 	return lineage.Evidence{Type: lineage.Influence, Score: &s, Method: Method, Signer: signer, Verification: v,
 		Ref: fmt.Sprintf("ablation/%s", v)}
+}
+
+func withStdErr(ev lineage.Evidence, se float64) lineage.Evidence {
+	ev.StdErr = &se
+	return ev
 }

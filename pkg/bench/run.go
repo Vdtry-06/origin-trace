@@ -32,7 +32,15 @@ type Config struct {
 	Shape Shape
 	Evid  Evidence
 	Tau   float64
+	// ClearMargin is the policy's clear_margin.
+	ClearMargin float64
 }
+
+// MarginNoise and MarginValues define the clearing-margin sweep.
+var (
+	MarginNoise  = []float64{0.05, 0.1, 0.2}
+	MarginValues = []float64{0, 0.02, 0.05, 0.1}
+)
 
 // Defaults are the main configuration's parameters.
 var (
@@ -68,6 +76,19 @@ func Configs() []Config {
 	sweep("lying_signer", []float64{0.05, 0.1, 0.2}, func(c *Config, v float64) {
 		c.Evid.PFalseEdge, c.Evid.LyingSigner = v, true
 	})
+	// Clearing margin: clear_margin values and the stderr mode, crossed with noise.
+	for _, sd := range MarginNoise {
+		for _, m := range MarginValues {
+			c := base
+			c.Group, c.Param, c.Value = "clear_margin", "noise_sd, clear_margin", fmt.Sprintf("sd=%g margin=%g", sd, m)
+			c.Evid.NoiseSD, c.ClearMargin = sd, m
+			out = append(out, c)
+		}
+		c := base
+		c.Group, c.Param, c.Value = "clear_margin", "noise_sd, clear_margin", fmt.Sprintf("sd=%g stderr", sd)
+		c.Evid.NoiseSD, c.Evid.ReportStdErr = sd, true
+		out = append(out, c)
+	}
 	return out
 }
 
@@ -194,7 +215,7 @@ func runConfig(c Config, o Options) ([]Result, []Timing, error) {
 		sources := pick(newRNG(o.Seed, uint64(4*gi+3)), w.Raw, o.Queries)
 		for _, s := range sources {
 			og.Policies = append(og.Policies, lineage.Policy{ID: "q-" + w.Nodes[s].ID, Source: w.Nodes[s].ID,
-				Trigger: lineage.TriggerInfluence, Threshold: c.Tau, InfluenceMethods: []string{Method}})
+				Trigger: lineage.TriggerInfluence, Threshold: c.Tau, InfluenceMethods: []string{Method}, ClearMargin: c.ClearMargin})
 		}
 		ix, issues := lineage.Build(og)
 		if lineage.HasErrors(issues) {
