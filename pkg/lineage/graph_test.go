@@ -50,6 +50,8 @@ func TestValidationErrors(t *testing.T) {
 			"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.1,"clear_margin":-0.1}]}`,
 		"clear_margin on use trigger": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"use","clear_margin":0.05}]}`,
+		"bad source_digest": `{"artifacts":[{"id":"A"},{"id":"B"}],
+			"edges":[{"from":"A","to":"B","relation":"r","evidence":[{"type":"execution","source":"x.jsonl","source_digest":"md5:00"}]}]}`,
 		"duplicate policy id": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"use"},{"id":"p","source":"A","trigger":"use"}]}`,
 		"unknown verification": `{"artifacts":[{"id":"A"},{"id":"B"}],
@@ -208,5 +210,22 @@ func TestNoClearMarginWarns(t *testing.T) {
 		if got != warn || HasErrors(issues) || (!warn && len(issues) != 0) {
 			t.Errorf("%s: issues %v, want warning %v", policy, issues, warn)
 		}
+	}
+}
+
+func TestSourceFields(t *testing.T) {
+	g, err := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A"},{"id":"B"}],
+		"edges":[{"from":"A","to":"B","relation":"r","evidence":[
+			{"type":"execution","source":"att.jsonl","source_digest":"sha256:ab12"},
+			{"type":"declared","source_digest":"sha256:cd34"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, issues := Build(g)
+	if HasErrors(issues) || len(issues) != 1 || !strings.Contains(issues[0].Message, "source_digest without source") {
+		t.Fatalf("issues %v", issues)
+	}
+	if ev := g.Edges[0].Evidence[0]; ev.Source != "att.jsonl" || ev.SourceDigest != "sha256:ab12" {
+		t.Fatalf("fields not decoded: %+v", ev)
 	}
 }

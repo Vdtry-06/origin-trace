@@ -62,6 +62,14 @@ type Evidence struct {
 	// (influence only, >= 0). A clearance needs Score + 2*StdErr below the
 	// threshold.
 	StdErr *float64 `json:"stderr,omitempty"`
+	// Source is the file the evidence was imported from (an attestation
+	// bundle or influence report), relative to the graph file's directory,
+	// with "/" separators. `origin-trace verify` re-reads it.
+	Source string `json:"source,omitempty"`
+	// SourceDigest identifies the record inside Source: "sha256:<hex>" of the
+	// signed DSSE payload, or of the JSON value for a record without an
+	// envelope.
+	SourceDigest string `json:"source_digest,omitempty"`
 }
 
 // Verification is the outcome of checking the signature behind evidence.

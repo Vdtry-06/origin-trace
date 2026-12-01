@@ -12,7 +12,7 @@ lint:
 demo: build
 	-$(BIN) impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
 	-$(BIN) impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D -mode ancestry -policy consent-D
-	cd examples/slsa-build && ../../$(BIN) import intoto provenance.intoto.jsonl -into ../../bin/slsa-graph.json -trust trust.json
+	cd examples/slsa-build && ../../$(BIN) verify -g graph.json -trust trust.json
 	cd examples/openlineage && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"; test $$? -eq 3
 	cd examples/influence && ../../$(BIN) impact -g graph.json -e dataset_right_revoked:D -policy consent-D; test $$? -eq 3
 bench:

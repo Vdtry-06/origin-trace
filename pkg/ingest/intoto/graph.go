@@ -152,9 +152,9 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
-			Verification: st.Verification, ClaimedAt: claimedAt},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
 		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
-			Verification: st.Verification, ClaimedAt: claimedAt},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
 	}
 	idx := -1
 	for i, e := range m.g.Edges {

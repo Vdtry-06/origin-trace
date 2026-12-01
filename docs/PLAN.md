@@ -112,12 +112,30 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.7.0) — nhánh `feat/odrl`
+## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.8.0) — nhánh `feat/odrl`
 
 - Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
 - Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
 
 **Tiêu chí hoàn thành:** có fixture xung đột được phát hiện; tài liệu ghi rõ những phần ODRL không hỗ trợ.
+
+---
+
+## Giai đoạn 7: Re-verify từ ref (v0.7.0) — nhánh `feat/reverify`
+
+Làm trước Giai đoạn 6, nên lấy v0.7.0; ODRL chuyển sang v0.8.0.
+
+**Mục tiêu:** `verification` trong graph.json chỉ là kết quả đã lưu; ai sửa được graph thì sửa được trạng thái. Giai đoạn này xác minh lại evidence từ chính bản ghi gốc.
+
+- Evidence thêm `source` (đường dẫn file bản ghi, tương đối theo thư mục chứa graph) và `source_digest` (`sha256:` của payload đã ký, hoặc của JSON value nếu bản ghi không bọc DSSE), đều `omitempty`. Importer in-toto và influence ghi hai field này; OpenLineage không có chữ ký nên không ghi.
+- Lệnh `origin-trace verify -g graph.json -trust trust.json [-base dir] [-o report.json]`: với mỗi evidence, mở file `source` (chỉ trong `-base`, mặc định thư mục chứa graph; dùng `os.Root` nên `..`, đường dẫn tuyệt đối và symlink ra ngoài đều bị chặn), tìm bản ghi theo `source_digest`, xác minh lại chữ ký, rồi đối chiếu nội dung:
+  - **Ràng buộc cạnh:** bản ghi phải sinh ra đúng cạnh chứa evidence (in-toto: digest của dependency và subject khớp hai đầu cạnh; influence: `from`/`to` khớp). Không khớp thì `content_mismatch` với lý do "wrong edge".
+  - **Field:** in-toto execution (`builder`, `claimed_at`, `signer`), integrity (`from_digest`, `to_digest`), influence (`score`, `stderr`, `method`, `claimed_at`).
+- Kết quả: `ok`, `upgraded`, `status_changed`, `downgraded`, `content_mismatch`, `record_not_found`, `source_missing`, `outside_base`, `unbacked_valid` (ghi `valid` nhưng không có `source`, hoặc `source` không phải file), `skipped`. **Sai lệch** là khi trạng thái lưu mạnh hơn thực tế, hoặc nội dung bị sửa; khi đó exit code là **4**. `-o` chỉ ghi report JSON, không ghi đè graph.
+- `impact -trust trust.json -reverify [-base dir]`: phân tích trên bản sao graph với trạng thái vừa xác minh lại. Được nâng `unverified` lên `valid` khi chữ ký thật sự hợp lệ (khác `-trust` chỉ hạ). Nội dung sai hoặc không tìm thấy bản ghi thì coi là `invalid_signature`; không có nguồn thì coi là `unverified`.
+- Graph cũ chưa có `source_digest`: evidence in-toto dùng `ref` làm nguồn và thử từng statement trong file.
+
+**Tiêu chí hoàn thành:** graph bị sửa tay (trạng thái `invalid_signature` → `valid`, hoặc score) được phát hiện với exit 4; evidence valid bị chép sang cạnh khác bị phát hiện ("wrong edge"); evidence `valid` không có nguồn bị báo `unbacked_valid`; file nguồn bị xóa hoặc bị sửa được báo; `source` dạng `../` bị chặn; các ví dụ đã ký verify ra exit 0 trong CI.
 
 ---
 
@@ -129,7 +147,6 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 - OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.
 - C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
 - Xác minh chuỗi X.509 và Sigstore/Rekor.
-- `-reverify` từ `ref`: xác minh lại chữ ký từ chính file attestation mà evidence trỏ tới, thay vì tin `verification` đã lưu trong graph.json.
 - Chạy dạng server/API, UI hiển thị graph.
 
 ## Việc của người dùng (Claude không tự làm)

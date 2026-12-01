@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
@@ -392,5 +393,26 @@ func TestStdErr(t *testing.T) {
 			!strings.Contains(err.Error(), "stderr") {
 			t.Errorf("stderr %s: %v", bad, err)
 		}
+	}
+}
+
+func TestSourceFields(t *testing.T) {
+	doc := report(`{"from":"D","to":"M3","score":0.02}`)
+	reps, _ := parseString(t, doc, "r.json")
+	reps[0].SourceFile = "reports/r.json"
+	if reps[0].Digest != intoto.RecordDigest([]byte(doc)) {
+		t.Fatalf("bare report digest %q", reps[0].Digest)
+	}
+	g, _ := mustImport(t, reps, nil, baseGraph(t))
+	ev := influenceOn(g, "D", "M3", "")
+	if len(ev) != 1 || ev[0].Source != "reports/r.json" || ev[0].SourceDigest != reps[0].Digest {
+		t.Fatalf("evidence %+v", ev)
+	}
+
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	st := statement(doc, digestM1)
+	reps, _ = parseString(t, sign(key, "lab", st, st), "s.jsonl")
+	if reps[0].Digest != intoto.RecordDigest([]byte(st)) {
+		t.Fatalf("signed report digest %q should be the payload's", reps[0].Digest)
 	}
 }

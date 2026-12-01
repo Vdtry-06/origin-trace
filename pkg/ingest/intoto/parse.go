@@ -19,7 +19,9 @@ package intoto
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +58,12 @@ type Statement struct {
 	// Source locates the attestation (typically the file path). Parse leaves
 	// it empty; the caller sets it. It becomes the evidence ref.
 	Source string `json:"-"`
+	// SourceFile is the attestation file relative to the graph's directory
+	// (set by the caller); it becomes evidence.source.
+	SourceFile string `json:"-"`
+	// Digest is "sha256:<hex>" of the signed DSSE payload, or of the JSON
+	// value of a bare statement; it becomes evidence.source_digest.
+	Digest string `json:"-"`
 }
 
 // ResourceDescriptor is an in-toto ResourceDescriptor (fields origin-trace uses).
@@ -153,12 +161,21 @@ func parseValue(raw json.RawMessage) (Statement, bool, error) {
 			}
 		}
 		st.Envelope = &Envelope{PayloadType: env.PayloadType, Payload: payload, Signatures: env.Signatures}
+		st.Digest = RecordDigest(payload)
 		return st, true, nil
 	case probe.Type != nil:
 		st, err := parseStatement(raw)
+		st.Digest = RecordDigest(raw)
 		return st, err == nil, err
 	}
 	return Statement{}, false, nil
+}
+
+// RecordDigest identifies a record: "sha256:<hex>" of the signed payload, or
+// of the JSON value of a record without an envelope.
+func RecordDigest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // inTotoPayload accepts application/vnd.in-toto+json and the

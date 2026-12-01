@@ -97,6 +97,7 @@ func (m *merger) add(rep Report) {
 		m.seen[key] = where
 		score := *r.Score
 		ev := lineage.Evidence{Type: lineage.Influence, Score: &score, Method: rep.Method, Ref: ref,
+			Source: rep.SourceFile, SourceDigest: rep.Digest,
 			Signer: rep.Signer, Verification: rep.Verification, ClaimedAt: rep.MeasuredAt}
 		if r.StdErr != nil {
 			se := *r.StdErr

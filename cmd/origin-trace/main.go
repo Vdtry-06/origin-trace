@@ -18,6 +18,7 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -31,6 +32,7 @@ Usage:
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
+  origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
   origin-trace dot <graph.json>
   origin-trace version
 
@@ -47,6 +49,14 @@ now revoked counts as revoked_key. It never upgrades unverified or failed
 evidence; import again with -trust to do that. It also supplies revoked_at for
 key_revoked events. The verification stored in graph.json is a recorded
 result, not proof: whoever can edit the graph can edit it.
+
+verify re-reads each evidence's source file (relative to the graph's
+directory, only inside -base, which defaults to that directory), finds the
+record by source_digest, checks its signature again and that it produces
+this evidence on this edge. It reports where the graph claims more than the
+records support (exit 4). impact -reverify analyses a copy of the graph with
+the re-verified statuses; unlike -trust alone, it may upgrade unverified
+evidence whose signature really verifies.
 
 import openlineage reads OpenLineage RunEvents (one JSON object, JSON Lines or
 a JSON array). Events are grouped by runId and their inputs and outputs
@@ -68,7 +78,8 @@ Event types:
   dataset_right_revoked  target = dataset ID (usage right withdrawn)
   derived_right_revoked  target = derived artifact ID
 
-Exit codes: 0 ok, 1 error, 2 usage, 3 impact found (affected or needs_review)
+Exit codes: 0 ok, 1 error, 2 usage, 3 impact found (affected or needs_review),
+            4 verify found a discrepancy between the graph and its records
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -85,6 +96,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdImpact(args[1:], stdout, stderr)
 	case "import":
 		return cmdImport(args[1:], stdout, stderr)
+	case "verify":
+		return cmdVerify(args[1:], stdout, stderr)
 	case "dot":
 		return cmdDot(args[1:], stdout, stderr)
 	case "version":
@@ -136,6 +149,8 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
 	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys, never upgrades")
+	reverifyFlag := fs.Bool("reverify", false, "re-verify evidence from its source files first (needs -trust)")
+	base := fs.String("base", "", "with -reverify: directory source files may be read from (default: the graph's directory)")
 	out := fs.String("o", "text", "text | json")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -158,6 +173,33 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(*trustPath, stderr)
 	if !ok {
 		return 1
+	}
+	if *reverifyFlag {
+		if root == nil {
+			fmt.Fprintln(stderr, "impact: -reverify needs -trust")
+			return 2
+		}
+		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		for _, f := range vr.Findings {
+			if f.Discrepancy {
+				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
+			}
+		}
+		g, err := reverify.Apply(ix.Graph, vr)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
+			for _, i := range issues {
+				fmt.Fprintln(stderr, i)
+			}
+			return 1
+		}
 	}
 	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.EventType(typ), Target: target},
 		impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root})
@@ -266,6 +308,21 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 // refOf cleans a file path so "./x" and "x" give the same evidence ref.
 func refOf(path string) string { return filepath.ToSlash(filepath.Clean(path)) }
 
+// sourceOf is path relative to the directory of the graph file dest, with
+// "/" separators: evidence.source, which verify resolves from the graph.
+func sourceOf(dest, path string) string {
+	file, err1 := filepath.Abs(path)
+	dir, err2 := filepath.Abs(filepath.Dir(dest))
+	if err1 != nil || err2 != nil {
+		return refOf(path)
+	}
+	rel, err := filepath.Rel(dir, file)
+	if err != nil {
+		return refOf(path)
+	}
+	return filepath.ToSlash(rel)
+}
+
 func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(trustPath, stderr)
 	if !ok {
@@ -286,6 +343,7 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 		}
 		for i := range got {
 			got[i].Source = refOf(path)
+			got[i].SourceFile = sourceOf(dest, path)
 		}
 		stmts = append(stmts, got...)
 	}
@@ -328,6 +386,7 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 		}
 		for i := range got {
 			got[i].Source = refOf(path)
+			got[i].SourceFile = sourceOf(dest, path)
 		}
 		reports = append(reports, got...)
 	}
@@ -415,6 +474,73 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, dest string, stderr io.
 		return false
 	}
 	return true
+}
+
+func cmdVerify(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	graph := fs.String("g", "", "lineage graph (JSON)")
+	trustPath := fs.String("trust", "", "trust root (trust.json)")
+	base := fs.String("base", "", "directory source files may be read from (default: the graph's directory)")
+	out := fs.String("o", "", "write the full report as JSON here (the graph is never modified)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *graph == "" || *trustPath == "" || fs.NArg() != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	ix, issues, ok := load(*graph, stderr)
+	if !ok {
+		return 1
+	}
+	if lineage.HasErrors(issues) {
+		for _, i := range issues {
+			fmt.Fprintln(stderr, i)
+		}
+		return 1
+	}
+	root, ok := loadTrust(*trustPath, stderr)
+	if !ok {
+		return 1
+	}
+	rep, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	var counts []string
+	for _, c := range rep.Counts {
+		counts = append(counts, fmt.Sprintf("%s=%d", c.Result, c.N))
+	}
+	fmt.Fprintf(stdout, "verified %d evidence: %s\n", rep.Evidence, strings.Join(counts, " "))
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	for _, f := range rep.Findings {
+		if f.Result == reverify.OK || f.Result == reverify.Skipped {
+			continue
+		}
+		mark := ""
+		if f.Discrepancy {
+			mark = "DISCREPANCY"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s [%s]\t%s\n", mark, strings.ToUpper(string(f.Result)), f.Edge, f.Type, f.Reason)
+	}
+	tw.Flush()
+	if *out != "" {
+		b, err := json.MarshalIndent(rep, "", "  ")
+		if err == nil {
+			err = writeFileAtomic(*out, append(b, '\n'))
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+	}
+	if rep.Discrepancies > 0 {
+		fmt.Fprintf(stdout, "%d discrepancies: the graph claims more than its records support\n", rep.Discrepancies)
+		return 4
+	}
+	return 0
 }
 
 // loadTrust loads the trust root at path; an empty path means no trust root.
