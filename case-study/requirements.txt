@@ -1,0 +1,34 @@
+# Case study dependencies, every version pinned (direct and transitive).
+# Install into case-study/.venv created with --system-site-packages:
+#   python -m venv --system-site-packages case-study/.venv
+#   case-study/.venv/Scripts/python -m pip install -r case-study/requirements.txt   (Windows)
+#   case-study/.venv/bin/python -m pip install -r case-study/requirements.txt       (Linux, macOS)
+# torch is the CPU build; on Linux add: --index-url https://download.pytorch.org/whl/cpu
+# run.py refuses to run when an installed version differs from this file.
+torch==2.12.1
+numpy==2.2.6
+openlineage-python==1.55.0
+anyio==4.13.0
+attrs==25.3.0
+certifi==2026.5.20
+charset-normalizer==3.4.3
+filelock==3.19.1
+fsspec==2026.6.0
+h11==0.16.0
+httpcore2==2.17.0
+httpx2==2.17.0
+idna==3.18
+jinja2==3.1.6
+markupsafe==3.0.3
+mpmath==1.3.0
+networkx==3.6.1
+packaging==26.2
+python-dateutil==2.9.0.post0
+pyyaml==6.0.3
+requests==2.32.5
+setuptools==65.5.0
+six==1.17.0
+sympy==1.14.0
+truststore==0.10.5
+typing-extensions==4.15.0
+urllib3==2.7.0

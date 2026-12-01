@@ -1,0 +1,166 @@
+{
+  "app_report": {
+    "eval_holdout_accuracy": 0.8318,
+    "model": "D"
+  },
+  "digests": {
+    "A": "87a57d6d79823cb74b5ee6ad1b84bbc781b5edf785b50dad0b21c6e2221510e2",
+    "A2": "ed2ccc16dc4a026bfde17d48e1d0b09094d7356503def662d714546661d55c06",
+    "B": "39ae42c5c1cb9f1bc06c89c9388ec346c8f358cc961150ce4d1fae0932405bd8",
+    "D": "7f97deb5b2ea19182a228b9533d7133a886b02b37fbac443f2064c07d4849118",
+    "M": "e854fff6fd2e946f1ae31f5b24778d859135ea9d3fe40abce2f0f396b6b27860",
+    "P1": "f0e721587571b6d6c84abbcdff679a2c56befc2b88d67681a47f72521144a3a1",
+    "P2": "eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688",
+    "S1": "28d2feb819881b5c38a3c547563bfe008a5f26584d64c366f03b57f759d8595d",
+    "S2": "a0118d18f5731fe3b215aaf6df0fcddaf641af4f3437a46bbe95fae6a3a0001d",
+    "S3": "94d1b6adcf9aa06269da94028b0d568ab6cdf48c9113a407fd96b3cb03c889c1",
+    "S4": "14550d07d3b97576657be2a2f045370b1b81ff60d1d3336c853f4d157a482888",
+    "S5": "9223083afaa5d82a611aab6c8336d8d350c15ca02ca15935f697ccf48910f63f",
+    "S6": "937ce8b6865d9c9b1841fb1711edbecfdb0c9d4598df3fb11e086e922a7d10cf",
+    "app": "1b2cfa8c2f96e16acb8d87f5b2291d33361e7fb979d7dc515f40acdea5f70271"
+  },
+  "edges": {
+    "A->A2": {
+      "d": 0.134,
+      "from": "A",
+      "n": 0.0885,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0455,
+      "stderr": 0.0099,
+      "step": "finetune_a",
+      "to": "A2"
+    },
+    "A2->M": {
+      "d": 0.0745,
+      "from": "A2",
+      "n": 0.0,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0745,
+      "stderr": 0.0059,
+      "step": "merge",
+      "to": "M"
+    },
+    "B->M": {
+      "d": 0.0715,
+      "from": "B",
+      "n": 0.0,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0715,
+      "stderr": 0.0058,
+      "step": "merge",
+      "to": "M"
+    },
+    "D->app": {
+      "d": 1.0,
+      "from": "D",
+      "n": 0.0,
+      "note": "required input: the step cannot run without it",
+      "score": 1.0,
+      "stderr": 0.0,
+      "step": "build_app",
+      "to": "app"
+    },
+    "M->D": {
+      "d": 0.0905,
+      "from": "M",
+      "n": 0.041,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0495,
+      "stderr": 0.0078,
+      "step": "distill",
+      "to": "D"
+    },
+    "P1->A": {
+      "d": 1.0,
+      "from": "P1",
+      "n": 0.0,
+      "note": "required input: the step cannot run without it",
+      "score": 1.0,
+      "stderr": 0.0,
+      "step": "train_base_a",
+      "to": "A"
+    },
+    "P2->B": {
+      "d": 1.0,
+      "from": "P2",
+      "n": 0.0,
+      "note": "required input: the step cannot run without it",
+      "score": 1.0,
+      "stderr": 0.0,
+      "step": "train_base_b",
+      "to": "B"
+    },
+    "P2->D": {
+      "d": 1.0,
+      "from": "P2",
+      "n": 0.0,
+      "note": "required input: the step cannot run without it",
+      "score": 1.0,
+      "stderr": 0.0,
+      "step": "distill",
+      "to": "D"
+    },
+    "S1->P1": {
+      "d": 1.0,
+      "from": "S1",
+      "n": 0.0,
+      "note": "required input: the step cannot run without it",
+      "score": 1.0,
+      "stderr": 0.0,
+      "step": "preprocess_a",
+      "to": "P1"
+    },
+    "S2->P2": {
+      "d": 0.97561,
+      "from": "S2",
+      "n": 0.0,
+      "note": "share of rows that change",
+      "score": 0.9756,
+      "stderr": 0.0,
+      "step": "preprocess_b",
+      "to": "P2"
+    },
+    "S3->A2": {
+      "d": 0.073,
+      "from": "S3",
+      "n": 0.0885,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0,
+      "stderr": 0.0086,
+      "step": "finetune_a",
+      "to": "A2"
+    },
+    "S4->app": {
+      "d": 0.0,
+      "from": "S4",
+      "n": 0.0,
+      "note": "prediction change on E minus the step seed noise",
+      "score": 0.0,
+      "stderr": 0.0,
+      "step": "build_app",
+      "to": "app"
+    },
+    "S5->P1": {
+      "d": 0.0698,
+      "from": "S5",
+      "n": 0.0,
+      "note": "share of rows that change",
+      "score": 0.0698,
+      "stderr": 0.0,
+      "step": "preprocess_a",
+      "to": "P1"
+    },
+    "S6->P2": {
+      "d": 0.02439,
+      "from": "S6",
+      "n": 0.0,
+      "note": "share of rows that change",
+      "score": 0.0244,
+      "stderr": 0.0,
+      "step": "preprocess_b",
+      "to": "P2"
+    }
+  },
+  "evidence_set_size": 2000,
+  "method": "ablation-local-1seed"
+}

@@ -112,7 +112,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.9.0) — nhánh `feat/odrl`
+## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.10.0) — nhánh `feat/odrl`
 
 - Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
 - Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
@@ -158,8 +158,25 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 ---
 
+## Giai đoạn 9: Case study trên pipeline thật (v0.9.0) — nhánh `feat/case-study`
+
+**Mục tiêu:** kiểm tra tool trên một pipeline ML thật, nhỏ, chạy CPU dưới 1 giờ, với ground truth đo bằng cách chạy lại pipeline chứ không dùng quy tắc max-min của tool.
+
+- Thư mục `case-study/` (Python riêng, `case-study/.venv` tạo bằng `--system-site-packages`, mọi phiên bản ghim trong `requirements.txt`; không thêm dependency cho Go). Fashion-MNIST tải từ zalando, kiểm md5, không commit.
+- Pipeline: 6 nguồn (2 train, 1 fine-tune, 1 chỉ eval, 1 chỉ dùng để lọc/dedup, 1 nhỏ và nhiễu) → preprocess → base A, B → fine-tune A' → merge M → distill D → app.
+- Lineage thật: OpenLineage events (openlineage-python, FileTransport) và attestation in-toto/SLSA được ký; import bằng chính origin-trace; graph phải `verify` ra exit 0.
+- Bằng chứng rẻ: ablation cục bộ 1 seed cho từng cạnh, có `stderr`. Ground truth: chạy lại toàn bộ phần sau mỗi nguồn bị thu hồi với k = 8 seed, so với mức khác nhau do seed; 3 mức affected / not_affected / ambiguous; δ = τ = 0.01 và sweep δ = τ ∈ {0.005, 0.01, 0.02, 0.05} trên cùng GT.
+- `case-study/PREDICTIONS.md` được commit trước khi chạy GT; báo cáo so dự đoán với kết quả.
+- Báo cáo `docs/case-study.md`: thiết lập, accuracy từng model, kết quả theo từng nguồn, chi phí bằng chứng rẻ so với GT, so với benchmark tổng hợp, Giới hạn.
+- CI không chạy pipeline ML; chạy `validate`, `verify` và dựng lại phần đánh giá (chỉ thư viện chuẩn Python) từ file đã commit.
+
+**Tiêu chí hoàn thành:** một lệnh chạy toàn bộ dưới 1 giờ trên laptop; graph verify ra exit 0; CI dựng lại phần đánh giá giống hệt; báo cáo có mục Giới hạn và phần so dự đoán với kết quả.
+
+---
+
 ## Để sau (chưa làm)
 
+- **Source-conditional multi-hop influence:** đo ảnh hưởng của một nguồn lên artifact cách nhiều bước với chi phí thấp, có điều kiện theo nguồn đó. Case study cho thấy điểm theo từng cạnh không ghép được: bỏ một phần input khác bỏ cả input (P2 → B score 1 trong khi câu hỏi là bỏ S6), và ảnh hưởng bị loãng qua merge/distill.
 - Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
 - OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
 - OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
