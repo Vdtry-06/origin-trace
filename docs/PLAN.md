@@ -89,7 +89,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 **Mục tiêu:** đưa kết quả đo ảnh hưởng (ablation, TDA) vào graph theo một định dạng trung lập.
 
-- Định nghĩa `influence-report.json`: `{ "method": "...", "measured_at": "...", "results": [{ "from": "<id|digest>", "to": "<id|digest>", "score": 0.0-1.0, "ref": "..." }] }`. Tài liệu hóa trong `docs/graph-format.md`.
+- Định nghĩa `influence-report.json`: `{ "version": "origin-trace/influence-report/v0", "method": "...", "measured_at": "...", "results": [{ "from": "<id|digest>", "to": "<id|digest>", "relation": "...", "score": 0.0-1.0, "ref": "..." }] }` (`relation` tùy chọn, dùng khi có nhiều cạnh). Schema tại `docs/schemas/influence-report.json`, tài liệu hóa trong `docs/graph-format.md`.
+- Report có thể ký: bọc làm `predicate` của in-toto Statement v1 (`predicateType` riêng) trong DSSE; import với `-trust` thì xác minh qua `pkg/trust`. Report không ký thì `verification = unsigned`.
+- Policy thêm `influence_methods` (chỉ với trigger `influence`): chỉ tính score từ các method được liệt kê, vì score giữa các method không so được.
 - Lệnh `origin-trace import influence <file> -into graph.json`. Nếu cạnh chưa tồn tại thì báo lỗi, không tự tạo cạnh mới, vì influence là bằng chứng cho một cạnh đã có chứ không tự sinh ra quan hệ derivation.
 - Script mẫu `examples/influence/ablation.py` (Python, không bắt buộc chạy trong CI) minh họa cách sinh report từ việc train lại có và không có một dataset trên một model nhỏ (sklearn). Ghi rõ đây chỉ là minh họa, không phải phương pháp attribution chuẩn.
 
@@ -121,6 +123,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ## Để sau (chưa làm)
 
+- Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
 - OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
 - OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
 - OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/schemas/influence-report.json",
+  "title": "origin-trace influence report v0",
+  "description": "Influence measurements to attach to existing lineage edges. A score's meaning depends on the method: scores from different methods are not comparable. When signed, the report is the predicate of an in-toto Statement v1 with predicateType https://github.com/Vdtry-06/origin-trace/influence-report/v0.",
+  "type": "object",
+  "required": ["version", "method", "measured_at", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "origin-trace/influence-report/v0"
+    },
+    "method": {
+      "description": "How influence was measured, e.g. ablation-retrain or tracin. Copied to evidence.method; policies select methods with influence_methods.",
+      "type": "string",
+      "minLength": 1
+    },
+    "measured_at": {
+      "description": "When the measurement was made (RFC 3339), as stated by the reporter. Copied to evidence.claimed_at; not verified.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "score"],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The input: an artifact ID or its full digest <alg>:<hex>.",
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "description": "The output: an artifact ID or its full digest <alg>:<hex>. An edge from -> to must already exist.",
+            "type": "string",
+            "minLength": 1
+          },
+          "relation": {
+            "description": "Selects the edge when several connect from and to.",
+            "type": "string",
+            "minLength": 1
+          },
+          "score": {
+            "description": "Measured influence of from on to, in [0,1]. Its meaning depends on method.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "ref": {
+            "description": "Pointer to the record of this measurement. Defaults to the report file. Same method and ref on the same edge replace earlier evidence.",
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
