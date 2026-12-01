@@ -189,7 +189,10 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	if len(sources) == 0 {
 		return nil, unknownTarget(ix, ev.Target)
 	}
-	if len(sources) > 1 || sources[0] != ev.Target {
+	if canon, ok := ix.AliasOf(ev.Target); ok {
+		rep.Sources = sources
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%s has the same content (digest) as %s; the event applies to %s", ev.Target, canon, canon))
+	} else if len(sources) > 1 || sources[0] != ev.Target {
 		rep.Sources = sources
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%s names a dataset; the event applies to its %d %s: %s",
 			ev.Target, len(sources), plural(len(sources), "artifact", "artifacts"), shortList(sources, 10)))
@@ -225,7 +228,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 func unknownTarget(ix *lineage.Index, target string) error {
 	if i := strings.LastIndex(target, "@"); i > 0 {
 		series, version := target[:i], target[i+1:]
-		if vs := ix.Versions(series); len(vs) > 0 {
+		if vs := ix.VersionNames(series); len(vs) > 0 {
 			return fmt.Errorf("dataset %q has no version %q in the graph; its versions: %s", series, version, shortList(vs, 10))
 		}
 	}
@@ -239,8 +242,8 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 	names := map[string]bool{target: true}
 	for _, s := range sources {
 		names[s] = true
-		if a, ok := ix.Artifact(s); ok && a.Series != "" && s == target {
-			names[a.Series] = true
+		if a, ok := ix.Artifact(s); ok && a.Series != "" {
+			names[a.Series] = true // the table's policies apply to each of its versions
 		}
 	}
 	var out []lineage.Policy

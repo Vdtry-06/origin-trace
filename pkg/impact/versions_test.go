@@ -124,3 +124,36 @@ func TestPoliciesOnSeriesAndVersion(t *testing.T) {
 		t.Fatalf("policies for T@1: %v", ids)
 	}
 }
+
+func TestEventOnAliasAppliesToItsArtifact(t *testing.T) {
+	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
+	g := &lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{
+			{ID: "t@1", Kind: "dataset", Version: "1", Series: "t", Digest: "sha256:ab", Aliases: []string{"t@2"}},
+			{ID: "A", Kind: "model"}, {ID: "B", Kind: "model"},
+		},
+		Edges: []lineage.Edge{
+			{From: "t@1", To: "A", Relation: "job1", Evidence: exec},
+			{From: "t@1", To: "B", Relation: "job2", Evidence: exec},
+		}}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "t@2"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reached(rep.Results[0]); got != "A B" {
+		t.Fatalf("findings %q", got)
+	}
+	if strings.Join(rep.Sources, " ") != "t@1" ||
+		!strings.Contains(strings.Join(rep.Notes, "\n"), "t@2 has the same content (digest) as t@1") {
+		t.Errorf("sources %v notes %v", rep.Sources, rep.Notes)
+	}
+	// A missing version lists the aliases among the versions.
+	if _, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "t@9"}, Options{}); err == nil ||
+		!strings.Contains(err.Error(), "its versions: t@1, t@2") {
+		t.Errorf("err %v", err)
+	}
+}
