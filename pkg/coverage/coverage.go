@@ -57,7 +57,7 @@ const (
 	descDeclaredOnly         = "edges with only declared evidence, or none"
 	descWithoutValid         = "edges with no evidence whose verification is valid"
 	descWithoutDigest        = "artifacts with no digest"
-	descDatasetsNoVersion    = "datasets with no digest (the digest is the version)"
+	descDatasetsNoVersion    = "datasets with neither a digest nor a recorded version"
 	descModelsNoInputs       = "models with no incoming edge: their inputs are not recorded"
 	descModelsNoSignedOrigin = "models with inputs, none backed by signed provenance (execution evidence that is valid)"
 )
@@ -124,7 +124,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		switch a.Kind {
 		case lineage.KindDataset:
 			r.Datasets++
-			if a.Digest == "" {
+			if a.Digest == "" && a.Version == "" {
 				noVersion.Items = append(noVersion.Items, a.ID)
 			}
 		case lineage.KindModel:

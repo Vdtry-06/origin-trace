@@ -82,7 +82,7 @@ Valid means: re-verified from source records.
 | declared\_only\_edges | 0/7 (0.0%) | edges with only declared evidence, or none |
 | edges\_without\_valid\_signed\_evidence | 2/7 (28.6%) | edges with no evidence whose verification is valid |
 | artifacts\_without\_digest | 2/8 (25.0%) | artifacts with no digest |
-| datasets\_without\_version | 2/3 (66.7%) | datasets with no digest (the digest is the version) |
+| datasets\_without\_version | 2/3 (66.7%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 
