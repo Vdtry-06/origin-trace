@@ -72,6 +72,7 @@
       "threshold": 0.05,
       "accept_evidence": ["influence"],
       "influence_methods": ["ablation-retrain"],
+      "clear_margin": 0.02,
       "obligations": ["retrain-or-unlearn-on-withdrawal"]
     }
   ]

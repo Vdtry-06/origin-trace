@@ -58,6 +58,10 @@ type Evidence struct {
 	Score *float64 `json:"score,omitempty"`
 	// Method describes how the influence was measured (e.g. "ablation-retrain").
 	Method string `json:"method,omitempty"`
+	// StdErr is the standard error of Score as reported by the measurement
+	// (influence only, >= 0). A clearance needs Score + 2*StdErr below the
+	// threshold.
+	StdErr *float64 `json:"stderr,omitempty"`
 }
 
 // Verification is the outcome of checking the signature behind evidence.
@@ -138,9 +142,13 @@ type Policy struct {
 	// Scores from different methods are not comparable, so a threshold is
 	// only meaningful for the methods it was chosen for.
 	InfluenceMethods []string `json:"influence_methods,omitempty"`
-	Obligations      []string `json:"obligations,omitempty"`
-	Restrictions     []string `json:"restrictions,omitempty"`
-	Permissions      []string `json:"permissions,omitempty"`
+	// ClearMargin (influence trigger, >= 0): an edge is cleared only when the
+	// measured score + max(ClearMargin, 2*stderr) is below Threshold;
+	// measurements closer to the threshold leave it needs_review.
+	ClearMargin  float64  `json:"clear_margin,omitempty"`
+	Obligations  []string `json:"obligations,omitempty"`
+	Restrictions []string `json:"restrictions,omitempty"`
+	Permissions  []string `json:"permissions,omitempty"`
 }
 
 // AcceptsMethod reports whether an influence measurement made with method

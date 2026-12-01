@@ -49,6 +49,12 @@
             "minimum": 0,
             "maximum": 1
           },
+          "stderr": {
+            "description": "Standard error of score, if the method reports one. An edge is cleared only when score + max(clear_margin, 2*stderr) is below the policy threshold.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
           "ref": {
             "description": "Pointer to the record of this measurement. Defaults to the report file. Same method and ref on the same edge replace earlier evidence.",
             "type": "string"

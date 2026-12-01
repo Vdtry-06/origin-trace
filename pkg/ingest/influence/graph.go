@@ -98,6 +98,10 @@ func (m *merger) add(rep Report) {
 		score := *r.Score
 		ev := lineage.Evidence{Type: lineage.Influence, Score: &score, Method: rep.Method, Ref: ref,
 			Signer: rep.Signer, Verification: rep.Verification, ClaimedAt: rep.MeasuredAt}
+		if r.StdErr != nil {
+			se := *r.StdErr
+			ev.StdErr = &se
+		}
 		found := false
 		for j, x := range e.Evidence {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {

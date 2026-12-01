@@ -377,3 +377,20 @@ func TestTamperedScoreIsNeverUsed(t *testing.T) {
 	}
 	t.Fatal("M1 not in findings")
 }
+
+func TestStdErr(t *testing.T) {
+	reps, _ := parseString(t, report(`{"from":"D","to":"M3","score":0.02,"stderr":0.015}`, `{"from":"M1","to":"M2","relation":"merged_from","score":0.3}`), "r.json")
+	g, _ := mustImport(t, reps, nil, baseGraph(t))
+	if ev := influenceOn(g, "D", "M3", ""); len(ev) != 1 || ev[0].StdErr == nil || *ev[0].StdErr != 0.015 {
+		t.Fatalf("stderr not recorded: %+v", ev)
+	}
+	if ev := influenceOn(g, "M1", "M2", "merged_from"); len(ev) != 1 || ev[0].StdErr != nil {
+		t.Fatalf("absent stderr must stay absent: %+v", ev)
+	}
+	for _, bad := range []string{"-0.1", "1.5"} {
+		if _, _, err := Parse(strings.NewReader(report(`{"from":"D","to":"M3","score":0.02,"stderr":` + bad + `}`))); err == nil ||
+			!strings.Contains(err.Error(), "stderr") {
+			t.Errorf("stderr %s: %v", bad, err)
+		}
+	}
+}

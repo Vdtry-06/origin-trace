@@ -111,12 +111,13 @@
         },
         {
           "type": "influence",
-          "ref": "ablation.py --subset classes:0,1 (sklearn 1.7.1, seed 0)",
+          "ref": "ablation.py --subset classes:0,1 --repeats 5 (sklearn 1.7.1, seeds 0-4)",
           "signer": "lab-2026",
           "verification": "valid",
           "claimed_at": "2026-11-20T09:00:00Z",
-          "score": 0.1927,
-          "method": "ablation-retrain"
+          "score": 0.1945,
+          "method": "ablation-retrain",
+          "stderr": 0.0025
         }
       ]
     },
@@ -178,12 +179,13 @@
         },
         {
           "type": "influence",
-          "ref": "ablation.py --subset random:0.2 (sklearn 1.7.1, seed 0)",
+          "ref": "ablation.py --subset random:0.2 --repeats 5 (sklearn 1.7.1, seeds 0-4)",
           "signer": "lab-2026",
           "verification": "valid",
           "claimed_at": "2026-11-20T09:00:00Z",
-          "score": 0,
-          "method": "ablation-retrain"
+          "score": 0.0008,
+          "method": "ablation-retrain",
+          "stderr": 0.0008
         }
       ]
     }
@@ -216,6 +218,7 @@
       "influence_methods": [
         "ablation-retrain"
       ],
+      "clear_margin": 0.02,
       "obligations": [
         "retrain-or-unlearn-on-withdrawal"
       ]

@@ -4,13 +4,23 @@
 
 When a dataset's usage right is withdrawn, which models have to be retrained, unlearned or re-reviewed? And on what evidence?
 
-Most lineage tools answer by walking ancestry: every descendant is "affected". That over-remediates models that only *read* the data and under-informs auditors about *why*. origin-trace takes a different approach:
+Most lineage tools answer by walking ancestry: every descendant is "affected". That also flags models that only *read* the data, and it does not record *why* a model is flagged. origin-trace takes a different approach:
 
 - every derivation edge carries **typed evidence**: `declared`, `integrity`, `execution`, `influence`;
 - every policy has a **trigger**: `use` (any derivation counts, as with typical licences) or `influence` (only measurable influence above a threshold counts, as with consent or unlearning obligations);
 - every revocation event is one of four **types**: `key_revoked`, `artifact_revoked`, `dataset_right_revoked`, `derived_right_revoked`.
 
 The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
+
+**Does this beat ancestry?** Only under some conditions, and only on synthetic data so far. The [benchmark](docs/benchmark.md) compares both approaches on generated ML-pipeline graphs.
+
+- **Where it helps:** evidence-based analysis matches ancestry's recall with fewer artifacts flagged when influence measurements cover many edges and their noise is small, or covered by a clearing margin. Its precision gain over ancestry is larger when many edges are read-only (the job read the data, but the data did not influence the result).
+- **Where it does not help:**
+  - **Sparse measurements:** evidence-based analysis then sends almost everything to manual review, and the result looks like ancestry.
+  - **Noisy measurements with no clearing margin:** a measurement that falls below the threshold by chance clears an artifact that is truly affected, so recall drops below ancestry's.
+  - **Missing lineage, or a trusted signer who lies:** no evidence model fixes these.
+
+Even where the analysis helps, most of the saving becomes `needs_review` work, not automatic decisions. The benchmark's *Limitations* section applies to all of these numbers.
 
 > **Scope, honestly stated.** origin-trace is an integration layer over existing standards (in-toto / SLSA attestations, OpenLineage, W3C PROV, ODRL concepts). It is not a new provenance standard. It verifies DSSE signatures against a trust root of raw public keys (ECDSA P-256, Ed25519). It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps. See [Verifying signatures](#verifying-signatures) and the [roadmap](#roadmap).
 
@@ -46,7 +56,7 @@ D ──read_during_preprocessing──▶ M6   (influence measured: 0.0)
 D ──trained_on (declared only)──▶ M7
 ```
 
-D has two policies: a non-commercial licence (`use` trigger) and a consent obligation (`influence` trigger, threshold 0.05). The owner withdraws the right to use D:
+D has two policies: a non-commercial licence (`use` trigger) and a consent obligation (`influence` trigger, threshold 0.05, `clear_margin` 0.02). The owner withdraws the right to use D:
 
 ```console
 $ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
@@ -63,7 +73,7 @@ policy consent-D (trigger=influence, threshold=0.05)  affected=1 needs_review=3 
   NEEDS_REVIEW  M2  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M4  evidence [declared,integrity] not accepted by policy
   NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
-  CLEARED       M6  influence 0 < threshold 0.05 (unverified)
+  CLEARED       M6  influence 0 + margin 0.02 < threshold 0.05 (unverified)
 ```
 
 Compare with the ancestry baseline (`-mode ancestry`), which marks all five descendants affected under both policies.
@@ -190,6 +200,7 @@ The import follows these rules:
 - **Edges must exist.** Influence is evidence for a derivation the graph already records, so a result without a direct `from → to` edge is an error and nothing is written. If several edges connect the pair, `relation` picks one. Influence across several hops is not supported.
 - **`from` / `to` are artifact IDs or full digests.** A value that is one artifact's ID and another artifact's digest is an error.
 - **`score` must be in [0,1].** Its **meaning depends on `method`**: 0.2 by ablation and 0.2 by an attribution method are not the same quantity. Set `influence_methods` on influence-trigger policies, so a threshold only compares scores from the methods it was chosen for.
+- **`stderr` is optional** (in [0,1]): the standard error of the score, if the method reports one. Together with the policy's `clear_margin`, it decides when a low score is far enough below the threshold to clear an edge (see [How propagation works](#how-propagation-works)).
 - **Several measurements on one edge are kept.** Each is identified by method and `ref` (default: the report file). Importing the same report again replaces its evidence, so the import is idempotent, except that a `valid` measurement is never replaced by one that is not `valid`. A report whose signature is invalid gets an `INVALID SIGNATURE` warning. `impact` uses the highest accepted score, so one measurement above the threshold is enough.
 - **Signing.** A report can be signed as the predicate of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope, so standard in-toto tools can sign it. With `-trust` it is verified as described in [Verifying signatures](#verifying-signatures). A bare report is `unsigned`.
 - **Warnings on signed reports.** A signed report that names an artifact by ID gets a warning, because the signature then binds a name, not content. So does a `to` digest that is not in the Statement's subject.
@@ -254,7 +265,7 @@ For each edge, the policy gives a verdict:
 |---|---|
 | propagate | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
 | review | no accepted evidence, or `influence` trigger without a measurement |
-| block | `influence` trigger and measured score < threshold |
+| block | `influence` trigger and score + max(`clear_margin`, 2 × `stderr`) < threshold, for every accepted measurement. A score below the threshold but within that margin is `review` ("too close to clear"). |
 
 An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored. Under a `require_verified` policy, evidence whose `verification` is not `valid` is not accepted either.
 
@@ -263,6 +274,14 @@ An artifact's status is the best path from the source, and each path is only as 
 | `dataset_right_revoked`, `derived_right_revoked` | Propagate the source's attached policies (default: `use`) |
 | `artifact_revoked` | Built-in `use` policy: anything derived from a withdrawn artifact is affected |
 | `key_revoked` | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each evidence is noted as claimed before or after the key's `revoked_at`. Revoking a key does not by itself revoke a usage right |
+
+## Benchmark
+
+[`docs/benchmark.md`](docs/benchmark.md) compares evidence-typed analysis with ancestry on synthetic ML-pipeline graphs, sweeping evidence quality: measurement coverage and noise, declared-only, false, missing and tampered edges, and the threshold. It reports recall first, because a missed artifact is worse than extra remediation. It also lists the configurations where evidence does **not** beat ancestry. The data is synthetic and the influence model is an assumption; see its *Limitations* section. To regenerate it:
+
+```sh
+go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs   # or: make bench
+```
 
 ## Roadmap
 
@@ -276,7 +295,8 @@ An artifact's status is the best path from the source, and each path is only as 
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
-- [ ] Synthetic benchmark: precision/recall of affected sets against retrain-ablation ground truth, vs. the ancestry baseline
+- [x] Synthetic benchmark vs. the ancestry baseline ([docs/benchmark.md](docs/benchmark.md))
+- [ ] Benchmark on real lineage with retraining as ground truth
 
 ## License
 

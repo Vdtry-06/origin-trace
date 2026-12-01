@@ -72,3 +72,9 @@ jobs:
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
           grep -Eq '^  CLEARED +M7 ' ../../bin/infl-impact.txt
           grep -Eq '^  AFFECTED +M2 ' ../../bin/infl-impact.txt
+      - name: benchmark is reproducible
+        shell: bash
+        run: |
+          # Same seed, same bytes on every OS. Timing is machine-dependent and not compared.
+          go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out bin/bench -timing=false
+          diff -u docs/bench/results.csv bin/bench/bench/results.csv

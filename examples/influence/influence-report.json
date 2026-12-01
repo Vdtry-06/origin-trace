@@ -6,14 +6,16 @@
     {
       "from": "sha256:1d9f0c7a",
       "to": "sha256:7a7b7c7d",
-      "score": 0.0,
-      "ref": "ablation.py --subset random:0.2 (sklearn 1.7.1, seed 0)"
+      "score": 0.0008,
+      "stderr": 0.0008,
+      "ref": "ablation.py --subset random:0.2 --repeats 5 (sklearn 1.7.1, seeds 0-4)"
     },
     {
       "from": "sha256:51c0de77",
       "to": "sha256:2b8a6f40",
-      "score": 0.1927,
-      "ref": "ablation.py --subset classes:0,1 (sklearn 1.7.1, seed 0)"
+      "score": 0.1945,
+      "stderr": 0.0025,
+      "ref": "ablation.py --subset classes:0,1 --repeats 5 (sklearn 1.7.1, seeds 0-4)"
     }
   ]
 }
