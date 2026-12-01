@@ -12,6 +12,8 @@ Most lineage tools answer by walking ancestry: every descendant is "affected". T
 
 The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
 
+**`cleared` only holds within the graph.** It means "no influence along any path the graph records". If the lineage is incomplete, for example a training run was never recorded or a dataset reached a model through a route nobody logged, the tool cannot know. Run [`coverage`](#coverage-what-the-graph-does-not-back) to see what the graph does not back.
+
 **Does this beat ancestry?** Only under some conditions, and only on synthetic data so far. The [benchmark](docs/benchmark.md) compares both approaches on generated ML-pipeline graphs.
 
 - **Where it helps:** evidence-based analysis matches ancestry's recall with fewer artifacts flagged when influence measurements cover many edges and their noise is small, or covered by a clearing margin. Its precision gain over ancestry is larger when many edges are read-only (the job read the data, but the data did not influence the result).
@@ -60,6 +62,8 @@ D has two policies: a non-commercial licence (`use` trigger) and a consent oblig
 
 ```console
 $ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
+event: dataset_right_revoked D   mode: evidence
+note:  2 models have no recorded inputs and cannot be evaluated: M0, M3
 
 policy lic-D (trigger=use)  affected=4 needs_review=1 cleared=0
   AFFECTED      M1  use trigger; backed by [execution,integrity,influence]
@@ -80,6 +84,8 @@ Compare with the ancestry baseline (`-mode ancestry`), which marks all five desc
 
 The same data shows why the evidence types must stay separate. M6 *read* D (execution evidence), so the licence applies. Ablation shows D did not *influence* M6, so the consent obligation does not. `(unverified)` marks a clearance that rests on an influence measurement whose `verification` is not `valid`. Here the ablation report is unsigned, so check it before relying on the clearance.
 
+The note is about M0 and M3. They are models whose own inputs the graph does not record: M0 is a base model, and M3 was fine-tuned elsewhere. If D had been used to train either of them, nothing in this graph could show it. The note does not change any result; it says where the analysis cannot see.
+
 ## Commands
 
 | Command | Purpose |
@@ -90,6 +96,7 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 | `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
+| `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
 The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
@@ -310,6 +317,46 @@ When sources are outside the graph's directory, pass `-base`. For example, `exam
 origin-trace verify -g examples/openlineage/graph.json -trust examples/slsa-build/trust.json -base examples
 ```
 
+## Coverage: what the graph does not back
+
+`coverage` lists the gaps that limit what an analysis can conclude:
+
+```console
+$ origin-trace coverage -g examples/model-lineage/graph.json
+coverage: 8 artifacts (7 models, 1 datasets), 7 edges
+valid means: stored, not re-verified
+
+declared_only_edges                  2/7  28.6%   edges with only declared evidence, or none
+edges_without_valid_signed_evidence  7/7  100.0%  edges with no evidence whose verification is valid
+artifacts_without_digest             0/8  0.0%    artifacts with no digest
+datasets_without_version             0/1  0.0%    datasets with no digest (the digest is the version)
+models_without_inputs                2/7  28.6%   models with no incoming edge: their inputs are not recorded
+models_without_signed_provenance     5/7  71.4%   models with inputs, none backed by signed provenance (execution evidence that is valid)
+
+models_without_inputs:
+  M0
+  M3
+…
+```
+
+| Metric | What it means |
+|---|---|
+| `declared_only_edges` | edges backed only by someone's statement, or by nothing |
+| `edges_without_valid_signed_evidence` | edges with no evidence whose `verification` is `valid` (`invalid_signature` never counts) |
+| `artifacts_without_digest` | artifacts whose content is not pinned |
+| `datasets_without_version` | datasets without a digest. The digest serves as the version; a separate `version` field is planned with versioned dataset IDs |
+| `models_without_inputs` | models with no incoming edge. This is the clearest sign of missing lineage: nothing revoked upstream can ever reach them in the analysis |
+| `models_without_signed_provenance` | models that have inputs, none of them backed by a valid `execution` record |
+
+The model and dataset metrics look at `kind` = `model` / `dataset` exactly; other kinds are counted separately. "Valid" means the status stored in the graph by default, downgraded for revoked keys with `-trust`, or re-verified from the source records with `-trust -reverify`. `-o json` gives the same report as JSON. `coverage` only reports, and exits `0`.
+
+`impact` points at the same gaps:
+
+- A report on a graph with models that have no recorded inputs starts with a note: `N models have no recorded inputs and cannot be evaluated: …`.
+- A `cleared` artifact gets a caveat when **any** path from the revoked source to it crosses a declared-only edge or an artifact without a digest: `note: cleared within an incompletely evidenced graph: …` (`caveat` in JSON). In that case the clearance rests on unbacked parts of the graph.
+
+Neither note changes a status or the exit code.
+
 ## How propagation works
 
 For each edge, the policy gives a verdict:
@@ -320,7 +367,7 @@ For each edge, the policy gives a verdict:
 | review | no accepted evidence, or `influence` trigger without a measurement |
 | block | `influence` trigger and score + max(`clear_margin`, 2 × `stderr`) < threshold, for every accepted measurement. A score below the threshold but within that margin is `review` ("too close to clear"). |
 
-An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored. Under a `require_verified` policy, evidence whose `verification` is not `valid` is not accepted either.
+`cleared` is relative to the paths the graph records; see [Coverage](#coverage-what-the-graph-does-not-back). An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored. Under a `require_verified` policy, evidence whose `verification` is not `valid` is not accepted either.
 
 | Event | Rule |
 |---|---|
@@ -345,6 +392,7 @@ go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs   # or: make b
 - [ ] Influence across several hops (e.g. dataset → distilled model)
 - [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
 - [x] Re-verify recorded evidence from its source attestation or report (`verify`, `impact -reverify`)
+- [x] Coverage report of evidence gaps; caveats on `cleared` and a note on models without recorded inputs
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
