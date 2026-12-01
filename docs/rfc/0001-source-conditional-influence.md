@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| Status | Draft, for discussion. No code. |
+| Status | Accepted for development-set trials of (a) and (d) ([§7](#7-development-set-protocol-fixed-before-running)). No code yet. |
 | Created | 2026-12-01 |
+| Amended | 2026-12-01: §7 added; the (d) stopping criterion counts distinct artifacts; (a) is named budgeted ground truth. All before any trial was run. |
 | Depends on | [Case study](../case-study.md) (v0.9.0), [influence report v0](../schemas/influence-report.json) |
 
 This RFC asks one question: **can origin-trace estimate, at low cost, whether withdrawing a data source changes an artifact several steps downstream?** It reviews what existing work already answers and proposes candidate methods with their costs and assumptions. It extends the influence report format for source-to-target measurements, and fixes the evaluation plan and the stopping criteria before any code is written.
@@ -76,9 +77,11 @@ The search covered attribution through knowledge distillation and attribution ac
 
 All costs are in **pipeline re-runs**. One re-run of the case-study pipeline takes about 5.8 s on the laptop CPU used there (326 s of ground truth / 56 re-runs; k = 8 seeds × (1 + 6)). N is the number of sources, and k the number of seeds.
 
-### (a) Direct source ablation for flagged pairs, under a budget
+### (a) Budgeted ground truth: direct source ablation for flagged sources
+**(a) is not a new estimation method.** It is the ground-truth measurement itself (withdraw S, re-run everything downstream, compare with seed noise), run with fewer seeds and only for flagged sources. What it tests is how few seeds and sources are enough, not a new way to estimate I(S, Y).
+
 - **Method.** Run the per-edge analysis as today. For each source S with any `affected` or `needs_review` descendant, re-run the downstream pipeline without S for k_a seeds, and measure I(S, Y) for all its descendants at once, as the ground truth does. Spend at most a budget B of re-runs; sources beyond the budget keep their per-edge verdict.
-- **Cost.** k_a × (number of flagged sources) re-runs, plus k_a baseline re-runs shared by all sources. In the case study, 5 sources were flagged (all but S4). With k_a = 3: 3 × 5 + 3 = 18 re-runs ≈ 1.7 min, against 56 for the full ground truth.
+- **Cost.** k_a × (number of flagged sources) re-runs, plus k_a baseline re-runs shared by all sources. **Each re-run is a re-training of the whole pipeline downstream of S**, so the cost grows as (number of flagged sources) × (cost of re-training the pipeline). It does not get cheaper as the pipeline grows, which is the case where per-edge evidence was meant to help. In the case study, 5 sources were flagged (all but S4). With k_a = 3: 3 × 5 + 3 = 18 re-runs ≈ 1.7 min, against 56 for the full ground truth.
 - **Assumptions.**
   - Whoever runs the analysis can re-run the pipeline: same code, data access, and compute. Across organisational boundaries this often fails.
   - A small k_a estimates seed noise well enough. With k_a = 3, the "min(d) > max(e)" test is weak; §6 lists this.
@@ -117,7 +120,7 @@ All costs are in **pipeline re-runs**. One re-run of the case-study pipeline tak
 
 | | Fixes part ≠ whole | Fixes dilution | Sees filter-only sources | Cost on case study | Key risk |
 |---|---|---|---|---|---|
-| (a) direct ablation, budgeted | yes | yes | yes | ≈ 18 re-runs | needs to re-run the pipeline; few seeds |
+| (a) budgeted ground truth | yes | yes | yes | ≈ 18 re-runs | flagged sources × full re-training; few seeds |
 | (b) source datamodel | yes | yes | yes | ≈ 128 re-runs | costs more than ablation for small N; interactions |
 | (c) TRAK by source | partly | no | no | minutes, no re-runs | outside its assumptions for merge, distill, filter |
 | (d) conditional edges + attenuation | yes | if attenuation composes | yes (step 1) | ≈ today | multiplicative composition may be false |
@@ -175,6 +178,7 @@ The values are illustrative. `score` and `seed_noise` of the source result are S
 - **Structure:** at least 8 sources and at least 40 (source, artifact) pairs. Its steps must include a filter-only source, an evaluation-only source, a label-noise source, a source used only through a distillation transfer set, and a merge different from weight averaging (for example an ensemble or continued training). There must be at least one chain of four or more model steps.
 - **Ground truth:** the case-study definition (k = 8 seeds, the same three levels), δ = τ = 0.01.
 - **Fixed before running:** the method's own settings: k_a for (a), the mask count for (b), the clear margin. Settings may be tuned on the development set only.
+- **Evidence set size |E|:** chosen by a power analysis and fixed before running. Using seed variances from a pilot run, |E| must be large enough that 2·stderr from sampling E alone, 2·sqrt(2q(1 − q)/|E|), is below τ, where q is the pipeline's median seed noise. At q = 0.08 that is |E| ≥ 5,900.
 - **Metrics:**
   - **false_clear**, the primary safety metric: a candidate with any false clearance fails;
   - recall, with ambiguous pairs counted both ways;
@@ -196,5 +200,54 @@ The values are illustrative. `score` and `seed_noise` of the source result are S
 **Stopping criteria.** Each is fixed now and decided on recorded results.
 - **Stop (b)** if, on the development set, a source-level datamodel within 50% of the ground-truth cost does not reproduce the ground-truth label for at least 90% of the pairs.
 - **Stop (c)** if it cannot be applied to at least half of the development pairs within its own assumptions (single training objective, source examples in that training set).
-- **Stop (d)** if step 2 (attenuation) reverses no more than 1 of the 3 dilution errors on the development set. Step 1 may then be kept on its own, as a fix for failure mode 1.
+- **Stop (d) step 2** (attenuation) unless it reverses the dilution error at **both M and D** for S1 on the development set. Errors are counted per distinct artifact: app is D, so it is not counted separately. *Amended before any run; the first version allowed "2 of 3", which D alone would have met.*
+- **Keep (d) step 1 on its own** only if it reverses at least 5 of the 9 errors from failure mode 1 (S5 → A, A', M, D, app; S6 → B, M, D, app), with no false clearance.
+- **Drop (a)** before the final pipeline if, at k_a = 3 with all flagged sources (32% of the ground-truth cost), any seed window has a false clearance against held-out labels, or fewer than 6 of the 12 false positives leave `affected`.
+- **Any candidate** with a false clearance on any of the 27 development pairs stops.
+- "Reverses" means that the status is no longer `affected`, whether it becomes `cleared` or `needs_review`; the two are reported separately.
 - **Stop the line of work** if no candidate meets the §5 success criteria on the final pipeline, or if the cheapest successful one costs more than 50% of the ground truth. The conclusion would then be that origin-trace should not claim influence-based clearances on multi-step pipelines. Its value would rest on lineage, verification and coverage, and on ancestry for decisions. The README and docs would say so.
+
+## 7. Development-set protocol (fixed before running)
+
+Agreed on 2026-12-01, before any trial. Everything here runs on the case study's 27 pairs, which are a **development set**: the results guide the work and support no claim.
+
+### 7.1 Fixed parameters
+
+| Parameter | Value |
+|---|---|
+| τ = δ | 0.01 |
+| `clear_margin` | 0.005 (the case study's main table; not tuned again) |
+| Clear rule | score + max(margin, 2·stderr) < τ; `affected` if score ≥ τ; otherwise `needs_review` (the tool's rule) |
+| Evidence set E for (d) | the case study's 2,000 images, unchanged. With change and seed noise both near 0.08, sampling E alone gives 2·stderr ≈ 0.017 > τ, so **S1 → M (score −0.006) and S6 → B (−0.004) cannot be cleared on this E by construction**; the report says so. |
+| Seeds for (d) | 2 (0 and 1), with seed-to-seed variance in the stderr |
+| k_a for (a) | 3 (main); 2 and 4 for sensitivity |
+| Metrics | recall, false_clear, precision with a 95% Wilson interval, `needs_review` count, cost (re-runs, wall time, % of ground truth); ambiguous counted both ways; `evidence` and `evidence-conservative` |
+
+### 7.2 (d) precisely
+
+Notation: R0 is the baseline at seed 0 and R1 the whole pipeline at seed 1. dis_E(·,·) is the share of predictions on E that differ. Dataset changes are row shares, as in the case study.
+
+1. **Frontier.** F(S) is the set of first models Y on each path from S such that Y without S can be computed by re-running **only Y's step**. Row-separable dataset inputs are replaced by their deterministic version without S, and other inputs stay at baseline. If an input model no longer exists without S, the frontier moves on to the next step.
+   - On the case study: S1 → A' (A no longer exists; A' is trained from scratch on S3); S2 → B and D; S3 → A'; S4 → app (model unchanged, Δ = 0 exactly); S5 → A; S6 → B and D.
+2. **Conditional edge.** For Y in F(S): Δ_S(Y) = dis_E(Y⁰, Y without S), at the same seed.
+3. **Attenuation.** For each model → model edge X → Y: a(X → Y) = dis_E(Y⁰, Y with X := X¹) / dis_E(X⁰, X¹), where X¹ comes from R1 and Y is re-run at the same seed with only X replaced. D → app has a = 1, because app serves D.
+4. **Propagation**, in topological order, for Y outside the frontier: Δ_S(Y) = min(1, Σ_X a(X → Y)·Δ_S(X) + Δ_frontier(Y)). This assumes that changes add and multiply, which is what the trial tests.
+5. **Verdict.** N(Y) = dis_E(Y⁰, Y¹), the same definition as the ground truth's e. score = Δ_S(Y) − N(Y), averaged over the 2 seeds, with the rule in §7.1.
+6. **Diagnostics**, reported for every intermediate artifact: Δ_S and N against the ground truth's mean d and mean e, to show where composition breaks.
+7. **Reproducibility checks.** The digests of R0 must equal those in `case-study/results/evidence.json`. At seed 0, a frontier re-run evaluated on the test set must equal `gt.json` d[S][Y][0] exactly.
+
+### 7.3 (a) precisely: budgeted ground truth
+
+- **Unit.** A source: one ablation measures all of its descendants. Dataset changes are already exact.
+- **Flagged sources.** Sources with any descendant `affected` or `needs_review` under the per-edge analysis at margin 0.005: S1, S2, S3, S5, S6.
+- **Order.** Ascending by the smallest max-min score among the source's flagged descendants (least certain first). Ties go to the source with more flagged descendants at least 2 steps away, then by name. On the development set the order is S3 (0), S6 (0.024), S1 (0.0455), S5 (0.0455), S2 (0.0715).
+- **Budget.** m sources at k_a seeds cost k_a·(1 + m) whole-pipeline re-runs. m = 1…5 is reported as a curve: 6, 9, 12, 15 and 18 re-runs at k_a = 3, which is 11–32% of the ground truth's 56.
+- **Verdict.** score = mean(d) − mean(e) and stderr = sqrt(var(d)/k_a + var(e)/(k_a − 1)), where e uses only consecutive seed pairs inside the window. The rule is the one in §7.1.
+- **No ML.** (a) is simulated from the per-seed values in `case-study/results/gt.json`, over the 8 windows of 3 consecutive seeds (mod 8).
+- **Labels.** Because the windows reuse the ground truth's own runs, agreement with the official labels is optimistic. Results are therefore also reported against **held-out labels**, computed from the other 5 seeds with the same three-level rule, and the worst window is reported.
+
+### 7.4 Order of work
+
+1. This amendment.
+2. Predictions for the development set, committed before any trial.
+3. Branch `feat/rfc0001-dev`: code in `case-study/dev/`, results in `case-study/results/dev-*.json`, and a report in `docs/rfc/0001-dev-results.md` titled as a development-set report.
