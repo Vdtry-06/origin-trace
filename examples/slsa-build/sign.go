@@ -1,6 +1,8 @@
 //go:build ignore
 
-// sign.go regenerates examples/slsa-build/{provenance.intoto.jsonl,trust.json}.
+// sign.go regenerates examples/slsa-build/{preprocess,train}.intoto.jsonl and trust.json.
+// The two attestations go to separate files so that each can be imported with
+// its own artifact kind (-subject-kind dataset, -subject-kind model).
 // Run from the repo root:
 //
 //	go run examples/slsa-build/sign.go
@@ -106,8 +108,13 @@ func main() {
 	}
 	trainSig := ed25519.Sign(ed, trust.PAE(payloadType, train))
 
-	lines := envelope(pre, "ci-runner-2026", preSig) + "\n" + envelope(train, "gpu-runner-2026", trainSig) + "\n"
-	if err := os.WriteFile("examples/slsa-build/provenance.intoto.jsonl", []byte(lines), 0o644); err != nil {
+	preLine := envelope(pre, "ci-runner-2026", preSig) + "\n"
+	trainLine := envelope(train, "gpu-runner-2026", trainSig) + "\n"
+	lines := preLine + trainLine
+	if err := os.WriteFile("examples/slsa-build/preprocess.intoto.jsonl", []byte(preLine), 0o644); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile("examples/slsa-build/train.intoto.jsonl", []byte(trainLine), 0o644); err != nil {
 		panic(err)
 	}
 

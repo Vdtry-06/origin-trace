@@ -7,11 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 const (
 	example = "../../examples/model-lineage/graph.json"
-	slsa    = "../../examples/slsa-build/provenance.intoto.jsonl"
+	slsa    = "../../examples/slsa-build/preprocess.intoto.jsonl"
+	slsaTrn = "../../examples/slsa-build/train.intoto.jsonl"
 )
 
 func TestCLI(t *testing.T) {
@@ -72,7 +75,7 @@ func TestImportIntoto(t *testing.T) {
 	into := filepath.Join(dir, "graph.json")
 	for i := 0; i < 2; i++ { // second run must not change the graph
 		var out, errb bytes.Buffer
-		if code := run([]string{"import", "intoto", slsa, "-into", into}, &out, &errb); code != 0 {
+		if code := run([]string{"import", "intoto", slsa, slsaTrn, "-into", into}, &out, &errb); code != 0 {
 			t.Fatalf("run %d: exit %d: %s", i, code, errb.String())
 		}
 		if !strings.Contains(out.String(), "6 artifacts, 5 edges") {
@@ -87,7 +90,7 @@ func TestImportIntoto(t *testing.T) {
 	// -o leaves -into untouched; flags may come before the files.
 	other := filepath.Join(dir, "other.json")
 	before, _ := os.ReadFile(into)
-	if code := run([]string{"import", "intoto", "-into", into, "-o", other, slsa}, &out, &errb); code != 0 {
+	if code := run([]string{"import", "intoto", "-into", into, "-o", other, slsa, slsaTrn}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	after, _ := os.ReadFile(into)
@@ -118,5 +121,39 @@ func TestImportIntotoRefIsCleaned(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {
 		t.Fatalf("unexpected files in %s: %v", dir, entries)
+	}
+}
+
+func TestImportIntotoKinds(t *testing.T) {
+	dir := t.TempDir()
+	into := filepath.Join(dir, "graph.json")
+	var out, errb bytes.Buffer
+	if code := run([]string{"import", "intoto", slsa, "-into", into, "-subject-kind", "dataset"}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if code := run([]string{"import", "intoto", slsaTrn, "-into", into, "-subject-kind", "model"}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	g, err := lineage.Load(into)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"photos-clean-v1.tar": "dataset", "vit-ft-photos.safetensors": "model", "base-vit-b16.safetensors": "artifact"}
+	for _, a := range g.Artifacts {
+		if k, ok := want[a.Name]; ok && a.Kind != k {
+			t.Errorf("%s: kind %q, want %q", a.Name, a.Kind, k)
+		}
+	}
+
+	// Usage errors: an empty kind, and the flags on other formats.
+	for _, args := range [][]string{
+		{"import", "intoto", slsa, "-into", into, "-subject-kind", ""},
+		{"import", "intoto", slsa, "-into", into, "-dependency-kind", " "},
+		{"import", "openlineage", "x.jsonl", "-into", into, "-subject-kind", "model"},
+		{"import", "influence", "x.json", "-into", into, "-dependency-kind", "dataset"},
+	} {
+		if code := run(args, &out, &errb); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
 	}
 }

@@ -30,7 +30,7 @@ const usage = `origin-trace — evidence-typed lineage and revocation impact for
 Usage:
   origin-trace validate <graph.json>
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
-  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
@@ -44,7 +44,10 @@ replaces -into (created if missing) unless -o is given. With -trust, DSSE
 signatures are verified against the trust root and each evidence records
 valid | invalid_signature | unknown_key | revoked_key, or unsigned for bare
 statements; without it, evidence is recorded as unverified. Importing again
-replaces the recorded result.
+replaces the recorded result. -subject-kind and -dependency-kind set the kind
+of the artifacts a statement names as subject or dependency (default
+"artifact"); an explicit kind also upgrades an existing "artifact", and never
+overwrites another kind. Import files with different kinds separately.
 
 impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
 now revoked counts as revoked_key. It never upgrades unverified or failed
@@ -281,6 +284,11 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	if format != "openlineage" {
 		trustPath = fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
 	}
+	var kinds intoto.Options
+	if format == "intoto" {
+		fs.StringVar(&kinds.SubjectKind, "subject-kind", intoto.DefaultKind, "kind of subject artifacts (e.g. model, dataset)")
+		fs.StringVar(&kinds.DependencyKind, "dependency-kind", intoto.DefaultKind, "kind of resolvedDependencies artifacts")
+	}
 	// Accept flags before, between and after file arguments.
 	var files []string
 	rest := args[1:]
@@ -296,6 +304,10 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	if *into == "" || len(files) == 0 {
 		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if format == "intoto" && (strings.TrimSpace(kinds.SubjectKind) == "" || strings.TrimSpace(kinds.DependencyKind) == "") {
+		fmt.Fprintln(stderr, "import intoto: -subject-kind and -dependency-kind must not be empty")
 		return 2
 	}
 
@@ -316,7 +328,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	case "influence":
 		return importInfluence(files, existing, dest, *trustPath, stdout, stderr)
 	}
-	return importIntoto(files, existing, dest, *trustPath, stdout, stderr)
+	return importIntoto(files, existing, dest, *trustPath, kinds, stdout, stderr)
 }
 
 // refOf cleans a file path so "./x" and "x" give the same evidence ref.
@@ -337,7 +349,7 @@ func sourceOf(dest, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
+func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, kinds intoto.Options, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(trustPath, stderr)
 	if !ok {
 		return 1
@@ -363,7 +375,7 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 	}
 
 	intoto.Verify(stmts, root)
-	g, issues := intoto.ToGraph(stmts, existing)
+	g, issues := intoto.ToGraphWith(stmts, existing, kinds)
 	if !saveGraph(g, issues, dest, stderr) {
 		return 1
 	}

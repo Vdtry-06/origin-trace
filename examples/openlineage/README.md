@@ -19,7 +19,8 @@ From this directory:
 
 ```sh
 rm graph.json
-origin-trace import intoto ../slsa-build/provenance.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json
+origin-trace import intoto ../slsa-build/preprocess.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind dataset
+origin-trace import intoto ../slsa-build/train.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind model
 origin-trace import openlineage events.jsonl -into graph.json
 ```
 

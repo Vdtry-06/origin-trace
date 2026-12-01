@@ -67,7 +67,7 @@ func TestVerifyExamples(t *testing.T) {
 }
 
 func TestVerifyDetectsEdits(t *testing.T) {
-	dir := copyExample(t, "slsa-build", "graph.json", "provenance.intoto.jsonl", "trust.json")
+	dir := copyExample(t, "slsa-build", "graph.json", "preprocess.intoto.jsonl", "train.intoto.jsonl", "trust.json")
 	graph, trust := filepath.Join(dir, "graph.json"), filepath.Join(dir, "trust.json")
 	runOK(t, 0, "verify", "-g", graph, "-trust", trust)
 
@@ -88,7 +88,7 @@ func TestVerifyDetectsEdits(t *testing.T) {
 		t.Fatalf("report %s (%v)", b, err)
 	}
 
-	os.Remove(filepath.Join(dir, "provenance.intoto.jsonl"))
+	os.Remove(filepath.Join(dir, "train.intoto.jsonl"))
 	if out := runOK(t, 4, "verify", "-g", graph, "-trust", trust); !strings.Contains(out, "SOURCE_MISSING") {
 		t.Fatalf("stdout %s", out)
 	}

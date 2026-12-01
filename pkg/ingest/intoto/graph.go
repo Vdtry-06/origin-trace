@@ -15,6 +15,19 @@ const Relation = "built_from"
 // idHexLen is how many hex characters of the digest a generated artifact ID keeps.
 const idHexLen = 12
 
+// DefaultKind is the kind given to imported artifacts unless Options say otherwise.
+const DefaultKind = "artifact"
+
+// Options control how statements become artifacts.
+type Options struct {
+	// SubjectKind and DependencyKind are the kinds of artifacts that appear as
+	// a subject or as a resolvedDependencies entry. Empty means DefaultKind.
+	// A kind other than DefaultKind also upgrades an existing artifact whose
+	// kind is empty or DefaultKind; it never overwrites another kind (that is
+	// reported as a warning and the existing kind is kept).
+	SubjectKind, DependencyKind string
+}
+
 // ToGraph merges stmts into a copy of existing (nil starts an empty graph) and
 // returns it with the issues found. existing is not modified. If any issue is
 // an error the returned graph must not be used.
@@ -34,11 +47,17 @@ const idHexLen = 12
 // from the same attestation (same type, ref and digests) is updated in place,
 // so importing again with a trust root replaces an earlier verification result.
 func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
+	return ToGraphWith(stmts, existing, Options{})
+}
+
+// ToGraphWith is ToGraph with Options.
+func ToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue) {
 	g, err := existing.Clone()
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{},
+		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind)}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		if a.Digest != "" {
@@ -52,10 +71,18 @@ func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []line
 }
 
 type merger struct {
-	g        *lineage.Graph
-	byID     map[string]int
-	byDigest map[string]int
-	issues   []lineage.Issue
+	g                           *lineage.Graph
+	byID                        map[string]int
+	byDigest                    map[string]int
+	issues                      []lineage.Issue
+	subjectKind, dependencyKind string
+}
+
+func kindOr(k string) string {
+	if k == "" {
+		return DefaultKind
+	}
+	return k
 }
 
 func (m *merger) issue(sev string, st Statement, f string, a ...any) {
@@ -79,7 +106,7 @@ func (m *merger) add(st Statement) {
 
 	subjects := make([]int, 0, len(st.Subject))
 	for i, s := range st.Subject {
-		idx, err := m.resolve(s)
+		idx, err := m.resolve(s, m.subjectKind, st)
 		if err != nil {
 			m.issue("error", st, "subject[%d] %q: %v", i, s.Name, err)
 			return
@@ -97,7 +124,7 @@ func (m *merger) add(st Statement) {
 		}
 	}
 	for i, d := range prov.ResolvedDependencies {
-		from, err := m.resolve(d)
+		from, err := m.resolve(d, m.dependencyKind, st)
 		if err != nil {
 			m.issue("warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
 			continue
@@ -114,14 +141,23 @@ func (m *merger) add(st Statement) {
 
 var errNoDigest = errors.New("no digest with an accepted algorithm")
 
-// resolve returns the index of the artifact d refers to, creating it if needed.
-func (m *merger) resolve(d ResourceDescriptor) (int, error) {
+// resolve returns the index of the artifact d refers to, creating it with
+// the given kind if needed, or upgrading an existing artifact of the default kind.
+func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, error) {
 	digests, err := lineage.AcceptedDigests(d.Digest)
 	if err != nil {
 		return 0, err
 	}
 	for _, dg := range digests {
 		if i, ok := m.byDigest[dg]; ok {
+			a := &m.g.Artifacts[i]
+			switch {
+			case kind == DefaultKind || a.Kind == kind:
+			case a.Kind == "" || a.Kind == DefaultKind:
+				a.Kind = kind
+			default:
+				m.issue("warning", st, "artifact %s is already of kind %q; kept, not changed to %q", a.ID, a.Kind, kind)
+			}
 			return i, nil
 		}
 	}
@@ -138,7 +174,7 @@ func (m *merger) resolve(d ResourceDescriptor) (int, error) {
 	if name == "" {
 		name = d.URI
 	}
-	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: "artifact", Name: name, Digest: first})
+	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first})
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
 	m.byDigest[first] = i
