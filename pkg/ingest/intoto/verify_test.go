@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
@@ -153,5 +154,67 @@ func TestBadFinishedOnIsWarned(t *testing.T) {
 	}
 	if g.Edges[0].Evidence[0].ClaimedAt != "" {
 		t.Fatal("invalid claimed_at recorded")
+	}
+}
+
+// Regression: an attestation altered after signing (one byte of the builder
+// ID) verifies as invalid_signature. It must not replace valid evidence from
+// the same attestation, and impact must not count it.
+func TestTamperedAttestationIsNeverUsed(t *testing.T) {
+	ci := newSigner(t, "ci")
+	root := rootOf(t, ci.entry(t, "trusted", ""))
+	tampered := strings.Replace(provStmt, `"https://ci/b"`, `"https://ci/x"`, 1)
+	if len(tampered) != len(provStmt) || tampered == provStmt {
+		t.Fatal("tampering must change exactly one byte")
+	}
+
+	// (a) Valid import, then the forged one into the same graph.
+	g := importWith(t, signedEnv(provStmt, provStmt, ci), root, nil)
+	stmts, err := Parse(strings.NewReader(signedEnv(tampered, provStmt, ci)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range stmts {
+		stmts[i].Source = "att.jsonl"
+	}
+	Verify(stmts, root)
+	if stmts[0].Verification != lineage.InvalidSignature {
+		t.Fatalf("forged attestation verified as %s", stmts[0].Verification)
+	}
+	g2, issues := ToGraph(stmts, g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	for _, ev := range g2.Edges[0].Evidence {
+		if ev.Verification != lineage.SignatureValid || (ev.Type == lineage.Execution && ev.Builder != "https://ci/b") {
+			t.Fatalf("valid evidence replaced: %+v", ev)
+		}
+	}
+	var msgs []string
+	for _, i := range issues {
+		msgs = append(msgs, i.Message)
+	}
+	if !strings.Contains(strings.Join(msgs, "\n"), "kept the valid execution evidence") {
+		t.Errorf("issues %v", issues)
+	}
+
+	// (b) The forged attestation alone: recorded, never counted by impact.
+	forged := importWith(t, signedEnv(tampered, provStmt, ci), root, nil)
+	if ev := forged.Edges[0].Evidence[0]; ev.Type != lineage.Execution || ev.Verification != lineage.InvalidSignature {
+		t.Fatalf("forged evidence %+v", ev)
+	}
+	forged.Policies = []lineage.Policy{{ID: "lic", Source: forged.Edges[0].From, Trigger: lineage.TriggerUse}}
+	ix, issues := lineage.Build(forged)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: forged.Edges[0].From}, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := rep.Results[0].Findings[0]
+	if f.Artifact != forged.Edges[0].To || f.Status != impact.NeedsReview ||
+		f.Reason() != "no valid evidence; evidence with invalid signature ignored [execution,integrity]" {
+		t.Fatalf("finding %s %s %q", f.Artifact, f.Status, f.Reason())
 	}
 }

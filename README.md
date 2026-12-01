@@ -190,7 +190,7 @@ The import follows these rules:
 - **Edges must exist.** Influence is evidence for a derivation the graph already records, so a result without a direct `from → to` edge is an error and nothing is written. If several edges connect the pair, `relation` picks one. Influence across several hops is not supported.
 - **`from` / `to` are artifact IDs or full digests.** A value that is one artifact's ID and another artifact's digest is an error.
 - **`score` must be in [0,1].** Its **meaning depends on `method`**: 0.2 by ablation and 0.2 by an attribution method are not the same quantity. Set `influence_methods` on influence-trigger policies, so a threshold only compares scores from the methods it was chosen for.
-- **Several measurements on one edge are kept.** Each is identified by method and `ref` (default: the report file). Importing the same report again replaces its evidence, so the import is idempotent. `impact` uses the highest accepted score, so one measurement above the threshold is enough.
+- **Several measurements on one edge are kept.** Each is identified by method and `ref` (default: the report file). Importing the same report again replaces its evidence, so the import is idempotent, except that a `valid` measurement is never replaced by one that is not `valid`. A report whose signature is invalid gets an `INVALID SIGNATURE` warning. `impact` uses the highest accepted score, so one measurement above the threshold is enough.
 - **Signing.** A report can be signed as the predicate of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope, so standard in-toto tools can sign it. With `-trust` it is verified as described in [Verifying signatures](#verifying-signatures). A bare report is `unsigned`.
 - **Warnings on signed reports.** A signed report that names an artifact by ID gets a warning, because the signature then binds a name, not content. So does a `to` digest that is not in the Statement's subject.
 
@@ -228,6 +228,8 @@ The verifier handles keys and signatures as follows:
 - `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
 - If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
 - With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `unknown_key`.
+
+**Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
 
 A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
 

@@ -68,6 +68,10 @@ The types are independent. Execution (the input was read) does not imply influen
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root. |
 
+**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` does not list it as remaining support.
+
+**Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
+
 `verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that.
 
 ## Policy
@@ -101,7 +105,7 @@ Under a policy, each edge gets one verdict:
 | Verdict | When |
 |---|---|
 | propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
-| review (`needs_review`) | no accepted evidence (including evidence excluded by `require_verified`), or `influence` trigger without a measurement |
+| review (`needs_review`) | no accepted evidence (evidence with `invalid_signature` never counts; `require_verified` also excludes anything not `valid`), or `influence` trigger without a measurement |
 | block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
 An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.

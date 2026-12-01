@@ -212,3 +212,51 @@ func TestClearedNoteMarksUnverifiedInfluence(t *testing.T) {
 		t.Errorf("affected note annotated: %q", got)
 	}
 }
+
+func TestInvalidSignatureNeverCounts(t *testing.T) {
+	score := func(f float64) *float64 { return &f }
+	bad := lineage.InvalidSignature
+	g := &lineage.Graph{
+		Version:   lineage.Version,
+		Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}, {ID: "B"}, {ID: "C"}, {ID: "E"}},
+		Edges: []lineage.Edge{
+			{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Declared, Verification: bad}}},
+			{From: "S", To: "B", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Signer: "k", Verification: bad}}},
+			// A tampered high score next to a valid low one: the valid one decides.
+			{From: "S", To: "C", Relation: "r", Evidence: []lineage.Evidence{
+				{Type: lineage.Influence, Score: score(0.91), Method: "m", Verification: bad},
+				{Type: lineage.Influence, Score: score(0.01), Method: "m", Verification: lineage.SignatureValid}}},
+			{From: "S", To: "E", Relation: "r", Evidence: []lineage.Evidence{
+				{Type: lineage.Execution, Signer: "k", Verification: bad}, {Type: lineage.Declared}}},
+		},
+		Policies: []lineage.Policy{
+			{ID: "use", Source: "S", Trigger: lineage.TriggerUse},
+			{ID: "infl", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.05},
+		},
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep := analyze(t, ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, nil)
+	use, infl := rep.Results[0], rep.Results[1]
+	check(t, statuses(use), map[string]Status{"A": NeedsReview, "B": NeedsReview, "C": Affected, "E": Affected})
+	for _, id := range []string{"A", "B"} {
+		if got := reason(use, id); got != "no valid evidence; evidence with invalid signature ignored ["+map[string]string{"A": "declared", "B": "execution"}[id]+"]" {
+			t.Errorf("use %s reason %q", id, got)
+		}
+	}
+	if got := reason(use, "E"); got != "use trigger; backed by [declared]; evidence with invalid signature ignored [execution]" {
+		t.Errorf("use E reason %q", got)
+	}
+	check(t, statuses(infl), map[string]Status{"A": NeedsReview, "B": NeedsReview, "C": Cleared, "E": NeedsReview})
+	if got := reason(infl, "C"); got != "influence 0.01 < threshold 0.05; evidence with invalid signature ignored [influence]" {
+		t.Errorf("infl C reason %q", got)
+	}
+
+	// key_revoked does not list invalid evidence as remaining support.
+	rep = analyze(t, ix, lineage.Event{Type: lineage.KeyRevoked, Target: "k"}, nil)
+	if got := reason(rep.Results[0], "E"); !strings.Contains(got, "remaining [declared]") {
+		t.Errorf("key_revoked E reason %q", got)
+	}
+}

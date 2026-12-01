@@ -48,6 +48,10 @@ func (m *merger) issue(sev, where, f string, a ...any) {
 }
 
 func (m *merger) add(rep Report) {
+	if rep.Verification == lineage.InvalidSignature {
+		m.issue("warning", rep.Source, "INVALID SIGNATURE (key %q): the report may have been altered after signing; its scores are recorded as invalid_signature and never counted by impact",
+			rep.Signer)
+	}
 	subject := map[string]bool{}
 	if rep.Statement != nil {
 		for _, s := range rep.Statement.Subject {
@@ -94,15 +98,20 @@ func (m *merger) add(rep Report) {
 		score := *r.Score
 		ev := lineage.Evidence{Type: lineage.Influence, Score: &score, Method: rep.Method, Ref: ref,
 			Signer: rep.Signer, Verification: rep.Verification, ClaimedAt: rep.MeasuredAt}
-		replaced := false
+		found := false
 		for j, x := range e.Evidence {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
-				e.Evidence[j] = ev
-				replaced = true
+				found = true
+				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
+					m.issue("warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
+						e.Key(), ev.Method, ev.Ref, ev.Verification)
+				} else {
+					e.Evidence[j] = ev
+				}
 				break
 			}
 		}
-		if !replaced {
+		if !found {
 			e.Evidence = append(e.Evidence, ev)
 		}
 	}

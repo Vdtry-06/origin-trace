@@ -169,10 +169,17 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string) {
 	}
 	e := &m.g.Edges[idx]
 	for _, ev := range evs {
-		if i := sameRecord(e.Evidence, ev); i >= 0 {
-			e.Evidence[i] = ev
-		} else {
+		i := sameRecord(e.Evidence, ev)
+		switch {
+		case i < 0:
 			e.Evidence = append(e.Evidence, ev)
+		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
+			// A record that no longer verifies (altered, unknown key, or simply
+			// imported without -trust) never replaces a verified one.
+			m.issue("warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
+				ev.Type, e.Key(), ev.Verification)
+		default:
+			e.Evidence[i] = ev
 		}
 	}
 }

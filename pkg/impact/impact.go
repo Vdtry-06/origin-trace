@@ -209,10 +209,38 @@ func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 }
 
 // verdict decides how policy p crosses edge e.
+//
+// Evidence whose signature check failed (invalid_signature) never counts, for
+// any evidence type and whether or not the policy sets require_verified: its
+// content may have been altered after signing.
 func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
+	kept, invalid := dropInvalid(e.Evidence)
+	if len(invalid) == 0 {
+		return decide(ix, e, p, opt)
+	}
+	e.Evidence = kept
+	s, note := decide(ix, e, p, opt)
+	return s, fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
+}
+
+// dropInvalid splits evidence into what may count and the types of evidence
+// whose recorded verification is invalid_signature.
+func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []string) {
+	for _, ev := range evs {
+		if ev.Verification == lineage.InvalidSignature {
+			invalid = append(invalid, string(ev.Type))
+			continue
+		}
+		kept = append(kept, ev)
+	}
+	return kept, invalid
+}
+
+// decide is verdict for evidence that may count.
+func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	var have, accepted, notVerified, otherMethods []string
 	var best *float64
 	var bestVerified bool // the decisive (highest-score) influence evidence is valid
@@ -363,7 +391,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 		var dropped, kept, before, after, assumed []string
 		for _, ev := range e.Evidence {
 			if ev.Signer != key {
-				if ix.ValidEvidence(e, ev) {
+				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue

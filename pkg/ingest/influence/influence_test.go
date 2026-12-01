@@ -322,3 +322,58 @@ func messages(issues []lineage.Issue) string {
 	}
 	return b.String()
 }
+
+// Regression: a signed report whose payload was altered after signing (one
+// byte of a score) verifies as invalid_signature. It must not replace the
+// valid measurement, and impact must not use the altered score.
+func TestTamperedScoreIsNeverUsed(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(rand.Reader) // in memory only
+	root := rootFor(t, pub)
+	st := statement(report(`{"from":"`+digestD+`","to":"`+digestM1+`","score":0.31,"ref":"runs/d-m1"}`), digestM1)
+	tampered := strings.Replace(st, `"score":0.31`, `"score":0.91`, 1) // one byte: 3 -> 9
+	if len(tampered) != len(st) || tampered == st {
+		t.Fatal("tampering must change exactly one byte")
+	}
+	good := sign(key, "lab", st, st)
+	forged := sign(key, "lab", tampered, st) // signature over the original
+
+	// (a) Import the valid report, then the forged one: the valid score stays.
+	reps, _ := parseString(t, good, "lab.intoto.jsonl")
+	g, _ := mustImport(t, reps, root, baseGraph(t))
+	reps, _ = parseString(t, forged, "lab.intoto.jsonl")
+	if reps[0].Results[0].Score == nil || *reps[0].Results[0].Score != 0.91 {
+		t.Fatal("forged payload not parsed as intended")
+	}
+	g, issues := mustImport(t, reps, root, g)
+	ev := influenceOn(g, "D", "M1", "")
+	if len(ev) != 1 || *ev[0].Score != 0.31 || ev[0].Verification != lineage.SignatureValid {
+		t.Fatalf("valid measurement replaced: %+v", ev)
+	}
+	msgs := messages(issues)
+	if !strings.Contains(msgs, "INVALID SIGNATURE") || !strings.Contains(msgs, "kept the valid measurement") {
+		t.Errorf("warnings:\n%s", msgs)
+	}
+
+	// (b) The forged report alone: recorded, but impact ignores its score.
+	reps, _ = parseString(t, forged, "lab.intoto.jsonl")
+	g, _ = mustImport(t, reps, root, baseGraph(t))
+	ev = influenceOn(g, "D", "M1", "")
+	if len(ev) != 1 || *ev[0].Score != 0.91 || ev[0].Verification != lineage.InvalidSignature {
+		t.Fatalf("forged evidence: %+v", ev)
+	}
+	g.Policies = []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerInfluence, Threshold: 0.5}}
+	ix, _ := lineage.Build(g)
+	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "D"}, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Results[0].Findings {
+		if f.Artifact == "M1" {
+			if f.Status != impact.NeedsReview || !strings.Contains(f.Reason(), "evidence with invalid signature ignored [influence]") {
+				t.Fatalf("M1: %s %q", f.Status, f.Reason())
+			}
+			return
+		}
+	}
+	t.Fatal("M1 not in findings")
+}
