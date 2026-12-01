@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit report: dataset_right_revoked iceberg://lake.example.com/sales.orders</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; overflow-wrap: anywhere; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f3f3f3; }
+  code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+  .status { font-weight: 700; white-space: nowrap; }
+  .affected { color: #9b1c1c; }
+  .needs_review { color: #8a5a00; }
+  .cleared { color: #1d5e2e; }
+  .discrepancy { font-weight: 700; color: #9b1c1c; }
+  .finding { border: 1px solid #ddd; padding: .5rem .75rem; margin: .75rem 0; break-inside: avoid; }
+  ol.path > li { margin: .25rem 0; }
+  ul.evidence { margin: .15rem 0 .35rem; color: #333; }
+  .muted { color: #555; }
+  @media print {
+    body { margin: 0; max-width: none; font-size: 11pt; }
+    h2 { break-after: avoid; }
+    table, .finding { break-inside: avoid; }
+    th { background: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Audit report: <span class="id">dataset_right_revoked iceberg://lake.example.com/sales.orders</span></h1>
+
+<h2>Inputs</h2>
+<table>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 e89e5b43c46c4fe9c839b319936cdec0918687c48fffbd77b1c855a6766fe24c)</span></td></tr>
+<tr><th>Trust root</th><td>none: signatures not re-checked</td></tr>
+<tr><th>Event</th><td><span class="id">dataset_right_revoked iceberg://lake.example.com/sales.orders</span></td></tr>
+<tr><th>Applies to</th><td class="id">4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103</td></tr>
+<tr><th>Settings</th><td>mode evidence, reverify false</td></tr>
+<tr><th>Tool</th><td>origin-trace dev, report format origin-trace/audit-report/v0</td></tr>
+<tr><th>Generated</th><td>2026-12-01T00:00:00Z</td></tr>
+</table>
+
+<h2>Conclusion</h2>
+<ul>
+<li>Under policy builtin:default-use (trigger use): 2 affected, 0 needs review, 0 cleared.</li>
+<li>Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.</li>
+<li>13 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>Note: iceberg://lake.example.com/sales.orders names a dataset; the event applies to its 4 artifacts: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103</li>
+<li>Note: no policy attached to iceberg://lake.example.com/sales.orders; defaulting to use trigger</li>
+</ul>
+
+<h2>Findings</h2>
+
+<h3>Policy <span class="id">builtin:default-use</span></h3>
+<p>trigger use, source iceberg://lake.example.com/sales.orders. Affected 2, needs review 0, cleared 0.</p>
+
+<table>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">s3://models/churn/v7</td><td></td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">s3://reports/weekly/2026-w48.parquet</td><td></td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution]</td></tr>
+</table>
+
+<div class="finding">
+<p><span class="status affected">AFFECTED</span> <span class="id">s3://models/churn/v7</span></p>
+
+
+<ol class="path">
+<li><span class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/ml.train_churn]-&gt; s3://models/churn/v7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<ul class="evidence"><li>execution; recorded verification: unsigned; ref 0193b2d0-6a1f-7c40-8e00-000000000004</li></ul></li>
+</ol>
+</div>
+
+<div class="finding">
+<p><span class="status affected">AFFECTED</span> <span class="id">s3://reports/weekly/2026-w48.parquet</span></p>
+
+
+<ol class="path">
+<li><span class="id">iceberg://lake.example.com/sales.orders -[airflow://scheduler.example.com/bi.weekly_report]-&gt; s3://reports/weekly/2026-w48.parquet</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<ul class="evidence"><li>execution; recorded verification: unsigned; ref 0193b2d0-6a1f-7c40-8e00-000000000005</li></ul></li>
+</ol>
+</div>
+
+
+
+
+<h2>Coverage</h2>
+<p>Valid means: stored, not re-verified.</p>
+<h3>On the paths of this event</h3>
+<table>
+<tr><th>Gap</th><th>Item</th></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@101 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@102</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@103</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/ml.train_churn]-&gt; s3://models/churn/v7</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders -[airflow://scheduler.example.com/bi.weekly_report]-&gt; s3://reports/weekly/2026-w48.parquet</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@101</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@102</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@103</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">s3://models/churn/v7</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">s3://reports/weekly/2026-w48.parquet</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">s3://models/churn/v7</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">s3://reports/weekly/2026-w48.parquet</td></tr>
+</table>
+<h3>Whole graph</h3>
+<p>9 artifacts (0 models, 9 datasets), 7 edges.</p>
+<table>
+<tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
+<tr><td><code>declared_only_edges</code></td><td>0/7 (0.0%)</td><td>edges with only declared evidence, or none</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td>7/7 (100.0%)</td><td>edges with no evidence whose verification is valid</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td>9/9 (100.0%)</td><td>artifacts with no digest</td></tr>
+<tr><td><code>datasets_without_version</code></td><td>6/9 (66.7%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
+<tr><td><code>models_without_inputs</code></td><td>0/0</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
+<tr><td><code>models_without_signed_provenance</code></td><td>0/0</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
+</table>
+
+<h2>Verify</h2>
+<p>Did not run: no trust root was given.</p>
+
+<h2>Limitations</h2>
+<ul>
+<li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
+<li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
+<li>Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.</li>
+</ul>
+</body>
+</html>

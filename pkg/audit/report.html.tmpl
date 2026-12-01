@@ -40,6 +40,7 @@
 <tr><th>Graph</th><td><span class="id">{{vis .Graph.Path}}</span> <span class="muted">(sha256 {{.Graph.SHA256}})</span></td></tr>
 <tr><th>Trust root</th><td>{{if .Trust}}<span class="id">{{vis .Trust.Path}}</span> <span class="muted">(sha256 {{.Trust.SHA256}})</span>{{else}}none: signatures not re-checked{{end}}</td></tr>
 <tr><th>Event</th><td><span class="id">{{vis (printf "%s" .Event.Type)}} {{vis .Event.Target}}</span></td></tr>
+{{if .Sources}}<tr><th>Applies to</th><td class="id">{{vis (sources .Sources)}}</td></tr>{{end}}
 <tr><th>Settings</th><td>mode {{.Settings.Mode}}, reverify {{.Settings.Reverify}}{{if .Settings.Policy}}, policy <span class="id">{{vis .Settings.Policy}}</span>{{end}}{{if .Settings.Base}}, base <span class="id">{{vis .Settings.Base}}</span>{{end}}</td></tr>
 <tr><th>Tool</th><td>origin-trace {{vis .ToolVersion}}, report format {{.Version}}</td></tr>
 <tr><th>Generated</th><td>{{vis .GeneratedAt}}</td></tr>
@@ -57,8 +58,8 @@
 <p>{{vis (policy .)}}</p>
 {{if .Findings}}
 <table>
-<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Reason</th></tr>
-{{range .Findings}}<tr><td class="status {{lower .Status}}">{{upper .Status}}</td><td class="id">{{vis .Artifact}}</td><td>{{vis .Name}}</td><td>{{vis .Kind}}</td><td>{{vis .Reason}}</td></tr>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+{{range .Findings}}<tr><td class="status {{lower .Status}}">{{upper .Status}}</td><td class="id">{{vis .Artifact}}</td><td>{{vis .Name}}</td><td>{{vis .Kind}}</td><td class="id">{{vis (version .)}}</td><td>{{vis .Reason}}</td></tr>
 {{end}}</table>
 {{range .Findings}}
 <div class="finding">

@@ -66,14 +66,18 @@ type Hop struct {
 
 // Finding is the outcome for one artifact under one policy.
 type Finding struct {
-	Artifact string        `json:"artifact"`
-	Name     string        `json:"name,omitempty"`
-	Kind     string        `json:"kind,omitempty"`
-	Digest   string        `json:"digest,omitempty"`
-	Status   impact.Status `json:"status"`
-	Reason   string        `json:"reason"`
-	Caveat   string        `json:"caveat,omitempty"`
-	Path     []Hop         `json:"path"`
+	Artifact string `json:"artifact"`
+	Name     string `json:"name,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Series   string `json:"series,omitempty"`
+	// Aliases are other versions of the series with the same content.
+	Aliases []string      `json:"aliases,omitempty"`
+	Status  impact.Status `json:"status"`
+	Reason  string        `json:"reason"`
+	Caveat  string        `json:"caveat,omitempty"`
+	Path    []Hop         `json:"path"`
 }
 
 // PolicyResult is the outcome under one policy.
@@ -120,13 +124,16 @@ type Summary struct {
 
 // Report is the audit report.
 type Report struct {
-	Version     string         `json:"version"`
-	ToolVersion string         `json:"tool_version"`
-	GeneratedAt string         `json:"generated_at"`
-	Graph       File           `json:"graph"`
-	Trust       *File          `json:"trust,omitempty"`
-	Settings    Settings       `json:"settings"`
-	Event       lineage.Event  `json:"event"`
+	Version     string        `json:"version"`
+	ToolVersion string        `json:"tool_version"`
+	GeneratedAt string        `json:"generated_at"`
+	Graph       File          `json:"graph"`
+	Trust       *File         `json:"trust,omitempty"`
+	Settings    Settings      `json:"settings"`
+	Event       lineage.Event `json:"event"`
+	// Sources are the artifacts the event's target names when it names a
+	// dataset series: every version (see impact.Report.Sources).
+	Sources     []string       `json:"sources,omitempty"`
 	Summary     Summary        `json:"summary"`
 	Notes       []string       `json:"notes,omitempty"`
 	Policies    []PolicyResult `json:"policies"`
@@ -156,7 +163,7 @@ func Build(in Input) *Report {
 	r := &Report{
 		Version: Version, ToolVersion: in.ToolVersion, GeneratedAt: in.GeneratedAt,
 		Graph: in.Graph, Trust: in.Trust, Settings: in.Settings, Event: in.Event,
-		Notes: in.Impact.Notes,
+		Sources: in.Impact.Sources, Notes: in.Impact.Notes,
 	}
 	artifacts := map[string]lineage.Artifact{}
 	for _, a := range in.Recorded.Artifacts {
@@ -175,11 +182,14 @@ func Build(in Input) *Report {
 	}
 
 	reached := map[string]bool{in.Event.Target: true}
+	for _, s := range in.Impact.Sources {
+		reached[s] = true
+	}
 	for _, pr := range in.Impact.Results {
 		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
 		for _, f := range pr.Findings {
 			a := artifacts[f.Artifact]
-			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest,
+			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases,
 				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, Path: []Hop{}}
 			for _, h := range f.Path {
 				hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}

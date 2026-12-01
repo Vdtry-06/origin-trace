@@ -28,6 +28,8 @@ For each edge, the policy gives a verdict:
 | `artifact_revoked` | Built-in `use` policy: anything derived from a withdrawn artifact is affected |
 | `key_revoked` | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each evidence is noted as claimed before or after the key's `revoked_at`. Revoking a key does not by itself revoke a usage right |
 
+**Dataset versions.** When the target of an artifact event is a dataset `series` (for OpenLineage, the table name `namespace/name`), the event applies to every version of it, plus an unversioned artifact of that ID if the graph has one: each is a source, and every path starts at one of them. The report lists them as `sources`. A target `name@version` applies to that version only (if that version has the same content as another, it is an `alias` of it, and the event applies to that artifact, with a note); a version the graph does not have is an error, not an empty result. The policies consulted are those attached to the target, to each of its versions, and, for a single version, to its series; a policy attached to one version starts only from that version. See [dataset versions](importing.md#dataset-versions).
+
 ## Worked example
 
 [`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):

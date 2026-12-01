@@ -10,6 +10,10 @@
 //	Naming conventions          https://openlineage.io/docs/spec/naming
 //	Custom facets               https://openlineage.io/docs/spec/facets/custom-facets
 //	JobTypeJobFacet 2-0-4       https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json
+//	DatasetVersionDatasetFacet 1-0-1
+//	                            https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json
+//	                            (checked 2026-12-01 at release 1.55.0: facet key "version" in a
+//	                            dataset's facets, required string field "datasetVersion")
 //	originTrace_digest (custom) https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json
 //
 // Only RunEvents produce lineage. Events of one run are accumulative ("Consumers
@@ -97,6 +101,37 @@ func (e Event) Kind() string {
 
 // ID returns the artifact ID of a dataset: namespace + "/" + name, unchanged.
 func (d Dataset) ID() string { return d.Namespace + "/" + d.Name }
+
+// VersionFacet is the dataset facet key of DatasetVersionDatasetFacet.
+const VersionFacet = "version"
+
+// Version returns the datasetVersion of the version facet. present is false
+// when the facet is absent or marked _deleted. A facet that is not a JSON
+// object, or whose datasetVersion is missing or not a string, is an error,
+// since the spec requires it; an empty string is returned as is.
+func (d Dataset) Version() (v string, present bool, err error) {
+	raw, ok := d.Facets[VersionFacet]
+	if !ok {
+		return "", false, nil
+	}
+	var f struct {
+		Deleted        bool             `json:"_deleted"`
+		DatasetVersion *json.RawMessage `json:"datasetVersion"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return "", true, fmt.Errorf("%s facet: %w", VersionFacet, err)
+	}
+	if f.Deleted {
+		return "", false, nil
+	}
+	if f.DatasetVersion == nil {
+		return "", true, fmt.Errorf("%s facet: datasetVersion is required", VersionFacet)
+	}
+	if err := json.Unmarshal(*f.DatasetVersion, &v); err != nil {
+		return "", true, fmt.Errorf("%s facet: datasetVersion is not a string", VersionFacet)
+	}
+	return v, true, nil
+}
 
 // Digest returns the DigestSet of the originTrace_digest facet: every
 // non-underscore string field. ok is false when the facet is absent.

@@ -124,7 +124,11 @@ func (r PolicyResult) Count(s Status) int {
 
 // Report is the full answer for one event.
 type Report struct {
-	Event   lineage.Event  `json:"event"`
+	Event lineage.Event `json:"event"`
+	// Sources are the artifacts the event's target names, when it names
+	// more than the one artifact with that ID: a dataset series and all its
+	// versions. Empty when the target is a single artifact.
+	Sources []string       `json:"sources,omitempty"`
 	Mode    Mode           `json:"mode"`
 	Results []PolicyResult `json:"results"`
 	Notes   []string       `json:"notes,omitempty"`
@@ -181,8 +185,17 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		return rep, nil
 	}
 
-	if _, ok := ix.Artifact(ev.Target); !ok {
-		return nil, fmt.Errorf("unknown artifact %q", ev.Target)
+	sources := ix.Resolve(ev.Target)
+	if len(sources) == 0 {
+		return nil, unknownTarget(ix, ev.Target)
+	}
+	if canon, ok := ix.AliasOf(ev.Target); ok {
+		rep.Sources = sources
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%s has the same content (digest) as %s; the event applies to %s", ev.Target, canon, canon))
+	} else if len(sources) > 1 || sources[0] != ev.Target {
+		rep.Sources = sources
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%s names a dataset; the event applies to its %d %s: %s",
+			ev.Target, len(sources), plural(len(sources), "artifact", "artifacts"), shortList(sources, 10)))
 	}
 
 	var policies []lineage.Policy
@@ -191,7 +204,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		policies = []lineage.Policy{{ID: "builtin:artifact-revoked", Source: ev.Target, Trigger: lineage.TriggerUse}}
 		rep.Notes = append(rep.Notes, "artifact withdrawal follows any derivation (use trigger); attached usage policies are not consulted")
 	default: // dataset / derived rights
-		policies = ix.PoliciesFor(ev.Target)
+		policies = policiesFor(ix, ev.Target, sources)
 		if opt.PolicyID != "" {
 			policies = filterPolicy(policies, opt.PolicyID)
 			if len(policies) == 0 {
@@ -205,9 +218,55 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	for _, p := range policies {
-		rep.Results = append(rep.Results, propagate(ix, ev.Target, p, opt))
+		rep.Results = append(rep.Results, propagate(ix, policySources(ix, p, ev.Target, sources), p, opt))
 	}
 	return rep, nil
+}
+
+// unknownTarget explains a target that names nothing: for name@version
+// whose series exists, it lists the versions the graph has.
+func unknownTarget(ix *lineage.Index, target string) error {
+	if i := strings.LastIndex(target, "@"); i > 0 {
+		series, version := target[:i], target[i+1:]
+		if vs := ix.VersionNames(series); len(vs) > 0 {
+			return fmt.Errorf("dataset %q has no version %q in the graph; its versions: %s", series, version, shortList(vs, 10))
+		}
+	}
+	return fmt.Errorf("unknown artifact %q", target)
+}
+
+// policiesFor returns the policies attached to the target, to its series
+// (when the target is one version) and to each of its versions, without
+// duplicates, in graph order.
+func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.Policy {
+	names := map[string]bool{target: true}
+	for _, s := range sources {
+		names[s] = true
+		if a, ok := ix.Artifact(s); ok && a.Series != "" {
+			names[a.Series] = true // the table's policies apply to each of its versions
+		}
+	}
+	var out []lineage.Policy
+	for _, p := range ix.Graph.Policies {
+		if names[p.Source] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// policySources returns where a policy's propagation starts: every source
+// of the event, unless the policy is attached to one version only.
+func policySources(ix *lineage.Index, p lineage.Policy, target string, sources []string) []string {
+	if p.Source == target {
+		return sources
+	}
+	for _, s := range sources {
+		if s == p.Source {
+			return []string{s}
+		}
+	}
+	return sources // attached to the series of a targeted version
 }
 
 func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
@@ -368,14 +427,18 @@ func methodNote(other []string, p lineage.Policy) string {
 		strings.Join(uniq(other), ","), strings.Join(p.InfluenceMethods, ","))
 }
 
-func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) PolicyResult {
+func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) PolicyResult {
 	const unreached Status = -1
-	status := map[string]Status{src: Affected}
+	status := map[string]Status{}
+	isSrc := map[string]bool{}
+	for _, s := range srcs {
+		status[s], isSrc[s] = Affected, true
+	}
 	via := map[string]lineage.Edge{}
 	notes := map[string]Hop{}
 
 	for _, id := range ix.Order() {
-		if id == src {
+		if isSrc[id] {
 			continue
 		}
 		best := unreached
@@ -400,13 +463,15 @@ func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) Pol
 	res := PolicyResult{Policy: p}
 	for _, id := range ix.Order() {
 		s, ok := status[id]
-		if !ok || id == src {
+		if !ok || isSrc[id] {
 			continue
 		}
 		var path []Hop
-		for cur := id; cur != src; cur = via[cur].From {
+		cur := id
+		for ; !isSrc[cur]; cur = via[cur].From {
 			path = append(path, notes[cur])
 		}
+		src := cur // the source this path starts from
 		for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 			path[i], path[j] = path[j], path[i]
 		}

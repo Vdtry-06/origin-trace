@@ -108,6 +108,9 @@ func (r *Report) Markdown(w io.Writer) error {
 		p("| Trust root | none: signatures not re-checked |")
 	}
 	p("| Event | %s %s |", mdText(string(r.Event.Type)), mdText(r.Event.Target))
+	if len(r.Sources) > 0 {
+		p("| Applies to | %s |", mdText(sourcesLine(r.Sources)))
+	}
 	settings := fmt.Sprintf("mode %s, reverify %t", r.Settings.Mode, r.Settings.Reverify)
 	if r.Settings.Policy != "" {
 		settings += ", policy " + r.Settings.Policy
@@ -142,10 +145,11 @@ func (r *Report) Markdown(w io.Writer) error {
 			p("")
 			continue
 		}
-		p("| Status | Artifact | Name | Kind | Reason |")
-		p("|---|---|---|---|---|")
+		p("| Status | Artifact | Name | Kind | Version | Reason |")
+		p("|---|---|---|---|---|---|")
 		for _, f := range pol.Findings {
-			p("| **%s** | %s | %s | %s | %s |", statusLabel(f.Status), mdText(f.Artifact), mdText(f.Name), mdText(f.Kind), mdText(f.Reason))
+			p("| **%s** | %s | %s | %s | %s | %s |", statusLabel(f.Status), mdText(f.Artifact), mdText(f.Name), mdText(f.Kind),
+				mdText(versionCell(f)), mdText(f.Reason))
 		}
 		p("")
 		for _, f := range pol.Findings {
@@ -224,6 +228,22 @@ func (r *Report) Markdown(w io.Writer) error {
 	}
 	_, err := w.Write(b.Bytes())
 	return err
+}
+
+// versionCell is the version of a finding and the dataset it belongs to.
+func versionCell(f Finding) string {
+	if f.Version == "" {
+		return ""
+	}
+	s := f.Version + " of " + f.Series
+	if len(f.Aliases) > 0 {
+		s += "; same content as " + strings.Join(f.Aliases, ", ")
+	}
+	return s
+}
+
+func sourcesLine(s []string) string {
+	return fmt.Sprintf("%d %s of the dataset: %s", len(s), plural(len(s), "artifact", "artifacts"), strings.Join(s, ", "))
 }
 
 func policyLine(p PolicyResult) string {
@@ -327,6 +347,8 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"graph":    graphLine,
 	"verify":   verifyLine,
 	"lower":    func(s impact.Status) string { return s.String() },
+	"version":  versionCell,
+	"sources":  sourcesLine,
 	"toUpper":  strings.ToUpper,
 }).Parse(htmlSource))
 

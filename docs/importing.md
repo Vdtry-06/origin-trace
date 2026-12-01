@@ -56,6 +56,7 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 | OpenLineage | Graph |
 |---|---|
 | dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent |
+| `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
 | every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
 | the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
 | `originTrace_digest` dataset facet | match an artifact with the same digest, e.g. one imported from in-toto |
@@ -81,7 +82,29 @@ The import follows these rules:
 
 **OpenLineage shows that a job *read* an input, not that the input *influenced* the output.** Edges from OpenLineage therefore never carry `influence` evidence. They also carry no signer: OpenLineage defines no signatures, so `require_verified` policies never count them.
 
-**`namespace/name` names a table, not a version.** Every version of a table that is rewritten over time is the same artifact, so affected sets can be larger than the truth but do not miss anything. This also means a run that writes a table an earlier run read can close a cycle. The import then fails, naming the runs and datasets involved. A dataset already in the graph under its name with a different digest is also an error. Versioned dataset IDs are on the roadmap.
+### Dataset versions
+
+`namespace/name` names a table, not a version. When a producer sends the standard version facet ([DatasetVersionDatasetFacet 1-0-1](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json), checked at OpenLineage 1.55.0), each version becomes its own artifact:
+
+```json
+"facets": { "version": {
+  "_producer": "https://github.com/example/pipeline",
+  "_schemaURL": "https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json#/$defs/DatasetVersionDatasetFacet",
+  "datasetVersion": "3" } }
+```
+
+- The artifact ID is `namespace/name@<datasetVersion>`. The artifact also records `version` (the `datasetVersion`) and `series` (`namespace/name`). The facet is read on inputs and outputs alike, and from any event of the run.
+- **Versions of one table are grouped by `series`, not linked by an edge.** OpenLineage does not say whether a version was derived from the previous one (a table can be appended to, or overwritten). When a job reads `T@2` and writes `T@3`, that run is a real edge `T@2 → T@3` with its own evidence, so a table that updates itself no longer forms a cycle.
+- **An event on the table name applies to every version.** `-e dataset_right_revoked:namespace/name` reaches every version of the table, and an unversioned artifact of that name if the graph has one; a usage right covers every snapshot. `-e …:namespace/name@3` reaches that version only, and a version that is not in the graph is an error (exit 1), not an empty result. A policy whose `source` is the table name applies to every version.
+- A `datasetVersion` that is empty is treated as absent, with a warning. One that is missing, `null` or not a string is an error, since the spec requires a string. Two different versions of one dataset within one run are an error.
+- **One ID, one dataset.** `(ns, name "b@c", no version)` and `(ns, name "b", version "c")` would both get `ns/b@c`. Within one import, or against an artifact already in the graph with another `series` or `version`, that is an error that prints both.
+- With an `originTrace_digest` facet that matches an artifact already in the graph (for example from in-toto), that artifact is used: **same content, same artifact**.
+  - If it has no version yet, it receives `version` and `series`.
+  - If it is another version of the **same table**, the new version is recorded in its `aliases`. For example, `t@2` with the digest of `t@1` adds `t@2` to `t@1`'s aliases, so `-e …@2` still works and the report notes "t@2 has the same content (digest) as t@1". A version that already exists as a separate artifact with other content is an error.
+  - If it is a version of **another table**, the two are different tables with the same content: the existing artifact is kept, with a warning.
+- `version` is self-reported. Only a digest binds content, so a version without a digest still appears under `artifacts_without_digest` in [coverage](coverage.md).
+
+**Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth, but they miss nothing. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
 
 ## Importing influence measurements
 

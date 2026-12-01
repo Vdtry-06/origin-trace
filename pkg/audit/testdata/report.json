@@ -570,7 +570,7 @@
         },
         {
           "name": "datasets_without_version",
-          "description": "datasets with no digest (the digest is the version)",
+          "description": "datasets with neither a digest nor a recorded version",
           "n": 0,
           "total": 1,
           "items": []

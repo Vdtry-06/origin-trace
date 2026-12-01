@@ -171,7 +171,7 @@ func TestCycleIsAnErrorNamingRunsAndDatasets(t *testing.T) {
 		t.Fatalf("expected a cycle error, got %v", issues)
 	}
 	msg := messages(issues)
-	for _, want := range []string{"run-forward", "run-back", idA, idB, "namespace/name", "rewritten over time"} {
+	for _, want := range []string{"run-forward", "run-back", idA, idB, "namespace/name", "rewritten over time", "DatasetVersionDatasetFacet"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("cycle message lacks %q:\n%s", want, msg)
 		}
@@ -198,7 +198,7 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 	// Same namespace/name already present with another digest: error.
 	other := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset", Digest: "sha256:bb"}}}
 	if _, issues, _ := ToGraph(load(t, "digest.jsonl"), other); !lineage.HasErrors(issues) ||
-		!strings.Contains(messages(issues), "versioned IDs are not supported yet") {
+		!strings.Contains(messages(issues), "add a version facet (DatasetVersionDatasetFacet)") {
 		t.Fatalf("issues %v", issues)
 	}
 
@@ -219,7 +219,7 @@ func TestAmbiguousIDs(t *testing.T) {
 		Job:     &Job{Namespace: "j", Name: "n"},
 		Inputs:  []Dataset{{Namespace: "s3://a/b", Name: "c"}},
 		Outputs: []Dataset{{Namespace: "s3://a", Name: "b/c"}}}}
-	if _, issues, _ := ToGraph(events, nil); !strings.Contains(messages(issues), "ambiguous") {
+	if _, issues, _ := ToGraph(events, nil); !strings.Contains(messages(issues), `(namespace "s3://a/b", name "c", version none) and (namespace "s3://a", name "b/c", version none)`) {
 		t.Fatalf("issues %v", issues)
 	}
 }

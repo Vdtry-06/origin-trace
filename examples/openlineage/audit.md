@@ -25,11 +25,11 @@
 
 trigger use, source postgres://db.example.com:5432/app.public.photo\_uploads. Affected 3, needs review 0, cleared 0.
 
-| Status | Artifact | Name | Kind | Reason |
-|---|---|---|---|---|
-| **AFFECTED** | sha256:2329964a2db7 | photos-clean-v1.tar | dataset | use trigger; backed by \[execution,integrity\] |
-| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact | use trigger; backed by \[execution\] |
-| **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model | use trigger; backed by \[execution,integrity\] |
+| Status | Artifact | Name | Kind | Version | Reason |
+|---|---|---|---|---|---|
+| **AFFECTED** | sha256:2329964a2db7 | photos-clean-v1.tar | dataset |  | use trigger; backed by \[execution,integrity\] |
+| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact |  | use trigger; backed by \[execution\] |
+| **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model |  | use trigger; backed by \[execution,integrity\] |
 
 #### AFFECTED: sha256:2329964a2db7
 
@@ -82,7 +82,7 @@ Valid means: re-verified from source records.
 | declared\_only\_edges | 0/7 (0.0%) | edges with only declared evidence, or none |
 | edges\_without\_valid\_signed\_evidence | 2/7 (28.6%) | edges with no evidence whose verification is valid |
 | artifacts\_without\_digest | 2/8 (25.0%) | artifacts with no digest |
-| datasets\_without\_version | 2/3 (66.7%) | datasets with no digest (the digest is the version) |
+| datasets\_without\_version | 2/3 (66.7%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 

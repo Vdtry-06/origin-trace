@@ -65,6 +65,7 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 |---|---|---|
 | Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare or in DSSE envelopes, `.intoto.jsonl` bundles; artifact kinds per import | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
 | Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run, joined to in-toto by digest | [importing](docs/importing.md#importing-openlineage) |
+| Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version only ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
 | `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs | [coverage](docs/coverage.md) |
@@ -126,7 +127,8 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [x] Synthetic benchmark vs. the ancestry baseline ([docs/benchmark.md](docs/benchmark.md))
 - [x] Audit report joining verify, coverage and impact (Markdown, self-contained HTML, JSON)
 - [x] Artifact kinds on in-toto import (`-subject-kind`, `-dependency-kind`)
-- [ ] Versioned OpenLineage dataset IDs (`namespace/name@version`); use `columnLineage` to annotate edges
+- [x] Versioned OpenLineage dataset IDs (`namespace/name@version`) from DatasetVersionDatasetFacet; events on a table or on one version
+- [ ] Use OpenLineage `columnLineage` to annotate edges
 - [ ] Influence across several hops (e.g. dataset → distilled model)
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting

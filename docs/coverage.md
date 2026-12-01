@@ -14,7 +14,7 @@ valid means: stored, not re-verified
 declared_only_edges                  2/7  28.6%   edges with only declared evidence, or none
 edges_without_valid_signed_evidence  7/7  100.0%  edges with no evidence whose verification is valid
 artifacts_without_digest             0/8  0.0%    artifacts with no digest
-datasets_without_version             0/1  0.0%    datasets with no digest (the digest is the version)
+datasets_without_version             0/1  0.0%    datasets with neither a digest nor a recorded version
 models_without_inputs                2/7  28.6%   models with no incoming edge: their inputs are not recorded
 models_without_signed_provenance     5/7  71.4%   models with inputs, none backed by signed provenance (execution evidence that is valid)
 
@@ -29,7 +29,7 @@ models_without_inputs:
 | `declared_only_edges` | edges backed only by someone's statement, or by nothing |
 | `edges_without_valid_signed_evidence` | edges with no evidence whose `verification` is `valid` (`invalid_signature` never counts) |
 | `artifacts_without_digest` | artifacts whose content is not pinned |
-| `datasets_without_version` | datasets without a digest. The digest serves as the version; a separate `version` field is planned with versioned dataset IDs |
+| `datasets_without_version` | datasets with neither a digest nor a `version` (for example an OpenLineage table without the version facet): nothing identifies which version was used. A `version` alone is self-reported; such a dataset still appears under `artifacts_without_digest` |
 | `models_without_inputs` | models with no incoming edge. This is the clearest sign of missing lineage: nothing revoked upstream can ever reach them in the analysis |
 | `models_without_signed_provenance` | models that have inputs, none of them backed by a valid `execution` record |
 

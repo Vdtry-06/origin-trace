@@ -1,6 +1,7 @@
 package openlineage
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -28,6 +29,7 @@ type run struct {
 	streaming    bool
 	inputs       []Dataset
 	outputs      []Dataset
+	conflicts    []string // datasets given two different versions in this run
 }
 
 // ToGraph merges events into a copy of existing (nil starts an empty graph).
@@ -40,8 +42,14 @@ type run struct {
 //     without a terminal event, runs with conflicting terminal events and
 //     STREAMING / SERVICE jobs are skipped with a warning;
 //   - each dataset becomes an artifact with ID namespace/name and kind
-//     dataset, unless its originTrace_digest facet matches the digest of an
-//     artifact already in the graph (e.g. one imported from in-toto);
+//     dataset, or namespace/name@datasetVersion with version and series
+//     (= namespace/name) when it carries a version facet
+//     (DatasetVersionDatasetFacet), unless its originTrace_digest facet
+//     matches the digest of an artifact already in the graph (e.g. one
+//     imported from in-toto); versions of one table are grouped by series,
+//     never linked by an edge;
+//   - an ID already given to a different (namespace, name, version), in this
+//     import or in the graph, is an error;
 //   - every input × output pair of a run gets an edge with relation
 //     job.namespace/job.name and execution evidence: ref = runId,
 //     verification = unsigned (OpenLineage defines no signatures),
@@ -55,9 +63,12 @@ func ToGraph(events []Event, existing *lineage.Graph) (*lineage.Graph, []lineage
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, names: map[string]string{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
+		for _, al := range a.Aliases {
+			m.byAlias[al] = i
+		}
 		if a.Digest != "" {
 			m.byDigest[a.Digest] = i
 		}
@@ -80,8 +91,24 @@ type merger struct {
 	g        *lineage.Graph
 	byID     map[string]int
 	byDigest map[string]int
-	names    map[string]string // artifact ID -> "namespace\x00name" seen in this import
+	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
+	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+}
+
+// identity is what makes a dataset distinct: namespace, name and, when the
+// version facet is present, its version.
+type identity struct {
+	namespace, name, version string
+	versioned                bool
+}
+
+func (i identity) String() string {
+	v := "none"
+	if i.versioned {
+		v = fmt.Sprintf("%q", i.version)
+	}
+	return fmt.Sprintf("(namespace %q, name %q, version %s)", i.namespace, i.name, v)
 }
 
 func (m *merger) issue(sev, where, f string, a ...any) {
@@ -126,8 +153,8 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 		if jt := ev.Job.Facets.JobType; jt != nil && (jt.ProcessingType == "STREAMING" || jt.ProcessingType == "SERVICE") {
 			r.streaming = true
 		}
-		r.inputs = union(r.inputs, ev.Inputs)
-		r.outputs = union(r.outputs, ev.Outputs)
+		r.inputs = r.union(r.inputs, ev.Inputs)
+		r.outputs = r.union(r.outputs, ev.Outputs)
 	}
 	st.Runs = len(order)
 	return order
@@ -148,21 +175,35 @@ func later(a, b string) bool {
 	return a > b
 }
 
-// union adds the datasets of b missing from a (by namespace/name). A dataset
-// seen first without and later with an originTrace_digest facet keeps the facet.
-func union(a, b []Dataset) []Dataset {
+// union adds the datasets of b missing from a (by namespace/name). For a
+// dataset already in a, facets that only b carries are added, so a dataset
+// seen first without and later with an originTrace_digest or version facet
+// keeps the facet. Two different versions of one dataset in a run are
+// recorded as a conflict.
+func (r *run) union(a, b []Dataset) []Dataset {
 	for _, d := range b {
 		found := false
 		for i := range a {
-			if a[i].Namespace == d.Namespace && a[i].Name == d.Name {
-				if _, has := a[i].Facets[DigestFacet]; !has {
-					if _, ok := d.Facets[DigestFacet]; ok {
-						a[i] = d
-					}
-				}
-				found = true
-				break
+			if a[i].Namespace != d.Namespace || a[i].Name != d.Name {
+				continue
 			}
+			found = true
+			va, okA, errA := a[i].Version()
+			vb, okB, errB := d.Version()
+			if okA && okB && errA == nil && errB == nil && va != vb {
+				r.conflicts = append(r.conflicts, fmt.Sprintf("%s has versions %q and %q", d.ID(), va, vb))
+			}
+			merged := map[string]json.RawMessage{}
+			for k, v := range a[i].Facets {
+				merged[k] = v
+			}
+			for k, v := range d.Facets {
+				if _, has := merged[k]; !has {
+					merged[k] = v
+				}
+			}
+			a[i].Facets = merged
+			break
 		}
 		if !found {
 			a = append(a, d)
@@ -195,6 +236,10 @@ func (m *merger) add(r *run, st *Stats) bool {
 	case terminal[0] != Complete:
 		st.Failed++
 		m.issue("warning", r.where, "skipped: run ended %s; no edges", terminal[0])
+		return false
+	}
+	if len(r.conflicts) > 0 {
+		m.issue("error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
 		return false
 	}
 	if len(r.inputs) == 0 || len(r.outputs) == 0 {
@@ -244,6 +289,21 @@ func (m *merger) add(r *run, st *Stats) bool {
 
 // resolve returns the artifact for d, creating it if needed.
 func (m *merger) resolve(d Dataset, where string) (int, error) {
+	version, versioned, err := d.Version()
+	if err != nil {
+		return 0, err
+	}
+	if versioned && version == "" {
+		m.issue("warning", where, "%s: %s facet has an empty datasetVersion; treated as unversioned", d.ID(), VersionFacet)
+		versioned = false
+	}
+	series := d.ID()
+	ident := identity{namespace: d.Namespace, name: d.Name, version: version, versioned: versioned}
+	wantSeries, wantVersion := "", ""
+	if versioned {
+		wantSeries, wantVersion = series, version
+	}
+
 	ds, hasFacet, err := d.Digest()
 	if err != nil {
 		return 0, err
@@ -259,28 +319,58 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	}
 	for _, dg := range digests {
 		if i, ok := m.byDigest[dg]; ok {
+			// Matched by content: same content, same artifact. Record the
+			// version on an artifact that has none; another version of the
+			// same series becomes an alias, so it stays addressable; a
+			// version of another series is a different table with the same
+			// content, and only warned about.
+			a := &m.g.Artifacts[i]
+			switch {
+			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
+			case a.Series == "" && a.Version == "":
+				a.Series, a.Version = wantSeries, wantVersion
+			case a.Series == wantSeries:
+				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
+					return 0, err
+				}
+			default:
+				m.issue("warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
+					d.ID(), ident, a.ID, a.Version, a.Series)
+			}
 			return i, nil
 		}
 	}
 
-	id := d.ID()
-	pair := d.Namespace + "\x00" + d.Name
-	if prev, seen := m.names[id]; seen && prev != pair {
-		p := strings.SplitN(prev, "\x00", 2)
-		return 0, fmt.Errorf("ID %q also comes from namespace %q, name %q; namespace/name is ambiguous here", id, p[0], p[1])
+	id := series
+	if versioned {
+		id = series + "@" + version
 	}
-	m.names[id] = pair
+	if prev, seen := m.names[id]; seen && prev != ident {
+		return 0, fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", id, prev, ident)
+	}
+	m.names[id] = ident
+	if i, ok := m.byAlias[id]; ok {
+		// This version was recorded as having the same content as another.
+		return i, nil
+	}
 	if i, ok := m.byID[id]; ok {
 		a := m.g.Artifacts[i]
+		if a.Series != wantSeries || a.Version != wantVersion {
+			return 0, fmt.Errorf("ID %q is already in the graph with series %q and version %q; this dataset is %s, which would get the same ID",
+				id, a.Series, a.Version, ident)
+		}
 		if len(digests) > 0 {
-			if a.Digest != "" {
-				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: namespace/name names a table across versions, and versioned IDs are not supported yet", a.Digest, digests[0])
+			if a.Digest != "" && a.Digest != digests[0] {
+				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
+					a.Digest, digests[0], VersionFacet)
 			}
-			m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
+			if a.Digest == "" {
+				m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
+			}
 		}
 		return i, nil
 	}
-	a := lineage.Artifact{ID: id, Kind: "dataset"}
+	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries}
 	if len(digests) > 0 {
 		a.Digest = digests[0]
 	}
@@ -291,6 +381,30 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.byDigest[a.Digest] = i
 	}
 	return i, nil
+}
+
+// alias records name as another version of artifact i with the same
+// content. Idempotent; a name already used by another artifact or alias is
+// an error.
+func (m *merger) alias(i int, name string, ident identity) error {
+	a := &m.g.Artifacts[i]
+	if prev, seen := m.names[name]; seen && prev != ident {
+		return fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", name, prev, ident)
+	}
+	m.names[name] = ident
+	if j, ok := m.byAlias[name]; ok {
+		if j == i {
+			return nil
+		}
+		return fmt.Errorf("%s has the same content as %s, but %q is already an alias of %s", name, a.ID, name, m.g.Artifacts[j].ID)
+	}
+	if j, ok := m.byID[name]; ok {
+		return fmt.Errorf("%s has the same content (digest) as %s, but is already a separate artifact (digest %q); one ID cannot name two contents",
+			name, a.ID, m.g.Artifacts[j].Digest)
+	}
+	a.Aliases = append(a.Aliases, name)
+	m.byAlias[name] = i
+	return nil
 }
 
 // attach adds ev to the edge from -> to with relation, creating the edge if
@@ -344,7 +458,7 @@ func (m *merger) checkCycle(imported map[string]bool) {
 		return // a cycle that predates this import; validation reports it
 	}
 	m.issue("error", "openlineage",
-		"cycle: %s; runs: %s. OpenLineage names datasets by namespace/name, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Import such runs into separate graphs; versioned dataset IDs are not supported yet",
+		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
 }
 
