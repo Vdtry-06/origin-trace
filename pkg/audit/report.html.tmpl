@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit report: {{vis (printf "%s" .Event.Type)}} {{vis .Event.Target}}</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; overflow-wrap: anywhere; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f3f3f3; }
+  code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+  .status { font-weight: 700; white-space: nowrap; }
+  .affected { color: #9b1c1c; }
+  .needs_review { color: #8a5a00; }
+  .cleared { color: #1d5e2e; }
+  .discrepancy { font-weight: 700; color: #9b1c1c; }
+  .finding { border: 1px solid #ddd; padding: .5rem .75rem; margin: .75rem 0; break-inside: avoid; }
+  ol.path > li { margin: .25rem 0; }
+  ul.evidence { margin: .15rem 0 .35rem; color: #333; }
+  .muted { color: #555; }
+  @media print {
+    body { margin: 0; max-width: none; font-size: 11pt; }
+    h2 { break-after: avoid; }
+    table, .finding { break-inside: avoid; }
+    th { background: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Audit report: <span class="id">{{vis (printf "%s" .Event.Type)}} {{vis .Event.Target}}</span></h1>
+
+<h2>Inputs</h2>
+<table>
+<tr><th>Graph</th><td><span class="id">{{vis .Graph.Path}}</span> <span class="muted">(sha256 {{.Graph.SHA256}})</span></td></tr>
+<tr><th>Trust root</th><td>{{if .Trust}}<span class="id">{{vis .Trust.Path}}</span> <span class="muted">(sha256 {{.Trust.SHA256}})</span>{{else}}none: signatures not re-checked{{end}}</td></tr>
+<tr><th>Event</th><td><span class="id">{{vis (printf "%s" .Event.Type)}} {{vis .Event.Target}}</span></td></tr>
+<tr><th>Settings</th><td>mode {{.Settings.Mode}}, reverify {{.Settings.Reverify}}{{if .Settings.Policy}}, policy <span class="id">{{vis .Settings.Policy}}</span>{{end}}{{if .Settings.Base}}, base <span class="id">{{vis .Settings.Base}}</span>{{end}}</td></tr>
+<tr><th>Tool</th><td>origin-trace {{vis .ToolVersion}}, report format {{.Version}}</td></tr>
+<tr><th>Generated</th><td>{{vis .GeneratedAt}}</td></tr>
+</table>
+
+<h2>Conclusion</h2>
+<ul>
+{{range .Summary.Text}}<li>{{vis .}}</li>
+{{end}}{{range .Notes}}<li>Note: {{vis .}}</li>
+{{end}}</ul>
+
+<h2>Findings</h2>
+{{range .Policies}}
+<h3>Policy <span class="id">{{vis .Policy.ID}}</span></h3>
+<p>{{vis (policy .)}}</p>
+{{if .Findings}}
+<table>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Reason</th></tr>
+{{range .Findings}}<tr><td class="status {{lower .Status}}">{{upper .Status}}</td><td class="id">{{vis .Artifact}}</td><td>{{vis .Name}}</td><td>{{vis .Kind}}</td><td>{{vis .Reason}}</td></tr>
+{{end}}</table>
+{{range .Findings}}
+<div class="finding">
+<p><span class="status {{lower .Status}}">{{upper .Status}}</span> <span class="id">{{vis .Artifact}}</span></p>
+{{if .Digest}}<p class="muted">Digest: <span class="id">{{vis .Digest}}</span></p>{{end}}
+{{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}
+<ol class="path">
+{{range .Path}}<li><span class="id">{{vis .Edge}}</span> <span class="status {{lower .Verdict}}">[{{.Verdict}}]</span>: {{vis .Note}}
+<ul class="evidence">{{range .Evidence}}<li{{if .Discrepancy}} class="discrepancy"{{end}}>{{vis (evidence .)}}</li>{{end}}</ul></li>
+{{end}}</ol>
+</div>
+{{end}}
+{{else}}<p>No artifact is reached.</p>
+{{end}}
+{{end}}
+
+<h2>Coverage</h2>
+<p>Valid means: {{vis .Coverage.Graph.Verification}}.</p>
+<h3>On the paths of this event</h3>
+{{if .Coverage.OnPaths}}<table>
+<tr><th>Gap</th><th>Item</th></tr>
+{{range .Coverage.OnPaths}}<tr><td><code>{{vis .Metric}}</code></td><td class="id">{{vis .Item}}</td></tr>
+{{end}}</table>{{else}}<p>No gap.</p>{{end}}
+<h3>Whole graph</h3>
+<p>{{vis (graph .)}}</p>
+<table>
+<tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
+{{range .Coverage.Graph.Metrics}}<tr><td><code>{{vis .Name}}</code></td><td>{{ratio .N .Total}}</td><td>{{vis .Description}}</td></tr>
+{{end}}</table>
+
+<h2>Verify</h2>
+{{if .Verify}}<p>{{vis (verify .Verify)}}</p>
+{{if .Verify.Findings}}<table>
+<tr><th></th><th>Result</th><th>Edge</th><th>Evidence</th><th>Reason</th></tr>
+{{range .Verify.Findings}}<tr><td>{{if .Discrepancy}}<span class="discrepancy">DISCREPANCY</span>{{end}}</td><td>{{toUpper (printf "%s" .Result)}}</td><td class="id">{{vis .Edge}}</td><td>{{.Type}}</td><td>{{vis .Reason}}</td></tr>
+{{end}}</table>{{end}}
+{{else}}<p>Did not run: no trust root was given.</p>{{end}}
+
+<h2>Limitations</h2>
+<ul>
+{{range .Limitations}}<li>{{prose .}}</li>
+{{end}}</ul>
+</body>
+</html>

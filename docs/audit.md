@@ -1,0 +1,74 @@
+# Audit report
+
+`origin-trace audit` writes one report for an auditor. It runs the analyses the tool already has and joins them; it adds no analysis of its own:
+
+- **verify** (with `-trust`): re-reads each evidence's source record and checks its signature. See [verification](verification.md#re-verifying-recorded-evidence).
+- **coverage**: lists what the graph does not back with evidence. See [coverage](coverage.md).
+- **impact**: what the event reaches, under which policy, and why. See [propagation](propagation.md).
+
+```sh
+origin-trace audit -g graph.json -e <event_type>:<target> \
+  [-trust trust.json [-reverify] [-base dir]] \
+  [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
+```
+
+| Flag | Meaning |
+|---|---|
+| `-g`, `-e` | The graph and the event, as for `impact`. |
+| `-trust` | Run verify against this trust root. Without it, the report says that signatures were **not re-checked** and that verification statuses are as recorded in the graph. |
+| `-reverify` | Analyse with the re-verified statuses instead of the recorded ones (needs `-trust`), as `impact -reverify` does. |
+| `-base` | The only directory verify may read source records from (needs `-trust`); default: the graph's directory. |
+| `-mode`, `-policy` | As for `impact`. |
+| `-o` | `md` (default), `html` or `json`. |
+| `-out` | Write the report to this file, atomically; default: standard output. |
+
+The example [`examples/openlineage`](../examples/openlineage/README.md#audit-report) audits the withdrawal of a Postgres table that feeds a signed in-toto build of a model: [audit.md](../examples/openlineage/audit.md), [audit.html](../examples/openlineage/audit.html).
+
+## Contents
+
+Markdown and HTML follow this order; JSON has the same content.
+
+1. **Inputs.** The graph and trust root, each with its path **exactly as given** on the command line and the sha256 of the bytes that were analysed. The report never prints an absolute path the user did not type. Also the event, the settings, the tool version and the time.
+2. **Conclusion.** Per policy, how many artifacts are `affected`, `needs_review` and `cleared`; whether verify ran and what it found; how many coverage gaps lie on the event's paths. Notes from impact follow.
+3. **Findings.** Per policy, a table of the reached artifacts, then for each artifact its digest, any caveat, and its path hop by hop. Each hop lists every evidence on the edge: its type, the verification **recorded** in the graph, verify's result for it (and the actual status if it differs), the signer, and the source record.
+4. **Coverage.** First the gaps that lie on the event's paths (edges between reached artifacts, and the reached artifacts themselves), then the whole graph's metrics.
+5. **Verify.** The counts, and every result other than `ok` and `skipped`; discrepancies are marked.
+6. **Limitations.** Fixed statements, plus statements that depend on how the report was produced:
+   - `cleared` holds only within the lineage the graph records;
+   - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
+   - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;
+   - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;
+   - in `ancestry` mode, every descendant is reported affected.
+
+## Exit codes
+
+| Code | Meaning | Report written |
+|---|---|---|
+| 0 | Nothing is affected or needs review, and verify (if it ran) found no discrepancy | yes |
+| 1 | Error: unreadable or invalid graph or trust root, unknown event, invalid `SOURCE_DATE_EPOCH`, write failure | no |
+| 2 | Usage error | no |
+| 3 | Something is `affected` or `needs_review` | yes |
+| 4 | Verify found a discrepancy: the graph claims more than its records support | yes |
+
+Precedence is 2 > 1 > 4 > 3 > 0: a discrepancy outranks impact, because the impact rests on the records that verify rejected. **Coverage gaps never change the exit code**; they are information for the auditor.
+
+## Time and reproducibility
+
+The report's time is taken from [`SOURCE_DATE_EPOCH`](https://reproducible-builds.org/specs/source-date-epoch/) when it is set, and is the current UTC time otherwise. With the same inputs, flags and `SOURCE_DATE_EPOCH`, the report is byte-for-byte the same. CI uses this to regenerate the example reports and compare them with the committed ones. The tool version is part of the report, so a report from a release build differs from one made by a development build in that line.
+
+## HTML
+
+The HTML report is one self-contained file, so it can be archived, attached or printed:
+
+- inline CSS only; **no JavaScript**, no fonts, images or other external resources;
+- a `Content-Security-Policy` meta tag, `default-src 'none'; style-src 'unsafe-inline'`: if a value ever slipped through escaping, the browser would still refuse to run a script or load a resource. It does not protect a file someone has edited, since they can remove the tag; the sha256 of the inputs is what ties a report to its data;
+- rendered with Go's `html/template`, which escapes every value;
+- statuses are written as words, not only as colours, and a print stylesheet keeps tables and findings from breaking across pages.
+
+## Untrusted text in reports
+
+Artifact IDs, names, notes and paths come from imported records. Both renderers make every character visible: control characters become escapes such as `\n`, `\t` or `\x07`; invisible formatting characters that can reorder or hide text (bidi controls such as U+202E, zero-width characters) become `\u{…}`; a backslash is doubled so the escapes cannot be forged. Markdown also escapes `|`, backticks, emphasis, link and heading characters, and turns `<`, `>` and `&` into entities, so an ID cannot break a table row or inject markup. JSON carries the values unchanged.
+
+## JSON
+
+The JSON report has `version: "origin-trace/audit-report/v0"`. Its top-level fields are `tool_version`, `generated_at`, `graph` and `trust` (`path`, `sha256`), `settings`, `event`, `summary`, `notes`, `policies` (each with its findings and their paths and evidence), `coverage` (`on_paths` and the full `graph` coverage report), `verify` (absent when verify did not run) and `limitations`. Statuses are written as names (`affected`, `needs_review`, `cleared`).

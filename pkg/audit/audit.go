@@ -1,0 +1,316 @@
+// Package audit assembles one report for an auditor from the three analyses
+// origin-trace already has: verify (re-reading the source records, when a
+// trust root is given), coverage (what the graph does not back) and impact
+// (what an event reaches, and why). It adds no analysis of its own; it
+// joins the three on the edges they share and states their limits.
+package audit
+
+import (
+	"fmt"
+
+	"github.com/Vdtry-06/origin-trace/pkg/coverage"
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+)
+
+// Version identifies the JSON layout of Report.
+const Version = "origin-trace/audit-report/v0"
+
+// Exit codes, as the CLI uses them.
+const (
+	ExitOK          = 0
+	ExitImpact      = 3
+	ExitDiscrepancy = 4
+)
+
+// File is an input file: its path exactly as the user gave it, and the
+// sha256 of its bytes.
+type File struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// Settings records how the report was produced.
+type Settings struct {
+	Mode     impact.Mode `json:"mode"`
+	Policy   string      `json:"policy,omitempty"`
+	Reverify bool        `json:"reverify"`
+	// Base is the -base directory as given; empty means the graph's directory.
+	Base string `json:"base,omitempty"`
+}
+
+// EvidenceRow is one piece of evidence on a hop.
+type EvidenceRow struct {
+	Type lineage.EvidenceType `json:"type"`
+	// Recorded is the verification stored in the graph.
+	Recorded lineage.Verification `json:"recorded,omitempty"`
+	// Reverified is verify's result for this evidence ("" when verify did not run).
+	Reverified  reverify.Result      `json:"reverified,omitempty"`
+	Actual      lineage.Verification `json:"actual,omitempty"`
+	Discrepancy bool                 `json:"discrepancy,omitempty"`
+	Signer      string               `json:"signer,omitempty"`
+	Ref         string               `json:"ref,omitempty"`
+	Source      string               `json:"source,omitempty"`
+	Score       *float64             `json:"score,omitempty"`
+	Method      string               `json:"method,omitempty"`
+}
+
+// Hop is one edge of an explanation path, with its evidence.
+type Hop struct {
+	Edge     string        `json:"edge"`
+	Verdict  impact.Status `json:"verdict"`
+	Note     string        `json:"note"`
+	Evidence []EvidenceRow `json:"evidence"`
+}
+
+// Finding is the outcome for one artifact under one policy.
+type Finding struct {
+	Artifact string        `json:"artifact"`
+	Name     string        `json:"name,omitempty"`
+	Kind     string        `json:"kind,omitempty"`
+	Digest   string        `json:"digest,omitempty"`
+	Status   impact.Status `json:"status"`
+	Reason   string        `json:"reason"`
+	Caveat   string        `json:"caveat,omitempty"`
+	Path     []Hop         `json:"path"`
+}
+
+// PolicyResult is the outcome under one policy.
+type PolicyResult struct {
+	Policy      lineage.Policy `json:"policy"`
+	Affected    int            `json:"affected"`
+	NeedsReview int            `json:"needs_review"`
+	Cleared     int            `json:"cleared"`
+	Findings    []Finding      `json:"findings"`
+}
+
+// Gap is a coverage gap that lies on a path the event reaches.
+type Gap struct {
+	Metric string `json:"metric"`
+	Item   string `json:"item"`
+}
+
+// Coverage is the coverage section: the gaps on the event's paths first,
+// then the whole graph's metrics.
+type Coverage struct {
+	OnPaths []Gap           `json:"on_paths"`
+	Graph   coverage.Report `json:"graph"`
+}
+
+// Verify is the verify section; nil in Report when verify did not run.
+type Verify struct {
+	Evidence      int                `json:"evidence"`
+	Discrepancies int                `json:"discrepancies"`
+	Counts        []reverify.Count   `json:"counts"`
+	Findings      []reverify.Finding `json:"findings"` // only results other than ok and skipped
+}
+
+// Summary is the short conclusion.
+type Summary struct {
+	Affected      int  `json:"affected"`
+	NeedsReview   int  `json:"needs_review"`
+	Cleared       int  `json:"cleared"`
+	VerifyRan     bool `json:"verify_ran"`
+	Discrepancies int  `json:"discrepancies"`
+	// Text is the conclusion as sentences, the same in every format. It
+	// contains data (policy IDs), so renderers escape it as data.
+	Text []string `json:"text"`
+}
+
+// Report is the audit report.
+type Report struct {
+	Version     string         `json:"version"`
+	ToolVersion string         `json:"tool_version"`
+	GeneratedAt string         `json:"generated_at"`
+	Graph       File           `json:"graph"`
+	Trust       *File          `json:"trust,omitempty"`
+	Settings    Settings       `json:"settings"`
+	Event       lineage.Event  `json:"event"`
+	Summary     Summary        `json:"summary"`
+	Notes       []string       `json:"notes,omitempty"`
+	Policies    []PolicyResult `json:"policies"`
+	Coverage    Coverage       `json:"coverage"`
+	Verify      *Verify        `json:"verify,omitempty"`
+	Limitations []string       `json:"limitations"`
+}
+
+// Input is everything Build joins. Recorded is the graph as stored; when
+// Settings.Reverify is set, the impact and coverage reports were computed on
+// the re-verified copy.
+type Input struct {
+	ToolVersion string
+	GeneratedAt string
+	Graph       File
+	Trust       *File
+	Settings    Settings
+	Event       lineage.Event
+	Recorded    *lineage.Graph
+	Impact      *impact.Report
+	Coverage    coverage.Report
+	Verify      *reverify.Report // nil when verify did not run
+}
+
+// Build joins the analyses into one report.
+func Build(in Input) *Report {
+	r := &Report{
+		Version: Version, ToolVersion: in.ToolVersion, GeneratedAt: in.GeneratedAt,
+		Graph: in.Graph, Trust: in.Trust, Settings: in.Settings, Event: in.Event,
+		Notes: in.Impact.Notes,
+	}
+	artifacts := map[string]lineage.Artifact{}
+	for _, a := range in.Recorded.Artifacts {
+		artifacts[a.ID] = a
+	}
+	edgeIndex := map[string]int{}
+	for i, e := range in.Recorded.Edges {
+		edgeIndex[e.Key()] = i
+	}
+	type pos struct{ edge, ev int }
+	verified := map[pos]reverify.Finding{}
+	if in.Verify != nil {
+		for _, f := range in.Verify.Findings {
+			verified[pos{f.EdgeIndex, f.EvidenceIndex}] = f
+		}
+	}
+
+	reached := map[string]bool{in.Event.Target: true}
+	for _, pr := range in.Impact.Results {
+		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
+		for _, f := range pr.Findings {
+			a := artifacts[f.Artifact]
+			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest,
+				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, Path: []Hop{}}
+			for _, h := range f.Path {
+				hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}
+				if ei, ok := edgeIndex[h.Edge]; ok {
+					for vi, ev := range in.Recorded.Edges[ei].Evidence {
+						row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Signer: ev.Signer,
+							Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
+						if vf, ok := verified[pos{ei, vi}]; ok {
+							row.Reverified, row.Actual, row.Discrepancy = vf.Result, vf.Actual, vf.Discrepancy
+						}
+						hop.Evidence = append(hop.Evidence, row)
+					}
+				}
+				out.Path = append(out.Path, hop)
+			}
+			switch f.Status {
+			case impact.Affected:
+				res.Affected++
+			case impact.NeedsReview:
+				res.NeedsReview++
+			default:
+				res.Cleared++
+			}
+			reached[f.Artifact] = true
+			res.Findings = append(res.Findings, out)
+		}
+		r.Summary.Affected += res.Affected
+		r.Summary.NeedsReview += res.NeedsReview
+		r.Summary.Cleared += res.Cleared
+		r.Policies = append(r.Policies, res)
+	}
+
+	r.Coverage = Coverage{OnPaths: onPaths(in.Coverage, in.Recorded, reached), Graph: in.Coverage}
+	if in.Verify != nil {
+		v := &Verify{Evidence: in.Verify.Evidence, Discrepancies: in.Verify.Discrepancies,
+			Counts: in.Verify.Counts, Findings: []reverify.Finding{}}
+		for _, f := range in.Verify.Findings {
+			if f.Result != reverify.OK && f.Result != reverify.Skipped {
+				v.Findings = append(v.Findings, f)
+			}
+		}
+		r.Verify = v
+		r.Summary.VerifyRan, r.Summary.Discrepancies = true, v.Discrepancies
+	}
+	r.Summary.Text = summaryText(r)
+	r.Limitations = limitations(r)
+	return r
+}
+
+// onPaths keeps the coverage gaps that concern the event: edges leaving the
+// target or a reached artifact, and reached artifacts themselves.
+func onPaths(c coverage.Report, g *lineage.Graph, reached map[string]bool) []Gap {
+	edges := map[string]bool{}
+	for _, e := range g.Edges {
+		if reached[e.From] && reached[e.To] {
+			edges[e.Key()] = true
+		}
+	}
+	gaps := []Gap{}
+	for _, m := range c.Metrics {
+		for _, it := range m.Items {
+			if edges[it] || reached[it] {
+				gaps = append(gaps, Gap{Metric: m.Name, Item: it})
+			}
+		}
+	}
+	return gaps
+}
+
+// ExitCode is the CLI's exit code for a report that was built: a verify
+// discrepancy (4) outranks impact (3), which outranks ok (0). Usage errors
+// (2) and errors (1) happen before a report exists.
+func (r *Report) ExitCode() int {
+	if r.Verify != nil && r.Verify.Discrepancies > 0 {
+		return ExitDiscrepancy
+	}
+	if r.Summary.Affected+r.Summary.NeedsReview > 0 {
+		return ExitImpact
+	}
+	return ExitOK
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func summaryText(r *Report) []string {
+	var out []string
+	for _, p := range r.Policies {
+		out = append(out, fmt.Sprintf("Under policy %s (trigger %s): %d affected, %d needs review, %d cleared.",
+			p.Policy.ID, p.Policy.Trigger, p.Affected, p.NeedsReview, p.Cleared))
+	}
+	if len(r.Policies) == 0 {
+		out = append(out, "No policy produced findings for this event.")
+	}
+	switch {
+	case r.Verify == nil:
+		out = append(out, "Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.")
+	case r.Verify.Discrepancies > 0:
+		out = append(out, fmt.Sprintf("Verify found %d %s in %d evidence: the graph claims more than its records support.",
+			r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence))
+	default:
+		out = append(out, fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy.", r.Verify.Evidence))
+	}
+	if n := len(r.Coverage.OnPaths); n > 0 {
+		out = append(out, fmt.Sprintf("%d coverage %s on the paths of this event (see Coverage).", n, plural(n, "gap lies", "gaps lie")))
+	} else {
+		out = append(out, "No coverage gap lies on the paths of this event.")
+	}
+	return out
+}
+
+// limitations are fixed statements, plus those that depend on how the report
+// was produced.
+func limitations(r *Report) []string {
+	out := []string{
+		"`cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.",
+		"Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).",
+		"Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.",
+	}
+	switch {
+	case r.Verify == nil:
+		out = append(out, "Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.")
+	case !r.Settings.Reverify:
+		out = append(out, "Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that.")
+	}
+	if r.Settings.Mode == impact.ModeAncestry {
+		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
+	}
+	return out
+}

@@ -1,0 +1,167 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Vdtry-06/origin-trace/pkg/audit"
+	"github.com/Vdtry-06/origin-trace/pkg/coverage"
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
+)
+
+// readHashed reads path and returns its bytes with the sha256 of exactly
+// those bytes, so the report's hash is of what was analysed.
+func readHashed(path string) ([]byte, audit.File, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, audit.File{}, err
+	}
+	sum := sha256.Sum256(b)
+	return b, audit.File{Path: path, SHA256: hex.EncodeToString(sum[:])}, nil
+}
+
+// reportTime is SOURCE_DATE_EPOCH (reproducible-builds.org) when set, else now.
+func reportTime() (string, error) {
+	if v, ok := os.LookupEnv("SOURCE_DATE_EPOCH"); ok {
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil || n < 0 {
+			return "", fmt.Errorf("SOURCE_DATE_EPOCH %q is not a non-negative integer", v)
+		}
+		return time.Unix(n, 0).UTC().Format(time.RFC3339), nil
+	}
+	return time.Now().UTC().Format(time.RFC3339), nil
+}
+
+func cmdAudit(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	graph := fs.String("g", "", "lineage graph (JSON)")
+	event := fs.String("e", "", "event as <type>:<target>")
+	trustPath := fs.String("trust", "", "trust root (trust.json): runs verify, and downgrades evidence from revoked keys")
+	reverifyFlag := fs.Bool("reverify", false, "analyse with the re-verified statuses (needs -trust)")
+	base := fs.String("base", "", "with -trust: directory source files may be read from (default: the graph's directory)")
+	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
+	policy := fs.String("policy", "", "analyse only this policy")
+	format := fs.String("o", "md", "md | html | json")
+	outPath := fs.String("out", "", "write the report to this file (default: standard output)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	typ, target, found := strings.Cut(*event, ":")
+	if *graph == "" || !found || target == "" || fs.NArg() != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if *format != "md" && *format != "html" && *format != "json" {
+		fmt.Fprintf(stderr, "audit: unknown output %q (md | html | json)\n", *format)
+		return 2
+	}
+	if *trustPath == "" && (*reverifyFlag || *base != "") {
+		fmt.Fprintln(stderr, "audit: -reverify and -base need -trust")
+		return 2
+	}
+
+	now, err := reportTime()
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	gb, gfile, err := readHashed(*graph)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	recorded, err := lineage.Parse(gb)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	ix, issues := lineage.Build(recorded)
+	if lineage.HasErrors(issues) {
+		for _, i := range issues {
+			fmt.Fprintln(stderr, i)
+		}
+		return 1
+	}
+
+	var root *trust.Root
+	var tfile *audit.File
+	var vr *reverify.Report
+	if *trustPath != "" {
+		tb, f, err := readHashed(*trustPath)
+		if err == nil {
+			root, err = trust.Parse(tb)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		tfile = &f
+		vr, err = reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		if *reverifyFlag {
+			g, err := reverify.Apply(ix.Graph, vr)
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 1
+			}
+			if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
+				for _, i := range issues {
+					fmt.Fprintln(stderr, i)
+				}
+				return 1
+			}
+		}
+	}
+
+	ev := lineage.Event{Type: lineage.EventType(typ), Target: target}
+	imp, err := impact.Analyze(ix, ev, impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	rep := audit.Build(audit.Input{
+		ToolVersion: version, GeneratedAt: now, Graph: gfile, Trust: tfile,
+		Settings: audit.Settings{Mode: imp.Mode, Policy: *policy, Reverify: *reverifyFlag, Base: *base},
+		Event:    ev, Recorded: recorded, Impact: imp,
+		Coverage: coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag}),
+		Verify:   vr,
+	})
+
+	var b bytes.Buffer
+	switch *format {
+	case "md":
+		err = rep.Markdown(&b)
+	case "html":
+		err = rep.HTML(&b)
+	default:
+		err = rep.JSON(&b)
+	}
+	if err == nil {
+		if *outPath != "" {
+			err = writeFileAtomic(*outPath, b.Bytes())
+		} else {
+			_, err = stdout.Write(b.Bytes())
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return rep.ExitCode()
+}
