@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -134,6 +135,14 @@ func Build(g *Graph) (*Index, []Issue) {
 			}
 			if ev.Builder != "" && ev.Type != Execution {
 				warnf(where, "builder set on %s evidence is ignored", ev.Type)
+			}
+			if ev.SourceDigest != "" {
+				if alg, _, _ := strings.Cut(ev.SourceDigest, ":"); alg != "sha256" || !digestRE.MatchString(ev.SourceDigest) {
+					errf(where, "source_digest %q is not sha256:<lowercase hex>", ev.SourceDigest)
+				}
+				if ev.Source == "" {
+					warnf(where, "source_digest without source cannot be re-verified")
+				}
 			}
 			if ev.Type == Integrity && okFrom && okTo {
 				if msg := ix.integrityMismatch(e, ev); msg != "" {
