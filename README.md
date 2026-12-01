@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Vdtry-06/origin-trace)](https://github.com/Vdtry-06/origin-trace/releases/latest)
 [![License](https://img.shields.io/github/license/Vdtry-06/origin-trace)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/Vdtry-06/origin-trace)](go.mod)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Vdtry-06/origin-trace/badge)](https://scorecard.dev/viewer/?uri=github.com/Vdtry-06/origin-trace)
 
 **Integrate, verify and audit lineage for AI/ML artifacts.**
 
