@@ -48,6 +48,12 @@ type Report struct {
 	// Source locates the report (file path); set by the caller. It is the
 	// default evidence ref.
 	Source string `json:"-"`
+	// SourceFile is the report file relative to the graph's directory (set by
+	// the caller); it becomes evidence.source.
+	SourceFile string `json:"-"`
+	// Digest identifies the record in the file (see intoto.RecordDigest); it
+	// becomes evidence.source_digest.
+	Digest string `json:"-"`
 	// Statement is the in-toto Statement the report came from; nil for a
 	// bare report.
 	Statement *intoto.Statement `json:"-"`
@@ -95,6 +101,7 @@ func Parse(r io.Reader) ([]Report, []string, error) {
 		_, isStmt := probe["_type"]
 		if !isEnv && !isStmt {
 			rep, err := decodeReport(raw)
+			rep.Digest = intoto.RecordDigest(raw)
 			if err != nil {
 				return nil, nil, fmt.Errorf("value %d: %w", n, err)
 			}
@@ -120,6 +127,7 @@ func Parse(r io.Reader) ([]Report, []string, error) {
 				return nil, nil, fmt.Errorf("value %d: predicate: %w", n, err)
 			}
 			rep.Statement = &st
+			rep.Digest = st.Digest
 			reports = append(reports, rep)
 		}
 	}

@@ -1,6 +1,7 @@
 package intoto
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -99,7 +100,9 @@ func TestParseURLSafeBase64AndPredicatePayloadType(t *testing.T) {
 }
 
 func TestToGraphNew(t *testing.T) {
-	g, issues := ToGraph(mustParse(t, "envelope.json"), nil)
+	stmts := mustParse(t, "envelope.json")
+	stmts[0].SourceFile = "testdata/envelope.json"
+	g, issues := ToGraph(stmts, nil)
 	if lineage.HasErrors(issues) {
 		t.Fatal(issues)
 	}
@@ -127,9 +130,10 @@ func TestToGraphNew(t *testing.T) {
 	e := g.Edges[0]
 	want := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: "envelope.json", Signer: "ci-runner-2026",
-			Builder: "https://ci.example.com/runners/gpu-a100", Verification: lineage.Unverified},
+			Builder: "https://ci.example.com/runners/gpu-a100", Verification: lineage.Unverified,
+			Source: "testdata/envelope.json", SourceDigest: stmts[0].Digest},
 		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest, ToDigest: m.Digest,
-			Verification: lineage.Unverified},
+			Verification: lineage.Unverified, Source: "testdata/envelope.json", SourceDigest: stmts[0].Digest},
 	}
 	if e.From != g.Artifacts[1].ID || e.To != m.ID || e.Relation != Relation || !reflect.DeepEqual(e.Evidence, want) {
 		t.Errorf("edge %+v", e)
@@ -221,5 +225,27 @@ func TestErrNoAttestation(t *testing.T) {
 	_, err := Parse(strings.NewReader(`{"payloadType":"application/vnd.cyclonedx+json","payload":"e30=","signatures":[]}`))
 	if !errors.Is(err, ErrNoAttestation) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRecordDigest(t *testing.T) {
+	// DSSE: digest of the decoded payload, i.e. the signed bytes.
+	env := mustParse(t, "envelope.json")[0]
+	if env.Digest != RecordDigest(env.Envelope.Payload) || !strings.HasPrefix(env.Digest, "sha256:") || len(env.Digest) != 71 {
+		t.Fatalf("envelope digest %q", env.Digest)
+	}
+	// Bare statement: digest of the JSON value as written.
+	raw, err := os.ReadFile(filepath.Join("testdata", "statement.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := mustParse(t, "statement.json")[0]
+	if bare.Digest != RecordDigest(bytes.TrimSpace(raw)) {
+		t.Fatalf("bare digest %q", bare.Digest)
+	}
+	// Each line of a bundle has its own digest.
+	b := mustParse(t, "bundle.intoto.jsonl")
+	if b[0].Digest == b[1].Digest {
+		t.Fatal("bundle records share a digest")
 	}
 }
