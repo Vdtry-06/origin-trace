@@ -170,6 +170,14 @@ func Build(g *Graph) (*Index, []Issue) {
 		if p.Trigger == TriggerInfluence && len(p.AcceptEvidence) > 0 && !p.Accepts(Influence) {
 			errf(where, "influence trigger must accept influence evidence")
 		}
+		if len(p.InfluenceMethods) > 0 && p.Trigger != TriggerInfluence {
+			errf(where, "influence_methods is only valid with the influence trigger")
+		}
+		for _, m := range p.InfluenceMethods {
+			if m == "" {
+				errf(where, "influence_methods contains an empty method")
+			}
+		}
 	}
 
 	if cyc := ix.topo(); cyc != "" {

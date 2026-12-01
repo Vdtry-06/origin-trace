@@ -80,6 +80,10 @@ type envelope struct {
 	Signatures  []trust.Signature `json:"signatures"`
 }
 
+// ErrNoAttestation is returned by Parse when the input holds no in-toto
+// attestation, e.g. only DSSE envelopes with another payloadType.
+var ErrNoAttestation = errors.New("no in-toto attestation found")
+
 // Parse reads in-toto attestations from r: a single JSON document or JSON
 // Lines (an attestation bundle). Each value may be a DSSE envelope or a bare
 // Statement.
@@ -110,7 +114,7 @@ func Parse(r io.Reader) ([]Statement, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("no in-toto attestation found")
+		return nil, ErrNoAttestation
 	}
 	return out, nil
 }

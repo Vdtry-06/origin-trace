@@ -56,3 +56,19 @@ jobs:
           rc=0
           "../../bin/origin-trace${EXE}" impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" || rc=$?
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
+      - name: example influence
+        shell: bash
+        working-directory: examples/influence
+        run: |
+          # Re-import the signed report into the model-lineage graph and compare.
+          out=../../bin/infl-graph.json
+          cp ../model-lineage/graph.json "$out"
+          "../../bin/origin-trace${EXE}" import influence influence-report.intoto.jsonl -into "$out" -trust trust.json
+          diff -u graph.json "$out"
+          # The import must turn M7 into cleared and M2 into affected under consent-D.
+          rc=0
+          "../../bin/origin-trace${EXE}" impact -g graph.json -e dataset_right_revoked:D -policy consent-D > ../../bin/infl-impact.txt || rc=$?
+          cat ../../bin/infl-impact.txt
+          if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
+          grep -Eq '^  CLEARED +M7 ' ../../bin/infl-impact.txt
+          grep -Eq '^  AFFECTED +M2 ' ../../bin/infl-impact.txt

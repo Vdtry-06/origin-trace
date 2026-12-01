@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -29,6 +30,7 @@ Usage:
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
+  origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace dot <graph.json>
   origin-trace version
 
@@ -53,6 +55,12 @@ pair, with relation job.namespace/job.name and unsigned execution evidence
 (ref = runId). OpenLineage shows a job read its inputs, not that they
 influenced its outputs, so no influence evidence is created. Import all
 events of a run together.
+
+import influence reads influence reports (origin-trace/influence-report/v0),
+bare or as signed in-toto Statements, and adds each result as influence
+evidence on the existing edge from -> to (by artifact ID or full digest). A
+missing edge is an error: influence never creates a derivation. A score's
+meaning depends on its method; restrict policies with influence_methods.
 
 Event types:
   key_revoked            target = signing key ID
@@ -204,8 +212,8 @@ func printReport(w io.Writer, rep *impact.Report) {
 }
 
 func cmdImport(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || (args[0] != "intoto" && args[0] != "openlineage") {
-		fmt.Fprint(stderr, "import: supported formats: intoto, openlineage\n\n"+usage)
+	if len(args) == 0 || (args[0] != "intoto" && args[0] != "openlineage" && args[0] != "influence") {
+		fmt.Fprint(stderr, "import: supported formats: intoto, openlineage, influence\n\n"+usage)
 		return 2
 	}
 	format := args[0]
@@ -214,7 +222,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	into := fs.String("into", "", "graph to merge into; created if it does not exist")
 	out := fs.String("o", "", "write the merged graph here instead of -into")
 	var trustPath *string
-	if format == "intoto" {
+	if format != "openlineage" {
 		trustPath = fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
 	}
 	// Accept flags before, between and after file arguments.
@@ -246,8 +254,11 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	if *out != "" {
 		dest = *out
 	}
-	if format == "openlineage" {
+	switch format {
+	case "openlineage":
 		return importOpenLineage(files, existing, dest, stdout, stderr)
+	case "influence":
+		return importInfluence(files, existing, dest, *trustPath, stdout, stderr)
 	}
 	return importIntoto(files, existing, dest, *trustPath, stdout, stderr)
 }
@@ -290,6 +301,56 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 	for _, st := range stmts {
 		counts[st.Verification]++
 	}
+	fmt.Fprintf(stdout, "verification: %s\n", verificationSummary(counts))
+	return 0
+}
+
+func importInfluence(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
+	root, ok := loadTrust(trustPath, stderr)
+	if !ok {
+		return 1
+	}
+	var reports []influence.Report
+	for _, path := range files {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		got, warns, err := influence.Parse(f)
+		f.Close()
+		for _, w := range warns {
+			fmt.Fprintf(stderr, "warning: %s: %s\n", path, w)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
+			return 1
+		}
+		for i := range got {
+			got[i].Source = refOf(path)
+		}
+		reports = append(reports, got...)
+	}
+
+	influence.Verify(reports, root)
+	g, issues := influence.ToGraph(reports, existing)
+	if !saveGraph(g, issues, dest, stderr) {
+		return 1
+	}
+	results := 0
+	counts := map[lineage.Verification]int{}
+	for _, r := range reports {
+		results += len(r.Results)
+		counts[r.Verification]++
+	}
+	fmt.Fprintf(stdout, "ok: %d results from %d reports -> %s (%d artifacts, %d edges)\n",
+		results, len(reports), dest, len(g.Artifacts), len(g.Edges))
+	fmt.Fprintf(stdout, "verification: %s\n", verificationSummary(counts))
+	return 0
+}
+
+// verificationSummary renders counts per status, strongest first.
+func verificationSummary(counts map[lineage.Verification]int) string {
 	var parts []string
 	for _, v := range []lineage.Verification{lineage.SignatureValid, lineage.RevokedKey, lineage.InvalidSignature,
 		lineage.UnknownKey, lineage.Unsigned, lineage.Unverified} {
@@ -297,8 +358,7 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 			parts = append(parts, fmt.Sprintf("%s=%d", v, counts[v]))
 		}
 	}
-	fmt.Fprintf(stdout, "verification: %s\n", strings.Join(parts, " "))
-	return 0
+	return strings.Join(parts, " ")
 }
 
 func importOpenLineage(files []string, existing *lineage.Graph, dest string, stdout, stderr io.Writer) int {

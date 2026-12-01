@@ -1,0 +1,12 @@
+{
+  "version": "origin-trace/influence-report/v0",
+  "method": "tracin",
+  "measured_at": "2026-11-20T09:00:00Z",
+  "results": [
+    {
+      "from": "D",
+      "to": "M3",
+      "score": 0.6
+    }
+  ]
+}

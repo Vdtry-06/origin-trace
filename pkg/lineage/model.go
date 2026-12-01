@@ -132,10 +132,29 @@ type Policy struct {
 	// RequireVerified counts only evidence whose Verification is valid. It
 	// applies to every evidence type, so unsigned declared or influence
 	// evidence never counts under such a policy.
-	RequireVerified bool     `json:"require_verified,omitempty"`
-	Obligations     []string `json:"obligations,omitempty"`
-	Restrictions    []string `json:"restrictions,omitempty"`
-	Permissions     []string `json:"permissions,omitempty"`
+	RequireVerified bool `json:"require_verified,omitempty"`
+	// InfluenceMethods restricts which influence measurements count (by
+	// Evidence.Method) under an influence trigger. Empty means every method.
+	// Scores from different methods are not comparable, so a threshold is
+	// only meaningful for the methods it was chosen for.
+	InfluenceMethods []string `json:"influence_methods,omitempty"`
+	Obligations      []string `json:"obligations,omitempty"`
+	Restrictions     []string `json:"restrictions,omitempty"`
+	Permissions      []string `json:"permissions,omitempty"`
+}
+
+// AcceptsMethod reports whether an influence measurement made with method
+// counts under this policy.
+func (p Policy) AcceptsMethod(method string) bool {
+	if len(p.InfluenceMethods) == 0 {
+		return true
+	}
+	for _, m := range p.InfluenceMethods {
+		if m == method {
+			return true
+		}
+	}
+	return false
 }
 
 // Accepts reports whether evidence of type t counts under this policy.

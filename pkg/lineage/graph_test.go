@@ -38,6 +38,10 @@ func TestValidationErrors(t *testing.T) {
 			"edges":[{"from":"A","to":"B","evidence":[{"type":"declared"}]}]}`,
 		"empty policy id": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"source":"A","trigger":"use"}]}`,
+		"influence_methods on use trigger": `{"artifacts":[{"id":"A"}],"edges":[],
+			"policies":[{"id":"p","source":"A","trigger":"use","influence_methods":["ablation-retrain"]}]}`,
+		"empty influence method": `{"artifacts":[{"id":"A"}],"edges":[],
+			"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.1,"influence_methods":[""]}]}`,
 		"duplicate policy id": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"use"},{"id":"p","source":"A","trigger":"use"}]}`,
 		"unknown verification": `{"artifacts":[{"id":"A"},{"id":"B"}],
@@ -137,5 +141,23 @@ func TestValidationWarnings(t *testing.T) {
 		if _, issues := Build(g); len(issues) != 0 {
 			t.Errorf("%s: unexpected %v", d, issues)
 		}
+	}
+}
+
+func TestInfluenceMethods(t *testing.T) {
+	g, err := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A"}],"edges":[],
+		"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.1,"influence_methods":["ablation-retrain","tracin"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, issues := Build(g); len(issues) != 0 {
+		t.Fatal(issues)
+	}
+	p := g.Policies[0]
+	if !p.AcceptsMethod("ablation-retrain") || !p.AcceptsMethod("tracin") || p.AcceptsMethod("teacher-agreement") || p.AcceptsMethod("") {
+		t.Fatalf("AcceptsMethod wrong for %v", p.InfluenceMethods)
+	}
+	if !(Policy{}).AcceptsMethod("anything") {
+		t.Fatal("empty influence_methods must accept every method")
 	}
 }

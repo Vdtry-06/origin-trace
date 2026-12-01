@@ -43,8 +43,8 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
 | `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
-| `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. |
-| `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`. |
+| `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. **Its meaning depends on `method`**: scores from different methods are not comparable. |
+| `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`, `tracin`. Policies select methods with `influence_methods`. |
 
 ### Evidence types
 
@@ -68,6 +68,10 @@ The types are independent. Execution (the input was read) does not imply influen
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root. |
 
+**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` does not list it as remaining support.
+
+**Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
+
 `verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that.
 
 ## Policy
@@ -80,6 +84,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `threshold` | number in (0,1] | for `influence` | Minimum influence score. |
 | `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |
 | `require_verified` | bool | no | Count only evidence whose `verification` is `valid`. |
+| `influence_methods` | string[] | no | Influence trigger only. Count only influence evidence whose `method` is listed; empty means every method. **Recommended**, because a threshold chosen for one method says nothing about scores from another. |
 | `obligations`, `restrictions`, `permissions` | string[] | no | Free text carried into reports. |
 
 **Consequence of `require_verified`.** It applies to every evidence type. Unsigned evidence, such as `declared` statements or `influence` reports, therefore never counts under such a policy. An `influence`-trigger policy with `require_verified` leaves edges `needs_review` until the influence measurement itself is signed and verified.
@@ -100,7 +105,7 @@ Under a policy, each edge gets one verdict:
 | Verdict | When |
 |---|---|
 | propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
-| review (`needs_review`) | no accepted evidence (including evidence excluded by `require_verified`), or `influence` trigger without a measurement |
+| review (`needs_review`) | no accepted evidence (evidence with `invalid_signature` never counts; `require_verified` also excludes anything not `valid`), or `influence` trigger without a measurement |
 | block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
 An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.
@@ -115,11 +120,27 @@ An artifact's status is the best path from the source, where each path is as str
 | Unknown evidence `type` or `verification`; `claimed_at` not RFC 3339 | error |
 | `influence` evidence without `score`, or `score` outside [0,1] | error |
 | `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
-| Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence` | error |
+| Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence`; `influence_methods` on another trigger or containing an empty method | error |
 | `version` is not `origin-trace/v0` | warning |
 | Artifact `digest` not `<alg>:<lowercase hex>` | warning |
 | Edge without evidence | warning |
 | `score` on non-influence evidence; `builder` on non-execution evidence | warning |
+
+## Influence reports
+
+`origin-trace import influence` reads influence reports and adds each result as `influence` evidence on an existing edge. The JSON Schema is [`schemas/influence-report.json`](schemas/influence-report.json).
+
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | yes | `origin-trace/influence-report/v0` |
+| `method` | yes | Measurement method → `evidence.method` |
+| `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>`. The edge `from → to` must exist. |
+| `results[].relation` | no | Picks the edge when several connect the pair |
+| `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
+| `results[].ref` | no | → `evidence.ref`; default: the report file |
+
+Evidence on one edge with the same `method` and `ref` is replaced on import; other measurements are kept, and `impact` uses the highest accepted score. A signed report is the `predicate` of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope; its evidence gets `signer` and `verification` as for in-toto attestations. A bare report is `unsigned`.
 
 ## Example
 

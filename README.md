@@ -78,6 +78,7 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json] [-o text\|json]` | Revocation impact analysis |
 | `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
 | `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
+| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges |
 
 The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
@@ -161,6 +162,40 @@ The import follows these rules:
 
 **`namespace/name` names a table, not a version.** Every version of a table that is rewritten over time is the same artifact, so affected sets can be larger than the truth but do not miss anything. This also means a run that writes a table an earlier run read can close a cycle. The import then fails, naming the runs and datasets involved. A dataset already in the graph under its name with a different digest is also an error. Versioned dataset IDs are on the roadmap.
 
+## Importing influence measurements
+
+`import influence` adds measured influence, e.g. from retraining without a dataset (ablation) or from training-data attribution, as `influence` evidence on edges that **already exist**. The format is the origin-trace influence report ([schema](docs/schemas/influence-report.json)):
+
+```json
+{
+  "version": "origin-trace/influence-report/v0",
+  "method": "ablation-retrain",
+  "measured_at": "2026-11-20T09:00:00Z",
+  "results": [
+    { "from": "sha256:1d9f0c7a", "to": "sha256:7a7b7c7d", "score": 0.0 },
+    { "from": "M1", "to": "M2", "relation": "merged_from", "score": 0.193, "ref": "runs/m2.json" }
+  ]
+}
+```
+
+```console
+$ cd examples/influence
+$ origin-trace import influence influence-report.intoto.jsonl -into graph.json -trust trust.json
+ok: 2 results from 1 reports -> graph.json (8 artifacts, 7 edges)
+verification: valid=1
+```
+
+The import follows these rules:
+
+- **Edges must exist.** Influence is evidence for a derivation the graph already records, so a result without a direct `from → to` edge is an error and nothing is written. If several edges connect the pair, `relation` picks one. Influence across several hops is not supported.
+- **`from` / `to` are artifact IDs or full digests.** A value that is one artifact's ID and another artifact's digest is an error.
+- **`score` must be in [0,1].** Its **meaning depends on `method`**: 0.2 by ablation and 0.2 by an attribution method are not the same quantity. Set `influence_methods` on influence-trigger policies, so a threshold only compares scores from the methods it was chosen for.
+- **Several measurements on one edge are kept.** Each is identified by method and `ref` (default: the report file). Importing the same report again replaces its evidence, so the import is idempotent, except that a `valid` measurement is never replaced by one that is not `valid`. A report whose signature is invalid gets an `INVALID SIGNATURE` warning. `impact` uses the highest accepted score, so one measurement above the threshold is enough.
+- **Signing.** A report can be signed as the predicate of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope, so standard in-toto tools can sign it. With `-trust` it is verified as described in [Verifying signatures](#verifying-signatures). A bare report is `unsigned`.
+- **Warnings on signed reports.** A signed report that names an artifact by ID gets a warning, because the signature then binds a name, not content. So does a `to` digest that is not in the Statement's subject.
+
+`measured_at` becomes `claimed_at`: self-reported, not verified. The [example](examples/influence) shows a policy decision changing from `needs_review` to `affected` and to `cleared` after an import. Its numbers come from a toy scikit-learn ablation and are an illustration only.
+
 ## Verifying signatures
 
 A trust root lists the public keys you accept:
@@ -193,6 +228,8 @@ The verifier handles keys and signatures as follows:
 - `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
 - If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
 - With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `unknown_key`.
+
+**Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
 
 A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
 
@@ -231,7 +268,9 @@ An artifact's status is the best path from the source, and each path is only as 
 
 - [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
 - [x] Import OpenLineage RunEvents (merged per run, COMPLETE runs only); match in-toto artifacts through the `originTrace_digest` facet
+- [x] Import influence reports (bare or signed); `influence_methods` on policies
 - [ ] Versioned OpenLineage dataset IDs (`namespace/name@version`); use `columnLineage` to annotate edges
+- [ ] Influence across several hops (e.g. dataset → distilled model)
 - [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
 - [ ] Re-verify recorded evidence from its `ref` attestation instead of trusting the stored status
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps

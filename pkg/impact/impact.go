@@ -209,11 +209,39 @@ func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 }
 
 // verdict decides how policy p crosses edge e.
+//
+// Evidence whose signature check failed (invalid_signature) never counts, for
+// any evidence type and whether or not the policy sets require_verified: its
+// content may have been altered after signing.
 func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
-	var have, accepted, notVerified []string
+	kept, invalid := dropInvalid(e.Evidence)
+	if len(invalid) == 0 {
+		return decide(ix, e, p, opt)
+	}
+	e.Evidence = kept
+	s, note := decide(ix, e, p, opt)
+	return s, fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
+}
+
+// dropInvalid splits evidence into what may count and the types of evidence
+// whose recorded verification is invalid_signature.
+func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []string) {
+	for _, ev := range evs {
+		if ev.Verification == lineage.InvalidSignature {
+			invalid = append(invalid, string(ev.Type))
+			continue
+		}
+		kept = append(kept, ev)
+	}
+	return kept, invalid
+}
+
+// decide is verdict for evidence that may count.
+func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
+	var have, accepted, notVerified, otherMethods []string
 	var best *float64
 	var bestVerified bool // the decisive (highest-score) influence evidence is valid
 	for _, ev := range e.Evidence {
@@ -222,6 +250,15 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		}
 		have = append(have, string(ev.Type))
 		if !p.Accepts(ev.Type) {
+			continue
+		}
+		if ev.Type == lineage.Influence && !p.AcceptsMethod(ev.Method) {
+			// Scores from different methods are not comparable with this threshold.
+			m := ev.Method
+			if m == "" {
+				m = "(no method)"
+			}
+			otherMethods = append(otherMethods, m)
 			continue
 		}
 		if p.RequireVerified {
@@ -247,12 +284,18 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		if len(notVerified) > 0 {
 			return NeedsReview, fmt.Sprintf("policy requires verified evidence; [%s] not valid", strings.Join(uniq(notVerified), ","))
 		}
+		if len(otherMethods) > 0 {
+			return NeedsReview, methodNote(otherMethods, p)
+		}
 		return NeedsReview, fmt.Sprintf("evidence [%s] not accepted by policy", strings.Join(uniq(have), ","))
 	}
 	if p.Trigger == lineage.TriggerUse {
 		return Affected, fmt.Sprintf("use trigger; backed by [%s]", strings.Join(uniq(accepted), ","))
 	}
 	if best == nil {
+		if len(otherMethods) > 0 {
+			return NeedsReview, methodNote(otherMethods, p)
+		}
 		return NeedsReview, fmt.Sprintf("influence trigger but no influence measurement (have [%s])", strings.Join(uniq(have), ","))
 	}
 	if *best >= p.Threshold {
@@ -264,6 +307,11 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		note += " (unverified)"
 	}
 	return Cleared, note
+}
+
+func methodNote(other []string, p lineage.Policy) string {
+	return fmt.Sprintf("influence measured only by [%s], not in influence_methods [%s]",
+		strings.Join(uniq(other), ","), strings.Join(p.InfluenceMethods, ","))
 }
 
 func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) PolicyResult {
@@ -343,7 +391,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 		var dropped, kept, before, after, assumed []string
 		for _, ev := range e.Evidence {
 			if ev.Signer != key {
-				if ix.ValidEvidence(e, ev) {
+				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue

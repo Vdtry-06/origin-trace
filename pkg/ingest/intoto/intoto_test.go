@@ -3,6 +3,7 @@ package intoto
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -213,5 +214,12 @@ func TestToGraphErrors(t *testing.T) {
 	existing := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "sha256:" + hex[:12], Digest: "sha256:other"}}}
 	if _, issues := ToGraph([]Statement{st}, existing); !lineage.HasErrors(issues) {
 		t.Errorf("id collision: expected an error, got %v", issues)
+	}
+}
+
+func TestErrNoAttestation(t *testing.T) {
+	_, err := Parse(strings.NewReader(`{"payloadType":"application/vnd.cyclonedx+json","payload":"e30=","signatures":[]}`))
+	if !errors.Is(err, ErrNoAttestation) {
+		t.Fatalf("got %v", err)
 	}
 }

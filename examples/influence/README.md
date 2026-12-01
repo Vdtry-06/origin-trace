@@ -1,0 +1,54 @@
+# Example: importing influence measurements
+
+This example adds a signed influence report to the [model-lineage](../model-lineage) graph. Under the consent policy `consent-D` (influence trigger, threshold 0.05, `influence_methods: ["ablation-retrain"]`), two artifacts that were `needs_review` get a decision:
+
+| Artifact | Before | After | Why |
+|---|---|---|---|
+| M7 | needs_review | **cleared** | D → M7 measured at 0.0 |
+| M2 | needs_review | **affected** | M1 → M2 measured at 0.193 |
+| M4 | needs_review | needs_review | M2 → M4 has only a `teacher-agreement` score, which `consent-D` does not count |
+
+| File | Contents |
+|---|---|
+| `ablation.py` | toy ablation that writes the report |
+| `influence-report.json` | the report it wrote |
+| `influence-report.intoto.jsonl` | the same report as a signed in-toto Statement (DSSE) |
+| `trust.json` | the public key that verifies it |
+| `sign.go` | regenerates the signed report and `trust.json` (key in memory only) |
+| `graph.json` | `../model-lineage/graph.json` after importing the signed report with `-trust` |
+
+## The numbers are an illustration
+
+`ablation.py` trains a logistic regression on scikit-learn's digits dataset, with and without part of the training data, and reports the relative accuracy drop. It is **not** a training-data attribution method. Its scores were measured on toy data, not on the artifacts D, M1, M2 or M7, which are fictional. The point is the shape of a measurement and of the report.
+
+The report refers to artifacts by full digest, so the signature binds the measured content rather than a name in the graph. The subject of the signed Statement lists the `to` digests.
+
+## Rebuild
+
+From the repository root:
+
+```sh
+cd examples/influence
+python ablation.py --measured-at 2026-11-20T09:00:00Z \
+  --measure sha256:1d9f0c7a sha256:7a7b7c7d random:0.2 \
+  --measure sha256:51c0de77 sha256:2b8a6f40 classes:0,1 > influence-report.json
+cd ../..
+go run examples/influence/sign.go
+cd examples/influence
+cp ../model-lineage/graph.json graph.json
+go run ../../cmd/origin-trace import influence influence-report.intoto.jsonl -into graph.json -trust trust.json
+```
+
+The committed report was produced with scikit-learn 1.7.1 and numpy 2.2.6. Other versions may give slightly different scores. `ablation.py` needs Python with numpy and scikit-learn, and CI does not run it. CI does re-run the import, compares the result with `graph.json`, and checks that M7 is cleared and M2 affected.
+
+```console
+$ origin-trace impact -g graph.json -e dataset_right_revoked:D -policy consent-D
+policy consent-D (trigger=influence, threshold=0.05)  affected=2 needs_review=1 cleared=2
+  AFFECTED      M1  influence 0.31 >= threshold 0.05
+  AFFECTED      M2  influence 0.193 >= threshold 0.05
+  NEEDS_REVIEW  M4  influence measured only by [teacher-agreement], not in influence_methods [ablation-retrain]
+  CLEARED       M6  influence 0 < threshold 0.05 (unverified)
+  CLEARED       M7  influence 0 < threshold 0.05
+```
+
+M7's clearance has no `(unverified)` mark: it rests on a measurement whose signature verified. M6's rests on the unsigned report in the original graph.
