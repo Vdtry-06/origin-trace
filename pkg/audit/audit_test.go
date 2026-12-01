@@ -212,7 +212,7 @@ func TestHTMLSelfContained(t *testing.T) {
 const hostile = "evil|id`code`\nnext\r\tbell\x07<script>alert(1)</script>*x*_y_[l](u)#h~s~‮dir​zw\\nliteral"
 
 func hostileReport() *Report {
-	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: "dataset"}, {ID: hostile, Name: hostile, Kind: hostile}}}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: "dataset"}, {ID: hostile, Name: hostile, Kind: hostile, Version: hostile, Series: hostile}}}
 	edge := lineage.Edge{From: "S", To: hostile, Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: hostile}}}
 	g.Edges = []lineage.Edge{edge}
 	imp := &impact.Report{Event: lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Mode: impact.ModeEvidence,
@@ -238,11 +238,11 @@ func TestMarkdownEscaping(t *testing.T) {
 			t.Errorf("broken table row: %q", line)
 		}
 	}
-	// Each row of the findings table has exactly 6 unescaped pipes.
+	// Each row of the findings table has exactly 7 unescaped pipes (6 columns).
 	unescaped := regexp.MustCompile(`(^|[^\\])(\\\\)*\|`)
 	for _, line := range strings.Split(md, "\n") {
 		if strings.HasPrefix(line, "| **AFFECTED**") {
-			if n := len(unescaped.FindAllString(line, -1)); n != 6 {
+			if n := len(unescaped.FindAllString(line, -1)); n != 7 {
 				t.Errorf("findings row has %d cell separators: %q", n, line)
 			}
 		}
@@ -300,5 +300,54 @@ func TestJSONIsStable(t *testing.T) {
 	}
 	if back.Version != Version || back.Summary.Affected != r.Summary.Affected || back.GeneratedAt != fixedTime {
 		t.Fatalf("round trip: %+v", back.Summary)
+	}
+}
+
+func TestVersionsInReport(t *testing.T) {
+	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+		{ID: "T@1", Kind: "dataset", Version: "1", Series: "T"},
+		{ID: "T@2", Kind: "dataset", Version: "2", Series: "T"},
+		{ID: "M", Kind: "model"},
+	}, Edges: []lineage.Edge{
+		{From: "T@1", To: "T@2", Relation: "daily", Evidence: exec},
+		{From: "T@2", To: "M", Relation: "train", Evidence: exec},
+	}}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "T"}
+	imp, err := impact.Analyze(ix, ev, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Build(Input{ToolVersion: "test", GeneratedAt: fixedTime, Graph: File{Path: "g.json", SHA256: "00"},
+		Settings: Settings{Mode: impact.ModeEvidence}, Event: ev, Recorded: g, Impact: imp,
+		Coverage: coverage.Compute(ix, coverage.Options{})})
+	if strings.Join(r.Sources, " ") != "T@1 T@2" {
+		t.Fatalf("sources %v", r.Sources)
+	}
+	md, html := render(t, r, "md"), render(t, r, "html")
+	for _, want := range []string{"| Applies to | 2 artifacts of the dataset: T@1, T@2 |", "| Version |"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown lacks %q", want)
+		}
+	}
+	if !strings.Contains(html, "2 artifacts of the dataset: T@1, T@2") || !strings.Contains(html, "<th>Version</th>") {
+		t.Error("HTML lacks the versions")
+	}
+
+	// A finding that is a version shows it.
+	ev2 := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "T@1"}
+	imp2, err := impact.Analyze(ix, ev2, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2 := Build(Input{ToolVersion: "test", GeneratedAt: fixedTime, Graph: File{Path: "g.json", SHA256: "00"},
+		Settings: Settings{Mode: impact.ModeEvidence}, Event: ev2, Recorded: g, Impact: imp2,
+		Coverage: coverage.Compute(ix, coverage.Options{})})
+	if md := render(t, r2, "md"); !strings.Contains(md, "| T@2 |  | dataset | 2 of T |") {
+		t.Errorf("version cell missing:\n%s", md)
 	}
 }

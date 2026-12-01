@@ -25,11 +25,11 @@
 
 trigger use, source postgres://db.example.com:5432/app.public.photo\_uploads. Affected 3, needs review 0, cleared 0.
 
-| Status | Artifact | Name | Kind | Reason |
-|---|---|---|---|---|
-| **AFFECTED** | sha256:2329964a2db7 | photos-clean-v1.tar | dataset | use trigger; backed by \[execution,integrity\] |
-| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact | use trigger; backed by \[execution\] |
-| **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model | use trigger; backed by \[execution,integrity\] |
+| Status | Artifact | Name | Kind | Version | Reason |
+|---|---|---|---|---|---|
+| **AFFECTED** | sha256:2329964a2db7 | photos-clean-v1.tar | dataset |  | use trigger; backed by \[execution,integrity\] |
+| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact |  | use trigger; backed by \[execution\] |
+| **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model |  | use trigger; backed by \[execution,integrity\] |
 
 #### AFFECTED: sha256:2329964a2db7
 

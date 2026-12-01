@@ -40,6 +40,7 @@
 <tr><th>Graph</th><td><span class="id">testdata/graph.json</span> <span class="muted">(sha256 abababababababababababababababababababababababababababababababab)</span></td></tr>
 <tr><th>Trust root</th><td><span class="id">trust.json</span> <span class="muted">(sha256 cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd)</span></td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked D</span></td></tr>
+
 <tr><th>Settings</th><td>mode evidence, reverify false</td></tr>
 <tr><th>Tool</th><td>origin-trace test, report format origin-trace/audit-report/v0</td></tr>
 <tr><th>Generated</th><td>2026-12-01T00:00:00Z</td></tr>
@@ -60,12 +61,12 @@
 <p>trigger use, source D, accept_evidence integrity,execution,influence. Affected 4, needs review 1, cleared 0.</p>
 
 <table>
-<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Reason</th></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">M1</td><td>vit-ft-photos</td><td>model</td><td>use trigger; backed by [execution,integrity,influence]</td></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">M2</td><td>vit-merged</td><td>model</td><td>use trigger; backed by [integrity]</td></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">M4</td><td>vit-tiny-distill</td><td>model</td><td>use trigger; backed by [execution,influence]</td></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td>use trigger; backed by [execution,influence]</td></tr>
-<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td>evidence [declared] not accepted by policy</td></tr>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">M1</td><td>vit-ft-photos</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,integrity,influence]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">M2</td><td>vit-merged</td><td>model</td><td class="id"></td><td>use trigger; backed by [integrity]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">M4</td><td>vit-tiny-distill</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,influence]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,influence]</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td class="id"></td><td>evidence [declared] not accepted by policy</td></tr>
 </table>
 
 <div class="finding">
@@ -130,12 +131,12 @@
 <p>trigger influence, source D, threshold 0.05, clear_margin 0.02, influence_methods ablation-retrain, accept_evidence influence. Affected 1, needs review 3, cleared 1.</p>
 
 <table>
-<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Reason</th></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">M1</td><td>vit-ft-photos</td><td>model</td><td>influence 0.31 &gt;= threshold 0.05</td></tr>
-<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M2</td><td>vit-merged</td><td>model</td><td>evidence [declared,integrity] not accepted by policy</td></tr>
-<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M4</td><td>vit-tiny-distill</td><td>model</td><td>evidence [declared,integrity] not accepted by policy</td></tr>
-<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td>evidence [declared] not accepted by policy</td></tr>
-<tr><td class="status cleared">CLEARED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td>influence 0 &#43; margin 0.02 &lt; threshold 0.05 (unverified)</td></tr>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">M1</td><td>vit-ft-photos</td><td>model</td><td class="id"></td><td>influence 0.31 &gt;= threshold 0.05</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M2</td><td>vit-merged</td><td>model</td><td class="id"></td><td>evidence [declared,integrity] not accepted by policy</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M4</td><td>vit-tiny-distill</td><td>model</td><td class="id"></td><td>evidence [declared,integrity] not accepted by policy</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td class="id"></td><td>evidence [declared] not accepted by policy</td></tr>
+<tr><td class="status cleared">CLEARED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td class="id"></td><td>influence 0 &#43; margin 0.02 &lt; threshold 0.05 (unverified)</td></tr>
 </table>
 
 <div class="finding">

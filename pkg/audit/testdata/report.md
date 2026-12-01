@@ -25,13 +25,13 @@
 
 trigger use, source D, accept\_evidence integrity,execution,influence. Affected 4, needs review 1, cleared 0.
 
-| Status | Artifact | Name | Kind | Reason |
-|---|---|---|---|---|
-| **AFFECTED** | M1 | vit-ft-photos | model | use trigger; backed by \[execution,integrity,influence\] |
-| **AFFECTED** | M2 | vit-merged | model | use trigger; backed by \[integrity\] |
-| **AFFECTED** | M4 | vit-tiny-distill | model | use trigger; backed by \[execution,influence\] |
-| **AFFECTED** | M6 | nsfw-filter | model | use trigger; backed by \[execution,influence\] |
-| **NEEDS_REVIEW** | M7 | partner-model | model | evidence \[declared\] not accepted by policy |
+| Status | Artifact | Name | Kind | Version | Reason |
+|---|---|---|---|---|---|
+| **AFFECTED** | M1 | vit-ft-photos | model |  | use trigger; backed by \[execution,integrity,influence\] |
+| **AFFECTED** | M2 | vit-merged | model |  | use trigger; backed by \[integrity\] |
+| **AFFECTED** | M4 | vit-tiny-distill | model |  | use trigger; backed by \[execution,influence\] |
+| **AFFECTED** | M6 | nsfw-filter | model |  | use trigger; backed by \[execution,influence\] |
+| **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
 
 #### AFFECTED: M1
 
@@ -88,13 +88,13 @@ Digest: sha256:7a7b7c7d
 
 trigger influence, source D, threshold 0.05, clear\_margin 0.02, influence\_methods ablation-retrain, accept\_evidence influence. Affected 1, needs review 3, cleared 1.
 
-| Status | Artifact | Name | Kind | Reason |
-|---|---|---|---|---|
-| **AFFECTED** | M1 | vit-ft-photos | model | influence 0.31 &gt;= threshold 0.05 |
-| **NEEDS_REVIEW** | M2 | vit-merged | model | evidence \[declared,integrity\] not accepted by policy |
-| **NEEDS_REVIEW** | M4 | vit-tiny-distill | model | evidence \[declared,integrity\] not accepted by policy |
-| **NEEDS_REVIEW** | M7 | partner-model | model | evidence \[declared\] not accepted by policy |
-| **CLEARED** | M6 | nsfw-filter | model | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
+| Status | Artifact | Name | Kind | Version | Reason |
+|---|---|---|---|---|---|
+| **AFFECTED** | M1 | vit-ft-photos | model |  | influence 0.31 &gt;= threshold 0.05 |
+| **NEEDS_REVIEW** | M2 | vit-merged | model |  | evidence \[declared,integrity\] not accepted by policy |
+| **NEEDS_REVIEW** | M4 | vit-tiny-distill | model |  | evidence \[declared,integrity\] not accepted by policy |
+| **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
+| **CLEARED** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
 
 #### AFFECTED: M1
 
