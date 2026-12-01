@@ -62,7 +62,9 @@ type Result struct {
 	To       string   `json:"to"`
 	Relation string   `json:"relation,omitempty"`
 	Score    *float64 `json:"score"`
-	Ref      string   `json:"ref,omitempty"`
+	// StdErr is the standard error of Score, if the method reports one.
+	StdErr *float64 `json:"stderr,omitempty"`
+	Ref    string   `json:"ref,omitempty"`
 }
 
 // Signed reports whether the report came from a DSSE envelope.
@@ -155,6 +157,8 @@ func decodeReport(b []byte) (Report, error) {
 			return rep, fmt.Errorf("results[%d]: score is required", i)
 		case *r.Score < 0 || *r.Score > 1:
 			return rep, fmt.Errorf("results[%d]: score %v is outside [0,1]", i, *r.Score)
+		case r.StdErr != nil && (*r.StdErr < 0 || *r.StdErr > 1):
+			return rep, fmt.Errorf("results[%d]: stderr %v is outside [0,1]", i, *r.StdErr)
 		}
 	}
 	return rep, nil
