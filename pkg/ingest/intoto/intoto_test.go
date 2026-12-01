@@ -249,3 +249,69 @@ func TestRecordDigest(t *testing.T) {
 		t.Fatal("bundle records share a digest")
 	}
 }
+
+func kinds(g *lineage.Graph) map[string]string {
+	out := map[string]string{}
+	for _, a := range g.Artifacts {
+		out[a.Name] = a.Kind
+	}
+	return out
+}
+
+func TestToGraphKinds(t *testing.T) {
+	stmts := mustParse(t, "envelope.json")
+
+	// Default: every artifact is "artifact", as before the options existed.
+	g, _ := ToGraph(stmts, nil)
+	for name, k := range kinds(g) {
+		if k != DefaultKind {
+			t.Errorf("default: %s has kind %q", name, k)
+		}
+	}
+
+	g, issues := ToGraphWith(stmts, nil, Options{SubjectKind: "model", DependencyKind: "dataset"})
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	k := kinds(g)
+	if k["model.safetensors"] != "model" {
+		t.Errorf("subject kind: %v", k)
+	}
+	for name, kind := range k {
+		if name != "model.safetensors" && kind != "dataset" {
+			t.Errorf("dependency %s has kind %q", name, kind)
+		}
+	}
+}
+
+func TestToGraphKindUpgradeAndConflict(t *testing.T) {
+	stmts := mustParse(t, "envelope.json")
+	plain, _ := ToGraph(stmts, nil)
+
+	// An explicit kind upgrades the default kind of an existing artifact.
+	up, issues := ToGraphWith(stmts, plain, Options{SubjectKind: "model"})
+	if lineage.HasErrors(issues) || kinds(up)["model.safetensors"] != "model" {
+		t.Fatalf("upgrade: %v %v", kinds(up), issues)
+	}
+	// Re-importing with the default kind never downgrades it.
+	again, _ := ToGraph(stmts, up)
+	if kinds(again)["model.safetensors"] != "model" {
+		t.Fatalf("default import downgraded the kind: %v", kinds(again))
+	}
+	// Another explicit kind is kept, with a warning.
+	conflict, issues := ToGraphWith(stmts, up, Options{SubjectKind: "dataset"})
+	if lineage.HasErrors(issues) || kinds(conflict)["model.safetensors"] != "model" {
+		t.Fatalf("conflict: %v %v", kinds(conflict), issues)
+	}
+	warned := false
+	for _, i := range issues {
+		warned = warned || (i.Severity == "warning" && strings.Contains(i.Message, `already of kind "model"`))
+	}
+	if !warned {
+		t.Errorf("no warning for the kind conflict: %v", issues)
+	}
+	// The existing graph is never modified.
+	if kinds(plain)["model.safetensors"] != DefaultKind {
+		t.Error("ToGraphWith modified its input")
+	}
+}

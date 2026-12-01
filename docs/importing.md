@@ -12,9 +12,12 @@ origin-trace builds and extends a lineage graph from three kinds of record. See 
 
 ```console
 $ cd examples/slsa-build
-$ origin-trace import intoto provenance.intoto.jsonl -into graph.json -trust trust.json
-ok: 2 statements -> graph.json (6 artifacts, 5 edges)
-verification: valid=2
+$ origin-trace import intoto preprocess.intoto.jsonl -into graph.json -trust trust.json -subject-kind dataset
+ok: 1 statements -> graph.json (3 artifacts, 2 edges)
+verification: valid=1
+$ origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model
+ok: 1 statements -> graph.json (6 artifacts, 5 edges)
+verification: valid=1
 ```
 
 The import maps each part of the attestation as follows:
@@ -32,6 +35,7 @@ The import follows these rules:
 
 - **Matching is by digest only**, never by name. `sha256` is preferred. Other secure algorithms and git object IDs are also accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the [DigestSet spec](https://github.com/in-toto/attestation/blob/main/spec/v1/digest_set.md) requires.
 - New artifacts get the ID `<alg>:<first 12 hex chars>`. The full digest goes in `digest`, and the subject's `name` (or `uri`) goes in `name`.
+- **Kinds.** Artifacts get the kind `artifact` unless `-subject-kind` or `-dependency-kind` says otherwise; they apply to every statement of one import. An explicit kind also upgrades an existing artifact of kind `artifact`, and never overwrites another kind (a warning is printed and the existing kind is kept). Coverage evaluates only `model` and `dataset` artifacts, so set kinds where you know them. A bundle that mixes kinds must be split and its files imported separately.
 - A dependency with no accepted digest is skipped with a warning, because nothing would bind it to the build.
 - In a bundle, lines that are not in-toto attestations are ignored. Statements with other predicate types (SBOMs, scans, …) are skipped with a warning. A malformed attestation is an error: bad base64, wrong `_type`, or a subject without a digest.
 - Merging is idempotent: importing the same files twice gives the same graph. Evidence from the same attestation is updated in place, so importing again with `-trust` replaces an earlier result. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.

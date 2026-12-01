@@ -4,7 +4,7 @@
 
 ## Dự án là gì
 
-`origin-trace` là CLI viết bằng Go. Nó phân tích lineage của artifact AI, trong đó mỗi cạnh mang **bằng chứng có kiểu** (`declared`, `integrity`, `execution`, `influence`), rồi tính các artifact dẫn xuất bị ảnh hưởng khi một nguồn bị thu hồi. Đây là **lớp tích hợp** trên các chuẩn có sẵn (in-toto, SLSA, OpenLineage, PROV, ODRL). Nó **không phải chuẩn mới** và không được viết bất cứ thứ gì (README, comment, commit) ngụ ý rằng đây là đóng góp nghiên cứu nền tảng.
+`origin-trace` là CLI viết bằng Go: công cụ tích hợp, kiểm chứng và kiểm toán lineage cho artifact AI/ML. Influence là tính năng phụ: benchmark, case study và RFC 0001 cho thấy nó chỉ có lợi trong điều kiện hẹp. Đây là **lớp tích hợp** trên các chuẩn có sẵn (in-toto, SLSA, OpenLineage, PROV, ODRL). Nó **không phải chuẩn mới** và không được viết bất cứ thứ gì (README, comment, commit) ngụ ý rằng đây là đóng góp nghiên cứu nền tảng.
 
 ## Cấu trúc
 

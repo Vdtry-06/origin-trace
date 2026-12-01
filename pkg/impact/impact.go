@@ -45,6 +45,21 @@ func (s Status) String() string {
 // MarshalText makes Status render as its name in JSON.
 func (s Status) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
+// UnmarshalText reads a Status written by MarshalText.
+func (s *Status) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "affected":
+		*s = Affected
+	case "needs_review":
+		*s = NeedsReview
+	case "cleared":
+		*s = Cleared
+	default:
+		return fmt.Errorf("unknown status %q", b)
+	}
+	return nil
+}
+
 // Mode selects the propagation rule.
 type Mode string
 

@@ -1,0 +1,358 @@
+package audit
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io"
+	"strings"
+	"unicode"
+
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
+)
+
+// JSON writes the report as indented JSON.
+func (r *Report) JSON(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(r)
+}
+
+// Visible makes every character of s visible: control characters become
+// escapes such as \n, \t or \x07, and invisible formatting characters that
+// can reorder or hide text (bidi controls, zero-width characters) become
+// \u{...}. A backslash is doubled so the escapes cannot be forged. IDs come
+// from imported records; this keeps one from posing as another, or from
+// breaking a table row.
+func Visible(s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		switch {
+		case c == '\\':
+			b.WriteString(`\\`)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		case unicode.IsControl(c) || unicode.Is(unicode.Cf, c) || c == unicode.ReplacementChar:
+			fmt.Fprintf(&b, `\u{%04x}`, c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// mdText escapes s for Markdown text, including table cells: after Visible,
+// backslashes and the characters that open Markdown constructs (table cells,
+// code, emphasis, links, headings, strikethrough) are backslash-escaped, and
+// HTML metacharacters become entities. Escaping the backslash again keeps a
+// literal backslash-n in an ID distinct from an escaped newline.
+func mdText(s string) string {
+	var b strings.Builder
+	for _, c := range Visible(s) {
+		switch c {
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		case '&':
+			b.WriteString("&amp;")
+		case '\\', '|', '`', '*', '_', '[', ']', '#', '~':
+			b.WriteRune('\\')
+			b.WriteRune(c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// mdProse renders the report's own sentences: `code` spans are kept as code,
+// everything else is escaped like data.
+func mdProse(s string) string {
+	parts := strings.Split(s, "`")
+	for i := range parts {
+		if i%2 == 1 && i < len(parts)-1 {
+			parts[i] = "`" + parts[i] + "`"
+		} else {
+			parts[i] = mdText(parts[i])
+		}
+	}
+	return strings.Join(parts, "")
+}
+
+func statusLabel(s impact.Status) string { return strings.ToUpper(s.String()) }
+
+// Markdown writes the report as GitHub-flavoured Markdown.
+func (r *Report) Markdown(w io.Writer) error {
+	var b bytes.Buffer
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
+
+	p("# Audit report: %s %s", mdText(string(r.Event.Type)), mdText(r.Event.Target))
+	p("")
+	p("## Inputs")
+	p("")
+	p("| | |")
+	p("|---|---|")
+	p("| Graph | %s (sha256 %s) |", mdText(r.Graph.Path), r.Graph.SHA256)
+	if r.Trust != nil {
+		p("| Trust root | %s (sha256 %s) |", mdText(r.Trust.Path), r.Trust.SHA256)
+	} else {
+		p("| Trust root | none: signatures not re-checked |")
+	}
+	p("| Event | %s %s |", mdText(string(r.Event.Type)), mdText(r.Event.Target))
+	settings := fmt.Sprintf("mode %s, reverify %t", r.Settings.Mode, r.Settings.Reverify)
+	if r.Settings.Policy != "" {
+		settings += ", policy " + r.Settings.Policy
+	}
+	if r.Settings.Base != "" {
+		settings += ", base " + r.Settings.Base
+	}
+	p("| Settings | %s |", mdText(settings))
+	p("| Tool | origin-trace %s, report format %s |", mdText(r.ToolVersion), mdText(r.Version))
+	p("| Generated | %s |", mdText(r.GeneratedAt))
+	p("")
+
+	p("## Conclusion")
+	p("")
+	for _, s := range r.Summary.Text {
+		p("- %s", mdText(s)) // contains data (policy IDs): never rendered as prose
+	}
+	for _, n := range r.Notes {
+		p("- Note: %s", mdText(n))
+	}
+	p("")
+
+	p("## Findings")
+	p("")
+	for _, pol := range r.Policies {
+		p("### Policy %s", mdText(pol.Policy.ID))
+		p("")
+		p("%s", mdText(policyLine(pol)))
+		p("")
+		if len(pol.Findings) == 0 {
+			p("No artifact is reached.")
+			p("")
+			continue
+		}
+		p("| Status | Artifact | Name | Kind | Reason |")
+		p("|---|---|---|---|---|")
+		for _, f := range pol.Findings {
+			p("| **%s** | %s | %s | %s | %s |", statusLabel(f.Status), mdText(f.Artifact), mdText(f.Name), mdText(f.Kind), mdText(f.Reason))
+		}
+		p("")
+		for _, f := range pol.Findings {
+			p("#### %s: %s", statusLabel(f.Status), mdText(f.Artifact))
+			p("")
+			if f.Digest != "" {
+				p("Digest: %s", mdText(f.Digest))
+				p("")
+			}
+			if f.Caveat != "" {
+				p("Caveat: %s", mdText(f.Caveat))
+				p("")
+			}
+			for i, h := range f.Path {
+				p("%d. %s **\\[%s\\]**: %s", i+1, mdText(h.Edge), h.Verdict, mdText(h.Note))
+				for _, ev := range h.Evidence {
+					p("   - %s", mdText(evidenceLine(ev)))
+				}
+			}
+			p("")
+		}
+	}
+
+	p("## Coverage")
+	p("")
+	p("Valid means: %s.", mdText(r.Coverage.Graph.Verification))
+	p("")
+	p("### On the paths of this event")
+	p("")
+	if len(r.Coverage.OnPaths) == 0 {
+		p("No gap.")
+	} else {
+		p("| Gap | Item |")
+		p("|---|---|")
+		for _, g := range r.Coverage.OnPaths {
+			p("| %s | %s |", mdText(g.Metric), mdText(g.Item))
+		}
+	}
+	p("")
+	p("### Whole graph")
+	p("")
+	p("%s", mdText(graphLine(r)))
+	p("")
+	p("| Gap | Count | Meaning |")
+	p("|---|---|---|")
+	for _, m := range r.Coverage.Graph.Metrics {
+		p("| %s | %s | %s |", mdText(m.Name), mdText(ratio(m.N, m.Total)), mdText(m.Description))
+	}
+	p("")
+
+	p("## Verify")
+	p("")
+	if r.Verify == nil {
+		p("Did not run: no trust root was given.")
+	} else {
+		p("%s", mdText(verifyLine(r.Verify)))
+		if len(r.Verify.Findings) > 0 {
+			p("")
+			p("| | Result | Edge | Evidence | Reason |")
+			p("|---|---|---|---|---|")
+			for _, f := range r.Verify.Findings {
+				mark := ""
+				if f.Discrepancy {
+					mark = "**DISCREPANCY**"
+				}
+				p("| %s | %s | %s | %s | %s |", mark, mdText(strings.ToUpper(string(f.Result))), mdText(f.Edge), mdText(string(f.Type)), mdText(f.Reason))
+			}
+		}
+	}
+	p("")
+
+	p("## Limitations")
+	p("")
+	for _, l := range r.Limitations {
+		p("- %s", mdProse(l))
+	}
+	_, err := w.Write(b.Bytes())
+	return err
+}
+
+func policyLine(p PolicyResult) string {
+	parts := []string{"trigger " + string(p.Policy.Trigger)}
+	if p.Policy.Source != "" {
+		parts = append(parts, "source "+p.Policy.Source)
+	}
+	if p.Policy.Trigger == "influence" {
+		parts = append(parts, fmt.Sprintf("threshold %g", p.Policy.Threshold))
+		if p.Policy.ClearMargin > 0 {
+			parts = append(parts, fmt.Sprintf("clear_margin %g", p.Policy.ClearMargin))
+		}
+		if len(p.Policy.InfluenceMethods) > 0 {
+			parts = append(parts, "influence_methods "+strings.Join(p.Policy.InfluenceMethods, ","))
+		}
+	}
+	if p.Policy.RequireVerified {
+		parts = append(parts, "require_verified")
+	}
+	if len(p.Policy.AcceptEvidence) > 0 {
+		var t []string
+		for _, e := range p.Policy.AcceptEvidence {
+			t = append(t, string(e))
+		}
+		parts = append(parts, "accept_evidence "+strings.Join(t, ","))
+	}
+	return fmt.Sprintf("%s. Affected %d, needs review %d, cleared %d.", strings.Join(parts, ", "), p.Affected, p.NeedsReview, p.Cleared)
+}
+
+func evidenceLine(ev EvidenceRow) string {
+	s := string(ev.Type)
+	if ev.Score != nil {
+		s += fmt.Sprintf(" score %g", *ev.Score)
+		if ev.Method != "" {
+			s += " (" + ev.Method + ")"
+		}
+	}
+	rec := string(ev.Recorded)
+	if rec == "" {
+		rec = "none"
+	}
+	s += "; recorded verification: " + rec
+	if ev.Reverified != "" {
+		s += "; verify " + string(ev.Reverified)
+		if ev.Actual != "" && ev.Actual != ev.Recorded {
+			s += " (actual " + string(ev.Actual) + ")"
+		}
+		if ev.Discrepancy {
+			s += ", DISCREPANCY"
+		}
+	}
+	if ev.Signer != "" {
+		s += "; signer " + ev.Signer
+	}
+	if ev.Source != "" {
+		s += "; source " + ev.Source
+	} else if ev.Ref != "" {
+		s += "; ref " + ev.Ref
+	}
+	return s
+}
+
+func ratio(n, total int) string {
+	if total == 0 {
+		return fmt.Sprintf("%d/%d", n, total)
+	}
+	return fmt.Sprintf("%d/%d (%.1f%%)", n, total, 100*float64(n)/float64(total))
+}
+
+func graphLine(r *Report) string {
+	c := r.Coverage.Graph
+	s := fmt.Sprintf("%d artifacts (%d models, %d datasets", c.Artifacts, c.Models, c.Datasets)
+	if len(c.OtherKinds) > 0 {
+		var k []string
+		for _, o := range c.OtherKinds {
+			k = append(k, fmt.Sprintf("%s %d", o.Kind, o.N))
+		}
+		s += "; not evaluated as model or dataset: " + strings.Join(k, ", ")
+	}
+	return s + fmt.Sprintf("), %d edges.", c.Edges)
+}
+
+func verifyLine(v *Verify) string {
+	var c []string
+	for _, n := range v.Counts {
+		c = append(c, fmt.Sprintf("%s %d", n.Result, n.N))
+	}
+	return fmt.Sprintf("Re-read %d evidence: %s. Discrepancies: %d.", v.Evidence, strings.Join(c, ", "), v.Discrepancies)
+}
+
+//go:embed report.html.tmpl
+var htmlSource string
+
+var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
+	"vis":      Visible,
+	"prose":    htmlProse,
+	"upper":    statusLabel,
+	"policy":   policyLine,
+	"evidence": evidenceLine,
+	"ratio":    ratio,
+	"graph":    graphLine,
+	"verify":   verifyLine,
+	"lower":    func(s impact.Status) string { return s.String() },
+	"toUpper":  strings.ToUpper,
+}).Parse(htmlSource))
+
+// htmlProse renders the report's own sentences, with `code` spans as <code>.
+func htmlProse(s string) template.HTML {
+	parts := strings.Split(s, "`")
+	var b strings.Builder
+	for i, part := range parts {
+		esc := template.HTMLEscapeString(Visible(part))
+		if i%2 == 1 && i < len(parts)-1 {
+			b.WriteString("<code>" + esc + "</code>")
+		} else {
+			b.WriteString(esc)
+		}
+	}
+	return template.HTML(b.String())
+}
+
+// HTML writes the report as one self-contained HTML page: inline CSS, no
+// script, no external resource, and a Content-Security-Policy that forbids
+// both.
+func (r *Report) HTML(w io.Writer) error {
+	var b bytes.Buffer
+	if err := htmlTemplate.Execute(&b, r); err != nil {
+		return err
+	}
+	_, err := w.Write(b.Bytes())
+	return err
+}

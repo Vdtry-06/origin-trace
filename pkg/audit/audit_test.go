@@ -1,0 +1,304 @@
+package audit
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/coverage"
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files in testdata/")
+
+const fixedTime = "2026-12-01T00:00:00Z"
+
+// fixture builds a report from testdata/graph.json (a copy of
+// examples/model-lineage) for dataset_right_revoked:D. verify, when non-nil,
+// stands in for a verify run.
+func fixture(t *testing.T, verify *reverify.Report) *Report {
+	t.Helper()
+	g, err := lineage.Load(filepath.Join("testdata", "graph.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "D"}
+	imp, err := impact.Analyze(ix, ev, impact.Options{Mode: impact.ModeEvidence})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := Input{
+		ToolVersion: "test", GeneratedAt: fixedTime,
+		Graph:    File{Path: "testdata/graph.json", SHA256: strings.Repeat("ab", 32)},
+		Settings: Settings{Mode: impact.ModeEvidence},
+		Event:    ev, Recorded: g, Impact: imp,
+		Coverage: coverage.Compute(ix, coverage.Options{}),
+		Verify:   verify,
+	}
+	if verify != nil {
+		in.Trust = &File{Path: "trust.json", SHA256: strings.Repeat("cd", 32)}
+	}
+	return Build(in)
+}
+
+// oneDiscrepancy is a verify report with a content mismatch on the first
+// evidence of D -[trained_on]-> M1.
+func oneDiscrepancy(t *testing.T) *reverify.Report {
+	g, err := lineage.Load(filepath.Join("testdata", "graph.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range g.Edges {
+		if e.From == "D" && e.To == "M1" {
+			return &reverify.Report{Evidence: 1, Discrepancies: 1,
+				Counts: []reverify.Count{{Result: reverify.ContentMismatch, N: 1}},
+				Findings: []reverify.Finding{{Edge: e.Key(), EdgeIndex: i, EvidenceIndex: 0, Type: e.Evidence[0].Type,
+					Stored: e.Evidence[0].Verification, Result: reverify.ContentMismatch, Reason: "builder differs", Discrepancy: true}}}
+		}
+	}
+	t.Fatal("no edge D -> M1 in the fixture")
+	return nil
+}
+
+func render(t *testing.T, r *Report, format string) string {
+	t.Helper()
+	var b bytes.Buffer
+	var err error
+	switch format {
+	case "md":
+		err = r.Markdown(&b)
+	case "html":
+		err = r.HTML(&b)
+	case "json":
+		err = r.JSON(&b)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestGolden(t *testing.T) {
+	r := fixture(t, oneDiscrepancy(t))
+	for _, format := range []string{"md", "html", "json"} {
+		got := render(t, r, format)
+		path := filepath.Join("testdata", "report."+format)
+		if *update {
+			if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%v (run go test ./pkg/audit -update)", err)
+		}
+		if got != string(want) {
+			t.Errorf("%s differs from %s (run go test ./pkg/audit -update and review the diff)", format, path)
+		}
+	}
+}
+
+func TestSummaryAndSections(t *testing.T) {
+	r := fixture(t, oneDiscrepancy(t))
+	// lic-D: 4 affected, 1 needs review; consent-D: 1 affected, 3 needs review, 1 cleared.
+	if r.Summary.Affected != 5 || r.Summary.NeedsReview != 4 || r.Summary.Cleared != 1 {
+		t.Fatalf("summary %+v", r.Summary)
+	}
+	// The verify result is joined onto the evidence of the hop it concerns.
+	found := false
+	for _, f := range r.Policies[0].Findings {
+		for _, h := range f.Path {
+			for _, ev := range h.Evidence {
+				if ev.Discrepancy && ev.Reverified == reverify.ContentMismatch && strings.HasPrefix(h.Edge, "D -[") {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("verify finding not joined to its evidence")
+	}
+	// Coverage gaps on the event's paths: only edges and artifacts reached from D.
+	if len(r.Coverage.OnPaths) == 0 {
+		t.Fatal("no coverage gap on the paths, but the fixture has declared-only edges from D")
+	}
+	reached := map[string]bool{"D": true}
+	for _, p := range r.Policies {
+		for _, f := range p.Findings {
+			reached[f.Artifact] = true
+		}
+	}
+	for _, g := range r.Coverage.OnPaths {
+		ok := reached[g.Item]
+		if !ok {
+			from, rest, _ := strings.Cut(g.Item, " -[")
+			_, to, _ := strings.Cut(rest, "]-> ")
+			ok = reached[from] && reached[to]
+		}
+		if !ok {
+			t.Errorf("gap %v is not on a path of the event", g)
+		}
+	}
+	if !strings.Contains(strings.Join(r.Limitations, "\n"), "`cleared` holds only within the lineage") {
+		t.Error("fixed limitation missing")
+	}
+}
+
+func TestExitCode(t *testing.T) {
+	if got := fixture(t, oneDiscrepancy(t)).ExitCode(); got != ExitDiscrepancy {
+		t.Errorf("discrepancy and impact: %d, want %d", got, ExitDiscrepancy)
+	}
+	clean := &reverify.Report{Evidence: 3, Counts: []reverify.Count{{Result: reverify.OK, N: 3}}}
+	if got := fixture(t, clean).ExitCode(); got != ExitImpact {
+		t.Errorf("impact only: %d, want %d", got, ExitImpact)
+	}
+	if got := fixture(t, nil).ExitCode(); got != ExitImpact {
+		t.Errorf("no verify, impact: %d, want %d", got, ExitImpact)
+	}
+	empty := &Report{Summary: Summary{Cleared: 2}}
+	if got := empty.ExitCode(); got != ExitOK {
+		t.Errorf("only cleared: %d, want %d", got, ExitOK)
+	}
+	// Coverage gaps never change the exit code.
+	gaps := &Report{Coverage: Coverage{OnPaths: []Gap{{Metric: "x", Item: "y"}}}}
+	if got := gaps.ExitCode(); got != ExitOK {
+		t.Errorf("coverage gaps: %d, want %d", got, ExitOK)
+	}
+}
+
+func TestNoTrustSaysNotRechecked(t *testing.T) {
+	r := fixture(t, nil)
+	md := render(t, r, "md")
+	for _, want := range []string{"Signatures were not re-checked", "none: signatures not re-checked", "Verify did not run", "Did not run: no trust root was given."} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown lacks %q", want)
+		}
+	}
+	if r.Verify != nil || r.Trust != nil {
+		t.Error("no trust root, but a verify section")
+	}
+}
+
+func TestHTMLSelfContained(t *testing.T) {
+	html := render(t, fixture(t, oneDiscrepancy(t)), "html")
+	csp := `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
+	if !strings.Contains(html, csp) {
+		t.Fatalf("CSP meta missing")
+	}
+	if strings.Index(html, csp) > strings.Index(html, "<style>") {
+		t.Error("the CSP must come before any content it governs")
+	}
+	lower := strings.ToLower(html)
+	for _, bad := range []string{"<script", "<link", "<img", "<iframe", "<object", "src=", "href=", "@import", "url(", "javascript:"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("HTML contains %q", bad)
+		}
+	}
+}
+
+// hostile is an ID with every character class the renderers must neutralise.
+const hostile = "evil|id`code`\nnext\r\tbell\x07<script>alert(1)</script>*x*_y_[l](u)#h~s~‮dir​zw\\nliteral"
+
+func hostileReport() *Report {
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: "dataset"}, {ID: hostile, Name: hostile, Kind: hostile}}}
+	edge := lineage.Edge{From: "S", To: hostile, Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: hostile}}}
+	g.Edges = []lineage.Edge{edge}
+	imp := &impact.Report{Event: lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Mode: impact.ModeEvidence,
+		Results: []impact.PolicyResult{{Policy: lineage.Policy{ID: hostile, Trigger: lineage.TriggerUse},
+			Findings: []impact.Finding{{Artifact: hostile, Status: impact.Affected,
+				Path: []impact.Hop{{Edge: edge.Key(), Verdict: impact.Affected, Note: hostile}}}}}},
+		Notes: []string{hostile}}
+	return Build(Input{ToolVersion: "test", GeneratedAt: fixedTime, Graph: File{Path: hostile, SHA256: "00"},
+		Settings: Settings{Mode: impact.ModeEvidence, Base: hostile}, Event: imp.Event, Recorded: g, Impact: imp,
+		Coverage: coverage.Report{Metrics: []coverage.Metric{{Name: "artifacts_without_digest", N: 1, Total: 2, Items: []string{hostile}}}}})
+}
+
+func TestMarkdownEscaping(t *testing.T) {
+	md := render(t, hostileReport(), "md")
+	for _, bad := range []string{"\r", "\t", "\x07", "‮", "​", "<script>", "`code`", "*x*", "_y_", "[l](u)", "~s~"} {
+		if strings.Contains(md, bad) {
+			t.Errorf("markdown contains raw %q", bad)
+		}
+	}
+	// Every line that starts a table row must also end it: no ID may split a row.
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(line, "|") && !strings.HasSuffix(line, "|") {
+			t.Errorf("broken table row: %q", line)
+		}
+	}
+	// Each row of the findings table has exactly 6 unescaped pipes.
+	unescaped := regexp.MustCompile(`(^|[^\\])(\\\\)*\|`)
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(line, "| **AFFECTED**") {
+			if n := len(unescaped.FindAllString(line, -1)); n != 6 {
+				t.Errorf("findings row has %d cell separators: %q", n, line)
+			}
+		}
+	}
+	for _, want := range []string{
+		`evil\|id\` + "`" + `code\` + "`", // pipe and backticks escaped
+		`\\n` + "next",                    // a real newline, made visible
+		`\\x07`,                           // a control character
+		`&lt;script&gt;`,                  // HTML metacharacters
+		`\\u{202e}`, `\\u{200b}`,          // bidi and zero-width characters
+		`\\\\nliteral`, // a literal backslash-n stays distinct from a newline
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown lacks %q", want)
+		}
+	}
+}
+
+func TestHTMLEscaping(t *testing.T) {
+	html := render(t, hostileReport(), "html")
+	for _, bad := range []string{"<script>", "\x07", "‮", "​", "\r"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("HTML contains raw %q", bad)
+		}
+	}
+	for _, want := range []string{"&lt;script&gt;", `\n` + "next", `\x07`, `\u{202e}`, `\\nliteral`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q", want)
+		}
+	}
+}
+
+func TestVisible(t *testing.T) {
+	cases := map[string]string{
+		"plain":        "plain",
+		"a\nb":         `a\nb`,
+		"a\\nb":        `a\\nb`,
+		"\x00\x1b\x7f": `\x00\x1b\x7f`,
+		"‮":            `\u{202e}`,
+		"\u0085":       `\u{0085}`,
+		"tiếng Việt":   "tiếng Việt",
+	}
+	for in, want := range cases {
+		if got := Visible(in); got != want {
+			t.Errorf("Visible(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestJSONIsStable(t *testing.T) {
+	r := fixture(t, oneDiscrepancy(t))
+	var back Report
+	if err := json.Unmarshal([]byte(render(t, r, "json")), &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Version != Version || back.Summary.Affected != r.Summary.Affected || back.GeneratedAt != fixedTime {
+		t.Fatalf("round trip: %+v", back.Summary)
+	}
+}

@@ -25,12 +25,13 @@ import (
 
 var version = "dev"
 
-const usage = `origin-trace — evidence-typed lineage and revocation impact for AI artifacts
+const usage = `origin-trace — integrate, verify and audit lineage for AI/ML artifacts
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
-  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o out.json]
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
+  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text|json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
@@ -44,7 +45,10 @@ replaces -into (created if missing) unless -o is given. With -trust, DSSE
 signatures are verified against the trust root and each evidence records
 valid | invalid_signature | unknown_key | revoked_key, or unsigned for bare
 statements; without it, evidence is recorded as unverified. Importing again
-replaces the recorded result.
+replaces the recorded result. -subject-kind and -dependency-kind set the kind
+of the artifacts a statement names as subject or dependency (default
+"artifact"); an explicit kind also upgrades an existing "artifact", and never
+overwrites another kind. Import files with different kinds separately.
 
 impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
 now revoked counts as revoked_key. It never upgrades unverified or failed
@@ -59,6 +63,16 @@ this evidence on this edge. It reports where the graph claims more than the
 records support (exit 4). impact -reverify analyses a copy of the graph with
 the re-verified statuses; unlike -trust alone, it may upgrade unverified
 evidence whose signature really verifies.
+
+audit runs verify (with -trust), coverage and impact and writes one report
+for an auditor: the event, a short conclusion, every reached artifact with
+its path, evidence and verification, the coverage gaps on those paths, the
+verify discrepancies, and the report's limits. -o md (default), html (one
+self-contained page, no script) or json; -out writes a file. Paths are shown
+as given, with the sha256 of the bytes read. The time comes from
+SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,
+else 3 if anything is affected or needs review, else 0; coverage gaps never
+change it.
 
 coverage lists what the graph does not back with evidence: declared-only
 edges, edges without valid signed evidence, artifacts without a digest,
@@ -89,6 +103,7 @@ Event types:
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 impact found (affected or needs_review),
             4 verify found a discrepancy between the graph and its records
+            (audit: 4 outranks 3)
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -107,6 +122,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdImport(args[1:], stdout, stderr)
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "audit":
+		return cmdAudit(args[1:], stdout, stderr)
 	case "coverage":
 		return cmdCoverage(args[1:], stdout, stderr)
 	case "dot":
@@ -190,25 +207,7 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "impact: -reverify needs -trust")
 			return 2
 		}
-		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		for _, f := range vr.Findings {
-			if f.Discrepancy {
-				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
-			}
-		}
-		g, err := reverify.Apply(ix.Graph, vr)
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
-			for _, i := range issues {
-				fmt.Fprintln(stderr, i)
-			}
+		if ix, _, ok = reverifiedIndex(ix, *graph, *base, root, stderr); !ok {
 			return 1
 		}
 	}
@@ -281,6 +280,11 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	if format != "openlineage" {
 		trustPath = fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
 	}
+	var kinds intoto.Options
+	if format == "intoto" {
+		fs.StringVar(&kinds.SubjectKind, "subject-kind", intoto.DefaultKind, "kind of subject artifacts (e.g. model, dataset)")
+		fs.StringVar(&kinds.DependencyKind, "dependency-kind", intoto.DefaultKind, "kind of resolvedDependencies artifacts")
+	}
 	// Accept flags before, between and after file arguments.
 	var files []string
 	rest := args[1:]
@@ -296,6 +300,10 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	if *into == "" || len(files) == 0 {
 		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if format == "intoto" && (strings.TrimSpace(kinds.SubjectKind) == "" || strings.TrimSpace(kinds.DependencyKind) == "") {
+		fmt.Fprintln(stderr, "import intoto: -subject-kind and -dependency-kind must not be empty")
 		return 2
 	}
 
@@ -316,7 +324,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	case "influence":
 		return importInfluence(files, existing, dest, *trustPath, stdout, stderr)
 	}
-	return importIntoto(files, existing, dest, *trustPath, stdout, stderr)
+	return importIntoto(files, existing, dest, *trustPath, kinds, stdout, stderr)
 }
 
 // refOf cleans a file path so "./x" and "x" give the same evidence ref.
@@ -337,7 +345,7 @@ func sourceOf(dest, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
+func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, kinds intoto.Options, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(trustPath, stderr)
 	if !ok {
 		return 1
@@ -363,7 +371,7 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 	}
 
 	intoto.Verify(stmts, root)
-	g, issues := intoto.ToGraph(stmts, existing)
+	g, issues := intoto.ToGraphWith(stmts, existing, kinds)
 	if !saveGraph(g, issues, dest, stderr) {
 		return 1
 	}
@@ -591,25 +599,7 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "coverage: -reverify needs -trust")
 			return 2
 		}
-		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		for _, f := range vr.Findings {
-			if f.Discrepancy {
-				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
-			}
-		}
-		g, err := reverify.Apply(ix.Graph, vr)
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
-			for _, i := range issues {
-				fmt.Fprintln(stderr, i)
-			}
+		if ix, _, ok = reverifiedIndex(ix, *graph, *base, root, stderr); !ok {
 			return 1
 		}
 	}
@@ -653,6 +643,35 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// reverifiedIndex re-verifies the evidence of ix from its source records and
+// returns an index of a copy of the graph with the re-verified statuses, plus
+// the verify report. Discrepancies are printed to stderr as warnings.
+func reverifiedIndex(ix *lineage.Index, graphPath, base string, root *trust.Root, stderr io.Writer) (*lineage.Index, *reverify.Report, bool) {
+	vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(graphPath), Base: base, Trust: root})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	for _, f := range vr.Findings {
+		if f.Discrepancy {
+			fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
+		}
+	}
+	g, err := reverify.Apply(ix.Graph, vr)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	out, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		for _, i := range issues {
+			fmt.Fprintln(stderr, i)
+		}
+		return nil, nil, false
+	}
+	return out, vr, true
 }
 
 // loadTrust loads the trust root at path; an empty path means no trust root.

@@ -156,3 +156,17 @@ func TestUnknownInputs(t *testing.T) {
 		t.Error("unknown policy should fail")
 	}
 }
+
+func TestStatusTextRoundTrip(t *testing.T) {
+	for _, s := range []Status{Cleared, NeedsReview, Affected} {
+		b, _ := s.MarshalText()
+		var back Status
+		if err := back.UnmarshalText(b); err != nil || back != s {
+			t.Errorf("%v: got %v, %v", s, back, err)
+		}
+	}
+	var s Status
+	if err := s.UnmarshalText([]byte("gone")); err == nil {
+		t.Error("unknown status accepted")
+	}
+}
