@@ -30,7 +30,7 @@ const usage = `origin-trace — integrate, verify and audit lineage for AI/ML ar
 Usage:
   origin-trace validate <graph.json>
   origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
-  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
+  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text|json]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
@@ -103,6 +103,7 @@ Event types:
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 impact found (affected or needs_review),
             4 verify found a discrepancy between the graph and its records
+            (audit: 4 outranks 3)
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

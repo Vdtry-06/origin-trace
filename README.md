@@ -5,42 +5,28 @@
 [![License](https://img.shields.io/github/license/Vdtry-06/origin-trace)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/Vdtry-06/origin-trace)](go.mod)
 
-**Evidence-typed lineage and revocation impact analysis for AI artifacts.**
+**Integrate, verify and audit lineage for AI/ML artifacts.**
 
 ## The problem
 
-When a dataset's usage right is withdrawn, someone has to decide which models must be retrained, unlearned or re-reviewed, and on what evidence. Lineage tools usually answer by walking ancestry, so every descendant is flagged. That flags models that only *read* the data, and it does not say *why* a model is flagged. origin-trace attaches typed evidence to every derivation edge (`declared`, `integrity`, `execution`, `influence`) and tells you, per policy, what is `affected`, what `needs_review` and what is `cleared`, with the path and evidence behind each result.
+When the right to use a dataset is withdrawn, an auditor has to answer three questions: which models and datasets derive from it, whether the records behind that answer are authentic, and what the lineage does not show. The records are spread across systems: data pipelines report through [OpenLineage](https://openlineage.io), builds sign [in-toto / SLSA](https://slsa.dev) attestations. origin-trace joins them into one graph, matched by digest, re-checks every recorded claim against its signed source record (`verify`), lists what the graph does not back (`coverage`), and writes one report (`audit`).
 
 ```mermaid
 flowchart LR
-    D["D · dataset (revoked)"]
-    M0["M0 · base model"]
-    M1["M1"]
-    M2["M2"]
-    M3["M3"]
-    M4["M4"]
-    M6["M6"]
-    M7["M7 · partner model"]
-    D -->|trained_on| M1
-    M0 -->|fine_tuned_from| M1
-    M1 -->|merged_from| M2
-    M3 -. merged_from .-> M2
-    M2 -->|distilled_from| M4
-    D -->|read_during_preprocessing| M6
-    D -. trained_on .-> M7
+    PG[("Postgres · photo_uploads (withdrawn)")]
+    S3["S3 export"]
+    DS[("photos-clean-v1.tar · dataset")]
+    M["vit-ft-photos · model"]
+    PG -. "OpenLineage run (unsigned)" .-> S3
+    S3 -->|"in-toto, signed ci-runner-2026"| DS
+    DS -->|"in-toto, signed gpu-runner-2026"| M
     classDef source fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
     classDef affected fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
-    classDef review fill:#fef3c7,stroke:#b45309,color:#78350f
-    classDef cleared fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef unknown fill:#f3f4f6,stroke:#6b7280,color:#374151
-    class D source
-    class M1 affected
-    class M2,M4,M7 review
-    class M6 cleared
-    class M0,M3 unknown
+    class PG source
+    class S3,DS,M affected
 ```
 
-*[`examples/model-lineage`](examples/model-lineage/graph.json) under the consent policy `consent-D`. Colours: red = `affected`, amber = `needs_review`, green = `cleared`, blue = the revoked dataset, grey = no recorded inputs. Dashed edges carry only `declared` evidence.*
+*[`examples/openlineage`](examples/openlineage/README.md): an Airflow export from Postgres feeds a signed preprocessing and training build. Red = affected by the withdrawal. The dashed edge rests only on an unsigned OpenLineage event; the audit report says so, and that the Postgres table has no digest that would identify the version withdrawn.*
 
 ## Install
 
@@ -52,52 +38,62 @@ go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@latest
 
 ## Quickstart
 
+From `examples/openlineage`, build the graph from the two signed attestations and the OpenLineage events, then check it:
+
 ```console
-$ origin-trace validate examples/model-lineage/graph.json
-ok: 8 artifacts, 7 edges, 2 policies
+$ origin-trace import intoto ../slsa-build/preprocess.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind dataset
+$ origin-trace import intoto ../slsa-build/train.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind model
+$ origin-trace import openlineage events.jsonl -into graph.json
 
-$ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D -policy consent-D
-note:  2 models have no recorded inputs and cannot be evaluated: M0, M3
-policy consent-D (trigger=influence, threshold=0.05)  affected=1 needs_review=3 cleared=1
-  AFFECTED      M1  influence 0.31 >= threshold 0.05
-  NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
-  CLEARED       M6  influence 0 + margin 0.02 < threshold 0.05 (unverified)
-  …
+$ origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
+verified 12 evidence: ok=10 skipped=2
 
-$ origin-trace coverage -g examples/model-lineage/graph.json
-declared_only_edges                  2/7  28.6%   edges with only declared evidence, or none
-models_without_inputs                2/7  28.6%   models with no incoming edge: their inputs are not recorded
+$ origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
+edges_without_valid_signed_evidence  2/7  28.6%  edges with no evidence whose verification is valid
+artifacts_without_digest             2/8  25.0%  artifacts with no digest
 …
+
+$ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
+    -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
 ```
 
-Exit code `3` means the event affects something; `4` means `verify` found a discrepancy. Both work as CI gates. The [worked example](docs/propagation.md#worked-example) explains every line.
+The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path, the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
 
 ## Features
 
 | Feature | What it does | Docs |
 |---|---|---|
-| Impact analysis | Propagates a revocation through typed evidence under `use` or `influence` policies, with an ancestry baseline for comparison | [propagation](docs/propagation.md) |
-| Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare or in DSSE envelopes, `.intoto.jsonl` bundles | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
-| Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run | [importing](docs/importing.md#importing-openlineage) |
-| Import influence | Adds measured influence (ablation, attribution) to existing edges, bare or signed | [importing](docs/importing.md#importing-influence-measurements) |
+| Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare or in DSSE envelopes, `.intoto.jsonl` bundles; artifact kinds per import | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
+| Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run, joined to in-toto by digest | [importing](docs/importing.md#importing-openlineage) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
-| `coverage` | Lists what the graph does not back: declared-only edges, missing digests, models without recorded inputs | [coverage](docs/coverage.md) |
-| Benchmark | Compares evidence-typed analysis with ancestry on synthetic graphs, including where it loses | [benchmark](docs/benchmark.md) |
-| Case study | Checks the tool on a real Fashion-MNIST pipeline against re-training ground truth | [case study](docs/case-study.md) |
+| `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs | [coverage](docs/coverage.md) |
+| `audit` | One report (Markdown, self-contained HTML, JSON) joining verify, coverage and impact for an event | [audit](docs/audit.md) |
+| Impact analysis | Propagates a revocation through typed evidence (`declared`, `integrity`, `execution`) under `use` policies, with an ancestry baseline | [propagation](docs/propagation.md) |
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
-| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json] [-o text\|json]` | Revocation impact analysis |
-| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
 | `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
-| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges |
+| `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
+| `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-o md\|html\|json] [-out file]` | One report for an auditor |
+| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text\|json]` | Revocation impact analysis |
+| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges (see Advanced) |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
+
+## Advanced: influence evidence
+
+Edges can also carry **measured influence** (ablation, attribution), and policies can use an `influence` trigger with a threshold, so that a model whose measured dependence on the source is below it is `cleared` instead of flagged. This is a secondary feature: it helps only in narrow conditions, and the evidence for that is in the repository.
+
+- [Benchmark](docs/benchmark.md): on synthetic graphs, evidence-typed analysis beats ancestry only with dense, low-noise measurements, and most of the saving becomes manual review.
+- [Case study](docs/case-study.md): on a real Fashion-MNIST pipeline with re-training as ground truth, per-edge influence cleared only the evaluation-only source.
+- [RFC 0001](docs/rfc/0001-source-conditional-influence.md) and its [development-set results](docs/rfc/0001-dev-results.md): cheaper ways to measure influence across several steps did not clear more pairs safely.
+
+The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples/influence`](examples/influence) graphs show influence policies; [propagation](docs/propagation.md) explains the rules, including `clear_margin` and `influence_methods`.
 
 ## What it is, and what it is not
 
@@ -114,6 +110,7 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
+- [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
@@ -127,6 +124,8 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - [x] Re-verify recorded evidence from its source attestation or report (`verify`, `impact -reverify`)
 - [x] Coverage report of evidence gaps; caveats on `cleared` and a note on models without recorded inputs
 - [x] Synthetic benchmark vs. the ancestry baseline ([docs/benchmark.md](docs/benchmark.md))
+- [x] Audit report joining verify, coverage and impact (Markdown, self-contained HTML, JSON)
+- [x] Artifact kinds on in-toto import (`-subject-kind`, `-dependency-kind`)
 - [ ] Versioned OpenLineage dataset IDs (`namespace/name@version`); use `columnLineage` to annotate edges
 - [ ] Influence across several hops (e.g. dataset → distilled model)
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
