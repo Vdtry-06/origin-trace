@@ -63,9 +63,12 @@ func ToGraph(events []Event, existing *lineage.Graph) (*lineage.Graph, []lineage
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, names: map[string]identity{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
+		for _, al := range a.Aliases {
+			m.byAlias[al] = i
+		}
 		if a.Digest != "" {
 			m.byDigest[a.Digest] = i
 		}
@@ -88,7 +91,8 @@ type merger struct {
 	g        *lineage.Graph
 	byID     map[string]int
 	byDigest map[string]int
-	names    map[string]identity // artifact ID -> the dataset that produced it in this import
+	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
+	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
 }
 
@@ -315,13 +319,20 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	}
 	for _, dg := range digests {
 		if i, ok := m.byDigest[dg]; ok {
-			// Matched by content: record the version on an artifact that has
-			// none, never overwrite another one.
+			// Matched by content: same content, same artifact. Record the
+			// version on an artifact that has none; another version of the
+			// same series becomes an alias, so it stays addressable; a
+			// version of another series is a different table with the same
+			// content, and only warned about.
 			a := &m.g.Artifacts[i]
 			switch {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+			case a.Series == wantSeries:
+				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
+					return 0, err
+				}
 			default:
 				m.issue("warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
 					d.ID(), ident, a.ID, a.Version, a.Series)
@@ -338,6 +349,10 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		return 0, fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", id, prev, ident)
 	}
 	m.names[id] = ident
+	if i, ok := m.byAlias[id]; ok {
+		// This version was recorded as having the same content as another.
+		return i, nil
+	}
 	if i, ok := m.byID[id]; ok {
 		a := m.g.Artifacts[i]
 		if a.Series != wantSeries || a.Version != wantVersion {
@@ -366,6 +381,30 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.byDigest[a.Digest] = i
 	}
 	return i, nil
+}
+
+// alias records name as another version of artifact i with the same
+// content. Idempotent; a name already used by another artifact or alias is
+// an error.
+func (m *merger) alias(i int, name string, ident identity) error {
+	a := &m.g.Artifacts[i]
+	if prev, seen := m.names[name]; seen && prev != ident {
+		return fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", name, prev, ident)
+	}
+	m.names[name] = ident
+	if j, ok := m.byAlias[name]; ok {
+		if j == i {
+			return nil
+		}
+		return fmt.Errorf("%s has the same content as %s, but %q is already an alias of %s", name, a.ID, name, m.g.Artifacts[j].ID)
+	}
+	if j, ok := m.byID[name]; ok {
+		return fmt.Errorf("%s has the same content (digest) as %s, but is already a separate artifact (digest %q); one ID cannot name two contents",
+			name, a.ID, m.g.Artifacts[j].Digest)
+	}
+	a.Aliases = append(a.Aliases, name)
+	m.byAlias[name] = i
+	return nil
 }
 
 // attach adds ev to the edge from -> to with relation, creating the edge if
