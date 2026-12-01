@@ -117,7 +117,9 @@
           "claimed_at": "2026-11-20T09:00:00Z",
           "score": 0.1945,
           "method": "ablation-retrain",
-          "stderr": 0.0025
+          "stderr": 0.0025,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:9abce47bb114180643fe1c67319a6d909eebc1e198760423a24ce463d2722d9a"
         }
       ]
     },
@@ -185,7 +187,9 @@
           "claimed_at": "2026-11-20T09:00:00Z",
           "score": 0.0008,
           "method": "ablation-retrain",
-          "stderr": 0.0008
+          "stderr": 0.0008,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:9abce47bb114180643fe1c67319a6d909eebc1e198760423a24ce463d2722d9a"
         }
       ]
     }
