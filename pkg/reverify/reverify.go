@@ -120,7 +120,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	}
 	defer root.Close()
 
-	v := &verifier{g: g, graphDir: graphDir, base: base, root: root, trust: opt.Trust,
+	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust,
 		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
@@ -188,6 +188,9 @@ type parsed struct {
 type verifier struct {
 	g              *lineage.Graph
 	graphDir, base string
+	// shownBase is the base as the caller gave it, for messages: reports
+	// never print an absolute path the user did not type.
+	shownBase      string
 	root           *os.Root
 	trust          *trust.Root
 	byID, byDigest map[string]lineage.Artifact
@@ -235,7 +238,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	rel, ok := v.within(path)
 	if !ok {
 		f.Result, f.Discrepancy = OutsideBase, true
-		f.Reason = fmt.Sprintf("source is outside %s; not opened", v.base)
+		f.Reason = fmt.Sprintf("source is outside the base %s; not opened", v.shownBase)
 		return f
 	}
 	p := v.load(rel, k)

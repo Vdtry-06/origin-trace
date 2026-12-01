@@ -455,3 +455,31 @@ func TestGitCommitDigests(t *testing.T) {
 		t.Fatalf("git dependency edge: %d %+v", ei, finding(rep, ei, vi))
 	}
 }
+
+// Messages show the base as the caller gave it, never an absolute path the
+// caller did not type.
+func TestOutsideBaseReasonShowsBaseAsGiven(t *testing.T) {
+	f := newFixture(t, true)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, f.dir)
+	if err != nil {
+		t.Skipf("no relative path to the fixture: %v", err)
+	}
+	ei, vi := evidence(f.graph, "D", "M1", lineage.Execution)
+	g := clone(t, f.graph)
+	g.Edges[ei].Evidence[vi].Source = "../elsewhere.intoto.jsonl"
+	rep, err := Verify(g, Options{GraphDir: rel, Trust: f.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := finding(rep, ei, vi)
+	if fd.Result != OutsideBase || !strings.Contains(fd.Reason, filepath.ToSlash(rel)) || strings.Contains(fd.Reason, f.dir) {
+		t.Fatalf("reason %q (base given as %q)", fd.Reason, rel)
+	}
+	if rep.Base != filepath.ToSlash(rel) {
+		t.Fatalf("report base %q, want %q", rep.Base, filepath.ToSlash(rel))
+	}
+}
