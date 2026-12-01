@@ -1,0 +1,632 @@
+{
+  "version": "origin-trace/audit-report/v0",
+  "tool_version": "test",
+  "generated_at": "2026-12-01T00:00:00Z",
+  "graph": {
+    "path": "testdata/graph.json",
+    "sha256": "abababababababababababababababababababababababababababababababab"
+  },
+  "trust": {
+    "path": "trust.json",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+  },
+  "settings": {
+    "mode": "evidence",
+    "reverify": false
+  },
+  "event": {
+    "type": "dataset_right_revoked",
+    "target": "D"
+  },
+  "summary": {
+    "affected": 5,
+    "needs_review": 4,
+    "cleared": 1,
+    "verify_ran": true,
+    "discrepancies": 1,
+    "text": [
+      "Under policy lic-D (trigger use): 4 affected, 1 needs review, 0 cleared.",
+      "Under policy consent-D (trigger influence): 1 affected, 3 needs review, 1 cleared.",
+      "Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support.",
+      "11 coverage gaps lie on the paths of this event (see Coverage)."
+    ]
+  },
+  "notes": [
+    "2 models have no recorded inputs and cannot be evaluated: M0, M3"
+  ],
+  "policies": [
+    {
+      "policy": {
+        "id": "lic-D",
+        "source": "D",
+        "trigger": "use",
+        "accept_evidence": [
+          "integrity",
+          "execution",
+          "influence"
+        ],
+        "obligations": [
+          "attribution"
+        ],
+        "restrictions": [
+          "non-commercial"
+        ]
+      },
+      "affected": 4,
+      "needs_review": 1,
+      "cleared": 0,
+      "findings": [
+        {
+          "artifact": "M1",
+          "name": "vit-ft-photos",
+          "kind": "model",
+          "digest": "sha256:51c0de77",
+          "status": "affected",
+          "reason": "use trigger; backed by [execution,integrity,influence]",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "use trigger; backed by [execution,integrity,influence]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M2",
+          "name": "vit-merged",
+          "kind": "model",
+          "digest": "sha256:2b8a6f40",
+          "status": "affected",
+          "reason": "use trigger; backed by [integrity]",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "use trigger; backed by [execution,integrity,influence]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            },
+            {
+              "edge": "M1 -[merged_from]-\u003e M2",
+              "verdict": "affected",
+              "note": "use trigger; backed by [integrity]",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "signer": "alice-2026",
+                  "ref": "model-cards/vit-merged.md"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "alice-2026"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M4",
+          "name": "vit-tiny-distill",
+          "kind": "model",
+          "digest": "sha256:4f4d2c19",
+          "status": "affected",
+          "reason": "use trigger; backed by [execution,influence]",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "use trigger; backed by [execution,integrity,influence]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            },
+            {
+              "edge": "M1 -[merged_from]-\u003e M2",
+              "verdict": "affected",
+              "note": "use trigger; backed by [integrity]",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "signer": "alice-2026",
+                  "ref": "model-cards/vit-merged.md"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "alice-2026"
+                }
+              ]
+            },
+            {
+              "edge": "M2 -[distilled_from]-\u003e M4",
+              "verdict": "affected",
+              "note": "use trigger; backed by [execution,influence]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m4-distill.intoto.jsonl"
+                },
+                {
+                  "type": "influence",
+                  "score": 0.88,
+                  "method": "teacher-agreement"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M6",
+          "name": "nsfw-filter",
+          "kind": "model",
+          "digest": "sha256:6c61a0d5",
+          "status": "affected",
+          "reason": "use trigger; backed by [execution,influence]",
+          "path": [
+            {
+              "edge": "D -[read_during_preprocessing]-\u003e M6",
+              "verdict": "affected",
+              "note": "use trigger; backed by [execution,influence]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m6-train.intoto.jsonl"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m6-ablation.json",
+                  "score": 0,
+                  "method": "ablation-retrain"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M7",
+          "name": "partner-model",
+          "kind": "model",
+          "digest": "sha256:7a7b7c7d",
+          "status": "needs_review",
+          "reason": "evidence [declared] not accepted by policy",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M7",
+              "verdict": "needs_review",
+              "note": "evidence [declared] not accepted by policy",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "ref": "partner-disclosure.pdf"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "policy": {
+        "id": "consent-D",
+        "source": "D",
+        "trigger": "influence",
+        "threshold": 0.05,
+        "accept_evidence": [
+          "influence"
+        ],
+        "influence_methods": [
+          "ablation-retrain"
+        ],
+        "clear_margin": 0.02,
+        "obligations": [
+          "retrain-or-unlearn-on-withdrawal"
+        ]
+      },
+      "affected": 1,
+      "needs_review": 3,
+      "cleared": 1,
+      "findings": [
+        {
+          "artifact": "M1",
+          "name": "vit-ft-photos",
+          "kind": "model",
+          "digest": "sha256:51c0de77",
+          "status": "affected",
+          "reason": "influence 0.31 \u003e= threshold 0.05",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "influence 0.31 \u003e= threshold 0.05",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M2",
+          "name": "vit-merged",
+          "kind": "model",
+          "digest": "sha256:2b8a6f40",
+          "status": "needs_review",
+          "reason": "evidence [declared,integrity] not accepted by policy",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "influence 0.31 \u003e= threshold 0.05",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            },
+            {
+              "edge": "M1 -[merged_from]-\u003e M2",
+              "verdict": "needs_review",
+              "note": "evidence [declared,integrity] not accepted by policy",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "signer": "alice-2026",
+                  "ref": "model-cards/vit-merged.md"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "alice-2026"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M4",
+          "name": "vit-tiny-distill",
+          "kind": "model",
+          "digest": "sha256:4f4d2c19",
+          "status": "needs_review",
+          "reason": "evidence [declared,integrity] not accepted by policy",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M1",
+              "verdict": "affected",
+              "note": "influence 0.31 \u003e= threshold 0.05",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "reverified": "content_mismatch",
+                  "discrepancy": true,
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m1-train.intoto.jsonl"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "ci-runner-2026"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m1-ablation.json",
+                  "score": 0.31,
+                  "method": "ablation-retrain"
+                }
+              ]
+            },
+            {
+              "edge": "M1 -[merged_from]-\u003e M2",
+              "verdict": "needs_review",
+              "note": "evidence [declared,integrity] not accepted by policy",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "signer": "alice-2026",
+                  "ref": "model-cards/vit-merged.md"
+                },
+                {
+                  "type": "integrity",
+                  "signer": "alice-2026"
+                }
+              ]
+            },
+            {
+              "edge": "M2 -[distilled_from]-\u003e M4",
+              "verdict": "needs_review",
+              "note": "influence measured only by [teacher-agreement], not in influence_methods [ablation-retrain]",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m4-distill.intoto.jsonl"
+                },
+                {
+                  "type": "influence",
+                  "score": 0.88,
+                  "method": "teacher-agreement"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M7",
+          "name": "partner-model",
+          "kind": "model",
+          "digest": "sha256:7a7b7c7d",
+          "status": "needs_review",
+          "reason": "evidence [declared] not accepted by policy",
+          "path": [
+            {
+              "edge": "D -[trained_on]-\u003e M7",
+              "verdict": "needs_review",
+              "note": "evidence [declared] not accepted by policy",
+              "evidence": [
+                {
+                  "type": "declared",
+                  "ref": "partner-disclosure.pdf"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "artifact": "M6",
+          "name": "nsfw-filter",
+          "kind": "model",
+          "digest": "sha256:6c61a0d5",
+          "status": "cleared",
+          "reason": "influence 0 + margin 0.02 \u003c threshold 0.05 (unverified)",
+          "path": [
+            {
+              "edge": "D -[read_during_preprocessing]-\u003e M6",
+              "verdict": "cleared",
+              "note": "influence 0 + margin 0.02 \u003c threshold 0.05 (unverified)",
+              "evidence": [
+                {
+                  "type": "execution",
+                  "signer": "ci-runner-2026",
+                  "ref": "attestations/m6-train.intoto.jsonl"
+                },
+                {
+                  "type": "influence",
+                  "ref": "reports/m6-ablation.json",
+                  "score": 0,
+                  "method": "ablation-retrain"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "on_paths": [
+      {
+        "metric": "declared_only_edges",
+        "item": "D -[trained_on]-\u003e M7"
+      },
+      {
+        "metric": "edges_without_valid_signed_evidence",
+        "item": "D -[trained_on]-\u003e M1"
+      },
+      {
+        "metric": "edges_without_valid_signed_evidence",
+        "item": "M1 -[merged_from]-\u003e M2"
+      },
+      {
+        "metric": "edges_without_valid_signed_evidence",
+        "item": "M2 -[distilled_from]-\u003e M4"
+      },
+      {
+        "metric": "edges_without_valid_signed_evidence",
+        "item": "D -[read_during_preprocessing]-\u003e M6"
+      },
+      {
+        "metric": "edges_without_valid_signed_evidence",
+        "item": "D -[trained_on]-\u003e M7"
+      },
+      {
+        "metric": "models_without_signed_provenance",
+        "item": "M1"
+      },
+      {
+        "metric": "models_without_signed_provenance",
+        "item": "M2"
+      },
+      {
+        "metric": "models_without_signed_provenance",
+        "item": "M4"
+      },
+      {
+        "metric": "models_without_signed_provenance",
+        "item": "M6"
+      },
+      {
+        "metric": "models_without_signed_provenance",
+        "item": "M7"
+      }
+    ],
+    "graph": {
+      "artifacts": 8,
+      "edges": 7,
+      "models": 7,
+      "datasets": 1,
+      "verification": "stored, not re-verified",
+      "metrics": [
+        {
+          "name": "declared_only_edges",
+          "description": "edges with only declared evidence, or none",
+          "n": 2,
+          "total": 7,
+          "items": [
+            "M3 -[merged_from]-\u003e M2",
+            "D -[trained_on]-\u003e M7"
+          ]
+        },
+        {
+          "name": "edges_without_valid_signed_evidence",
+          "description": "edges with no evidence whose verification is valid",
+          "n": 7,
+          "total": 7,
+          "items": [
+            "D -[trained_on]-\u003e M1",
+            "M0 -[fine_tuned_from]-\u003e M1",
+            "M1 -[merged_from]-\u003e M2",
+            "M3 -[merged_from]-\u003e M2",
+            "M2 -[distilled_from]-\u003e M4",
+            "D -[read_during_preprocessing]-\u003e M6",
+            "D -[trained_on]-\u003e M7"
+          ]
+        },
+        {
+          "name": "artifacts_without_digest",
+          "description": "artifacts with no digest",
+          "n": 0,
+          "total": 8,
+          "items": []
+        },
+        {
+          "name": "datasets_without_version",
+          "description": "datasets with no digest (the digest is the version)",
+          "n": 0,
+          "total": 1,
+          "items": []
+        },
+        {
+          "name": "models_without_inputs",
+          "description": "models with no incoming edge: their inputs are not recorded",
+          "n": 2,
+          "total": 7,
+          "items": [
+            "M0",
+            "M3"
+          ]
+        },
+        {
+          "name": "models_without_signed_provenance",
+          "description": "models with inputs, none backed by signed provenance (execution evidence that is valid)",
+          "n": 5,
+          "total": 7,
+          "items": [
+            "M1",
+            "M2",
+            "M4",
+            "M6",
+            "M7"
+          ]
+        }
+      ]
+    }
+  },
+  "verify": {
+    "evidence": 1,
+    "discrepancies": 1,
+    "counts": [
+      {
+        "result": "content_mismatch",
+        "n": 1
+      }
+    ],
+    "findings": [
+      {
+        "edge": "D -[trained_on]-\u003e M1",
+        "edge_index": 0,
+        "evidence_index": 0,
+        "type": "execution",
+        "stored": "",
+        "result": "content_mismatch",
+        "reason": "builder differs",
+        "discrepancy": true
+      }
+    ]
+  },
+  "limitations": [
+    "`cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.",
+    "Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).",
+    "Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.",
+    "Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that."
+  ]
+}
