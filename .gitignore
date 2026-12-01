@@ -9,3 +9,9 @@ scratch/
 
 # Graphs rebuilt by CI next to the committed ones.
 ci-graph.json
+
+# Case study: local virtualenv and downloaded data.
+case-study/.venv/
+case-study/data/
+case-study/work/
+__pycache__/
