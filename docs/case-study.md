@@ -55,41 +55,45 @@ The policy threshold equals δ (τ = δ). The main results use δ = τ = 0.01. A
 
 ### Per source
 
-Statuses from origin-trace under `evidence` with `clear_margin` 0.005. Ancestry marks every row affected.
+**The `clear_margin` of the main tables (0.005) was chosen after seeing the results.** The design used 0.01, which equals τ. With a margin equal to τ, score + margin can never fall below τ, so nothing can be cleared. In particular, S4 → app, whose local score is exactly 0, came out `needs_review`. Both columns are shown, so the choice can be checked.
 
-| Source | Artifact | mean d | mean e | min d / max e | ground truth | cheap score on the edge into it | tool status |
-|---|---|---|---|---|---|---|---|
-| S1 | P1 | 1.0000 | 0.0000 | 1.0000 / 0.0000 | **affected** | S1 1.000, S5 0.070 | affected |
-| S1 | A | 1.0000 | 0.0769 | 1.0000 / 0.0906 | **affected** | P1 1.000 | affected |
-| S1 | A' | 0.1302 | 0.0648 | 0.1045 / 0.0852 | **affected** | A 0.045, S3 0.000 | affected |
-| S1 | M | 0.0770 | 0.0833 | 0.0608 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected |
-| S1 | D | 0.0799 | 0.0945 | 0.0561 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected |
-| S1 | app | 0.0799 | 0.0945 | 0.0561 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected |
-| S2 | P2 | 0.9756 | 0.0000 | 0.9756 / 0.0000 | **affected** | S2 0.976, S6 0.024 | affected |
-| S2 | B | 0.3146 | 0.0856 | 0.2769 / 0.0964 | **affected** | P2 1.000 | affected |
-| S2 | M | 0.0988 | 0.0833 | 0.0682 / 0.1116 | **ambiguous** | A' 0.074, B 0.071 | affected |
-| S2 | D | 0.3221 | 0.0945 | 0.2852 / 0.1201 | **affected** | M 0.050, P2 1.000 | affected |
-| S2 | app | 0.3221 | 0.0945 | 0.2852 / 0.1201 | **affected** | D 1.000, S4 0.000 | affected |
-| S3 | A' | 0.0708 | 0.0648 | 0.0591 / 0.0852 | **ambiguous** | A 0.045, S3 0.000 | needs_review |
-| S3 | M | 0.0365 | 0.0833 | 0.0274 / 0.1116 | **not affected** | A' 0.074, B 0.071 | needs_review |
-| S3 | D | 0.0434 | 0.0945 | 0.0358 / 0.1201 | **not affected** | M 0.050, P2 1.000 | needs_review |
-| S3 | app | 0.0434 | 0.0945 | 0.0358 / 0.1201 | **not affected** | D 1.000, S4 0.000 | needs_review |
-| S4 | app | 0.0000 | 0.0945 | 0.0000 / 0.1201 | **not affected** | D 1.000, S4 0.000 | cleared |
-| S5 | P1 | 0.0698 | 0.0000 | 0.0698 / 0.0000 | **affected** | S1 1.000, S5 0.070 | affected |
-| S5 | A | 0.0752 | 0.0769 | 0.0555 / 0.0906 | **not affected** | P1 1.000 | affected |
-| S5 | A' | 0.0302 | 0.0648 | 0.0277 / 0.0852 | **not affected** | A 0.045, S3 0.000 | affected |
-| S5 | M | 0.0470 | 0.0833 | 0.0404 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected |
-| S5 | D | 0.0495 | 0.0945 | 0.0393 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected |
-| S5 | app | 0.0495 | 0.0945 | 0.0393 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected |
-| S6 | P2 | 0.0244 | 0.0000 | 0.0244 / 0.0000 | **affected** | S2 0.976, S6 0.024 | affected |
-| S6 | B | 0.0815 | 0.0856 | 0.0613 / 0.0964 | **not affected** | P2 1.000 | affected |
-| S6 | M | 0.0575 | 0.0833 | 0.0466 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected |
-| S6 | D | 0.0666 | 0.0945 | 0.0612 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected |
-| S6 | app | 0.0666 | 0.0945 | 0.0612 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected |
+Ancestry marks every row affected.
+
+| Source | Artifact | mean d | mean e | min d / max e | ground truth | cheap score on the edge into it | tool, margin 0.005 (chosen after results) | tool, margin 0.01 (design) |
+|---|---|---|---|---|---|---|---|---|
+| S1 | P1 | 1.0000 | 0.0000 | 1.0000 / 0.0000 | **affected** | S1 1.000, S5 0.070 | affected | affected |
+| S1 | A | 1.0000 | 0.0769 | 1.0000 / 0.0906 | **affected** | P1 1.000 | affected | affected |
+| S1 | A' | 0.1302 | 0.0648 | 0.1045 / 0.0852 | **affected** | A 0.045, S3 0.000 | affected | affected |
+| S1 | M | 0.0770 | 0.0833 | 0.0608 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected | affected |
+| S1 | D | 0.0799 | 0.0945 | 0.0561 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected | affected |
+| S1 | app | 0.0799 | 0.0945 | 0.0561 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected | affected |
+| S2 | P2 | 0.9756 | 0.0000 | 0.9756 / 0.0000 | **affected** | S2 0.976, S6 0.024 | affected | affected |
+| S2 | B | 0.3146 | 0.0856 | 0.2769 / 0.0964 | **affected** | P2 1.000 | affected | affected |
+| S2 | M | 0.0988 | 0.0833 | 0.0682 / 0.1116 | **ambiguous** | A' 0.074, B 0.071 | affected | affected |
+| S2 | D | 0.3221 | 0.0945 | 0.2852 / 0.1201 | **affected** | M 0.050, P2 1.000 | affected | affected |
+| S2 | app | 0.3221 | 0.0945 | 0.2852 / 0.1201 | **affected** | D 1.000, S4 0.000 | affected | affected |
+| S3 | A' | 0.0708 | 0.0648 | 0.0591 / 0.0852 | **ambiguous** | A 0.045, S3 0.000 | needs_review | needs_review |
+| S3 | M | 0.0365 | 0.0833 | 0.0274 / 0.1116 | **not affected** | A' 0.074, B 0.071 | needs_review | needs_review |
+| S3 | D | 0.0434 | 0.0945 | 0.0358 / 0.1201 | **not affected** | M 0.050, P2 1.000 | needs_review | needs_review |
+| S3 | app | 0.0434 | 0.0945 | 0.0358 / 0.1201 | **not affected** | D 1.000, S4 0.000 | needs_review | needs_review |
+| S4 | app | 0.0000 | 0.0945 | 0.0000 / 0.1201 | **not affected** | D 1.000, S4 0.000 | cleared | needs_review |
+| S5 | P1 | 0.0698 | 0.0000 | 0.0698 / 0.0000 | **affected** | S1 1.000, S5 0.070 | affected | affected |
+| S5 | A | 0.0752 | 0.0769 | 0.0555 / 0.0906 | **not affected** | P1 1.000 | affected | affected |
+| S5 | A' | 0.0302 | 0.0648 | 0.0277 / 0.0852 | **not affected** | A 0.045, S3 0.000 | affected | affected |
+| S5 | M | 0.0470 | 0.0833 | 0.0404 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected | affected |
+| S5 | D | 0.0495 | 0.0945 | 0.0393 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected | affected |
+| S5 | app | 0.0495 | 0.0945 | 0.0393 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected | affected |
+| S6 | P2 | 0.0244 | 0.0000 | 0.0244 / 0.0000 | **affected** | S2 0.976, S6 0.024 | affected | affected |
+| S6 | B | 0.0815 | 0.0856 | 0.0613 / 0.0964 | **not affected** | P2 1.000 | affected | affected |
+| S6 | M | 0.0575 | 0.0833 | 0.0466 / 0.1116 | **not affected** | A' 0.074, B 0.071 | affected | affected |
+| S6 | D | 0.0666 | 0.0945 | 0.0612 / 0.1201 | **not affected** | M 0.050, P2 1.000 | affected | affected |
+| S6 | app | 0.0666 | 0.0945 | 0.0612 / 0.1201 | **not affected** | D 1.000, S4 0.000 | affected | affected |
 
 ### Strategies
 
-27 (source, artifact) pairs, of which 2 are ambiguous. Every metric is computed twice: ambiguous counted as affected, and as not affected.
+27 (source, artifact) pairs, of which 2 are ambiguous. Every metric is computed twice: ambiguous counted as affected, and as not affected. Rows with margin 0.01 are the original design, and rows with margin 0.005 are the choice made after seeing the results.
+
+**Sample size.** With 27 pairs, the differences come down to a handful of artifacts, and **none of the precision differences is statistically significant**. 95% Wilson intervals for precision (ambiguous as affected): ancestry 0.407 [0.25, 0.59], evidence 0.455 [0.27, 0.65], evidence-conservative 0.423 [0.26, 0.61]. The intervals overlap almost entirely.
 
 | Strategy | clear_margin | ambiguous as | Recall | false_clear | Precision | Flagged | Review |
 |---|---|---|---|---|---|---|---|
@@ -112,11 +116,20 @@ Statuses from origin-trace under `evidence` with `clear_margin` 0.005. Ancestry 
 | evidence | 0.02 | not affected | **1.000** | 0 | 0.409 | 22 | 5 |
 | evidence-conservative | 0.02 | not affected | **1.000** | 0 | 0.333 | 27 | 5 |
 
+## Why per-edge evidence does not help here
+
+The cheap evidence measures each edge on its own, and the tool combines edges by max-min along a path. On this pipeline, influence does not compose that way.
+
+- **Withdrawing part of an input is not withdrawing the whole input.** The edge P2 → B scores 1: without P2, B cannot be trained at all. But withdrawing S6 removes 500 of P2's 20,500 rows (S6 → P2 scores 0.024). Max-min takes the path S6 → P2 → B as min(0.024, 1) = 0.024, which is above τ, so B is marked affected. The two scores measure different things, and nothing in a per-edge score connects them. The same holds for S5 through P1 → A.
+- **Influence is diluted by merging and distillation.** Without S1, A' changes beyond seed noise, but by M it no longer does: averaging with B and distilling into D absorb the change. Each local edge on the way scores above τ (A' → M 0.074, M → D 0.050), so the path stays above τ.
+- **Every artifact the tool marks affected wrongly (12 of them) comes from these two causes:** S1 → D, M, app (dilution); S5 → A, A', D, M, app and S6 → B, D, M, app (part of an input scored as the whole input). The tool never clears an artifact that is affected. Its other imperfect calls are `needs_review`, not wrong claims: S3 → D, M, app are not affected, but the local measurement on S3 → A' (score 0.000, stderr 0.0086) is within 2·stderr of the threshold, so the tool does not clear them.
+- **Open direction:** measuring the influence of a source on an artifact several steps away, at low cost, conditioned on that source. Per-edge scores answer "does this step depend on this input?", while the question is "does this artifact depend on this source?". This is recorded in the plan as *source-conditional multi-hop influence*.
+
 ## Sweep: δ = τ
 
 The same ground-truth runs, relabelled for each δ, with the policy threshold set to the same value. Ambiguous pairs are counted as affected here; the other way round is in `case-study/results/results.json`.
 
-A `clear_margin` at or above τ makes clearing impossible, because score + margin can never fall below τ. The sweep therefore uses, for each δ = τ, the largest margin in {0, 0.005, 0.01, 0.02} that is still below τ (written m*).
+A `clear_margin` at or above τ makes clearing impossible, because score + margin can never fall below τ. The sweep therefore uses, for each δ = τ, the largest margin in {0, 0.005, 0.01, 0.02} that is still below τ (written m*). This rule, like the main margin, was chosen after seeing the results; the margin-0 columns do not depend on it.
 
 | δ = τ | affected / ambiguous / not | ancestry R / P | evidence (m 0) R / P | conservative (m 0) R / P | m* | conservative (m*) R / P | conservative (m*) false_clear |
 |---|---|---|---|---|---|---|---|

@@ -176,6 +176,7 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 ## Để sau (chưa làm)
 
+- **Source-conditional multi-hop influence:** đo ảnh hưởng của một nguồn lên artifact cách nhiều bước với chi phí thấp, có điều kiện theo nguồn đó. Case study cho thấy điểm theo từng cạnh không ghép được: bỏ một phần input khác bỏ cả input (P2 → B score 1 trong khi câu hỏi là bỏ S6), và ảnh hưởng bị loãng qua merge/distill.
 - Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
 - OpenLineage: ID `namespace/name@version` khi có `datasetVersion` (hoặc digest), để mỗi phiên bản bảng là một artifact riêng và tránh chu trình do bảng cập nhật theo thời gian.
 - OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.

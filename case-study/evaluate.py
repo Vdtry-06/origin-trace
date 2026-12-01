@@ -12,6 +12,7 @@ import argparse
 import csv
 import difflib
 import json
+import math
 import os
 import statistics
 import subprocess
@@ -27,6 +28,7 @@ REPORT = os.path.join(REPO, 'docs', 'case-study.md')
 TAUS = [0.005, 0.01, 0.02, 0.05]       # delta = tau sweep
 MARGINS = [0.0, 0.005, 0.01, 0.02]     # clear_margin values
 MAIN_TAU = 0.01
+DESIGN_MARGIN = 0.01   # the margin in the original design; it equals MAIN_TAU
 MAIN_MARGIN = 0.005  # below MAIN_TAU: a margin >= tau makes clearing impossible
 METHOD = 'ablation-local-1seed'
 SOURCES = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
@@ -191,6 +193,55 @@ def bench_default():
     return out
 
 
+def wilson(k, n, z=1.96):
+    """95% Wilson score interval for k successes out of n."""
+    if n == 0:
+        return 0.0, 1.0
+    ph = k / n
+    centre = (ph + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def why_per_edge(p, res, ev):
+    """The section explaining the tool's errors. The prose is checked against
+    the data: if a rerun changes which errors occur, generation fails rather
+    than publishing a stale explanation."""
+    lab = res['labels'][str(MAIN_TAU)]
+    st = {k: v[f'm{MAIN_MARGIN}'] for k, v in res['statuses'].items()}
+    wrong = sorted(k for k in st if st[k] == 'affected' and lab[k] == 'not_affected')
+    by_source = {}
+    for k in wrong:
+        s, y = k.split('/')
+        by_source.setdefault(s, []).append(y)
+    review_not = sorted(k for k in st if st[k] == 'needs_review' and lab[k] == 'not_affected')
+    false_clear = [k for k in st if st[k] == 'cleared' and lab[k] != 'not_affected']
+    if set(by_source) != {'S1', 'S5', 'S6'} or false_clear:
+        sys.exit(f'the "why per-edge evidence" section no longer matches the data: {by_source}, false clears {false_clear}')
+    e = ev['edges']
+    fmt = lambda s: ', '.join(name(y) for y in by_source[s])
+    p('## Why per-edge evidence does not help here')
+    p('')
+    p('The cheap evidence measures each edge on its own, and the tool combines edges by max-min along a path. On this pipeline, influence does not compose that way.')
+    p('')
+    p(f"- **Withdrawing part of an input is not withdrawing the whole input.** The edge P2 → B scores {e['P2->B']['score']:.0f}: without P2, B cannot be trained at all. "
+      f"But withdrawing S6 removes 500 of P2's 20,500 rows (S6 → P2 scores {e['S6->P2']['score']:.3f}). "
+      f"Max-min takes the path S6 → P2 → B as min({e['S6->P2']['score']:.3f}, {e['P2->B']['score']:.0f}) = {e['S6->P2']['score']:.3f}, which is above τ, "
+      f"so B is marked affected. The two scores measure different things, and nothing in a per-edge score connects them. The same holds for S5 through P1 → A.")
+    p(f"- **Influence is diluted by merging and distillation.** Without S1, A' changes beyond seed noise, but by M it no longer does: "
+      f"averaging with B and distilling into D absorb the change. Each local edge on the way scores above τ "
+      f"(A' → M {e['A2->M']['score']:.3f}, M → D {e['M->D']['score']:.3f}), so the path stays above τ.")
+    p(f"- **Every artifact the tool marks affected wrongly ({len(wrong)} of them) comes from these two causes:** "
+      f"S1 → {fmt('S1')} (dilution); S5 → {fmt('S5')} and S6 → {fmt('S6')} (part of an input scored as the whole input). "
+      f"The tool never clears an artifact that is affected. Its other imperfect calls are `needs_review`, not wrong claims: "
+      f"S3 → {', '.join(name(k.split('/')[1]) for k in review_not)} are not affected, but the local measurement on S3 → A' "
+      f"(score {e['S3->A2']['score']:.3f}, stderr {e['S3->A2']['stderr']:.4f}) is within 2·stderr of the threshold, so the tool does not clear them.")
+    p('- **Open direction:** measuring the influence of a source on an artifact several steps away, at low cost, conditioned on that source. '
+      'Per-edge scores answer "does this step depend on this input?", while the question is "does this artifact depend on this source?". '
+      'This is recorded in the plan as *source-conditional multi-hop influence*.')
+    p('')
+
+
 def report(res):
     gt = json.load(open(os.path.join(RESULTS, 'gt.json'), encoding='utf-8'))
     ev = json.load(open(os.path.join(RESULTS, 'evidence.json'), encoding='utf-8'))
@@ -265,10 +316,14 @@ def report(res):
     p('')
     p('### Per source')
     p('')
-    p(f'Statuses from origin-trace under `evidence` with `clear_margin` {MAIN_MARGIN}. Ancestry marks every row affected.')
+    p(f'**The `clear_margin` of the main tables ({MAIN_MARGIN}) was chosen after seeing the results.** '
+      f'The design used {DESIGN_MARGIN}, which equals τ. With a margin equal to τ, score + margin can never fall below τ, so nothing can be cleared. '
+      f'In particular, S4 → app, whose local score is exactly 0, came out `needs_review`. Both columns are shown, so the choice can be checked.')
     p('')
-    p('| Source | Artifact | mean d | mean e | min d / max e | ground truth | cheap score on the edge into it | tool status |')
-    p('|---|---|---|---|---|---|---|---|')
+    p('Ancestry marks every row affected.')
+    p('')
+    p(f'| Source | Artifact | mean d | mean e | min d / max e | ground truth | cheap score on the edge into it | tool, margin {MAIN_MARGIN} (chosen after results) | tool, margin {DESIGN_MARGIN} (design) |')
+    p('|---|---|---|---|---|---|---|---|---|')
     labels = res['labels'][str(MAIN_TAU)]
     edge_into = {}
     for key, r in ev['edges'].items():
@@ -277,14 +332,25 @@ def report(res):
         for y in descendants(s):
             gs = res['gt_stats'][f'{s}/{y}']
             st = res['statuses'][f'{s}/{y}'][f'm{MAIN_MARGIN}']
+            st_design = res['statuses'][f'{s}/{y}'][f'm{DESIGN_MARGIN}']
             p(f"| {s} | {name(y)} | {gs['mean_d']:.4f} | {gs['mean_e']:.4f} | {gs['min_d']:.4f} / {gs['max_e']:.4f} | "
-              f"**{labels[f'{s}/{y}'].replace('_', ' ')}** | {', '.join(edge_into.get(y, []))} | {st} |")
+              f"**{labels[f'{s}/{y}'].replace('_', ' ')}** | {', '.join(edge_into.get(y, []))} | {st} | {st_design} |")
     p('')
     p('### Strategies')
     p('')
     n_amb = next(r['ambiguous'] for r in res['sweep'][str(MAIN_TAU)])
     n_pairs = next(r['pairs'] for r in res['sweep'][str(MAIN_TAU)])
-    p(f'{n_pairs} (source, artifact) pairs, of which {n_amb} are ambiguous. Every metric is computed twice: ambiguous counted as affected, and as not affected.')
+    p(f'{n_pairs} (source, artifact) pairs, of which {n_amb} are ambiguous. Every metric is computed twice: ambiguous counted as affected, and as not affected. '
+      f'Rows with margin {DESIGN_MARGIN} are the original design, and rows with margin {MAIN_MARGIN} are the choice made after seeing the results.')
+    p('')
+    main = [r for r in res['sweep'][str(MAIN_TAU)] if r['ambiguous_as'] == 'affected']
+    anc = next(r for r in main if r['strategy'] == 'ancestry')
+    con = next(r for r in main if r['strategy'] == 'evidence-conservative' and r['clear_margin'] == MAIN_MARGIN)
+    evi = next(r for r in main if r['strategy'] == 'evidence' and r['clear_margin'] == MAIN_MARGIN)
+    ci = lambda r: '[{:.2f}, {:.2f}]'.format(*wilson(r['tp'], r['tp'] + r['fp']))
+    p(f"**Sample size.** With {n_pairs} pairs, the differences come down to a handful of artifacts, and **none of the precision differences is statistically significant**. "
+      f"95% Wilson intervals for precision (ambiguous as affected): ancestry {f3(anc['precision'])} {ci(anc)}, "
+      f"evidence {f3(evi['precision'])} {ci(evi)}, evidence-conservative {f3(con['precision'])} {ci(con)}. The intervals overlap almost entirely.")
     p('')
     p('| Strategy | clear_margin | ambiguous as | Recall | false_clear | Precision | Flagged | Review |')
     p('|---|---|---|---|---|---|---|---|')
@@ -293,12 +359,14 @@ def report(res):
         p(f"| {r['strategy']} | {mm} | {r['ambiguous_as'].replace('_', ' ')} | **{f3(r['recall'])}** | {r['false_clear']} | "
           f"{f3(r['precision'])} | {r['flagged']} | {r['review']} |")
     p('')
+    why_per_edge(p, res, ev)
     p('## Sweep: δ = τ')
     p('')
     p('The same ground-truth runs, relabelled for each δ, with the policy threshold set to the same value. Ambiguous pairs are counted as affected here; the other way round is in `case-study/results/results.json`.')
     p('')
     p('A `clear_margin` at or above τ makes clearing impossible, because score + margin can never fall below τ. '
-      'The sweep therefore uses, for each δ = τ, the largest margin in {0, 0.005, 0.01, 0.02} that is still below τ (written m*).')
+      'The sweep therefore uses, for each δ = τ, the largest margin in {0, 0.005, 0.01, 0.02} that is still below τ (written m*). '
+      'This rule, like the main margin, was chosen after seeing the results; the margin-0 columns do not depend on it.')
     p('')
     p('| δ = τ | affected / ambiguous / not | ancestry R / P | evidence (m 0) R / P | conservative (m 0) R / P | m* | conservative (m*) R / P | conservative (m*) false_clear |')
     p('|---|---|---|---|---|---|---|---|')

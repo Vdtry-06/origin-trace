@@ -104,6 +104,7 @@ Exit code `3` means the event affects something; `4` means `verify` found a disc
 - **An integration layer, not a new standard.** It reads existing formats (in-toto / SLSA, DSSE, OpenLineage) and borrows concepts from W3C PROV and ODRL. It does not define a provenance standard of its own.
 - **`cleared` only holds within the graph.** It means "no influence along any path the graph records". Missing lineage cannot be seen; run [`coverage`](docs/coverage.md) before relying on a clearance.
 - **It tells you what needs action and why; it does not act.** It does not retrain, unlearn or delete anything.
+- **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](docs/case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](docs/propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
 - **It verifies raw public keys only.** It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps.
 
