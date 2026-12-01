@@ -84,7 +84,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `id` | string | yes | Policy ID. Empty or duplicate → error. |
-| `source` | string | yes | Artifact the policy is attached to. |
+| `source` | string | yes | Artifact the policy is attached to, or a dataset `series`: then the policy applies to every version of it. A policy attached to one version applies only to that version. |
 | `trigger` | enum | yes | `use`: any derivation carries the policy. `influence`: only edges whose influence score ≥ `threshold`. |
 | `threshold` | number in (0,1] | for `influence` | Minimum influence score. |
 | `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |

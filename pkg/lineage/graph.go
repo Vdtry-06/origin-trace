@@ -180,8 +180,8 @@ func Build(g *Graph) (*Index, []Issue) {
 			errf(where, "duplicate id")
 		}
 		policyIDs[p.ID] = true
-		if !ix.has(p.Source) {
-			errf(where, "unknown source artifact %q", p.Source)
+		if !ix.has(p.Source) && len(ix.series[p.Source]) == 0 {
+			errf(where, "unknown source artifact or dataset series %q", p.Source)
 		}
 		switch p.Trigger {
 		case TriggerUse:
