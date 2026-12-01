@@ -1,7 +1,7 @@
 BIN := bin/origin-trace
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test lint demo clean
+.PHONY: build test lint demo bench clean
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(BIN) ./cmd/origin-trace
 test:
@@ -15,5 +15,7 @@ demo: build
 	cd examples/slsa-build && ../../$(BIN) import intoto provenance.intoto.jsonl -into ../../bin/slsa-graph.json -trust trust.json
 	cd examples/openlineage && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"; test $$? -eq 3
 	cd examples/influence && ../../$(BIN) impact -g graph.json -e dataset_right_revoked:D -policy consent-D; test $$? -eq 3
+bench:
+	go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs
 clean:
 	rm -rf bin

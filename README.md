@@ -264,6 +264,14 @@ An artifact's status is the best path from the source, and each path is only as 
 | `artifact_revoked` | Built-in `use` policy: anything derived from a withdrawn artifact is affected |
 | `key_revoked` | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each evidence is noted as claimed before or after the key's `revoked_at`. Revoking a key does not by itself revoke a usage right |
 
+## Benchmark
+
+[`docs/benchmark.md`](docs/benchmark.md) compares evidence-typed analysis with ancestry on synthetic ML-pipeline graphs, sweeping evidence quality: measurement coverage and noise, declared-only, false, missing and tampered edges, and the threshold. It reports recall first, because a missed artifact is worse than extra remediation. It also lists the configurations where evidence does **not** beat ancestry. The data is synthetic and the influence model is an assumption; see its *Limitations* section. To regenerate it:
+
+```sh
+go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs   # or: make bench
+```
+
 ## Roadmap
 
 - [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
@@ -276,7 +284,8 @@ An artifact's status is the best path from the source, and each path is only as 
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
-- [ ] Synthetic benchmark: precision/recall of affected sets against retrain-ablation ground truth, vs. the ancestry baseline
+- [x] Synthetic benchmark vs. the ancestry baseline ([docs/benchmark.md](docs/benchmark.md))
+- [ ] Benchmark on real lineage with retraining as ground truth
 
 ## License
 

@@ -103,7 +103,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 **Mục tiêu:** có số liệu để trả lời câu hỏi: cách dùng bằng chứng có tốt hơn duyệt tổ tiên không, và tốt hơn bao nhiêu? Đây là phần "Evaluation / baseline" trong rubric §7.
 
-- `cmd/origin-bench/`: sinh DAG ngẫu nhiên có seed cố định. Tham số gồm số node, mật độ, tỉ lệ cạnh có/không có influence, phân phối score. Ground truth: một node là "bị ảnh hưởng thật" khi tồn tại đường đi mà mọi cạnh có score thật ≥ threshold. Evidence quan sát được có nhiễu và có thể thiếu (tham số hóa).
+- `cmd/origin-bench/` (logic trong `pkg/bench/`): sinh DAG ngẫu nhiên có seed cố định, dạng pipeline ML. Ground truth có hai mô hình: `bottleneck` (đúng quy tắc của tool, nên evidence hoàn hảo là cận trên) và `product` (ảnh hưởng suy giảm theo tích). Sweep thêm `p_missing_edge`, `tau` và sweep riêng "trusted-but-lying signer" (ngoài mô hình đe dọa). Metric thêm `false_clear` và min/max/std theo từng graph; thời gian chạy tách ra `timing.csv`. Tham số gồm số node, mật độ, tỉ lệ cạnh có/không có influence, phân phối score. Ground truth: một node là "bị ảnh hưởng thật" khi tồn tại đường đi mà mọi cạnh có score thật ≥ threshold. Evidence quan sát được có nhiễu và có thể thiếu (tham số hóa).
 - So sánh 3 chiến lược: `ancestry`, `evidence`, và `evidence` mà coi `needs_review` là affected (bảo thủ). Đo precision, recall, số node cần review thủ công và thời gian chạy.
 - Xuất CSV và một bảng Markdown vào `docs/benchmark.md`, kèm lệnh để tái tạo kết quả.
 - **Ghi rõ giới hạn:** dữ liệu tổng hợp không thay được ground truth thật bằng retrain.
