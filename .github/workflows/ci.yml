@@ -67,6 +67,14 @@ jobs:
           rc=0
           "../../bin/origin-trace${EXE}" impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" || rc=$?
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
+          # The committed audit reports must be exactly what audit produces (fixed time, dev build).
+          for f in md html; do
+            rc=0
+            SOURCE_DATE_EPOCH=1796083200 "../../bin/origin-trace${EXE}" audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"               -trust ../slsa-build/trust.json -reverify -base .. -o "$f" -out "ci-audit.$f" || rc=$?
+            if [ "$rc" -ne 3 ]; then echo "audit -o $f: expected exit 3, got $rc"; exit 1; fi
+            diff -u "audit.$f" "ci-audit.$f"
+            rm "ci-audit.$f"
+          done
       - name: example influence
         shell: bash
         working-directory: examples/influence

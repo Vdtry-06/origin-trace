@@ -26,6 +26,23 @@ origin-trace import openlineage events.jsonl -into graph.json
 
 CI runs these commands and fails if the result differs from the committed `graph.json`.
 
+## Audit report
+
+[`audit.md`](audit.md) and [`audit.html`](audit.html) are the audit report for withdrawing the right to use `photo_uploads`:
+
+```sh
+SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"   -trust ../slsa-build/trust.json -reverify -base .. -o md -out audit.md      # exit 3: affected
+```
+
+It shows what an auditor needs in one place:
+
+- **Conclusion:** three artifacts affected (the S3 export, the cleaned dataset, the model); verify re-read the 10 signed records with no discrepancy.
+- **Each path, hop by hop:** the Postgres → S3 edge rests only on an `unsigned` OpenLineage event, while the two in-toto edges are signed and re-verified.
+- **Coverage gaps on these paths:** that unsigned edge, and the Postgres table has no digest, so no version identifies the data that was withdrawn.
+- **What coverage cannot judge:** the whole-graph line counts 4 artifacts of kind `artifact`, among them the S3 export (an in-toto dependency), which coverage therefore does not evaluate as a dataset.
+
+`SOURCE_DATE_EPOCH` fixes the report's time so that CI can regenerate both files and compare. `-base ..` lets verify read `../slsa-build`.
+
 ## Try it
 
 ```console
