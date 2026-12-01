@@ -1,0 +1,497 @@
+// Package reverify re-checks recorded evidence against the records it was
+// imported from.
+//
+// graph.json stores a verification status per evidence; whoever can edit the
+// graph can edit that status. Verify re-reads each evidence's source file
+// (in-toto attestation or influence report), finds the record by
+// source_digest, verifies its signature again with pkg/trust, and checks that
+// the record really produces this evidence on this edge with these fields.
+// It reports where the graph claims more than the records support.
+//
+// Files are read only through an os.Root opened on the base directory, so
+// "..", absolute paths and symlinks cannot reach files outside it.
+package reverify
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
+)
+
+// Result classifies one evidence after re-verification.
+type Result string
+
+const (
+	// OK: the record verifies with the stored status and produces this evidence.
+	OK Result = "ok"
+	// Upgraded: stored status is weaker than the record's (e.g. unverified, now valid).
+	Upgraded Result = "upgraded"
+	// StatusChanged: both statuses are below valid but differ.
+	StatusChanged Result = "status_changed"
+	// Downgraded: stored valid, the record does not verify as valid.
+	Downgraded Result = "downgraded"
+	// ContentMismatch: the record verifies, but does not produce this evidence:
+	// wrong edge, or a field differs.
+	ContentMismatch Result = "content_mismatch"
+	// RecordNotFound: the source file holds no record with source_digest
+	// (replaced or edited), or cannot be parsed.
+	RecordNotFound Result = "record_not_found"
+	// SourceMissing: the source file does not exist.
+	SourceMissing Result = "source_missing"
+	// OutsideBase: the source is outside the base directory; not opened.
+	OutsideBase Result = "outside_base"
+	// UnbackedValid: stored valid, but there is no source file to back it.
+	UnbackedValid Result = "unbacked_valid"
+	// Skipped: nothing to re-verify (unsigned evidence, no source, not a file).
+	Skipped Result = "skipped"
+)
+
+// Results lists every result in report order.
+var Results = []Result{OK, Upgraded, StatusChanged, Downgraded, ContentMismatch, RecordNotFound,
+	SourceMissing, OutsideBase, UnbackedValid, Skipped}
+
+// Finding is the outcome for one evidence.
+type Finding struct {
+	Edge          string               `json:"edge"`
+	EdgeIndex     int                  `json:"edge_index"`
+	EvidenceIndex int                  `json:"evidence_index"`
+	Type          lineage.EvidenceType `json:"type"`
+	Source        string               `json:"source,omitempty"`
+	Stored        lineage.Verification `json:"stored"`
+	Actual        lineage.Verification `json:"actual,omitempty"`
+	Result        Result               `json:"result"`
+	Reason        string               `json:"reason,omitempty"`
+	// Discrepancy: the graph claims more than the records support.
+	Discrepancy bool `json:"discrepancy"`
+}
+
+// Count is the number of findings with one result.
+type Count struct {
+	Result Result `json:"result"`
+	N      int    `json:"n"`
+}
+
+// Report is the outcome of Verify.
+type Report struct {
+	Base          string    `json:"base"`
+	Evidence      int       `json:"evidence"`
+	Discrepancies int       `json:"discrepancies"`
+	Counts        []Count   `json:"counts"`
+	Findings      []Finding `json:"findings"`
+}
+
+// Options control Verify.
+type Options struct {
+	// GraphDir is the directory of the graph file; sources are relative to it.
+	GraphDir string
+	// Base is the only directory files may be read from (default GraphDir).
+	Base string
+	// Trust is the trust root signatures are checked against.
+	Trust *trust.Root
+}
+
+// Verify re-verifies every evidence of g.
+func Verify(g *lineage.Graph, opt Options) (*Report, error) {
+	if opt.Base == "" {
+		opt.Base = opt.GraphDir
+	}
+	graphDir, err := filepath.Abs(opt.GraphDir)
+	if err != nil {
+		return nil, err
+	}
+	base, err := filepath.Abs(opt.Base)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, fmt.Errorf("base: %w", err)
+	}
+	defer root.Close()
+
+	v := &verifier{g: g, graphDir: graphDir, base: base, root: root, trust: opt.Trust,
+		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}}
+	for _, a := range g.Artifacts {
+		v.byID[a.ID] = a
+		if a.Digest != "" {
+			v.byDigest[strings.ToLower(a.Digest)] = a
+		}
+	}
+	rep := &Report{Base: filepath.ToSlash(opt.Base)}
+	for ei, e := range g.Edges {
+		for vi, ev := range e.Evidence {
+			f := v.check(e, ev)
+			f.Edge, f.EdgeIndex, f.EvidenceIndex, f.Type = e.Key(), ei, vi, ev.Type
+			f.Stored = ev.Verification
+			if f.Discrepancy {
+				rep.Discrepancies++
+			}
+			rep.Findings = append(rep.Findings, f)
+		}
+	}
+	rep.Evidence = len(rep.Findings)
+	for _, r := range Results {
+		n := 0
+		for _, f := range rep.Findings {
+			if f.Result == r {
+				n++
+			}
+		}
+		if n > 0 {
+			rep.Counts = append(rep.Counts, Count{Result: r, N: n})
+		}
+	}
+	return rep, nil
+}
+
+// Apply returns a copy of g in which each verification is the re-verified
+// one: actual status for ok / upgraded / status_changed / downgraded;
+// invalid_signature when the record does not produce the evidence or cannot
+// be found; unverified when there is no source to check. Skipped evidence is
+// unchanged.
+func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
+	out, err := g.Clone()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range rep.Findings {
+		ev := &out.Edges[f.EdgeIndex].Evidence[f.EvidenceIndex]
+		switch f.Result {
+		case OK, Upgraded, StatusChanged, Downgraded:
+			ev.Verification = f.Actual
+		case ContentMismatch, RecordNotFound:
+			ev.Verification = lineage.InvalidSignature
+		case SourceMissing, OutsideBase, UnbackedValid:
+			ev.Verification = lineage.Unverified
+		}
+	}
+	return out, nil
+}
+
+type parsed struct {
+	stmts   []intoto.Statement
+	reports []influence.Report
+	err     error
+}
+
+type verifier struct {
+	g              *lineage.Graph
+	graphDir, base string
+	root           *os.Root
+	trust          *trust.Root
+	byID, byDigest map[string]lineage.Artifact
+	files          map[string]*parsed
+}
+
+func stored(ev lineage.Evidence) lineage.Verification {
+	if ev.Verification == "" {
+		return lineage.Unverified
+	}
+	return ev.Verification
+}
+
+// kind is the importer that produces evidence of type t: "intoto",
+// "influence" or "" (no signed record).
+func kind(t lineage.EvidenceType) string {
+	switch t {
+	case lineage.Execution, lineage.Integrity:
+		return "intoto"
+	case lineage.Influence:
+		return "influence"
+	}
+	return ""
+}
+
+func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
+	st := stored(ev)
+	valid := st == lineage.SignatureValid
+	k := kind(ev.Type)
+	path := ev.Source
+	if path == "" && k == "intoto" && ev.SourceDigest == "" && pathLike(ev.Ref) {
+		path = ev.Ref // graphs from before source: the in-toto ref is the file
+	}
+	f := Finding{Source: path}
+	if k == "" || path == "" || strings.Contains(path, "://") {
+		if valid {
+			f.Result, f.Discrepancy = UnbackedValid, true
+			f.Reason = "verification valid but no source file to re-verify"
+			return f
+		}
+		f.Result, f.Reason = Skipped, "no signed record to re-verify"
+		return f
+	}
+
+	rel, ok := v.within(path)
+	if !ok {
+		f.Result, f.Discrepancy = OutsideBase, true
+		f.Reason = fmt.Sprintf("source is outside %s; not opened", v.base)
+		return f
+	}
+	p := v.load(rel, k)
+	if p.err != nil {
+		switch {
+		case errors.Is(p.err, fs.ErrNotExist):
+			f.Result, f.Discrepancy = SourceMissing, valid
+			f.Reason = "source file does not exist"
+		case isEscape(p.err):
+			f.Result, f.Discrepancy = OutsideBase, true
+			f.Reason = "source resolves outside the base directory (symlink?); not opened"
+		default:
+			f.Result, f.Discrepancy = RecordNotFound, valid
+			f.Reason = "source cannot be read: " + p.err.Error()
+		}
+		return f
+	}
+
+	var actual lineage.Verification
+	var mismatch []string
+	found := false
+	if k == "intoto" {
+		for i := range p.stmts {
+			s := p.stmts[i]
+			if ev.SourceDigest != "" && s.Digest != ev.SourceDigest {
+				continue
+			}
+			a, signer := v.verifyStatement(s)
+			m := v.checkIntoto(e, ev, s, a, signer)
+			if !found || (len(m) == 0 && len(mismatch) > 0) {
+				actual, mismatch, found = a, m, true
+			}
+			if len(m) == 0 {
+				break
+			}
+		}
+	} else {
+		for i := range p.reports {
+			r := p.reports[i]
+			if ev.SourceDigest != "" && r.Digest != ev.SourceDigest {
+				continue
+			}
+			a, signer := v.verifyReport(r)
+			m := v.checkInfluence(e, ev, r, a, signer)
+			if !found || (len(m) == 0 && len(mismatch) > 0) {
+				actual, mismatch, found = a, m, true
+			}
+			if len(m) == 0 {
+				break
+			}
+		}
+	}
+	if !found {
+		f.Result, f.Discrepancy = RecordNotFound, valid
+		f.Reason = "no record in the source has source_digest " + ev.SourceDigest
+		if ev.SourceDigest == "" {
+			f.Reason = "no record in the source"
+		}
+		return f
+	}
+	f.Actual = actual
+	if len(mismatch) > 0 {
+		if ev.SourceDigest == "" {
+			// Old graph without a record digest: no record matched at all.
+			f.Result, f.Discrepancy = RecordNotFound, valid
+			f.Reason = "no record in the source produces this evidence (" + strings.Join(mismatch, "; ") + ")"
+			return f
+		}
+		f.Result, f.Discrepancy = ContentMismatch, true
+		f.Reason = strings.Join(mismatch, "; ")
+		return f
+	}
+	switch {
+	case actual == st:
+		f.Result = OK
+	case valid:
+		f.Result, f.Discrepancy = Downgraded, true
+		f.Reason = fmt.Sprintf("graph says valid, record verifies as %s", actual)
+	case actual == lineage.SignatureValid:
+		f.Result = Upgraded
+		f.Reason = fmt.Sprintf("graph says %s, record verifies as valid", st)
+	default:
+		f.Result = StatusChanged
+		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
+	}
+	return f
+}
+
+// within maps a source path (relative to the graph directory, "/"
+// separators) to a path relative to the base, or false if it would leave
+// the base. Absolute paths are rejected.
+func (v *verifier) within(path string) (string, bool) {
+	p := filepath.FromSlash(path)
+	if filepath.IsAbs(p) || filepath.VolumeName(p) != "" || strings.HasPrefix(path, "/") {
+		return "", false
+	}
+	rel, err := filepath.Rel(v.base, filepath.Join(v.graphDir, p))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// pathLike reports whether a ref looks like a file path rather than an
+// identifier such as an OpenLineage runId or a URL.
+func pathLike(ref string) bool {
+	return ref != "" && !strings.Contains(ref, "://") && strings.ContainsAny(ref, `/\.`)
+}
+
+// isEscape reports whether err is os.Root refusing a path outside the root.
+func isEscape(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "escapes from parent")
+}
+
+func (v *verifier) load(rel, k string) *parsed {
+	key := k + "\x00" + rel
+	if p, ok := v.files[key]; ok {
+		return p
+	}
+	p := &parsed{}
+	v.files[key] = p
+	f, err := v.root.Open(rel)
+	if err != nil {
+		p.err = err
+		return p
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		p.err = err
+		return p
+	}
+	if k == "intoto" {
+		p.stmts, p.err = intoto.Parse(bytes.NewReader(data))
+	} else {
+		p.reports, _, p.err = influence.Parse(bytes.NewReader(data))
+	}
+	return p
+}
+
+func (v *verifier) verifyStatement(s intoto.Statement) (lineage.Verification, string) {
+	ss := []intoto.Statement{s}
+	intoto.Verify(ss, v.trust)
+	return ss[0].Verification, ss[0].Signer
+}
+
+func (v *verifier) verifyReport(r influence.Report) (lineage.Verification, string) {
+	rs := []influence.Report{r}
+	influence.Verify(rs, v.trust)
+	return rs[0].Verification, rs[0].Signer
+}
+
+// signerMismatch: a stored signer is only checked when the graph claims a
+// verified key (valid or revoked_key).
+func signerMismatch(ev lineage.Evidence, actual lineage.Verification, signer string) string {
+	st := stored(ev)
+	if (st == lineage.SignatureValid || st == lineage.RevokedKey) && actual == st && ev.Signer != signer {
+		return fmt.Sprintf("signer %q, record %q", ev.Signer, signer)
+	}
+	return ""
+}
+
+func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range rds {
+		dgs, _ := lineage.AcceptedDigests(d.Digest)
+		for _, x := range dgs {
+			out[x] = true
+		}
+	}
+	return out
+}
+
+// checkIntoto lists how record s fails to produce evidence ev on edge e.
+func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Statement, actual lineage.Verification, signer string) []string {
+	prov, err := intoto.ParseProvenance(s)
+	if err != nil {
+		return []string{"record is not SLSA provenance: " + err.Error()}
+	}
+	var m []string
+	from, to := v.byID[e.From], v.byID[e.To]
+	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
+	if from.Digest == "" || to.Digest == "" || !deps[strings.ToLower(from.Digest)] || !subj[strings.ToLower(to.Digest)] {
+		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
+	}
+	claimed := prov.FinishedOn
+	if _, err := time.Parse(time.RFC3339, claimed); err != nil {
+		claimed = ""
+	}
+	if ev.ClaimedAt != claimed {
+		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, claimed))
+	}
+	switch ev.Type {
+	case lineage.Execution:
+		if ev.Builder != prov.BuilderID {
+			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
+		}
+	case lineage.Integrity:
+		if ev.FromDigest != from.Digest || ev.ToDigest != to.Digest {
+			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, from.Digest, to.Digest))
+		}
+	}
+	if s := signerMismatch(ev, actual, signer); s != "" {
+		m = append(m, s)
+	}
+	return m
+}
+
+// resolve maps a report's from/to value to an artifact ID (by ID or digest).
+func (v *verifier) resolve(val string) string {
+	if a, ok := v.byID[val]; ok {
+		return a.ID
+	}
+	if alg, hex, ok := strings.Cut(val, ":"); ok {
+		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
+			if a, ok := v.byDigest[dgs[0]]; ok {
+				return a.ID
+			}
+		}
+	}
+	return ""
+}
+
+// checkInfluence lists how report r fails to produce evidence ev on edge e.
+func (v *verifier) checkInfluence(e lineage.Edge, ev lineage.Evidence, r influence.Report, actual lineage.Verification, signer string) []string {
+	var res *influence.Result
+	for i := range r.Results {
+		x := &r.Results[i]
+		if v.resolve(x.From) == e.From && v.resolve(x.To) == e.To &&
+			(x.Relation == "" || x.Relation == e.Relation) && (x.Ref == "" || x.Ref == ev.Ref) {
+			res = x
+			break
+		}
+	}
+	if res == nil {
+		return []string{fmt.Sprintf("wrong edge: the report has no result for %s -> %s", e.From, e.To)}
+	}
+	var m []string
+	if ev.Method != r.Method {
+		m = append(m, fmt.Sprintf("method %q, record %q", ev.Method, r.Method))
+	}
+	if ev.Score == nil || *ev.Score != *res.Score {
+		got := "none"
+		if ev.Score != nil {
+			got = fmt.Sprint(*ev.Score)
+		}
+		m = append(m, fmt.Sprintf("score %s, record %v", got, *res.Score))
+	}
+	if (ev.StdErr == nil) != (res.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *res.StdErr) {
+		m = append(m, "stderr differs from the record")
+	}
+	if ev.ClaimedAt != r.MeasuredAt {
+		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, r.MeasuredAt))
+	}
+	if s := signerMismatch(ev, actual, signer); s != "" {
+		m = append(m, s)
+	}
+	return m
+}
