@@ -31,7 +31,7 @@ flowchart LR
 
 ## Install
 
-Download a binary for Linux, macOS or Windows (amd64, arm64) from the [latest release](https://github.com/Vdtry-06/origin-trace/releases/latest). Each binary has a SHA-256 checksum and signed SLSA build provenance; see [verifying a release binary](docs/verification.md#verifying-a-release-binary). Or build from source (Go 1.24.7+, standard library only):
+Download a binary for Linux, macOS or Windows (amd64, arm64) from the [latest release](https://github.com/Vdtry-06/origin-trace/releases/latest). Each binary has a SHA-256 checksum and signed SLSA build provenance; see [verifying a release binary](docs/verification.md#verifying-a-release-binary). Or build from source (Go 1.27.4+, standard library only):
 
 ```sh
 go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@latest
