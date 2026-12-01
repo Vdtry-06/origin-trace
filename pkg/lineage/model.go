@@ -114,6 +114,11 @@ type Artifact struct {
 	// an edge: an event on the series applies to every version. Version and
 	// Series are set together or not at all.
 	Series string `json:"series,omitempty"`
+	// Aliases are the IDs of other versions of the same series whose content
+	// (digest) is this artifact's: same content, same artifact, but every
+	// version a producer declared stays addressable. An event on an alias
+	// applies to this artifact.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // Edge states that To was derived (at least in part) from From.

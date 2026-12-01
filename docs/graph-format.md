@@ -23,6 +23,7 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 | `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`, `sha3_256:…`, `gitCommit:…`. Another form is a warning. Integrity evidence is checked against it. |
 | `version` | string | no | One version of a dataset that changes over time, e.g. an OpenLineage `datasetVersion` (a table snapshot). Self-reported: only `digest` binds content. Set together with `series`, or neither → error. Added in v0.11.0; older graphs simply lack it. |
 | `series` | string | no | The dataset across its versions, e.g. `<namespace>/<name>`. Versions of one series are grouped, never linked by an edge. An event or policy whose target is a series applies to every version of it, plus an unversioned artifact with that ID if there is one. A series may not be the ID of a version → error. |
+| `aliases` | string[] | no | IDs of other versions of the same `series` whose content (digest) is this artifact's. Same content is the same artifact, but every version a producer declared stays addressable: an event or policy on an alias applies to this artifact. Needs a `series`; an alias that is also an artifact ID, a series, or another artifact's alias → error. |
 
 ## Edge
 

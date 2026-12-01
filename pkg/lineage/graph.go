@@ -26,6 +26,7 @@ type Index struct {
 	in        map[string][]int
 	order     []string            // topological order
 	series    map[string][]string // series -> IDs of its versions, in graph order
+	aliases   map[string]string   // alias -> ID of the artifact it names
 }
 
 // Load reads a JSON lineage document from path.
@@ -73,7 +74,7 @@ func Build(g *Graph) (*Index, []Issue) {
 	}
 
 	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}}
+		series: map[string][]string{}, aliases: map[string]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -98,6 +99,25 @@ func Build(g *Graph) (*Index, []Issue) {
 			errf("artifact "+a.ID, "series %q is itself the ID of a version (of series %q)", a.Series, s.Series)
 		}
 		ix.series[a.Series] = append(ix.series[a.Series], a.ID)
+	}
+	for _, a := range g.Artifacts {
+		if len(a.Aliases) > 0 && a.Series == "" {
+			errf("artifact "+a.ID, "aliases need a series: they are other versions of the same dataset")
+		}
+		for _, al := range a.Aliases {
+			switch {
+			case al == "":
+				errf("artifact "+a.ID, "empty alias")
+			case ix.has(al):
+				errf("artifact "+a.ID, "alias %q is also the ID of an artifact", al)
+			case ix.aliases[al] != "":
+				errf("artifact "+a.ID, "alias %q is also an alias of %q", al, ix.aliases[al])
+			case ix.series[al] != nil:
+				errf("artifact "+a.ID, "alias %q is also a series", al)
+			default:
+				ix.aliases[al] = a.ID
+			}
+		}
 	}
 
 	for i, e := range g.Edges {
@@ -180,7 +200,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			errf(where, "duplicate id")
 		}
 		policyIDs[p.ID] = true
-		if !ix.has(p.Source) && len(ix.series[p.Source]) == 0 {
+		if !ix.has(p.Source) && len(ix.series[p.Source]) == 0 && ix.aliases[p.Source] == "" {
 			errf(where, "unknown source artifact or dataset series %q", p.Source)
 		}
 		switch p.Trigger {
@@ -253,6 +273,9 @@ func (ix *Index) Order() []string { return ix.order }
 // with that ID, if any, and every version whose series is target, in graph
 // order. It is empty when target names nothing.
 func (ix *Index) Resolve(target string) []string {
+	if id, ok := ix.aliases[target]; ok {
+		return []string{id}
+	}
 	var out []string
 	if a, ok := ix.artifacts[target]; ok && a.Series != target {
 		out = append(out, target)
@@ -262,6 +285,23 @@ func (ix *Index) Resolve(target string) []string {
 
 // Versions returns the IDs of the versions of series, in graph order.
 func (ix *Index) Versions(series string) []string { return ix.series[series] }
+
+// VersionNames returns every name a version of series can be addressed by:
+// each version's ID followed by its aliases, in graph order.
+func (ix *Index) VersionNames(series string) []string {
+	var out []string
+	for _, id := range ix.series[series] {
+		out = append(out, id)
+		out = append(out, ix.artifacts[id].Aliases...)
+	}
+	return out
+}
+
+// AliasOf returns the artifact an alias names, if target is an alias.
+func (ix *Index) AliasOf(target string) (string, bool) {
+	id, ok := ix.aliases[target]
+	return id, ok
+}
 
 func (ix *Index) PoliciesFor(source string) []Policy {
 	var ps []Policy
