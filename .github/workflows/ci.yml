@@ -39,20 +39,27 @@ jobs:
         working-directory: examples/slsa-build
         run: |
           # The committed graph must be exactly what importing the attestations produces.
-          # Written under bin/ (git-ignored) so the path is the same on every OS.
-          "../../bin/origin-trace${EXE}" import intoto provenance.intoto.jsonl -into ../../bin/slsa-graph.json -trust trust.json
-          diff -u graph.json ../../bin/slsa-graph.json
+          # Built next to graph.json, since evidence.source is relative to the graph's directory.
+          rm -f ci-graph.json
+          "../../bin/origin-trace${EXE}" import intoto provenance.intoto.jsonl -into ci-graph.json -trust trust.json
+          diff -u graph.json ci-graph.json
+          rm ci-graph.json
           "../../bin/origin-trace${EXE}" validate graph.json
+          # Every recorded verification is backed by the attestation.
+          "../../bin/origin-trace${EXE}" verify -g graph.json -trust trust.json
       - name: example openlineage
         shell: bash
         working-directory: examples/openlineage
         run: |
           # Rebuild the joined in-toto + OpenLineage graph and compare with the committed one.
-          out=../../bin/ol-graph.json
+          out=ci-graph.json
           rm -f "$out"
           "../../bin/origin-trace${EXE}" import intoto ../slsa-build/provenance.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json
           "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into "$out"
           diff -u graph.json "$out"
+          rm "$out"
+          # Sources live in ../slsa-build, so allow reading from examples/.
+          "../../bin/origin-trace${EXE}" verify -g graph.json -trust ../slsa-build/trust.json -base ..
           rc=0
           "../../bin/origin-trace${EXE}" impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" || rc=$?
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
@@ -61,10 +68,12 @@ jobs:
         working-directory: examples/influence
         run: |
           # Re-import the signed report into the model-lineage graph and compare.
-          out=../../bin/infl-graph.json
+          out=ci-graph.json
           cp ../model-lineage/graph.json "$out"
           "../../bin/origin-trace${EXE}" import influence influence-report.intoto.jsonl -into "$out" -trust trust.json
           diff -u graph.json "$out"
+          rm "$out"
+          "../../bin/origin-trace${EXE}" verify -g graph.json -trust trust.json
           # The import must turn M7 into cleared and M2 into affected under consent-D.
           rc=0
           "../../bin/origin-trace${EXE}" impact -g graph.json -e dataset_right_revoked:D -policy consent-D > ../../bin/infl-impact.txt || rc=$?

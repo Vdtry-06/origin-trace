@@ -46,6 +46,8 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. **Its meaning depends on `method`**: scores from different methods are not comparable. |
 | `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`, `tracin`. Policies select methods with `influence_methods`. |
 | `stderr` | number in [0,1] | `influence` | Standard error of `score`, if the method reports one. Outside [0,1] is an error; on other types it is ignored, with a warning. An edge is cleared only when score + max(`clear_margin`, 2 × `stderr`) < threshold. |
+| `source` | string | all | File the evidence was imported from (attestation bundle or influence report), relative to the graph file's directory, `/` separators. Written by `import intoto` and `import influence`; read by `verify`. |
+| `source_digest` | string | all | `sha256:<hex>` of the record inside `source`: the signed DSSE payload, or the JSON value of a record without an envelope. Another form is an error; set without `source`, a warning. |
 
 ### Evidence types
 
@@ -73,7 +75,7 @@ The types are independent. Execution (the input was read) does not imply influen
 
 **Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
 
-`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that.
+`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
 
 ## Policy
 

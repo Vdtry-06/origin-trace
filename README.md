@@ -89,11 +89,12 @@ The same data shows why the evidence types must stay separate. M6 *read* D (exec
 | `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
 | `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges |
-
-The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
+| `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
-Exit code `3` means the event affects something. You can use it as a CI gate.
+The graph format is documented in [`docs/graph-format.md`](docs/graph-format.md).
+
+Exit code `3` means the event affects something; `4` means `verify` found a discrepancy. You can use both as CI gates.
 
 ## Importing in-toto / SLSA provenance
 
@@ -246,7 +247,7 @@ A policy with `"require_verified": true` counts only `valid` evidence. Any other
 
 **`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
 
-**The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. Re-verifying from the attestation files themselves is on the [roadmap](#roadmap).
+**The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. To check it against the records themselves, use [`verify`](#re-verifying-recorded-evidence).
 
 What is **not** verified:
 
@@ -256,6 +257,58 @@ What is **not** verified:
 - thresholds above one signature.
 
 The keys in `examples/slsa-build/trust.json` were generated once to sign the example. Their private keys were discarded.
+
+## Re-verifying recorded evidence
+
+`verify` re-reads the records that evidence was imported from, instead of trusting what `graph.json` says:
+
+```console
+$ origin-trace verify -g examples/slsa-build/graph.json -trust examples/slsa-build/trust.json
+verified 10 evidence: ok=10
+```
+
+Importers record two fields on each evidence:
+
+- `source`: the attestation or report file, relative to the graph file's directory;
+- `source_digest`: the `sha256` of the signed payload, or of the JSON value if the record has no DSSE envelope.
+
+For each evidence, `verify` takes these steps:
+
+1. Opens `source`. Files are read only inside `-base` (default: the graph's directory) through Go's `os.Root`, so `..`, absolute paths and symlinks cannot reach other files.
+2. Finds the record by `source_digest`.
+3. Checks the signature again.
+4. Checks that the record produces **this** evidence **on this edge**. For in-toto, the dependency and subject digests must match the two ends of the edge, and `builder`, `claimed_at`, `signer` and the digests must match the record. For influence, `from` and `to` must match the edge, and `method`, `score`, `stderr` and `claimed_at` must match the record.
+
+| Result | Meaning | Discrepancy |
+|---|---|---|
+| `ok` | the record verifies as stored and produces this evidence | |
+| `upgraded` | stored weaker (e.g. `unverified`), the record verifies as `valid` | |
+| `status_changed` | both below `valid`, but different | |
+| `downgraded` | stored `valid`, the record does not verify as `valid` | **yes** |
+| `content_mismatch` | the record does not produce this evidence: wrong edge, or a field differs (e.g. an edited score) | **yes** |
+| `record_not_found` | no record in the file has `source_digest` (file replaced or edited) | if stored `valid` |
+| `source_missing` | the file does not exist | if stored `valid` |
+| `outside_base` | the file is outside `-base`; not opened | **yes** |
+| `unbacked_valid` | stored `valid`, but there is no source file (none recorded, or a URL or identifier) | **yes** |
+| `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing | |
+
+A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON and never changes the graph.
+
+`impact -trust trust.json -reverify` runs `verify` first and analyses a copy of the graph with the re-verified statuses:
+
+- An edited score or a record that cannot be found counts as `invalid_signature`, so the evidence never counts.
+- Evidence with no source counts as `unverified`.
+- Unlike `-trust` alone, `-reverify` may **upgrade** `unverified` evidence whose signature really verifies.
+
+Discrepancies are printed to stderr.
+
+Graphs written before v0.7.0 have no `source_digest`. For their in-toto evidence, `verify` uses `ref` as the file, but only when `ref` looks like a path, and tries every statement in it. Influence evidence from those graphs cannot be re-verified.
+
+When sources are outside the graph's directory, pass `-base`. For example, `examples/openlineage` reads `../slsa-build`:
+
+```sh
+origin-trace verify -g examples/openlineage/graph.json -trust examples/slsa-build/trust.json -base examples
+```
 
 ## How propagation works
 
@@ -291,7 +344,7 @@ go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs   # or: make b
 - [ ] Versioned OpenLineage dataset IDs (`namespace/name@version`); use `columnLineage` to annotate edges
 - [ ] Influence across several hops (e.g. dataset → distilled model)
 - [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
-- [ ] Re-verify recorded evidence from its `ref` attestation instead of trusting the stored status
+- [x] Re-verify recorded evidence from its source attestation or report (`verify`, `impact -reverify`)
 - [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)

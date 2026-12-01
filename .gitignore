@@ -6,3 +6,6 @@ coverage.out
 *.key
 *private*
 scratch/
+
+# Graphs rebuilt by CI next to the committed ones.
+ci-graph.json
