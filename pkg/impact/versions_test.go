@@ -55,7 +55,7 @@ func TestEventOnTableAppliesToEveryVersion(t *testing.T) {
 	if got := reached(rep.Results[0]); got != "M1 M3" {
 		t.Fatalf("findings %q", got)
 	}
-	if !strings.Contains(strings.Join(rep.Notes, "\n"), "T names a dataset with 3 versions") {
+	if !strings.Contains(strings.Join(rep.Notes, "\n"), "T names a dataset; the event applies to its 3 artifacts: T@1, T@2, T@3") {
 		t.Errorf("notes %v", rep.Notes)
 	}
 	// Each path starts at the version it comes from.

@@ -191,8 +191,8 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 	if len(sources) > 1 || sources[0] != ev.Target {
 		rep.Sources = sources
-		rep.Notes = append(rep.Notes, fmt.Sprintf("%s names a dataset with %d %s; the event applies to all of them: %s",
-			ev.Target, len(sources), plural(len(sources), "version", "versions"), shortList(sources, 10)))
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%s names a dataset; the event applies to its %d %s: %s",
+			ev.Target, len(sources), plural(len(sources), "artifact", "artifacts"), shortList(sources, 10)))
 	}
 
 	var policies []lineage.Policy
