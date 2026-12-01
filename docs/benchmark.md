@@ -185,11 +185,65 @@ One parameter varies; the others keep their defaults. Recall / precision per str
 | 0.2 | bottleneck | 1.000 / 0.306 | 0.194 / 0.894 | 0.968 / 0.389 | 0.6 | 0.6 | 44.6 |
 | 0.2 | product | 1.000 / 0.207 | 0.260 / 0.810 | 0.991 / 0.269 | 0.1 | 0.1 | 44.6 |
 
+## Clearing margin
+
+Misses by `evidence-conservative` are false clearances: a noisy measurement falls below τ while the true score is above it. A policy can require a margin: an edge is cleared only when score + max(`clear_margin`, 2·`stderr`) < τ, otherwise it is `needs_review`. Rows `margin=x` set `clear_margin`; rows `stderr` leave it at 0 and let each measurement report `stderr` = its method's noise (the lab knows its own noise). Other parameters keep their defaults.
+
+| setting | GT | ancestry flagged/q | conservative R / P | flagged/q | review/q | FN/q | clr/q |
+|---|---|---|---|---|---|---|---|
+| sd=0.05 margin=0 | bottleneck | 64.2 | 0.979 / 0.580 | 54.7 | 48.2 | 0.7 | 0.7 |
+| sd=0.05 margin=0 | product | 64.2 | 0.993 / 0.409 | 54.7 | 48.2 | 0.2 | 0.2 |
+| sd=0.05 margin=0.02 | bottleneck | 64.2 | 0.985 / 0.573 | 55.7 | 49.2 | 0.5 | 0.5 |
+| sd=0.05 margin=0.02 | product | 64.2 | 0.993 / 0.402 | 55.7 | 49.2 | 0.1 | 0.1 |
+| sd=0.05 margin=0.05 | bottleneck | 64.2 | 1.000 / 0.557 | 58.1 | 51.6 | 0.0 | 0.0 |
+| sd=0.05 margin=0.05 | product | 64.2 | 1.000 / 0.388 | 58.1 | 51.6 | 0.0 | 0.0 |
+| sd=0.05 margin=0.1 | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.05 margin=0.1 | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.05 stderr | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.05 stderr | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.1 margin=0 | bottleneck | 64.2 | 0.953 / 0.560 | 55.2 | 48.8 | 1.5 | 1.5 |
+| sd=0.1 margin=0 | product | 64.2 | 0.971 / 0.396 | 55.2 | 48.8 | 0.7 | 0.7 |
+| sd=0.1 margin=0.02 | bottleneck | 64.2 | 0.968 / 0.554 | 56.6 | 50.2 | 1.1 | 1.1 |
+| sd=0.1 margin=0.02 | product | 64.2 | 0.983 / 0.391 | 56.6 | 50.2 | 0.4 | 0.4 |
+| sd=0.1 margin=0.05 | bottleneck | 64.2 | 0.991 / 0.549 | 58.5 | 52.1 | 0.3 | 0.3 |
+| sd=0.1 margin=0.05 | product | 64.2 | 0.993 / 0.382 | 58.5 | 52.1 | 0.1 | 0.1 |
+| sd=0.1 margin=0.1 | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.8 | 0.0 | 0.0 |
+| sd=0.1 margin=0.1 | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.8 | 0.0 | 0.0 |
+| sd=0.1 stderr | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.8 | 0.0 | 0.0 |
+| sd=0.1 stderr | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.8 | 0.0 | 0.0 |
+| sd=0.2 margin=0 | bottleneck | 64.2 | 0.922 / 0.539 | 55.4 | 48.8 | 2.5 | 2.5 |
+| sd=0.2 margin=0 | product | 64.2 | 0.943 / 0.384 | 55.4 | 48.8 | 1.3 | 1.3 |
+| sd=0.2 margin=0.02 | bottleneck | 64.2 | 0.926 / 0.535 | 56.1 | 49.5 | 2.4 | 2.4 |
+| sd=0.2 margin=0.02 | product | 64.2 | 0.948 / 0.381 | 56.1 | 49.5 | 1.2 | 1.2 |
+| sd=0.2 margin=0.05 | bottleneck | 64.2 | 0.941 / 0.532 | 57.3 | 50.8 | 1.9 | 1.9 |
+| sd=0.2 margin=0.05 | product | 64.2 | 0.960 / 0.377 | 57.3 | 50.8 | 0.9 | 0.9 |
+| sd=0.2 margin=0.1 | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.2 margin=0.1 | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.2 stderr | bottleneck | 64.2 | 1.000 / 0.505 | 64.2 | 57.6 | 0.0 | 0.0 |
+| sd=0.2 stderr | product | 64.2 | 1.000 / 0.351 | 64.2 | 57.6 | 0.0 | 0.0 |
+
+## Ancestry's recall with less work
+
+Configurations where `evidence-conservative` reaches recall ≥ 0.995 **and** flags fewer artifacts per query than ancestry (flagged = affected + needs_review: everything someone must remediate or review). The upper bound is excluded.
+
+| Configuration | GT | Recall | Flagged/q | Ancestry flagged/q | Difference | Of which review/q |
+|---|---|---|---|---|---|---|
+| `p_measured` = 0.25 | product | 0.998 | 60.3 | 64.2 | −3.9 (−6.0%) | 58.9 |
+| `noise_sd` = 0 | bottleneck | 1.000 | 53.6 | 64.2 | −10.6 (−16.4%) | 47.3 |
+| `noise_sd` = 0 | product | 1.000 | 53.6 | 64.2 | −10.6 (−16.4%) | 47.3 |
+| `noise_sd` = 0.02 | product | 1.000 | 54.3 | 64.2 | −9.8 (−15.3%) | 47.7 |
+| `p_declared_only` = 0.8 | bottleneck | 0.999 | 61.5 | 64.2 | −2.7 (−4.2%) | 60.7 |
+| `p_declared_only` = 0.8 | product | 1.000 | 61.5 | 64.2 | −2.7 (−4.2%) | 60.7 |
+| `p_bad_sig` = 0.2 | product | 0.996 | 56.3 | 64.2 | −7.8 (−12.2%) | 51.6 |
+| `p_bad_sig` = 0.5 | product | 0.998 | 59.7 | 64.2 | −4.4 (−6.9%) | 57.4 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.05 | bottleneck | 1.000 | 58.1 | 64.2 | −6.0 (−9.4%) | 51.6 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.05 | product | 1.000 | 58.1 | 64.2 | −6.0 (−9.4%) | 51.6 |
+
 ## Where evidence does not beat ancestry
 
 A strategy *loses recall* when its recall is lower than ancestry's by more than 0.005; otherwise it is *better* when its precision is higher by more than 0.01; otherwise it is a *tie*. `evidence` (strict) loses recall in every configuration except: upper-bound (`bottleneck`), upper-bound (`product`). The list below is for `evidence-conservative`, the strategy one would deploy.
 
-`evidence-conservative` is *better* in 10 of 74 (configuration, GT) pairs. The others:
+`evidence-conservative` is *better* in 12 of 104 (configuration, GT) pairs. The others:
 
 | Configuration | GT | Verdict | Δ recall | Δ precision |
 |---|---|---|---|---|
@@ -257,6 +311,34 @@ A strategy *loses recall* when its recall is lower than ancestry's by more than 
 | `tau` = 0.1 | product | **loses recall** | -0.007 | +0.058 |
 | `tau` = 0.2 | bottleneck | **loses recall** | -0.032 | +0.083 |
 | `tau` = 0.2 | product | **loses recall** | -0.009 | +0.063 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0 | bottleneck | **loses recall** | -0.021 | +0.075 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0 | product | **loses recall** | -0.007 | +0.058 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.02 | bottleneck | **loses recall** | -0.015 | +0.068 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.02 | product | **loses recall** | -0.007 | +0.051 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.1 | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.05 margin=0.1 | product | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.05 stderr | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.05 stderr | product | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0 | bottleneck | **loses recall** | -0.047 | +0.055 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0 | product | **loses recall** | -0.029 | +0.045 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.02 | bottleneck | **loses recall** | -0.032 | +0.049 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.02 | product | **loses recall** | -0.017 | +0.040 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.05 | bottleneck | **loses recall** | -0.009 | +0.043 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.05 | product | **loses recall** | -0.007 | +0.031 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.1 | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.1 margin=0.1 | product | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.1 stderr | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.1 stderr | product | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0 | bottleneck | **loses recall** | -0.078 | +0.034 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0 | product | **loses recall** | -0.057 | +0.032 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.02 | bottleneck | **loses recall** | -0.074 | +0.030 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.02 | product | **loses recall** | -0.052 | +0.030 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.05 | bottleneck | **loses recall** | -0.059 | +0.027 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.05 | product | **loses recall** | -0.040 | +0.026 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.1 | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.2 margin=0.1 | product | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.2 stderr | bottleneck | **tie** | +0.000 | +0.000 |
+| `noise_sd, clear_margin` = sd=0.2 stderr | product | **tie** | +0.000 | +0.000 |
 
 ## Trusted but lying signer (outside the threat model)
 
@@ -277,8 +359,8 @@ Wall time of `impact.Analyze` per query, default configuration, on the machine t
 
 | Mode | Queries | µs / query |
 |---|---|---|
-| ancestry | 100 | 133.3 |
-| evidence | 100 | 124.2 |
+| ancestry | 100 | 66.6 |
+| evidence | 100 | 116.7 |
 
 `evidence-conservative` reuses the evidence run. All configurations: `docs/bench/timing.csv`.
 

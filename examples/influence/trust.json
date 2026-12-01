@@ -3,7 +3,7 @@
     {
       "algorithm": "ed25519",
       "keyid": "lab-2026",
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEANQtQQdvW9H7u9cjvG1KgRqHFx5SP1JS3wVqHV+0UbOw=\n-----END PUBLIC KEY-----\n",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAbQb6V0hyhvqE2UBvyoNlQYnahr9eLxqPgGwVFUC1S58=\n-----END PUBLIC KEY-----\n",
       "status": "trusted"
     }
   ]

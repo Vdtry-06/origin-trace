@@ -1,81 +1,111 @@
 group,param,value,mode,queries,total_ms,per_query_us
-default,,,ancestry,100,13.3,133.3
-default,,,evidence,100,12.4,124.2
-upper-bound,,,ancestry,100,2.5,24.7
-upper-bound,,,evidence,100,13.5,135.4
-p_measured,p_measured,0,ancestry,100,10.8,108.4
-p_measured,p_measured,0,evidence,100,13.1,131.3
-p_measured,p_measured,0.25,ancestry,100,12.0,119.5
-p_measured,p_measured,0.25,evidence,100,9.9,98.9
-p_measured,p_measured,0.5,ancestry,100,7.6,76.3
-p_measured,p_measured,0.5,evidence,100,17.9,179.0
-p_measured,p_measured,0.75,ancestry,100,9.6,95.8
-p_measured,p_measured,0.75,evidence,100,17.2,172.3
-p_measured,p_measured,1,ancestry,100,17.0,170.5
-p_measured,p_measured,1,evidence,100,9.1,90.8
-noise_sd,noise_sd,0,ancestry,100,8.6,85.8
-noise_sd,noise_sd,0,evidence,100,18.1,180.7
-noise_sd,noise_sd,0.02,ancestry,100,6.5,65.2
-noise_sd,noise_sd,0.02,evidence,100,17.4,173.8
-noise_sd,noise_sd,0.05,ancestry,100,11.0,110.1
-noise_sd,noise_sd,0.05,evidence,100,9.1,90.6
-noise_sd,noise_sd,0.1,ancestry,100,10.0,100.4
-noise_sd,noise_sd,0.1,evidence,100,21.1,210.6
-noise_sd,noise_sd,0.2,ancestry,100,10.8,107.7
-noise_sd,noise_sd,0.2,evidence,100,14.1,140.6
-noise_sd,noise_sd,0.3,ancestry,100,10.7,106.8
-noise_sd,noise_sd,0.3,evidence,100,15.6,156.4
-p_declared_only,p_declared_only,0,ancestry,100,7.0,70.0
-p_declared_only,p_declared_only,0,evidence,100,18.5,184.8
-p_declared_only,p_declared_only,0.2,ancestry,100,9.4,94.3
-p_declared_only,p_declared_only,0.2,evidence,100,14.0,140.5
-p_declared_only,p_declared_only,0.5,ancestry,100,10.2,102.4
-p_declared_only,p_declared_only,0.5,evidence,100,13.9,139.3
-p_declared_only,p_declared_only,0.8,ancestry,100,14.9,149.4
-p_declared_only,p_declared_only,0.8,evidence,100,13.4,133.5
-p_false_edge,p_false_edge,0,ancestry,100,7.1,71.1
-p_false_edge,p_false_edge,0,evidence,100,14.5,145.2
-p_false_edge,p_false_edge,0.05,ancestry,100,5.0,50.0
-p_false_edge,p_false_edge,0.05,evidence,100,20.0,199.7
-p_false_edge,p_false_edge,0.1,ancestry,100,9.1,90.6
-p_false_edge,p_false_edge,0.1,evidence,100,20.1,200.8
-p_false_edge,p_false_edge,0.2,ancestry,100,8.8,87.5
-p_false_edge,p_false_edge,0.2,evidence,100,21.3,213.0
-p_bad_sig,p_bad_sig,0,ancestry,100,8.6,85.9
-p_bad_sig,p_bad_sig,0,evidence,100,18.4,184.4
-p_bad_sig,p_bad_sig,0.05,ancestry,100,10.1,100.8
-p_bad_sig,p_bad_sig,0.05,evidence,100,12.2,121.7
-p_bad_sig,p_bad_sig,0.2,ancestry,100,7.1,70.7
-p_bad_sig,p_bad_sig,0.2,evidence,100,18.0,180.4
-p_bad_sig,p_bad_sig,0.5,ancestry,100,6.7,67.3
-p_bad_sig,p_bad_sig,0.5,evidence,100,20.6,206.3
-p_missing_edge,p_missing_edge,0,ancestry,100,20.4,204.3
-p_missing_edge,p_missing_edge,0,evidence,100,8.5,85.3
-p_missing_edge,p_missing_edge,0.05,ancestry,100,11.1,111.3
-p_missing_edge,p_missing_edge,0.05,evidence,100,13.6,136.5
-p_missing_edge,p_missing_edge,0.1,ancestry,100,7.5,75.0
-p_missing_edge,p_missing_edge,0.1,evidence,100,11.6,115.8
-p_missing_edge,p_missing_edge,0.2,ancestry,100,6.7,66.9
-p_missing_edge,p_missing_edge,0.2,evidence,100,9.3,92.8
-p_read_only,p_read_only,0,ancestry,100,8.9,88.8
-p_read_only,p_read_only,0,evidence,100,13.0,130.0
-p_read_only,p_read_only,0.15,ancestry,100,13.2,131.8
-p_read_only,p_read_only,0.15,evidence,100,13.2,131.9
-p_read_only,p_read_only,0.3,ancestry,100,14.8,147.8
-p_read_only,p_read_only,0.3,evidence,100,12.1,121.2
-p_read_only,p_read_only,0.5,ancestry,100,13.6,136.0
-p_read_only,p_read_only,0.5,evidence,100,17.5,174.6
-tau,tau,0.01,ancestry,100,10.6,105.8
-tau,tau,0.01,evidence,100,12.0,120.3
-tau,tau,0.05,ancestry,100,5.1,50.6
-tau,tau,0.05,evidence,100,17.8,177.5
-tau,tau,0.1,ancestry,100,13.6,135.7
-tau,tau,0.1,evidence,100,14.6,146.3
-tau,tau,0.2,ancestry,100,9.8,98.5
-tau,tau,0.2,evidence,100,13.6,135.5
-lying_signer,lying_signer,0.05,ancestry,100,13.0,130.0
-lying_signer,lying_signer,0.05,evidence,100,16.8,168.2
-lying_signer,lying_signer,0.1,ancestry,100,5.0,50.0
-lying_signer,lying_signer,0.1,evidence,100,19.7,196.5
-lying_signer,lying_signer,0.2,ancestry,100,11.3,112.8
-lying_signer,lying_signer,0.2,evidence,100,22.4,224.0
+default,,,ancestry,100,6.7,66.6
+default,,,evidence,100,11.7,116.7
+upper-bound,,,ancestry,100,15.2,151.6
+upper-bound,,,evidence,100,9.8,97.5
+p_measured,p_measured,0,ancestry,100,8.8,88.1
+p_measured,p_measured,0,evidence,100,19.7,197.4
+p_measured,p_measured,0.25,ancestry,100,11.5,114.6
+p_measured,p_measured,0.25,evidence,100,18.4,184.4
+p_measured,p_measured,0.5,ancestry,100,17.2,171.8
+p_measured,p_measured,0.5,evidence,100,0.5,5.1
+p_measured,p_measured,0.75,ancestry,100,7.3,73.3
+p_measured,p_measured,0.75,evidence,100,13.3,133.0
+p_measured,p_measured,1,ancestry,100,16.1,160.6
+p_measured,p_measured,1,evidence,100,7.5,74.8
+noise_sd,noise_sd,0,ancestry,100,10.6,106.3
+noise_sd,noise_sd,0,evidence,100,6.5,64.7
+noise_sd,noise_sd,0.02,ancestry,100,12.9,129.2
+noise_sd,noise_sd,0.02,evidence,100,16.7,167.1
+noise_sd,noise_sd,0.05,ancestry,100,5.5,55.4
+noise_sd,noise_sd,0.05,evidence,100,21.6,216.1
+noise_sd,noise_sd,0.1,ancestry,100,11.0,110.3
+noise_sd,noise_sd,0.1,evidence,100,15.0,150.1
+noise_sd,noise_sd,0.2,ancestry,100,0.5,5.1
+noise_sd,noise_sd,0.2,evidence,100,8.8,87.8
+noise_sd,noise_sd,0.3,ancestry,100,11.2,111.7
+noise_sd,noise_sd,0.3,evidence,100,23.3,232.7
+p_declared_only,p_declared_only,0,ancestry,100,14.3,142.9
+p_declared_only,p_declared_only,0,evidence,100,17.4,174.4
+p_declared_only,p_declared_only,0.2,ancestry,100,15.5,154.8
+p_declared_only,p_declared_only,0.2,evidence,100,16.0,160.1
+p_declared_only,p_declared_only,0.5,ancestry,100,6.9,69.0
+p_declared_only,p_declared_only,0.5,evidence,100,27.6,275.7
+p_declared_only,p_declared_only,0.8,ancestry,100,6.5,65.2
+p_declared_only,p_declared_only,0.8,evidence,100,10.7,107.4
+p_false_edge,p_false_edge,0,ancestry,100,12.5,124.9
+p_false_edge,p_false_edge,0,evidence,100,19.9,198.6
+p_false_edge,p_false_edge,0.05,ancestry,100,20.1,201.0
+p_false_edge,p_false_edge,0.05,evidence,100,6.0,60.2
+p_false_edge,p_false_edge,0.1,ancestry,100,15.4,153.7
+p_false_edge,p_false_edge,0.1,evidence,100,16.4,164.1
+p_false_edge,p_false_edge,0.2,ancestry,100,9.0,90.4
+p_false_edge,p_false_edge,0.2,evidence,100,22.4,223.8
+p_bad_sig,p_bad_sig,0,ancestry,100,9.2,91.7
+p_bad_sig,p_bad_sig,0,evidence,100,15.7,157.4
+p_bad_sig,p_bad_sig,0.05,ancestry,100,10.5,104.9
+p_bad_sig,p_bad_sig,0.05,evidence,100,10.9,109.4
+p_bad_sig,p_bad_sig,0.2,ancestry,100,10.2,101.6
+p_bad_sig,p_bad_sig,0.2,evidence,100,11.8,118.2
+p_bad_sig,p_bad_sig,0.5,ancestry,100,5.6,56.2
+p_bad_sig,p_bad_sig,0.5,evidence,100,12.7,127.4
+p_missing_edge,p_missing_edge,0,ancestry,100,15.8,158.4
+p_missing_edge,p_missing_edge,0,evidence,100,19.9,199.0
+p_missing_edge,p_missing_edge,0.05,ancestry,100,12.4,124.4
+p_missing_edge,p_missing_edge,0.05,evidence,100,5.6,56.0
+p_missing_edge,p_missing_edge,0.1,ancestry,100,7.7,76.6
+p_missing_edge,p_missing_edge,0.1,evidence,100,8.7,87.0
+p_missing_edge,p_missing_edge,0.2,ancestry,100,6.8,67.6
+p_missing_edge,p_missing_edge,0.2,evidence,100,12.5,124.9
+p_read_only,p_read_only,0,ancestry,100,13.9,139.4
+p_read_only,p_read_only,0,evidence,100,15.4,154.4
+p_read_only,p_read_only,0.15,ancestry,100,11.1,110.5
+p_read_only,p_read_only,0.15,evidence,100,18.9,188.8
+p_read_only,p_read_only,0.3,ancestry,100,13.5,134.8
+p_read_only,p_read_only,0.3,evidence,100,10.6,105.9
+p_read_only,p_read_only,0.5,ancestry,100,11.7,117.0
+p_read_only,p_read_only,0.5,evidence,100,12.3,122.7
+tau,tau,0.01,ancestry,100,9.7,96.9
+tau,tau,0.01,evidence,100,10.3,103.4
+tau,tau,0.05,ancestry,100,13.6,135.8
+tau,tau,0.05,evidence,100,18.4,183.8
+tau,tau,0.1,ancestry,100,4.1,40.6
+tau,tau,0.1,evidence,100,15.7,156.5
+tau,tau,0.2,ancestry,100,0.0,0.0
+tau,tau,0.2,evidence,100,16.5,165.1
+lying_signer,lying_signer,0.05,ancestry,100,4.8,47.8
+lying_signer,lying_signer,0.05,evidence,100,7.6,75.7
+lying_signer,lying_signer,0.1,ancestry,100,5.9,59.1
+lying_signer,lying_signer,0.1,evidence,100,14.7,147.4
+lying_signer,lying_signer,0.2,ancestry,100,25.7,256.6
+lying_signer,lying_signer,0.2,evidence,100,3.1,30.6
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0,ancestry,100,3.1,30.8
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0,evidence,100,11.7,117.1
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.02,ancestry,100,8.7,86.7
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.02,evidence,100,19.7,197.0
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.05,ancestry,100,8.6,86.4
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.05,evidence,100,11.9,119.2
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.1,ancestry,100,13.7,137.4
+clear_margin,"noise_sd, clear_margin",sd=0.05 margin=0.1,evidence,100,14.8,147.7
+clear_margin,"noise_sd, clear_margin",sd=0.05 stderr,ancestry,100,11.3,112.6
+clear_margin,"noise_sd, clear_margin",sd=0.05 stderr,evidence,100,17.3,172.7
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0,ancestry,100,9.9,99.0
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0,evidence,100,13.0,130.0
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.02,ancestry,100,4.1,41.4
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.02,evidence,100,11.9,119.1
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.05,ancestry,100,15.7,156.6
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.05,evidence,100,13.4,134.3
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.1,ancestry,100,9.5,95.0
+clear_margin,"noise_sd, clear_margin",sd=0.1 margin=0.1,evidence,100,13.9,139.2
+clear_margin,"noise_sd, clear_margin",sd=0.1 stderr,ancestry,100,12.3,122.7
+clear_margin,"noise_sd, clear_margin",sd=0.1 stderr,evidence,100,16.7,167.0
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0,ancestry,100,20.2,201.7
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0,evidence,100,14.5,145.1
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.02,ancestry,100,7.8,77.5
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.02,evidence,100,16.9,169.0
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.05,ancestry,100,1.0,10.0
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.05,evidence,100,18.0,179.8
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.1,ancestry,100,5.7,57.5
+clear_margin,"noise_sd, clear_margin",sd=0.2 margin=0.1,evidence,100,14.1,141.2
+clear_margin,"noise_sd, clear_margin",sd=0.2 stderr,ancestry,100,13.3,132.9
+clear_margin,"noise_sd, clear_margin",sd=0.2 stderr,evidence,100,21.2,212.2

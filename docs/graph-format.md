@@ -45,6 +45,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
 | `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. **Its meaning depends on `method`**: scores from different methods are not comparable. |
 | `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`, `tracin`. Policies select methods with `influence_methods`. |
+| `stderr` | number in [0,1] | `influence` | Standard error of `score`, if the method reports one. Outside [0,1] is an error; on other types it is ignored, with a warning. An edge is cleared only when score + max(`clear_margin`, 2 × `stderr`) < threshold. |
 
 ### Evidence types
 
@@ -85,6 +86,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |
 | `require_verified` | bool | no | Count only evidence whose `verification` is `valid`. |
 | `influence_methods` | string[] | no | Influence trigger only. Count only influence evidence whose `method` is listed; empty means every method. **Recommended**, because a threshold chosen for one method says nothing about scores from another. |
+| `clear_margin` | number in [0,1] | no | Influence trigger only. A measurement clears an edge only when score + max(`clear_margin`, 2 × `stderr`) < `threshold`; closer scores leave it `needs_review`. Default 0. |
 | `obligations`, `restrictions`, `permissions` | string[] | no | Free text carried into reports. |
 
 **Consequence of `require_verified`.** It applies to every evidence type. Unsigned evidence, such as `declared` statements or `influence` reports, therefore never counts under such a policy. An `influence`-trigger policy with `require_verified` leaves edges `needs_review` until the influence measurement itself is signed and verified.
@@ -106,7 +108,7 @@ Under a policy, each edge gets one verdict:
 |---|---|
 | propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
 | review (`needs_review`) | no accepted evidence (evidence with `invalid_signature` never counts; `require_verified` also excludes anything not `valid`), or `influence` trigger without a measurement |
-| block (`cleared`) | `influence` trigger and measured score < threshold. The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
+| block (`cleared`) | `influence` trigger and, for every accepted measurement, score + max(`clear_margin`, 2 × `stderr`) < threshold. A score below the threshold but within the margin gives `needs_review` ("too close to clear"). The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
 An artifact's status is the best path from the source, where each path is as strong as its weakest edge: `max` over paths of `min` over edges, ordered `cleared < needs_review < affected`.
 
@@ -118,13 +120,13 @@ An artifact's status is the best path from the source, where each path is as str
 | Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
 | Cycle anywhere in the graph | error |
 | Unknown evidence `type` or `verification`; `claimed_at` not RFC 3339 | error |
-| `influence` evidence without `score`, or `score` outside [0,1] | error |
+| `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
 | `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
-| Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence`; `influence_methods` on another trigger or containing an empty method | error |
+| Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence`; `influence_methods` on another trigger or containing an empty method; `clear_margin` outside [0,1] or on another trigger | error |
 | `version` is not `origin-trace/v0` | warning |
 | Artifact `digest` not `<alg>:<lowercase hex>` | warning |
 | Edge without evidence | warning |
-| `score` on non-influence evidence; `builder` on non-execution evidence | warning |
+| `score` or `stderr` on non-influence evidence; `builder` on non-execution evidence | warning |
 
 ## Influence reports
 
@@ -138,6 +140,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>`. The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
+| `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |
 | `results[].ref` | no | → `evidence.ref`; default: the report file |
 
 Evidence on one edge with the same `method` and `ref` is replaced on import; other measurements are kept, and `impact` uses the highest accepted score. A signed report is the `predicate` of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope; its evidence gets `signer` and `verification` as for in-toto attestations. A bare report is `unsigned`.

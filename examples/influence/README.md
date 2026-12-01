@@ -4,8 +4,8 @@ This example adds a signed influence report to the [model-lineage](../model-line
 
 | Artifact | Before | After | Why |
 |---|---|---|---|
-| M7 | needs_review | **cleared** | D → M7 measured at 0.0 |
-| M2 | needs_review | **affected** | M1 → M2 measured at 0.193 |
+| M7 | needs_review | **cleared** | D → M7 measured at 0.0008 ± 0.0008 |
+| M2 | needs_review | **affected** | M1 → M2 measured at 0.1945 ± 0.0025 |
 | M4 | needs_review | needs_review | M2 → M4 has only a `teacher-agreement` score, which `consent-D` does not count |
 
 | File | Contents |
@@ -19,7 +19,7 @@ This example adds a signed influence report to the [model-lineage](../model-line
 
 ## The numbers are an illustration
 
-`ablation.py` trains a logistic regression on scikit-learn's digits dataset, with and without part of the training data, and reports the relative accuracy drop. It is **not** a training-data attribution method. Its scores were measured on toy data, not on the artifacts D, M1, M2 or M7, which are fictional. The point is the shape of a measurement and of the report.
+`ablation.py` trains a logistic regression on scikit-learn's digits dataset, with and without part of the training data, and reports the relative accuracy drop. It repeats this over 5 train/test splits and reports the mean score with its standard error (`stderr`). M7 is cleared only because 0.0008 + 2 × 0.0008 is below the threshold. It is **not** a training-data attribution method. Its scores were measured on toy data, not on the artifacts D, M1, M2 or M7, which are fictional. The point is the shape of a measurement and of the report.
 
 The report refers to artifacts by full digest, so the signature binds the measured content rather than a name in the graph. The subject of the signed Statement lists the `to` digests.
 
@@ -45,10 +45,10 @@ The committed report was produced with scikit-learn 1.7.1 and numpy 2.2.6. Other
 $ origin-trace impact -g graph.json -e dataset_right_revoked:D -policy consent-D
 policy consent-D (trigger=influence, threshold=0.05)  affected=2 needs_review=1 cleared=2
   AFFECTED      M1  influence 0.31 >= threshold 0.05
-  AFFECTED      M2  influence 0.193 >= threshold 0.05
+  AFFECTED      M2  influence 0.195 >= threshold 0.05
   NEEDS_REVIEW  M4  influence measured only by [teacher-agreement], not in influence_methods [ablation-retrain]
   CLEARED       M6  influence 0 < threshold 0.05 (unverified)
-  CLEARED       M7  influence 0 < threshold 0.05
+  CLEARED       M7  influence 0.0008 + margin 0.0016 < threshold 0.05
 ```
 
 M7's clearance has no `(unverified)` mark: it rests on a measurement whose signature verified. M6's rests on the unsigned report in the original graph.
