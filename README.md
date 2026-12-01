@@ -109,6 +109,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
