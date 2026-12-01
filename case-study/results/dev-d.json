@@ -1,0 +1,627 @@
+{
+  "attenuation": {
+    "0": {
+      "A->A2": {
+        "a": 0.321429,
+        "dx": 0.084,
+        "dy": 0.027
+      },
+      "A2->M": {
+        "a": 2.637931,
+        "dx": 0.087,
+        "dy": 0.2295
+      },
+      "B->M": {
+        "a": 4.567742,
+        "dx": 0.0775,
+        "dy": 0.354
+      },
+      "D->app": {
+        "a": 1.0,
+        "dx": 0.103,
+        "dy": 0.103
+      },
+      "M->D": {
+        "a": 1.015544,
+        "dx": 0.0965,
+        "dy": 0.098
+      }
+    },
+    "1": {
+      "A->A2": {
+        "a": 0.385621,
+        "dx": 0.0765,
+        "dy": 0.0295
+      },
+      "A2->M": {
+        "a": 5.554688,
+        "dx": 0.064,
+        "dy": 0.3555
+      },
+      "B->M": {
+        "a": 3.296296,
+        "dx": 0.0945,
+        "dy": 0.3115
+      },
+      "D->app": {
+        "a": 1.0,
+        "dx": 0.1,
+        "dy": 0.1
+      },
+      "M->D": {
+        "a": 0.918129,
+        "dx": 0.0855,
+        "dy": 0.0785
+      }
+    }
+  },
+  "checks": {
+    "frontier_vs_gt": [
+      {
+        "equal": true,
+        "gt_seed0": 0.1304,
+        "pair": "S1/A2",
+        "test_set_change": 0.1304
+      },
+      {
+        "equal": true,
+        "gt_seed0": 0.3105,
+        "pair": "S2/B",
+        "test_set_change": 0.3105
+      },
+      {
+        "equal": true,
+        "gt_seed0": 0.0678,
+        "pair": "S3/A2",
+        "test_set_change": 0.0678
+      },
+      {
+        "equal": true,
+        "gt_seed0": 0.0,
+        "pair": "S4/app",
+        "test_set_change": 0.0
+      },
+      {
+        "equal": true,
+        "gt_seed0": 0.093,
+        "pair": "S5/A",
+        "test_set_change": 0.093
+      },
+      {
+        "equal": true,
+        "gt_seed0": 0.0865,
+        "pair": "S6/B",
+        "test_set_change": 0.0865
+      }
+    ],
+    "r0_digests_match": true
+  },
+  "environment": {
+    "cpu_count": 16,
+    "numpy": "2.2.6",
+    "openlineage-python": "1.55.0",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "python": "3.11.4",
+    "torch": "2.12.1+cpu",
+    "torch_threads": 4
+  },
+  "evidence_set_size": 2000,
+  "noise": {
+    "0": {
+      "A": 0.084,
+      "A2": 0.087,
+      "B": 0.0775,
+      "D": 0.103,
+      "M": 0.0965,
+      "app": 0.103
+    },
+    "1": {
+      "A": 0.0765,
+      "A2": 0.064,
+      "B": 0.0945,
+      "D": 0.1,
+      "M": 0.0855,
+      "app": 0.1
+    }
+  },
+  "seeds": [
+    0,
+    1
+  ],
+  "sources": {
+    "S1": {
+      "0": {
+        "A": {
+          "delta": 1.0,
+          "direct": [
+            "P1"
+          ],
+          "kind": "absent",
+          "propagated": []
+        },
+        "A2": {
+          "delta": 0.134,
+          "direct": [
+            "A"
+          ],
+          "frontier_delta": 0.134,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.358978,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.353483,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "P1": {
+          "delta": 1.0,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.358978,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      },
+      "1": {
+        "A": {
+          "delta": 1.0,
+          "direct": [
+            "P1"
+          ],
+          "kind": "absent",
+          "propagated": []
+        },
+        "A2": {
+          "delta": 0.106,
+          "direct": [
+            "A"
+          ],
+          "frontier_delta": 0.106,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.540592,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.588797,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "P1": {
+          "delta": 1.0,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.540592,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      }
+    },
+    "S2": {
+      "0": {
+        "B": {
+          "delta": 0.312,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.312,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 1.0,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.324,
+          "kind": "mixed",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 1.0,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "B"
+          ]
+        },
+        "P2": {
+          "delta": 0.97561,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 1.0,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      },
+      "1": {
+        "B": {
+          "delta": 0.2915,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.2915,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 1.0,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.3085,
+          "kind": "mixed",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.96087,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "B"
+          ]
+        },
+        "P2": {
+          "delta": 0.97561,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 1.0,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      }
+    },
+    "S3": {
+      "0": {
+        "A2": {
+          "delta": 0.073,
+          "direct": [
+            "S3"
+          ],
+          "frontier_delta": 0.073,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.195562,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.192569,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "app": {
+          "delta": 0.195562,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      },
+      "1": {
+        "A2": {
+          "delta": 0.05,
+          "direct": [
+            "S3"
+          ],
+          "frontier_delta": 0.05,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.254996,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.277734,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "app": {
+          "delta": 0.254996,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      }
+    },
+    "S4": {
+      "0": {
+        "app": {
+          "delta": 0.0,
+          "direct": [
+            "S4"
+          ],
+          "frontier_delta": 0.0,
+          "kind": "frontier",
+          "propagated": []
+        }
+      },
+      "1": {
+        "app": {
+          "delta": 0.0,
+          "direct": [
+            "S4"
+          ],
+          "frontier_delta": 0.0,
+          "kind": "frontier",
+          "propagated": []
+        }
+      }
+    },
+    "S5": {
+      "0": {
+        "A": {
+          "delta": 0.089,
+          "direct": [
+            "P1"
+          ],
+          "frontier_delta": 0.089,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "A2": {
+          "delta": 0.028607,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A"
+          ]
+        },
+        "D": {
+          "delta": 0.076636,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.075463,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "P1": {
+          "delta": 0.0698,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.076636,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      },
+      "1": {
+        "A": {
+          "delta": 0.0575,
+          "direct": [
+            "P1"
+          ],
+          "frontier_delta": 0.0575,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "A2": {
+          "delta": 0.022173,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A"
+          ]
+        },
+        "D": {
+          "delta": 0.11308,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.123164,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "A2"
+          ]
+        },
+        "P1": {
+          "delta": 0.0698,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.11308,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      }
+    },
+    "S6": {
+      "0": {
+        "B": {
+          "delta": 0.0915,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.0915,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.463945,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.0395,
+          "kind": "mixed",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.417948,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "B"
+          ]
+        },
+        "P2": {
+          "delta": 0.02439,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.463945,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      },
+      "1": {
+        "B": {
+          "delta": 0.0785,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.0785,
+          "kind": "frontier",
+          "propagated": []
+        },
+        "D": {
+          "delta": 0.276574,
+          "direct": [
+            "P2"
+          ],
+          "frontier_delta": 0.039,
+          "kind": "mixed",
+          "propagated": [
+            "M"
+          ]
+        },
+        "M": {
+          "delta": 0.258759,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "B"
+          ]
+        },
+        "P2": {
+          "delta": 0.02439,
+          "kind": "dataset"
+        },
+        "app": {
+          "delta": 0.276574,
+          "direct": [],
+          "frontier_delta": 0.0,
+          "kind": "propagated",
+          "propagated": [
+            "D"
+          ]
+        }
+      }
+    }
+  },
+  "timing": {
+    "baselines_s": 17.8,
+    "local_s": 15.2,
+    "total_s": 33.8
+  }
+}
