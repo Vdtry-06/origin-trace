@@ -318,3 +318,34 @@ func (ix *Index) topo() string {
 	}
 	return ""
 }
+
+// Artifact kinds that coverage and impact treat specially. Kind is free text;
+// only these exact values are recognised.
+const (
+	KindModel   = "model"
+	KindDataset = "dataset"
+)
+
+// DeclaredOnly reports whether the edge has no evidence, or only declared
+// evidence: nothing beyond someone's statement backs it.
+func (e Edge) DeclaredOnly() bool {
+	for _, ev := range e.Evidence {
+		if ev.Type != Declared {
+			return false
+		}
+	}
+	return true
+}
+
+// ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no
+// incoming edge, in graph order. Their inputs are not recorded, so no
+// revocation can be traced to them.
+func (ix *Index) ModelsWithoutInputs() []string {
+	var out []string
+	for _, a := range ix.Graph.Artifacts {
+		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}

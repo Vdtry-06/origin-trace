@@ -1,0 +1,26 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    { "id": "raw",     "kind": "dataset", "digest": "sha256:01" },
+    { "id": "table",   "kind": "dataset" },
+    { "id": "base",    "kind": "model",   "digest": "sha256:02" },
+    { "id": "signed",  "kind": "model",   "digest": "sha256:03" },
+    { "id": "claimed", "kind": "model",   "digest": "sha256:04" },
+    { "id": "forged",  "kind": "model",   "digest": "sha256:05" },
+    { "id": "rotated", "kind": "model",   "digest": "sha256:06" },
+    { "id": "app",     "kind": "application" },
+    { "id": "doc",     "kind": "report",  "digest": "sha256:07" }
+  ],
+  "edges": [
+    { "from": "raw", "to": "signed", "relation": "trained_on", "evidence": [
+      { "type": "execution", "signer": "ci", "verification": "valid" } ] },
+    { "from": "table", "to": "claimed", "relation": "trained_on", "evidence": [ { "type": "declared" } ] },
+    { "from": "raw", "to": "forged", "relation": "trained_on", "evidence": [
+      { "type": "execution", "signer": "ci", "verification": "invalid_signature" } ] },
+    { "from": "raw", "to": "rotated", "relation": "trained_on", "evidence": [
+      { "type": "execution", "signer": "old", "verification": "valid" } ] },
+    { "from": "signed", "to": "app", "relation": "serves", "evidence": [] },
+    { "from": "signed", "to": "doc", "relation": "described_by", "evidence": [
+      { "type": "integrity", "signer": "ci", "verification": "valid", "to_digest": "sha256:07" } ] }
+  ]
+}

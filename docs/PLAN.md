@@ -112,7 +112,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.8.0) — nhánh `feat/odrl`
+## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.9.0) — nhánh `feat/odrl`
 
 - Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
 - Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
@@ -123,7 +123,7 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ## Giai đoạn 7: Re-verify từ ref (v0.7.0) — nhánh `feat/reverify`
 
-Làm trước Giai đoạn 6, nên lấy v0.7.0; ODRL chuyển sang v0.8.0.
+Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 **Mục tiêu:** `verification` trong graph.json chỉ là kết quả đã lưu; ai sửa được graph thì sửa được trạng thái. Giai đoạn này xác minh lại evidence từ chính bản ghi gốc.
 
@@ -136,6 +136,25 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0; ODRL chuyển sang v0.8.0.
 - Graph cũ chưa có `source_digest`: evidence in-toto dùng `ref` làm nguồn và thử từng statement trong file.
 
 **Tiêu chí hoàn thành:** graph bị sửa tay (trạng thái `invalid_signature` → `valid`, hoặc score) được phát hiện với exit 4; evidence valid bị chép sang cạnh khác bị phát hiện ("wrong edge"); evidence `valid` không có nguồn bị báo `unbacked_valid`; file nguồn bị xóa hoặc bị sửa được báo; `source` dạng `../` bị chặn; các ví dụ đã ký verify ra exit 0 trong CI.
+
+---
+
+## Giai đoạn 8: Coverage (v0.8.0) — nhánh `feat/coverage`
+
+**Mục tiêu:** `cleared` chỉ có nghĩa trong phạm vi graph; lineage bị thiếu thì tool không biết. Giai đoạn này đo và báo phần graph thiếu bằng chứng.
+
+- Lệnh `origin-trace coverage -g graph.json [-trust trust.json] [-reverify [-base dir]] [-o text|json]`: tỉ lệ và danh sách từng mục cho
+  - cạnh chỉ `declared` (hoặc không có evidence);
+  - cạnh không có evidence ký hợp lệ (`valid`; `invalid_signature` không bao giờ tính);
+  - artifact không có digest;
+  - dataset không có version (digest là version; field `version` để cho giai đoạn ID theo version);
+  - model không có cạnh vào (dấu hiệu rõ nhất của lineage bị thiếu);
+  - model có cạnh vào nhưng không có cạnh nào mang provenance có ký (`execution` ở trạng thái `valid`).
+  Chỉ báo cáo, exit 0.
+- `impact`: artifact `cleared` mà trên **mọi đường** từ nguồn tới nó có cạnh chỉ `declared` hoặc artifact thiếu digest thì có ghi chú `cleared within an incompletely evidenced graph` (field `caveat`). Graph có model không có cạnh vào thì có note đầu kết quả `N models have no recorded inputs and cannot be evaluated`. Không đổi trạng thái hay exit code.
+- README nói rõ `cleared` chỉ có nghĩa trong phạm vi graph.
+
+**Tiêu chí hoàn thành:** `coverage` liệt kê đúng từng loại thiếu sót trên fixture (kể cả model mồ côi); artifact `cleared` có ghi chú khi phạm vi đường đi thiếu bằng chứng và không có khi đủ; note model mồ côi xuất hiện đúng; trạng thái không đổi.
 
 ---
 

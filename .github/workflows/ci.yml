@@ -34,6 +34,7 @@ jobs:
           rc=0
           "./bin/origin-trace${EXE}" impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D || rc=$?
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
+          "./bin/origin-trace${EXE}" coverage -g examples/model-lineage/graph.json
       - name: example slsa-build
         shell: bash
         working-directory: examples/slsa-build
@@ -47,6 +48,7 @@ jobs:
           "../../bin/origin-trace${EXE}" validate graph.json
           # Every recorded verification is backed by the attestation.
           "../../bin/origin-trace${EXE}" verify -g graph.json -trust trust.json
+          "../../bin/origin-trace${EXE}" coverage -g graph.json -trust trust.json -reverify
       - name: example openlineage
         shell: bash
         working-directory: examples/openlineage

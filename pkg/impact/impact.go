@@ -67,6 +67,10 @@ type Finding struct {
 	Artifact string `json:"artifact"`
 	Status   Status `json:"status"`
 	Path     []Hop  `json:"path,omitempty"`
+	// Caveat qualifies a cleared finding when some path from the source to
+	// the artifact crosses a declared-only edge or an artifact without a
+	// digest. It never changes Status.
+	Caveat string `json:"caveat,omitempty"`
 }
 
 // Reason returns the note of the decisive hop: the first hop where the path
@@ -135,6 +139,14 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		return nil, fmt.Errorf("unknown event type %q", ev.Type)
 	}
 	rep := &Report{Event: ev, Mode: opt.Mode}
+	if orphans := ix.ModelsWithoutInputs(); len(orphans) > 0 {
+		verb := "models have"
+		if len(orphans) == 1 {
+			verb = "model has"
+		}
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%d %s no recorded inputs and cannot be evaluated: %s",
+			len(orphans), verb, shortList(orphans, 5)))
+	}
 	if opt.Trust != nil {
 		rep.Notes = append(rep.Notes,
 			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key (downgrade only; re-import to upgrade)")
@@ -383,7 +395,11 @@ func propagate(ix *lineage.Index, src string, p lineage.Policy, opt Options) Pol
 		for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 			path[i], path[j] = path[j], path[i]
 		}
-		res.Findings = append(res.Findings, Finding{Artifact: id, Status: s, Path: path})
+		f := Finding{Artifact: id, Status: s, Path: path}
+		if s == Cleared {
+			f.Caveat = clearedCaveat(ix, src, id)
+		}
+		res.Findings = append(res.Findings, f)
 	}
 	sortFindings(res.Findings)
 	return res
@@ -465,6 +481,70 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 	}
 	sortFindings(res.Findings)
 	return res, reportNote
+}
+
+// clearedCaveat describes the gaps in evidence on every path from src to dst:
+// declared-only edges and artifacts without a digest. "" when there are none.
+// A cleared artifact is cleared only within what the graph records; these
+// gaps make that weaker.
+func clearedCaveat(ix *lineage.Index, src, dst string) string {
+	from := map[string]bool{src: true} // reachable from src
+	for _, id := range ix.Order() {
+		if from[id] {
+			for _, e := range ix.Out(id) {
+				from[e.To] = true
+			}
+		}
+	}
+	to := map[string]bool{dst: true} // reaches dst
+	order := ix.Order()
+	for i := len(order) - 1; i >= 0; i-- {
+		if to[order[i]] {
+			for _, e := range ix.In(order[i]) {
+				to[e.From] = true
+			}
+		}
+	}
+	var declared, noDigest []string
+	for _, id := range order {
+		if !from[id] || !to[id] {
+			continue
+		}
+		if a, _ := ix.Artifact(id); a.Digest == "" {
+			noDigest = append(noDigest, id)
+		}
+		for _, e := range ix.Out(id) {
+			if from[e.To] && to[e.To] && e.DeclaredOnly() {
+				declared = append(declared, e.Key())
+			}
+		}
+	}
+	var parts []string
+	if n := len(declared); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d declared-only %s (%s)", n, plural(n, "edge", "edges"), shortList(declared, 3)))
+	}
+	if n := len(noDigest); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s without digest (%s)", n, plural(n, "artifact", "artifacts"), shortList(noDigest, 3)))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "cleared within an incompletely evidenced graph: " + strings.Join(parts, ", ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// shortList joins at most limit items and says how many more there are.
+func shortList(items []string, limit int) string {
+	if len(items) <= limit {
+		return strings.Join(items, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:limit], ", "), len(items)-limit)
 }
 
 func sortFindings(fs []Finding) {

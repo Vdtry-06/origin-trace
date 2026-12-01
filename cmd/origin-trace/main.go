@@ -13,6 +13,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
@@ -33,6 +34,7 @@ Usage:
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
+  origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-o text|json]
   origin-trace dot <graph.json>
   origin-trace version
 
@@ -57,6 +59,13 @@ this evidence on this edge. It reports where the graph claims more than the
 records support (exit 4). impact -reverify analyses a copy of the graph with
 the re-verified statuses; unlike -trust alone, it may upgrade unverified
 evidence whose signature really verifies.
+
+coverage lists what the graph does not back with evidence: declared-only
+edges, edges without valid signed evidence, artifacts without a digest,
+datasets without a version (the digest), models with no recorded inputs, and
+models whose inputs carry no signed provenance. "cleared" only means "no
+influence along the paths the graph records"; lineage that is missing from
+the graph cannot be seen.
 
 import openlineage reads OpenLineage RunEvents (one JSON object, JSON Lines or
 a JSON array). Events are grouped by runId and their inputs and outputs
@@ -98,6 +107,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdImport(args[1:], stdout, stderr)
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "coverage":
+		return cmdCoverage(args[1:], stdout, stderr)
 	case "dot":
 		return cmdDot(args[1:], stdout, stderr)
 	case "version":
@@ -247,6 +258,9 @@ func printReport(w io.Writer, rep *impact.Report) {
 			fmt.Fprintf(tw, "  %s\t%s\t%s\n", strings.ToUpper(f.Status.String()), f.Artifact, f.Reason())
 			for _, h := range f.Path {
 				fmt.Fprintf(tw, "\t\t  %s  [%s]\n", h.Edge, h.Verdict)
+			}
+			if f.Caveat != "" {
+				fmt.Fprintf(tw, "\t\t  note: %s\n", f.Caveat)
 			}
 		}
 		tw.Flush()
@@ -539,6 +553,104 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if rep.Discrepancies > 0 {
 		fmt.Fprintf(stdout, "%d discrepancies: the graph claims more than its records support\n", rep.Discrepancies)
 		return 4
+	}
+	return 0
+}
+
+func cmdCoverage(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("coverage", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	graph := fs.String("g", "", "lineage graph (JSON)")
+	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys")
+	reverifyFlag := fs.Bool("reverify", false, "re-verify evidence from its source files first (needs -trust)")
+	base := fs.String("base", "", "with -reverify: directory source files may be read from (default: the graph's directory)")
+	out := fs.String("o", "text", "text | json")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *graph == "" || fs.NArg() != 0 || (*out != "text" && *out != "json") {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	ix, issues, ok := load(*graph, stderr)
+	if !ok {
+		return 1
+	}
+	if lineage.HasErrors(issues) {
+		for _, i := range issues {
+			fmt.Fprintln(stderr, i)
+		}
+		return 1
+	}
+	root, ok := loadTrust(*trustPath, stderr)
+	if !ok {
+		return 1
+	}
+	if *reverifyFlag {
+		if root == nil {
+			fmt.Fprintln(stderr, "coverage: -reverify needs -trust")
+			return 2
+		}
+		vr, err := reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		for _, f := range vr.Findings {
+			if f.Discrepancy {
+				fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
+			}
+		}
+		g, err := reverify.Apply(ix.Graph, vr)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		if ix, issues = lineage.Build(g); lineage.HasErrors(issues) {
+			for _, i := range issues {
+				fmt.Fprintln(stderr, i)
+			}
+			return 1
+		}
+	}
+	rep := coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag})
+	if *out == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		return 0
+	}
+	var kinds []string
+	for _, k := range rep.OtherKinds {
+		kinds = append(kinds, fmt.Sprintf("%s %d", k.Kind, k.N))
+	}
+	other := ""
+	if len(kinds) > 0 {
+		other = "; not evaluated as model or dataset: " + strings.Join(kinds, ", ")
+	}
+	fmt.Fprintf(stdout, "coverage: %d artifacts (%d models, %d datasets%s), %d edges\n",
+		rep.Artifacts, rep.Models, rep.Datasets, other, rep.Edges)
+	fmt.Fprintf(stdout, "valid means: %s\n\n", rep.Verification)
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	for _, m := range rep.Metrics {
+		pct := "-"
+		if m.Total > 0 {
+			pct = fmt.Sprintf("%.1f%%", 100*float64(m.N)/float64(m.Total))
+		}
+		fmt.Fprintf(tw, "%s\t%d/%d\t%s\t%s\n", m.Name, m.N, m.Total, pct, m.Description)
+	}
+	tw.Flush()
+	for _, m := range rep.Metrics {
+		if m.N == 0 {
+			continue
+		}
+		fmt.Fprintf(stdout, "\n%s:\n", m.Name)
+		for _, it := range m.Items {
+			fmt.Fprintf(stdout, "  %s\n", it)
+		}
 	}
 	return 0
 }
