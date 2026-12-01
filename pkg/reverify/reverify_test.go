@@ -475,9 +475,12 @@ func TestOutsideBaseReasonShowsBaseAsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Compare the whole reason: on Unix the relative path ("../../tmp/x")
+	// contains the absolute one ("/tmp/x") as a substring, so a "does not
+	// contain the absolute path" check cannot tell them apart.
 	fd := finding(rep, ei, vi)
-	if fd.Result != OutsideBase || !strings.Contains(fd.Reason, filepath.ToSlash(rel)) || strings.Contains(fd.Reason, f.dir) {
-		t.Fatalf("reason %q (base given as %q)", fd.Reason, rel)
+	if want := "source is outside the base " + filepath.ToSlash(rel) + "; not opened"; fd.Result != OutsideBase || fd.Reason != want {
+		t.Fatalf("reason %q, want %q", fd.Reason, want)
 	}
 	if rep.Base != filepath.ToSlash(rel) {
 		t.Fatalf("report base %q, want %q", rep.Base, filepath.ToSlash(rel))
