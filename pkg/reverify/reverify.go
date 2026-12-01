@@ -244,6 +244,9 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		case errors.Is(p.err, fs.ErrNotExist):
 			f.Result, f.Discrepancy = SourceMissing, valid
 			f.Reason = "source file does not exist"
+			if !valid {
+				f.Reason += " (the graph records no verified status for it, so nothing is contradicted)"
+			}
 		case isEscape(p.err):
 			f.Result, f.Discrepancy = OutsideBase, true
 			f.Reason = "source resolves outside the base directory (symlink?); not opened"
