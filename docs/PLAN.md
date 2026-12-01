@@ -112,12 +112,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: Policy kiểu ODRL và xung đột (v0.10.0) — nhánh `feat/odrl`
+## Giai đoạn 6: (chuyển thành Giai đoạn 11)
 
-- Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
-- Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
-
-**Tiêu chí hoàn thành:** có fixture xung đột được phát hiện; tài liệu ghi rõ những phần ODRL không hỗ trợ.
+Policy kiểu ODRL được hoãn sau Giai đoạn 10, nên lấy số Giai đoạn 11 (v0.11.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.11.
 
 ---
 
@@ -174,8 +171,36 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 ---
 
+## Giai đoạn 10: Audit report (v0.10.0) — nhánh `feat/audit`
+
+**Hướng:** origin-trace là công cụ tích hợp, kiểm chứng và kiểm toán lineage; influence là tính năng phụ.
+
+- Commit đầu tiên: `import intoto` thêm `-subject-kind` / `-dependency-kind` (mặc định `artifact`, tương thích ngược); bundle `examples/slsa-build` tách thành `preprocess.intoto.jsonl` và `train.intoto.jsonl` (giữ nguyên từng byte, không ký lại) để import với kind đúng.
+- Lệnh `origin-trace audit -g graph.json -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]`: chạy verify (khi có `-trust`), coverage và impact, ra **một** báo cáo cho kiểm toán viên. Logic trong `pkg/audit`.
+- Nội dung: đầu vào (đường dẫn như người dùng gõ + sha256, phiên bản tool, thời điểm lấy từ `SOURCE_DATE_EPOCH` nếu có); sự kiện; kết luận ngắn; bảng từng artifact với đường đi, bằng chứng và trạng thái xác minh; caveat coverage; sai lệch từ verify; mục Giới hạn cố định (`cleared` chỉ trong phạm vi graph; influence qua nhiều bước không ghép được; trạng thái đã ghi không phải bằng chứng nếu chưa verify).
+- Exit code: 2 sai cách dùng > 1 lỗi > 4 sai lệch verify > 3 có ảnh hưởng > 0. Coverage không ảnh hưởng exit code. Với 3 và 4 báo cáo vẫn được ghi.
+- HTML: một file tự chứa, `html/template`, không JavaScript, không tài nguyên ngoài, meta CSP `default-src 'none'; style-src 'unsafe-inline'`, in được. Markdown escape `|`, xuống dòng, backtick và ký tự điều khiển trong ID.
+- Ví dụ: `examples/openlineage/audit.{md,html}` (Postgres → model), CI sinh lại và so khác.
+- README: verify / coverage / audit lên đầu; influence xuống mục Advanced. Tài liệu `docs/audit.md`.
+
+**Tiêu chí hoàn thành:** golden test cho cả ba định dạng; test escape và CSP; test thứ tự exit code; CI sinh lại báo cáo ví dụ giống hệt.
+
+---
+
+## Giai đoạn 11: Policy kiểu ODRL và xung đột (v0.11.0) — nhánh `feat/odrl`
+
+Trước đây là Giai đoạn 6.
+
+- Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
+- Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
+
+**Tiêu chí hoàn thành:** có fixture xung đột được phát hiện; tài liệu ghi rõ những phần ODRL không hỗ trợ.
+
+---
+
 ## Để sau (chưa làm)
 
+- **`import intoto -kind '<glob>=<kind>'`** cho bundle trộn nhiều loại artifact (dataset, model, code trong cùng file). Chỉ làm khi có người dùng cần; hiện tách bundle thành nhiều file là đủ.
 - **Source-conditional multi-hop influence:** đo ảnh hưởng của một nguồn lên artifact cách nhiều bước với chi phí thấp, có điều kiện theo nguồn đó. Case study cho thấy điểm theo từng cạnh không ghép được: bỏ một phần input khác bỏ cả input (P2 → B score 1 trong khi câu hỏi là bỏ S6), và ảnh hưởng bị loãng qua merge/distill.
 - Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
 - **Phương sai seed theo từng bước** cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
