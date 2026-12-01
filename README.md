@@ -116,6 +116,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
+- [Comparison](docs/comparison.md): GUAC, Marquez / OpenLineage, Apache Atlas, and when not to use origin-trace
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
 ## Roadmap
