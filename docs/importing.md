@@ -1,0 +1,115 @@
+# Importing lineage
+
+origin-trace builds and extends a lineage graph from three kinds of record. See the [graph format](graph-format.md) for the fields they produce.
+
+## Importing in-toto / SLSA provenance
+
+`import intoto` builds the graph from attestations, so you don't have to write the JSON by hand. It reads [in-toto Statements v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) whose predicate is [SLSA Provenance v1](https://slsa.dev/spec/v1.0/provenance) (`https://slsa.dev/provenance/v1`). It accepts them in these forms:
+
+- bare Statements;
+- [DSSE envelopes](https://github.com/secure-systems-lab/dsse/blob/master/envelope.md);
+- JSON Lines [bundles](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) (`.intoto.jsonl`).
+
+```console
+$ cd examples/slsa-build
+$ origin-trace import intoto provenance.intoto.jsonl -into graph.json -trust trust.json
+ok: 2 statements -> graph.json (6 artifacts, 5 edges)
+verification: valid=2
+```
+
+The import maps each part of the attestation as follows:
+
+| Attestation | Graph |
+|---|---|
+| `subject[]` | artifact |
+| `buildDefinition.resolvedDependencies[]` | artifact, plus an edge dependency → subject with relation `built_from` |
+| the attested run | `execution` evidence; `ref` = attestation file, `builder` = `runDetails.builder.id` |
+| subject and dependency digests | `integrity` evidence (`from_digest`, `to_digest`) |
+| the signature check | `verification` and `signer` on both evidence types (see below) |
+| `runDetails.metadata.finishedOn` | `claimed_at`: the time the attestation states for itself, **not verified** |
+
+The import follows these rules:
+
+- **Matching is by digest only**, never by name. `sha256` is preferred. Other secure algorithms and git object IDs are also accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the [DigestSet spec](https://github.com/in-toto/attestation/blob/main/spec/v1/digest_set.md) requires.
+- New artifacts get the ID `<alg>:<first 12 hex chars>`. The full digest goes in `digest`, and the subject's `name` (or `uri`) goes in `name`.
+- A dependency with no accepted digest is skipped with a warning, because nothing would bind it to the build.
+- In a bundle, lines that are not in-toto attestations are ignored. Statements with other predicate types (SBOMs, scans, …) are skipped with a warning. A malformed attestation is an error: bad base64, wrong `_type`, or a subject without a digest.
+- Merging is idempotent: importing the same files twice gives the same graph. Evidence from the same attestation is updated in place, so importing again with `-trust` replaces an earlier result. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.
+
+**Without `-trust`, imported evidence is `unverified`.** It shows only what the attestation states. Anyone who can write an attestation can claim any digests, so its `integrity` evidence proves nothing until the signature is verified.
+
+## Importing OpenLineage
+
+`import openlineage` reads OpenLineage [RunEvents](https://openlineage.io/spec/2-0-2/OpenLineage.json) (spec 2-0-2) from data pipelines such as Airflow, Spark and dbt. A file can hold one event, JSON Lines (as the file transport writes them) or a JSON array.
+
+```console
+$ cd examples/openlineage
+$ origin-trace import openlineage events.jsonl -into graph.json
+ok: 4 events, 2 runs -> graph.json (8 artifacts, 7 edges)
+runs: complete=1 failed=1 skipped=0; static events skipped=0
+```
+
+| OpenLineage | Graph |
+|---|---|
+| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent |
+| every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
+| the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
+| `originTrace_digest` dataset facet | match an artifact with the same digest, e.g. one imported from in-toto |
+
+The import follows these rules:
+
+- **Events are merged per run.** The [run cycle](https://openlineage.io/docs/spec/run-cycle) says events of one run are accumulative, so inputs and outputs are collected from every event with the same `runId` (`START`, `RUNNING`, `OTHER`, `COMPLETE`). Import all events of a run together.
+- **Only runs that reached `COMPLETE` create edges.** The following runs are skipped with a warning:
+  - runs that end in `FAIL` or `ABORT`;
+  - runs without a terminal event;
+  - runs with conflicting terminal events;
+  - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
+- **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
+- **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
+- **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest.json`](facets/originTrace_digest.json):
+
+  ```json
+  "facets": { "originTrace_digest": {
+    "_producer": "https://github.com/example/pipeline",
+    "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json#/$defs/OriginTraceDigestDatasetFacet",
+    "sha256": "840bef31…" } }
+  ```
+
+**OpenLineage shows that a job *read* an input, not that the input *influenced* the output.** Edges from OpenLineage therefore never carry `influence` evidence. They also carry no signer: OpenLineage defines no signatures, so `require_verified` policies never count them.
+
+**`namespace/name` names a table, not a version.** Every version of a table that is rewritten over time is the same artifact, so affected sets can be larger than the truth but do not miss anything. This also means a run that writes a table an earlier run read can close a cycle. The import then fails, naming the runs and datasets involved. A dataset already in the graph under its name with a different digest is also an error. Versioned dataset IDs are on the roadmap.
+
+## Importing influence measurements
+
+`import influence` adds measured influence, e.g. from retraining without a dataset (ablation) or from training-data attribution, as `influence` evidence on edges that **already exist**. The format is the origin-trace influence report ([schema](schemas/influence-report.json)):
+
+```json
+{
+  "version": "origin-trace/influence-report/v0",
+  "method": "ablation-retrain",
+  "measured_at": "2026-11-20T09:00:00Z",
+  "results": [
+    { "from": "sha256:1d9f0c7a", "to": "sha256:7a7b7c7d", "score": 0.0 },
+    { "from": "M1", "to": "M2", "relation": "merged_from", "score": 0.193, "ref": "runs/m2.json" }
+  ]
+}
+```
+
+```console
+$ cd examples/influence
+$ origin-trace import influence influence-report.intoto.jsonl -into graph.json -trust trust.json
+ok: 2 results from 1 reports -> graph.json (8 artifacts, 7 edges)
+verification: valid=1
+```
+
+The import follows these rules:
+
+- **Edges must exist.** Influence is evidence for a derivation the graph already records, so a result without a direct `from → to` edge is an error and nothing is written. If several edges connect the pair, `relation` picks one. Influence across several hops is not supported.
+- **`from` / `to` are artifact IDs or full digests.** A value that is one artifact's ID and another artifact's digest is an error.
+- **`score` must be in [0,1].** Its **meaning depends on `method`**: 0.2 by ablation and 0.2 by an attribution method are not the same quantity. Set `influence_methods` on influence-trigger policies, so a threshold only compares scores from the methods it was chosen for.
+- **`stderr` is optional** (in [0,1]): the standard error of the score, if the method reports one. Together with the policy's `clear_margin`, it decides when a low score is far enough below the threshold to clear an edge (see [How propagation works](propagation.md#how-propagation-works)).
+- **Several measurements on one edge are kept.** Each is identified by method and `ref` (default: the report file). Importing the same report again replaces its evidence, so the import is idempotent, except that a `valid` measurement is never replaced by one that is not `valid`. A report whose signature is invalid gets an `INVALID SIGNATURE` warning. `impact` uses the highest accepted score, so one measurement above the threshold is enough.
+- **Signing.** A report can be signed as the predicate of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope, so standard in-toto tools can sign it. With `-trust` it is verified as described in [Verifying signatures](verification.md#verifying-signatures). A bare report is `unsigned`.
+- **Warnings on signed reports.** A signed report that names an artifact by ID gets a warning, because the signature then binds a name, not content. So does a `to` digest that is not in the Statement's subject.
+
+`measured_at` becomes `claimed_at`: self-reported, not verified. The [example](../examples/influence) shows a policy decision changing from `needs_review` to `affected` and to `cleared` after an import. Its numbers come from a toy scikit-learn ablation and are an illustration only.

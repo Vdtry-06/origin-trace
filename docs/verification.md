@@ -1,0 +1,116 @@
+# Verification
+
+How origin-trace checks signatures on imported records, how it re-checks recorded evidence, and how to verify a release binary.
+
+## Verifying signatures
+
+A trust root lists the public keys you accept:
+
+```json
+{
+  "keys": [
+    { "keyid": "ci-runner-2026", "algorithm": "ecdsa-p256-sha256",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...", "status": "trusted" },
+    { "keyid": "alice-2026", "algorithm": "ed25519", "public_key_pem": "...",
+      "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z" }
+  ]
+}
+```
+
+With `import intoto -trust trust.json`, each DSSE envelope is verified as specified by [DSSE v1.0.2](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md): the signature is checked over `PAE(payloadType, payload)`. Each imported evidence gets one `verification` status:
+
+| `verification` | Meaning |
+|---|---|
+| `valid` | a `trusted` key verifies the signature |
+| `revoked_key` | the signature verifies, but only with a `revoked` key |
+| `invalid_signature` | the envelope names a key in the trust root, but no key verifies it (e.g. the payload was altered) |
+| `unknown_key` | no key in the trust root verifies it |
+| `unsigned` | a bare Statement with no DSSE envelope, or any OpenLineage run (OpenLineage has no signatures) |
+| `unverified` | imported without `-trust` |
+
+The verifier handles keys and signatures as follows:
+
+- ECDSA P-256 signatures are accepted both as ASN.1 DER (cosign / Sigstore style) and as raw `r||s` (the DSSE reference implementation's form).
+- `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
+- If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
+- With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `unknown_key`.
+
+**Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
+
+A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
+
+**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
+
+**The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. To check it against the records themselves, use [`verify`](#re-verifying-recorded-evidence).
+
+What is **not** verified:
+
+- X.509 certificate chains;
+- Sigstore (Fulcio certificates, Rekor inclusion);
+- trusted timestamps (RFC 3161), so `claimed_at` is never trustworthy;
+- thresholds above one signature.
+
+The keys in `examples/slsa-build/trust.json` were generated once to sign the example. Their private keys were discarded.
+
+## Re-verifying recorded evidence
+
+`verify` re-reads the records that evidence was imported from, instead of trusting what `graph.json` says:
+
+```console
+$ origin-trace verify -g examples/slsa-build/graph.json -trust examples/slsa-build/trust.json
+verified 10 evidence: ok=10
+```
+
+Importers record two fields on each evidence:
+
+- `source`: the attestation or report file, relative to the graph file's directory;
+- `source_digest`: the `sha256` of the signed payload, or of the JSON value if the record has no DSSE envelope.
+
+For each evidence, `verify` takes these steps:
+
+1. Opens `source`. Files are read only inside `-base` (default: the graph's directory) through Go's `os.Root`, so `..`, absolute paths and symlinks cannot reach other files.
+2. Finds the record by `source_digest`.
+3. Checks the signature again.
+4. Checks that the record produces **this** evidence **on this edge**. For in-toto, the dependency and subject digests must match the two ends of the edge, and `builder`, `claimed_at`, `signer` and the digests must match the record. For influence, `from` and `to` must match the edge, and `method`, `score`, `stderr` and `claimed_at` must match the record.
+
+| Result | Meaning | Discrepancy |
+|---|---|---|
+| `ok` | the record verifies as stored and produces this evidence | |
+| `upgraded` | stored weaker (e.g. `unverified`), the record verifies as `valid` | |
+| `status_changed` | both below `valid`, but different | |
+| `downgraded` | stored `valid`, the record does not verify as `valid` | **yes** |
+| `content_mismatch` | the record does not produce this evidence: wrong edge, or a field differs (e.g. an edited score) | **yes** |
+| `record_not_found` | no record in the file has `source_digest` (file replaced or edited) | if stored `valid` |
+| `source_missing` | the file does not exist | if stored `valid` |
+| `outside_base` | the file is outside `-base`; not opened | **yes** |
+| `unbacked_valid` | stored `valid`, but there is no source file (none recorded, or a URL or identifier) | **yes** |
+| `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing | |
+
+A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON and never changes the graph.
+
+`impact -trust trust.json -reverify` runs `verify` first and analyses a copy of the graph with the re-verified statuses:
+
+- An edited score or a record that cannot be found counts as `invalid_signature`, so the evidence never counts.
+- Evidence with no source counts as `unverified`.
+- Unlike `-trust` alone, `-reverify` may **upgrade** `unverified` evidence whose signature really verifies.
+
+Discrepancies are printed to stderr.
+
+Graphs written before v0.7.0 have no `source_digest`. For their in-toto evidence, `verify` uses `ref` as the file, but only when `ref` looks like a path, and tries every statement in it. Influence evidence from those graphs cannot be re-verified.
+
+When sources are outside the graph's directory, pass `-base`. For example, `examples/openlineage` reads `../slsa-build`:
+
+```sh
+origin-trace verify -g examples/openlineage/graph.json -trust examples/slsa-build/trust.json -base examples
+```
+
+## Verifying a release binary
+
+Each binary has SLSA build provenance, signed through GitHub Artifact Attestations by the [release workflow](../.github/workflows/release.yml). To check that a file was built by that workflow from this repository:
+
+```sh
+gh attestation verify origin-trace_v0.3.1_linux_amd64 --repo Vdtry-06/origin-trace
+sha256sum -c checksums.txt --ignore-missing
+```
+
+The first command checks the provenance signature and that the file's digest matches it. The second only checks the download against `checksums.txt`, which comes from the same release and so does not prove origin on its own.
