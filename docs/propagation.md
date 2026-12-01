@@ -1,0 +1,88 @@
+# Propagation
+
+How a revocation event travels through the graph, a worked example, and when this beats ancestry.
+
+## Concepts
+
+- every derivation edge carries **typed evidence**: `declared`, `integrity`, `execution`, `influence`;
+- every policy has a **trigger**: `use` (any derivation counts, as with typical licences) or `influence` (only measurable influence above a threshold counts, as with consent or unlearning obligations);
+- every revocation event is one of four **types**: `key_revoked`, `artifact_revoked`, `dataset_right_revoked`, `derived_right_revoked`.
+
+The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
+
+## How propagation works
+
+For each edge, the policy gives a verdict:
+
+| Verdict | When |
+|---|---|
+| propagate | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
+| review | no accepted evidence, or `influence` trigger without a measurement |
+| block | `influence` trigger and score + max(`clear_margin`, 2 × `stderr`) < threshold, for every accepted measurement. A score below the threshold but within that margin is `review` ("too close to clear"). |
+
+`cleared` is relative to the paths the graph records; see [Coverage](coverage.md#coverage-what-the-graph-does-not-back). An artifact's status is the best path from the source, and each path is only as strong as its weakest edge (`max` over paths of `min` over edges, ordered `cleared < needs_review < affected`). Integrity evidence whose digests no longer match the artifact is ignored. Under a `require_verified` policy, evidence whose `verification` is not `valid` is not accepted either.
+
+| Event | Rule |
+|---|---|
+| `dataset_right_revoked`, `derived_right_revoked` | Propagate the source's attached policies (default: `use`) |
+| `artifact_revoked` | Built-in `use` policy: anything derived from a withdrawn artifact is affected |
+| `key_revoked` | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each evidence is noted as claimed before or after the key's `revoked_at`. Revoking a key does not by itself revoke a usage right |
+
+## Worked example
+
+[`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):
+
+```
+D (dataset) ──trained_on──▶ M1 ──merged_from──▶ M2 ──distilled_from──▶ M4
+M0 ──fine_tuned_from──▶ M1        M3 ──merged_from──▶ M2
+D ──read_during_preprocessing──▶ M6   (influence measured: 0.0)
+D ──trained_on (declared only)──▶ M7
+```
+
+D has two policies: a non-commercial licence (`use` trigger) and a consent obligation (`influence` trigger, threshold 0.05, `clear_margin` 0.02). The owner withdraws the right to use D:
+
+```console
+$ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
+event: dataset_right_revoked D   mode: evidence
+note:  2 models have no recorded inputs and cannot be evaluated: M0, M3
+
+policy lic-D (trigger=use)  affected=4 needs_review=1 cleared=0
+  AFFECTED      M1  use trigger; backed by [execution,integrity,influence]
+  AFFECTED      M2  use trigger; backed by [integrity]
+  AFFECTED      M4  use trigger; backed by [execution,influence]
+  AFFECTED      M6  use trigger; backed by [execution,influence]
+  NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
+
+policy consent-D (trigger=influence, threshold=0.05)  affected=1 needs_review=3 cleared=1
+  AFFECTED      M1  influence 0.31 >= threshold 0.05
+  NEEDS_REVIEW  M2  evidence [declared,integrity] not accepted by policy
+  NEEDS_REVIEW  M4  evidence [declared,integrity] not accepted by policy
+  NEEDS_REVIEW  M7  evidence [declared] not accepted by policy
+  CLEARED       M6  influence 0 + margin 0.02 < threshold 0.05 (unverified)
+```
+
+Compare with the ancestry baseline (`-mode ancestry`), which marks all five descendants affected under both policies.
+
+The same data shows why the evidence types must stay separate. M6 *read* D (execution evidence), so the licence applies. Ablation shows D did not *influence* M6, so the consent obligation does not. `(unverified)` marks a clearance that rests on an influence measurement whose `verification` is not `valid`. Here the ablation report is unsigned, so check it before relying on the clearance.
+
+The note is about M0 and M3. They are models whose own inputs the graph does not record: M0 is a base model, and M3 was fine-tuned elsewhere. If D had been used to train either of them, nothing in this graph could show it. The note does not change any result; it says where the analysis cannot see.
+
+## Evidence vs. ancestry
+
+**Does this beat ancestry?** Only under some conditions, and only on synthetic data so far. The [benchmark](benchmark.md) compares both approaches on generated ML-pipeline graphs.
+
+- **Where it helps:** evidence-based analysis matches ancestry's recall with fewer artifacts flagged when influence measurements cover many edges and their noise is small, or covered by a clearing margin. Its precision gain over ancestry is larger when many edges are read-only (the job read the data, but the data did not influence the result).
+- **Where it does not help:**
+  - **Sparse measurements:** evidence-based analysis then sends almost everything to manual review, and the result looks like ancestry.
+  - **Noisy measurements with no clearing margin:** a measurement that falls below the threshold by chance clears an artifact that is truly affected, so recall drops below ancestry's.
+  - **Missing lineage, or a trusted signer who lies:** no evidence model fixes these.
+
+Even where the analysis helps, most of the saving becomes `needs_review` work, not automatic decisions. The benchmark's *Limitations* section applies to all of these numbers.
+
+### Benchmark
+
+[`benchmark.md`](benchmark.md) compares evidence-typed analysis with ancestry on synthetic ML-pipeline graphs, sweeping evidence quality: measurement coverage and noise, declared-only, false, missing and tampered edges, and the threshold. It reports recall first, because a missed artifact is worse than extra remediation. It also lists the configurations where evidence does **not** beat ancestry. The data is synthetic and the influence model is an assumption; see its *Limitations* section. To regenerate it:
+
+```sh
+go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs   # or: make bench
+```
