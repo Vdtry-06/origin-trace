@@ -239,3 +239,29 @@ def dataset_change(a, b):
 def accuracy(art, test):
     x, y = test
     return {k: (None if p is None else round(float((p == y).mean()), 4)) for k, p in predictions(art, x).items()}
+
+
+def compute(step, art, seed):
+    """Run one step on the artifacts in art (missing inputs are None)."""
+    g = art.get
+    if step == 'preprocess_a':
+        return preprocess_a(g('S1'), g('S5'))
+    if step == 'preprocess_b':
+        return preprocess_b(g('S2'), g('S6'))
+    if step == 'train_base_a':
+        return train_base(g('P1'), seed, 'train_base_a')
+    if step == 'train_base_b':
+        return train_base(g('P2'), seed, 'train_base_b')
+    if step == 'finetune_a':
+        return finetune(g('A'), g('S3'), seed)
+    if step == 'merge':
+        return merge(g('A2'), g('B'))
+    if step == 'distill':
+        return distill(g('M'), g('P2'), seed)
+    if step == 'build_app':
+        return build_app(g('D'), g('S4'))
+    raise ValueError(step)
+
+
+# Steps whose output does not depend on the seed.
+DETERMINISTIC = {'preprocess_a', 'preprocess_b', 'merge', 'build_app'}
