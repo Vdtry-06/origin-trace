@@ -25,10 +25,11 @@ import (
 
 var version = "dev"
 
-const usage = `origin-trace — evidence-typed lineage and revocation impact for AI artifacts
+const usage = `origin-trace — integrate, verify and audit lineage for AI/ML artifacts
 
 Usage:
   origin-trace validate <graph.json>
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json] [-o text|json]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o out.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
@@ -62,6 +63,16 @@ this evidence on this edge. It reports where the graph claims more than the
 records support (exit 4). impact -reverify analyses a copy of the graph with
 the re-verified statuses; unlike -trust alone, it may upgrade unverified
 evidence whose signature really verifies.
+
+audit runs verify (with -trust), coverage and impact and writes one report
+for an auditor: the event, a short conclusion, every reached artifact with
+its path, evidence and verification, the coverage gaps on those paths, the
+verify discrepancies, and the report's limits. -o md (default), html (one
+self-contained page, no script) or json; -out writes a file. Paths are shown
+as given, with the sha256 of the bytes read. The time comes from
+SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,
+else 3 if anything is affected or needs review, else 0; coverage gaps never
+change it.
 
 coverage lists what the graph does not back with evidence: declared-only
 edges, edges without valid signed evidence, artifacts without a digest,
@@ -110,6 +121,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdImport(args[1:], stdout, stderr)
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "audit":
+		return cmdAudit(args[1:], stdout, stderr)
 	case "coverage":
 		return cmdCoverage(args[1:], stdout, stderr)
 	case "dot":
