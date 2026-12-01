@@ -1,0 +1,24 @@
+{
+  "version": "origin-trace/influence-report/v0",
+  "method": "ablation-retrain",
+  "measured_at": "2026-11-20T09:00:00Z",
+  "results": [
+    {
+      "from": "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "to": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "score": 0.31,
+      "ref": "runs/d-m1.json"
+    },
+    {
+      "from": "M1",
+      "to": "M2",
+      "relation": "merged_from",
+      "score": 0.27
+    },
+    {
+      "from": "D",
+      "to": "M3",
+      "score": 0.004
+    }
+  ]
+}

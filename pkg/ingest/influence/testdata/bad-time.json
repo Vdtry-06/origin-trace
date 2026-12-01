@@ -1,0 +1,12 @@
+{
+  "version": "origin-trace/influence-report/v0",
+  "method": "ablation-retrain",
+  "measured_at": "yesterday",
+  "results": [
+    {
+      "from": "D",
+      "to": "M3",
+      "score": 0.1
+    }
+  ]
+}
