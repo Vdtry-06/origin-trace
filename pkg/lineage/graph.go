@@ -24,7 +24,8 @@ type Index struct {
 	artifacts map[string]Artifact
 	out       map[string][]int // artifact ID -> indices into Graph.Edges
 	in        map[string][]int
-	order     []string // topological order
+	order     []string            // topological order
+	series    map[string][]string // series -> IDs of its versions, in graph order
 }
 
 // Load reads a JSON lineage document from path.
@@ -71,7 +72,8 @@ func Build(g *Graph) (*Index, []Issue) {
 		warnf("graph", "version %q is not %q; fields may be read differently", g.Version, Version)
 	}
 
-	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{}}
+	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
+		series: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -83,7 +85,19 @@ func Build(g *Graph) (*Index, []Issue) {
 		if a.Digest != "" && !digestRE.MatchString(a.Digest) {
 			warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", a.Digest)
 		}
+		if (a.Version == "") != (a.Series == "") {
+			errf("artifact "+a.ID, "version %q and series %q must be set together", a.Version, a.Series)
+		}
 		ix.artifacts[a.ID] = a
+	}
+	for _, a := range g.Artifacts {
+		if a.Series == "" {
+			continue
+		}
+		if s, ok := ix.artifacts[a.Series]; ok && s.Series != "" {
+			errf("artifact "+a.ID, "series %q is itself the ID of a version (of series %q)", a.Series, s.Series)
+		}
+		ix.series[a.Series] = append(ix.series[a.Series], a.ID)
 	}
 
 	for i, e := range g.Edges {
@@ -235,6 +249,20 @@ func (ix *Index) In(id string) []Edge { return ix.edges(ix.in[id]) }
 func (ix *Index) Order() []string { return ix.order }
 
 // PoliciesFor returns the policies attached to source.
+// Resolve returns the artifacts an event or policy target names: the artifact
+// with that ID, if any, and every version whose series is target, in graph
+// order. It is empty when target names nothing.
+func (ix *Index) Resolve(target string) []string {
+	var out []string
+	if a, ok := ix.artifacts[target]; ok && a.Series != target {
+		out = append(out, target)
+	}
+	return append(out, ix.series[target]...)
+}
+
+// Versions returns the IDs of the versions of series, in graph order.
+func (ix *Index) Versions(series string) []string { return ix.series[series] }
+
 func (ix *Index) PoliciesFor(source string) []Policy {
 	var ps []Policy
 	for _, p := range ix.Graph.Policies {

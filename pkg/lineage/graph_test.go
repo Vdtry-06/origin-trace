@@ -246,3 +246,44 @@ func TestDeclaredOnlyAndModelsWithoutInputs(t *testing.T) {
 		t.Fatalf("orphan models %v", got)
 	}
 }
+
+func TestVersionsAndSeries(t *testing.T) {
+	g := &Graph{Version: Version, Artifacts: []Artifact{
+		{ID: "db/t", Kind: "dataset"}, // an unversioned artifact named like the series
+		{ID: "db/t@1", Kind: "dataset", Version: "1", Series: "db/t"},
+		{ID: "db/t@2", Kind: "dataset", Version: "2", Series: "db/t"},
+		{ID: "db/u@1", Kind: "dataset", Version: "1", Series: "db/u"},
+		{ID: "m", Kind: "model"},
+	}}
+	ix, issues := Build(g)
+	if HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	for target, want := range map[string]string{
+		"db/t":   "db/t db/t@1 db/t@2", // the table: the unversioned artifact and every version
+		"db/t@2": "db/t@2",             // one version
+		"db/u":   "db/u@1",             // a series with no unversioned artifact
+		"m":      "m",
+		"db/t@9": "", // no such version
+		"nope":   "",
+	} {
+		if got := strings.Join(ix.Resolve(target), " "); got != want {
+			t.Errorf("Resolve(%q) = %q, want %q", target, got, want)
+		}
+	}
+	if got := strings.Join(ix.Versions("db/t"), " "); got != "db/t@1 db/t@2" {
+		t.Errorf("Versions = %q", got)
+	}
+}
+
+func TestVersionSeriesValidation(t *testing.T) {
+	for name, arts := range map[string][]Artifact{
+		"version without series": {{ID: "a", Kind: "dataset", Version: "1"}},
+		"series without version": {{ID: "a", Kind: "dataset", Series: "s"}},
+		"series is a version":    {{ID: "s@1", Kind: "dataset", Version: "1", Series: "s"}, {ID: "x", Kind: "dataset", Version: "2", Series: "s@1"}},
+	} {
+		if _, issues := Build(&Graph{Version: Version, Artifacts: arts}); !HasErrors(issues) {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

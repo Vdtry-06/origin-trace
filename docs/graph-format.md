@@ -17,10 +17,12 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Unique ID. Empty or duplicate → error. Artifacts imported from in-toto get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. Datasets imported from OpenLineage get `<namespace>/<name>`, unchanged, e.g. `s3://bucket/path`, unless their `originTrace_digest` facet matches an artifact already in the graph. |
+| `id` | string | yes | Unique ID. Empty or duplicate → error. Artifacts imported from in-toto get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. Datasets imported from OpenLineage get `<namespace>/<name>`, unchanged, e.g. `s3://bucket/path`, or `<namespace>/<name>@<datasetVersion>` when they carry a `version` facet, unless their `originTrace_digest` facet matches an artifact already in the graph. |
 | `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder; coverage evaluates `model` and `dataset`. `import intoto` writes `artifact` unless `-subject-kind` / `-dependency-kind` are given. |
 | `name` | string | no | Human-readable name (imported: the descriptor's `name`, else its `uri`). |
 | `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`, `sha3_256:…`, `gitCommit:…`. Another form is a warning. Integrity evidence is checked against it. |
+| `version` | string | no | One version of a dataset that changes over time, e.g. an OpenLineage `datasetVersion` (a table snapshot). Self-reported: only `digest` binds content. Set together with `series`, or neither → error. Added in v0.11.0; older graphs simply lack it. |
+| `series` | string | no | The dataset across its versions, e.g. `<namespace>/<name>`. Versions of one series are grouped, never linked by an edge. An event or policy whose target is a series applies to every version of it, plus an unversioned artifact with that ID if there is one. A series may not be the ID of a version → error. |
 
 ## Edge
 
