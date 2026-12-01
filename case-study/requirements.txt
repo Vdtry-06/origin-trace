@@ -31,4 +31,4 @@ six==1.17.0
 sympy==1.14.0
 truststore==0.10.5
 typing-extensions==4.15.0
-urllib3==2.7.0
+urllib3==2.8.0
