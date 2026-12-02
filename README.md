@@ -143,7 +143,7 @@ Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehous
 - [ ] v0.17 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
 - [ ] v0.18 End-to-end test with real tools (Airflow, dbt, Postgres in Docker)
 - [ ] v0.19 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
-- [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output
+- [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output; released only after at least one pilot runs the whole dataset-withdrawal case (warehouse → model → audit)
 
 Later, only when a pilot needs it: one AI-metadata integration (MLflow or Hugging Face Hub), Sigstore model signing, CycloneDX ML-BOM, Iceberg / Delta, more of OpenLineage (`columnLineage`, `JobEvent`, `symlinks`), source-to-target influence, ODRL policies and conflict reporting, C2PA via `c2patool`, partition lineage, a server or UI, X.509 chains outside Sigstore.
 

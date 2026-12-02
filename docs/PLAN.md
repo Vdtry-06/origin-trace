@@ -260,7 +260,10 @@ Phải dừng và hỏi người dùng khi:
 **Lý do làm trước:** các giai đoạn 14–19 thêm importer và field mới. Nếu tính tất định, tương thích định dạng và các bất biến của impact chưa được khóa bằng test, mỗi giai đoạn sau sẽ phải sửa lại core. Phạm vi giới hạn ở 6 mục dưới đây, không mở rộng thêm.
 
 1. **Phiên bản định dạng.** Graph đã có `version: "origin-trace/v0"`. Cần ghi rõ quy tắc: tool đọc mọi `origin-trace/v0`, và từ chối (exit 1, thông báo rõ) phiên bản major lạ thay vì đọc sai. Field mới luôn `omitempty`. Thêm test đọc graph của **mọi ví dụ trong lịch sử** (lấy bằng `git show <tag>:examples/...` khi viết test, rồi commit vào `testdata/compat/`): graph cũ vẫn validate được và kết quả impact không đổi. Không thêm field `schema_version` thứ hai.
-2. **Tất định và idempotent.** Test ở mức CLI cho mọi importer: import hai lần thì `graph.json` giống từng byte; import cùng tập file theo thứ tự khác nhau thì graph giống từng byte (nếu không làm được với một importer, ghi rõ lý do vào thiết kế); `audit` cùng đầu vào và cùng `SOURCE_DATE_EPOCH` thì ra cùng output ở cả 3 định dạng. Kiểm thứ tự duyệt map ở mọi nơi ghi output.
+2. **Tất định và idempotent**, tách thành ba mức, mỗi mức ghi rõ đã kiểm hay chưa:
+   - *Tính tất định về ngữ nghĩa* (kiểm ở Giai đoạn 13): import hai lần thì `graph.json` giống từng byte; `audit` cùng đầu vào và cùng `SOURCE_DATE_EPOCH` thì ra cùng output ở cả 3 định dạng. Kiểm thứ tự duyệt map ở mọi nơi ghi output.
+   - *Không phụ thuộc thứ tự import* (kiểm ở Giai đoạn 13, **so sau khi sắp xếp chuẩn**): import cùng tập file theo thứ tự khác nhau, trong cùng một importer, thì graph giống nhau sau khi sắp xếp artifact, cạnh và evidence; thứ tự byte có thể khác. Giữa các importer khác nhau, thứ tự có thể đổi ID của artifact nối theo URI; ghi vào tài liệu.
+   - *Tuần tự hóa chuẩn* (canonical serialization, **chưa làm**, để v1.0): lưu `graph.json` theo thứ tự chuẩn để hai graph bằng nhau thì giống từng byte.
 3. **Property test cho impact** (`testing.F` hoặc generator có seed, không thêm dependency), trên graph ngẫu nhiên:
    - thêm evidence không bao giờ đổi một node từ `affected` sang `cleared`, trừ khi policy có trigger `influence` cho phép clear và evidence đó đủ điều kiện clear;
    - bỏ evidence không bao giờ làm số node `cleared` tăng;
@@ -272,6 +275,7 @@ Phải dừng và hỏi người dùng khi:
    - *đầu độc bằng evidence không tin cậy:* evidence `unverified` hoặc `unknown_key` có score thấp không được clear khi policy `require_verified`;
    - *alias digest:* hai thuật toán digest hoặc hai artifact trùng digest rút gọn 12 ký tự không được gộp sai;
    - *ghi song song:* hai tiến trình `import` cùng ghi một graph. Hiện ghi nguyên tử nhưng người ghi sau thắng, nên mất cập nhật. Thêm khóa file (`<graph>.lock`, tạo bằng `O_EXCL`, có thông báo rõ khi bị khóa, không chờ vô hạn), dùng được trên cả 3 hệ điều hành.
+   - *tiến trình chết khi đang giữ khóa:* kill tiến trình `import` (không cho dọn dẹp) ngay trước và ngay sau khi graph mới thay graph cũ. Kiểm: `graph.json` luôn là bản cũ hoặc bản mới đầy đủ, không bao giờ dở dang; khóa còn lại thì lần import sau exit 1, thông báo nêu đường dẫn khóa, pid, hostname, thời điểm và cách tự xóa an toàn. Chạy trên cả 3 hệ điều hành trong CI.
 5. **Báo xung đột provenance.** Khi một attestation có chữ ký liệt kê tập dependency của một subject, mà nguồn khác (OpenLineage) khai thêm input cho cùng output đó trong cùng phạm vi, thì báo một mục `provenance_conflicts`: cạnh nào, nguồn nào hỗ trợ, nguồn nào không nhắc tới. Ghi rõ "không nhắc tới" **không** có nghĩa là phủ nhận. Không chọn bên đúng, không xóa cạnh, không đổi trạng thái hay exit code. Hiển thị trong `coverage` và `audit`. Định nghĩa "cùng phạm vi" phải nằm trong bản thiết kế.
 6. **Đo hiệu năng** (`cmd/origin-perf`, hoặc `go test -bench` kèm script): graph tổng hợp 1K, 10K, 100K node, thêm 1M nếu máy chạy được trong 10 phút. Mỗi mức đo với 2 mật độ cạnh (thưa khoảng 1,5 cạnh / node, dày khoảng 5 cạnh / node) và có / không có evidence trên mỗi cạnh. Đo đọc / ghi `graph.json`, `validate`, `impact`, `coverage`, `verify` (với evidence ký bằng khóa test) và `import openlineage`. Bộ nhớ đo **peak RSS của tiến trình** (`syscall.Getrusage` trên Linux / macOS; trên Windows thì ghi là chưa đo), không chỉ `runtime.MemStats`. Kết quả ghi vào `docs/performance.md`, kèm cấu hình máy và lệnh tái tạo, **không suy rộng** ra ngoài các mức đã đo. Chỉ tối ưu khi có số liệu trước / sau.
 
@@ -287,7 +291,8 @@ Phải dừng và hỏi người dùng khi:
 
 **Ngữ nghĩa phải chốt trong thiết kế, trước khi code:**
 - Artifact cấp bảng `namespace/name` là **định danh phạm vi**, không phải một version.
-- Sự kiện trên bảng mở rộng tới **mọi artifact cùng series**, gồm artifact cấp bảng (nếu có) và mọi `@version`. Sự kiện trên `@version` chỉ tác động tới version đó.
+- Sự kiện trên bảng mở rộng tới **mọi artifact cùng series**, gồm artifact cấp bảng (nếu có) và mọi `@version`.
+- Sự kiện trên `@version` chạm tới version đó và **các hậu duệ nối rõ ràng với nó**. Ngoài ra, **mọi hậu duệ của artifact cấp bảng cùng series** (dependency không mang version) nhận `needs_review`, lý do "version không xác định": không được im lặng, cũng không được `cleared`. Không có đường đi từ `@v1` **không** phải là bằng chứng rằng model không dùng `v1`.
 - Việc mở rộng phạm vi **không tạo cạnh lineage**. Resolver xử lý việc này độc lập với duyệt graph. Kiểm lại xem logic series ở Giai đoạn 11 (`policiesFor`, `unknownTarget`, chỗ mở rộng sự kiện) đã bao gồm artifact cấp bảng hay chưa.
 - Dependency in-toto mang version bằng `annotations["origin-trace.dataset_version"]`. Đây là **quy ước riêng của origin-trace**, không phải field chuẩn của SLSA; ghi rõ như vậy trong `docs/importing.md`. Có annotation thì nối với `namespace/name@version`. Không có annotation thì nối với artifact cấp bảng, và coverage báo `name_joins_without_version`.
 - URI của SLSA và `namespace/name` của OpenLineage chỉ được coi là cùng một dataset khi URI tuân **đúng** quy tắc đặt tên OpenLineage cho scheme đó. Nối kiểu này vẫn là nối theo tên, và vẫn được đánh dấu như Giai đoạn 12.
@@ -300,7 +305,7 @@ Phải dừng và hỏi người dùng khi:
 
 **Ví dụ:** `examples/warehouse-join/`: bảng Postgres có 2 version (OpenLineage), rồi bước train có attestation không ghi version (ký bằng khóa test), sau đó audit trên bảng. CI dựng lại và so khác.
 
-**Tiêu chí hoàn thành:** **test quan trọng nhất** là SLSA không có version, OpenLineage có `@v1` và `@v2`: sự kiện trên bảng chạm tới model và cả hai version, sự kiện trên `@v1` không chạm tới model (vì model nối với cấp bảng, không qua `@v1`), và audit giải thích được điều đó. Ngoài ra có test chuẩn hóa từng connector được bật; có / không có annotation version; version không tồn tại (exit 1); nhiều ứng viên trùng URI thì không nối và có cảnh báo; tắt cờ; ví dụ cũ không đổi byte.
+**Tiêu chí hoàn thành:** **test quan trọng nhất** là SLSA không có version, OpenLineage có `@v1` và `@v2`: sự kiện trên bảng chạm tới model và cả hai version; sự kiện trên `@v1` làm model ở trạng thái `needs_review` (model nối với cấp bảng, không xác định được version nào đã dùng), và audit nêu lý do đó. Ngoài ra có test chuẩn hóa từng connector được bật; có / không có annotation version; version không tồn tại (exit 1); nhiều ứng viên trùng URI thì không nối và có cảnh báo; tắt cờ; ví dụ cũ không đổi byte.
 
 ---
 
@@ -315,7 +320,8 @@ Phải dừng và hỏi người dùng khi:
 - `origin-trace facet digest <file>...`: in JSON facet đúng schema.
 - **Tính digest an toàn** (`-dep-file` và `facet digest`):
   - đọc theo luồng, không nạp cả file vào bộ nhớ;
-  - mở file một lần, và so kích thước + mtime (`Stat` trên file handle) trước và sau khi hash; khác nhau thì báo lỗi "file changed while hashing";
+  - digest là của **chính các byte đã đọc từ một file descriptor**: mở file một lần, hash từ descriptor đó;
+  - so kích thước + mtime (`Stat` trên file handle) trước và sau khi hash; khác nhau thì báo lỗi "file changed while hashing". Đây **chỉ là phát hiện best-effort**: không bảo đảm phát hiện mọi thay đổi đồng thời (ví dụ ghi đè cùng kích thước trong cùng độ phân giải mtime). Ghi giới hạn này trong tài liệu;
   - symlink bị từ chối, trừ khi có `-follow-symlinks`; thư mục và file đặc biệt bị từ chối, kèm gợi ý đóng gói thành tar;
   - digest được ghi ra **từ chính lần đọc đó**, không đọc lại file.
 - `integrations/python/origin_trace_facet.py`: một file Python chỉ dùng thư viện chuẩn, tạo facet theo đúng quy tắc trên, kèm test `unittest` chạy trong CI.
@@ -358,6 +364,7 @@ Phải dừng và hỏi người dùng khi:
 - `import ... -report import-report.json` (tùy chọn): ghi số bản ghi đọc được, số cạnh và artifact tạo mới / gộp, và số bản ghi bị bỏ qua theo lý do (run FAIL, chưa COMPLETE, STREAMING, URI trùng nhiều ứng viên…). Report **không chứa ID**.
 - `origin-trace stats -g graph.json [-trust trust.json] [-import-report f]...`: chỉ in số đếm (artifact theo kind; cạnh theo loại evidence, theo trạng thái xác minh và theo cách nối digest / URI / tên; các tỉ lệ coverage; số xung đột provenance; phiên bản tool). Số bản ghi bị bỏ qua **chỉ** lấy từ import report. Không có report thì field đó là `null`, không được suy đoán. Output JSON có schema ổn định.
 - Test bảo đảm output của `stats` và của import report không chứa chuỗi nào lấy từ ID, tên, URI hay namespace đầu vào (fuzz với ID ngẫu nhiên).
+- **Giới hạn ghi rõ trong tài liệu:** `stats` và import report **không phải ẩn danh hóa tuyệt đối** (số đếm vẫn có thể tiết lộ quy mô hay cấu trúc pipeline); người dùng tự xem report trước khi chia sẻ. Tool **không gửi gì lên mạng**. Nội dung thông báo lỗi của parser (có thể chứa dữ liệu đầu vào) **không** được đưa vào import report, chỉ đưa loại lỗi và số đếm.
 - `docs/pilot.md`: checklist pilot 1 tuần và mẫu phản hồi.
 
 **Tiêu chí hoàn thành:** test rò rỉ pass; `null` đúng khi không có report; checklist chạy được trên `examples/warehouse-join`.
@@ -370,6 +377,10 @@ Phải dừng và hỏi người dùng khi:
 
 - `e2e/`: `docker compose` gồm Postgres, Airflow (provider OpenLineage, file transport) và dbt-postgres (với integration OpenLineage), mọi image ghim theo digest. Pipeline: nạp bảng nguồn → dbt model → Airflow task xuất dataset → bước "train" (script nhỏ) ký attestation bằng khóa test, dùng `origin-trace predicate slsa` → import → `verify` → `coverage` → `audit` trên bảng nguồn.
 - Kiểm: audit ra exit 3 và chạm tới model; các cạnh từ OpenLineage được nối với attestation (theo URI Postgres của Giai đoạn 14); `verify` ra exit 0.
+- Ba ca âm tính, trên cùng pipeline:
+  - attestation bị sửa sau khi ký: `verify` exit 4;
+  - event OpenLineage thiếu version: `needs_review` hoặc caveat đúng như ngữ nghĩa Giai đoạn 14;
+  - URI trùng nhiều ứng viên, hoặc không đủ điều kiện join: không gộp, có cảnh báo.
 - Event OpenLineage thật thu được được commit vào `pkg/ingest/openlineage/testdata/real/` (ghi phiên bản Airflow, dbt và provider), để test thường dùng làm fixture.
 - Workflow riêng `.github/workflows/e2e.yml`: chạy tay và hằng tuần, **không** nằm trong CI chính. Image Docker và package Python của e2e không thuộc dependency của module Go, nhưng vẫn phải liệt kê trong thiết kế để người dùng duyệt.
 
@@ -400,10 +411,13 @@ Phải dừng và hỏi người dùng khi:
 
 - `docs/compatibility.md`: cam kết semver cho định dạng `graph.json` (`origin-trace/v0` → `v1`, có hàm migrate nếu cần), cho tên lệnh và flag của CLI, cho ý nghĩa exit code, cho schema JSON output của `audit`, `coverage`, `verify` và `stats`. Ghi rõ những gì **không** được cam kết (ví dụ văn bản Markdown / HTML).
 - Đổi `version` của graph thành `origin-trace/v1` chỉ khi có thay đổi phải chốt; nếu không thì ghi rõ rằng v0 chính là định dạng của bản 1.0.
-- **Câu hỏi phải trả lời trước v1.0:** có lưu `graph.json` theo thứ tự chuẩn (artifact và cạnh được sắp xếp) không? Hiện thứ tự byte theo thứ tự đầu vào, nên import cùng tập file theo thứ tự khác nhau chỉ cho graph giống nhau sau khi sắp xếp (Giai đoạn 13). Đổi sang thứ tự chuẩn sẽ làm mọi graph ví dụ đổi byte.
+- **Tuần tự hóa chuẩn (canonical serialization).** Giai đoạn 13 kiểm tính tất định về ngữ nghĩa và việc không phụ thuộc thứ tự import (sau khi sắp xếp chuẩn), nhưng chưa làm mức này. **Câu hỏi phải trả lời trước v1.0: có lưu graph theo thứ tự chuẩn không** (artifact, cạnh và evidence được sắp xếp)? Hiện thứ tự byte theo thứ tự đầu vào, nên import cùng tập file theo thứ tự khác nhau chỉ cho graph giống nhau sau khi sắp xếp. Đổi sang thứ tự chuẩn sẽ làm mọi graph ví dụ đổi byte.
+- Cân nhắc field `importer` (omitempty) trên evidence để không phải suy ra loại nguồn (dùng cho `provenance_conflicts`); graph cũ vẫn dùng quy tắc suy luận của Giai đoạn 13.
 - **Người dùng** nhờ ít nhất một người ngoài dự án làm theo `docs/getting-started.md` từ đầu, ghi lại chỗ vướng; Claude sửa tài liệu theo phản hồi đó.
 
-**Tiêu chí hoàn thành:** có compatibility.md; có test bảo vệ từng cam kết (exit code, tên flag, schema output); có biên bản làm thử getting-started của người ngoài (trong PR).
+**Tiêu chí go/no-go:** ít nhất **một pilot chạy thành công toàn bộ use case thu hồi dataset** (warehouse → model → audit) trên pipeline của họ, có biên bản ghi kết quả và giới hạn. Chưa có thì không phát hành v1.0.
+
+**Tiêu chí hoàn thành:** có compatibility.md; có test bảo vệ từng cam kết (exit code, tên flag, schema output); có biên bản làm thử getting-started của người ngoài (trong PR); đạt tiêu chí go/no-go ở trên.
 
 ---
 
