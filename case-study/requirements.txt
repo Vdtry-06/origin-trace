@@ -5,7 +5,7 @@
 #   case-study/.venv/bin/python -m pip install -r case-study/requirements.txt       (Linux, macOS)
 # torch is the CPU build; on Linux add: --index-url https://download.pytorch.org/whl/cpu
 # run.py refuses to run when an installed version differs from this file.
-torch==2.12.1
+torch==2.13.0
 numpy==2.2.6
 openlineage-python==1.55.0
 anyio==4.14.2
