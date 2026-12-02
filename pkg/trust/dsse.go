@@ -24,6 +24,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"math"
 	"math/big"
 	"strconv"
 
@@ -33,7 +34,11 @@ import (
 // PAE returns the DSSE v1 Pre-Authentication Encoding of payloadType and payload.
 func PAE(payloadType string, payload []byte) []byte {
 	t := []byte(payloadType)
-	out := make([]byte, 0, 32+len(t)+len(payload))
+	n := 32 + len(t)
+	if len(payload) <= math.MaxInt-n { // capacity hint only
+		n += len(payload)
+	}
+	out := make([]byte, 0, n)
 	out = append(out, "DSSEv1 "...)
 	out = strconv.AppendInt(out, int64(len(t)), 10)
 	out = append(out, ' ')
