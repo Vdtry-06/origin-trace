@@ -19,6 +19,11 @@ import (
 // defaultPorts are removed by scheme-based normalization (RFC 3986 §6.2.3).
 var defaultPorts = map[string]string{"http": "80", "https": "443", "ftp": "21"}
 
+// objectStoreSchemes name objects by key, not by a hierarchy of
+// directories: "." and ".." are ordinary characters of a key, so dot
+// segments are kept (s3://b/a/../c and s3://b/c are different objects).
+var objectStoreSchemes = map[string]bool{"s3": true, "gs": true, "wasb": true, "wasbs": true, "abfs": true, "abfss": true}
+
 // azureSchemes put the storage container in the user part of the authority
 // (container@account.dfs.core.windows.net), so it is part of the location.
 // Every other scheme's user information is treated as a possible credential
@@ -36,12 +41,22 @@ var (
 // same location compare equal:
 //
 //   - scheme and host are lowercased (§6.2.2.1);
-//   - percent-encoding is made canonical: unreserved characters decoded, the
-//     rest encoded with uppercase hex digits (§6.2.2.2);
-//   - "." and ".." segments are removed (§6.2.2.3, §5.2.4);
+//   - percent-encoding is made canonical on the path as written, never on
+//     a decoded one: only unreserved characters are decoded (§6.2.2.2),
+//     other escapes get uppercase hex digits (§6.2.2.1), and reserved
+//     characters stay as written, so "a%2Fb" and "a%2fb" are the same
+//     path but "a/b" is not; a character not allowed in a URI is encoded;
+//   - "." and ".." segments are removed (§6.2.2.3, §5.2.4), except for the
+//     object stores in objectStoreSchemes, where they are part of a key;
 //   - a default port is removed (§6.2.3);
-//   - beyond RFC 3986, a trailing "/" is removed: object stores and
-//     OpenLineage name "bucket/prefix" and "bucket/prefix/" alike.
+//   - beyond RFC 3986, one trailing "/" is removed, because object stores
+//     and OpenLineage name "bucket/prefix" and "bucket/prefix/" alike; a
+//     path ending in "//" is kept as is, since "prefix//" names an empty
+//     key segment, not "prefix".
+//
+// The result is normal: normalizing it again returns it unchanged. When in
+// doubt, two URIs are kept apart: a missed join shows in coverage, a wrong
+// one would not.
 //
 // A URI with no scheme, a query or a fragment is an error: such a URI is
 // not a plain location and is never joined. So is one with user
@@ -71,18 +86,80 @@ func NormalizeURI(raw string) (string, error) {
 	if p := u.Port(); p != "" && p == defaultPorts[scheme] {
 		host = strings.TrimSuffix(host, ":"+p)
 	}
-	p := removeDotSegments(u.Path)
-	if len(p) > 1 {
-		p = strings.TrimSuffix(p, "/")
+	// u.RawPath is the path as written whenever it differs from Go's own
+	// encoding of the decoded u.Path; otherwise that encoding is the path
+	// as written. Never work on u.Path: it has %2F decoded to "/".
+	raw = u.RawPath
+	if raw == "" {
+		raw = u.EscapedPath()
 	}
-	if p == "/" {
-		p = ""
+	p := canonicalEscapes(raw)
+	if !objectStoreSchemes[scheme] {
+		p = removeDotSegments(p)
 	}
-	out := &url.URL{Scheme: scheme, Host: host, Path: p}
+	if strings.HasSuffix(p, "/") && !strings.HasSuffix(p, "//") {
+		p = p[:len(p)-1]
+	}
+	decoded, err := url.PathUnescape(p)
+	if err != nil {
+		return "", ErrURIInvalid
+	}
+	out := &url.URL{Scheme: scheme, Host: host, Path: decoded, RawPath: p}
 	if u.User != nil { // an Azure container name, case-sensitive
 		out.User = url.User(u.User.Username())
 	}
 	return out.String(), nil
+}
+
+// canonicalEscapes returns the escaped path p with every escape of an
+// unreserved character decoded, every other escape in uppercase hex, and
+// every byte not allowed in a path encoded. Reserved characters, escaped
+// or not, are left as they are: decoding "%2F" would change the path.
+func canonicalEscapes(p string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		switch {
+		case c == '%' && i+2 < len(p) && isHexDigit(p[i+1]) && isHexDigit(p[i+2]):
+			d := unhex(p[i+1])<<4 | unhex(p[i+2])
+			if isUnreserved(d) {
+				b.WriteByte(d)
+			} else {
+				b.WriteByte('%')
+				b.WriteByte(hex[d>>4])
+				b.WriteByte(hex[d&15])
+			}
+			i += 2
+		case isUnreserved(c) || strings.IndexByte("/!$&'()*+,;=:@", c) >= 0:
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}
+
+// isUnreserved reports whether c is an unreserved character (RFC 3986 §2.3).
+func isUnreserved(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhex(c byte) byte {
+	switch {
+	case c <= '9':
+		return c - '0'
+	case c <= 'F':
+		return c - 'A' + 10
+	}
+	return c - 'a' + 10
 }
 
 // RedactURI returns raw for display: user information (except an Azure
