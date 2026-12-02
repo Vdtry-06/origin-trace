@@ -1,0 +1,51 @@
+# osv-scanner configuration for case-study/requirements.txt.
+#
+# osv-scanner applies an osv-scanner.toml only to files in its own directory
+# (docs/configuration.md, osv-scanner v2.7.1), so this file sits next to
+# requirements.txt rather than at the repository root.
+#
+# The case-study packages run only the experiment (docs/case-study.md). They are
+# not part of any release: the released binaries are Go, standard library only.
+# Every transitive dependency with a known vulnerability was upgraded to a fixed
+# version on 2026-12-02. What remains is pinned on purpose:
+#
+#   torch==2.12.1 and numpy==2.2.6 determine the results. The committed ground
+#   truth, evidence and report are reproduced bit for bit only with these exact
+#   versions (the pipeline runs with torch's deterministic algorithms; another
+#   torch version may change kernels and so predictions). Upgrading torch means
+#   re-running the experiment and re-reviewing every number in the report.
+#
+#   torch 2.12.1 requires setuptools<82, so setuptools stays at 81.0.0, the
+#   newest release below 82; the two issues below are fixed only in 83.0.0 and
+#   84.1.0.
+#
+# Each entry expires (effectiveUntil; osv-scanner deprecated ignoreUntil) so
+# that the decision is reviewed again.
+
+# torch==2.12.1: CVE-2025-3000, LOW, memory corruption through torch.jit.script
+# (fixed in 2.13.0). The experiment never calls torch.jit (case-study/*.py).
+[[IgnoredVulns]]
+id = "GHSA-rrmf-rvhw-rf47"
+effectiveUntil = 2027-03-02
+reason = "torch.jit is not used by the case study, which is not shipped; torch==2.12.1 is pinned because upgrading it would change the committed results"
+
+# setuptools==81.0.0: CVE-2026-59890, MODERATE, MANIFEST.in exclusion bypass when
+# building an sdist on macOS APFS/HFS+ (fixed in 83.0.0). The case study builds
+# no sdist.
+[[IgnoredVulns]]
+id = "GHSA-h35f-9h28-mq5c"
+effectiveUntil = 2027-03-02
+reason = "no sdist is built in the case study, which is not shipped; torch==2.12.1 requires setuptools<82"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3447"
+effectiveUntil = 2027-03-02
+reason = "alias of GHSA-h35f-9h28-mq5c: no sdist is built in the case study, which is not shipped; torch==2.12.1 requires setuptools<82"
+
+# setuptools==81.0.0: GHSA-xmj3-9gf7-h52w, LOW, Windows path escape through
+# namespace_packages.txt when installing a legacy (non-wheel) package (fixed in
+# 84.1.0). Every pinned package installs from a wheel.
+[[IgnoredVulns]]
+id = "GHSA-xmj3-9gf7-h52w"
+effectiveUntil = 2027-03-02
+reason = "the case study installs only wheels and is not shipped; torch==2.12.1 requires setuptools<82"
