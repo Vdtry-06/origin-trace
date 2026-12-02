@@ -15,3 +15,6 @@ case-study/.venv/
 case-study/data/
 case-study/work/
 __pycache__/
+
+# Release builds (local; CI builds outside the checkout).
+dist/
