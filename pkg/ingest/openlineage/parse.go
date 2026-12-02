@@ -14,6 +14,11 @@
 //	                            https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json
 //	                            (checked 2026-12-01 at release 1.55.0: facet key "version" in a
 //	                            dataset's facets, required string field "datasetVersion")
+//	Dataset naming (for URIs)   https://openlineage.io/docs/spec/naming (checked 2026-12-01):
+//	                            S3 s3://{bucket}, GCS gs://{bucket}, HDFS hdfs://{host}:{port},
+//	                            WASBS wasbs://{container}@{service}.dfs.core.windows.net,
+//	                            remote file file://{host}: name is the object key or path;
+//	                            local file: namespace "file", name {path}
 //	originTrace_digest (custom) https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json
 //
 // Only RunEvents produce lineage. Events of one run are accumulative ("Consumers
@@ -30,6 +35,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 // Event types defined by the spec (RunEvent.eventType).
@@ -101,6 +108,35 @@ func (e Event) Kind() string {
 
 // ID returns the artifact ID of a dataset: namespace + "/" + name, unchanged.
 func (d Dataset) ID() string { return d.Namespace + "/" + d.Name }
+
+// joinableSchemes are the dataset namespaces whose name is a path, per the
+// OpenLineage naming conventions: namespace + "/" + name is then a URI that
+// can be compared with an in-toto descriptor's uri. Warehouses (postgres,
+// snowflake, ...) name tables, not paths, and are not joined.
+var joinableSchemes = map[string]bool{"s3": true, "gs": true, "hdfs": true, "file": true, "wasbs": true}
+
+// URI returns the normalized URI of a dataset stored as a file or object,
+// and false for any other dataset.
+func (d Dataset) URI() (string, bool) {
+	var raw string
+	if d.Namespace == "file" { // local file system: name is the path
+		if !strings.HasPrefix(d.Name, "/") {
+			return "", false
+		}
+		raw = "file://" + d.Name
+	} else {
+		scheme, _, ok := strings.Cut(d.Namespace, "://")
+		if !ok || !joinableSchemes[strings.ToLower(scheme)] || d.Name == "" {
+			return "", false
+		}
+		raw = strings.TrimSuffix(d.Namespace, "/") + "/" + strings.TrimPrefix(d.Name, "/")
+	}
+	u, err := lineage.NormalizeURI(raw)
+	if err != nil {
+		return "", false
+	}
+	return u, true
+}
 
 // VersionFacet is the dataset facet key of DatasetVersionDatasetFacet.
 const VersionFacet = "version"
