@@ -2,16 +2,19 @@ name: release
 on:
   push:
     tags: ["v*"]
+# Read-only by default; the job below asks for exactly the write access it needs.
 permissions:
-  contents: write      # create the release and upload assets
-  id-token: write      # OIDC token for signing the provenance
-  attestations: write  # store the build provenance attestation
+  contents: read
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create the release and upload assets
+      id-token: write      # OIDC token for signing the provenance
+      attestations: write  # store the build provenance attestation
     env:
       TAG: ${{ github.ref_name }}  # passed via env, never inlined into scripts
       GH_TOKEN: ${{ github.token }}
