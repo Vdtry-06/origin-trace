@@ -11,6 +11,14 @@
 //	in-toto Bundle (JSON Lines) https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md
 //	SLSA Provenance v1.0        https://slsa.dev/spec/v1.0/provenance
 //	                            (predicateType https://slsa.dev/provenance/v1, shared by v1.1 and v1.2)
+//	Sigstore bundle             https://github.com/sigstore/protobuf-specs/blob/v0.5.2/protos/sigstore_bundle.proto
+//	                            (checked 2026-12-01; media types application/vnd.dev.sigstore.bundle.v0.3+json
+//	                            and application/vnd.dev.sigstore.bundle+json;version=0.1|0.2|0.3; content is
+//	                            dsseEnvelope or messageSignature; verificationMaterial is publicKey,
+//	                            x509CertificateChain or certificate)
+//	gh attestation download     writes one bundle per line (cli/cli v2.106.0,
+//	                            pkg/cmd/attestation/download/metadata.go); the GitHub REST API
+//	                            "list attestations" response holds them as attestations[].bundle
 //
 // Parse only decodes. Verify checks DSSE signatures against a trust root
 // (package trust); without one, statements stay "unverified" and the claimed
@@ -64,6 +72,31 @@ type Statement struct {
 	// Digest is "sha256:<hex>" of the signed DSSE payload, or of the JSON
 	// value of a bare statement; it becomes evidence.source_digest.
 	Digest string `json:"-"`
+	// Keyless marks a statement from a Sigstore bundle signed with a
+	// certificate (Fulcio, keyless): origin-trace cannot verify it, so
+	// Verify records it as unverified whatever the trust root.
+	Keyless bool `json:"-"`
+}
+
+// sigstoreBundleTypes are the Sigstore bundle media types this parser reads.
+var sigstoreBundleTypes = map[string]bool{
+	"application/vnd.dev.sigstore.bundle.v0.3+json":        true,
+	"application/vnd.dev.sigstore.bundle+json;version=0.1": true,
+	"application/vnd.dev.sigstore.bundle+json;version=0.2": true,
+	"application/vnd.dev.sigstore.bundle+json;version=0.3": true,
+}
+
+type sigstoreBundle struct {
+	MediaType            string `json:"mediaType"`
+	VerificationMaterial struct {
+		PublicKey *struct {
+			Hint string `json:"hint"`
+		} `json:"publicKey"`
+		Certificate          json.RawMessage `json:"certificate"`
+		X509CertificateChain json.RawMessage `json:"x509CertificateChain"`
+	} `json:"verificationMaterial"`
+	DSSEEnvelope     *envelope       `json:"dsseEnvelope"`
+	MessageSignature json.RawMessage `json:"messageSignature"`
 }
 
 // ResourceDescriptor is an in-toto ResourceDescriptor (fields origin-trace uses).
@@ -93,8 +126,9 @@ type envelope struct {
 var ErrNoAttestation = errors.New("no in-toto attestation found")
 
 // Parse reads in-toto attestations from r: a single JSON document or JSON
-// Lines (an attestation bundle). Each value may be a DSSE envelope or a bare
-// Statement.
+// Lines (an attestation bundle). Each value may be a DSSE envelope, a bare
+// Statement, a Sigstore bundle (as gh attestation download writes them), or
+// a GitHub API response with attestations[].bundle.
 //
 // Values that are not attestations, and DSSE envelopes with a non-in-toto
 // payloadType, are ignored, as the bundle spec requires ("Consumers MUST ignore
@@ -113,13 +147,11 @@ func Parse(r io.Reader) ([]Statement, error) {
 		if err != nil {
 			return nil, fmt.Errorf("attestation %d: %w", n, err)
 		}
-		st, ok, err := parseValue(raw)
+		sts, err := parseValue(raw)
 		if err != nil {
 			return nil, fmt.Errorf("attestation %d: %w", n, err)
 		}
-		if ok {
-			out = append(out, st)
-		}
+		out = append(out, sts...)
 	}
 	if len(out) == 0 {
 		return nil, ErrNoAttestation
@@ -127,48 +159,132 @@ func Parse(r io.Reader) ([]Statement, error) {
 	return out, nil
 }
 
-func parseValue(raw json.RawMessage) (Statement, bool, error) {
+// parseValue reads one JSON value; it returns no statement for values that
+// are not in-toto attestations.
+func parseValue(raw json.RawMessage) ([]Statement, error) {
 	var probe struct {
-		PayloadType *string `json:"payloadType"`
-		Type        *string `json:"_type"`
+		PayloadType  *string           `json:"payloadType"`
+		Type         *string           `json:"_type"`
+		MediaType    *string           `json:"mediaType"`
+		Attestations []json.RawMessage `json:"attestations"`
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		if err := json.Unmarshal(raw, &probe); err != nil {
-			return Statement{}, false, err
+			return nil, err
 		}
 	}
 	switch {
 	case probe.PayloadType != nil:
 		var env envelope
 		if err := json.Unmarshal(raw, &env); err != nil {
-			return Statement{}, false, fmt.Errorf("DSSE envelope: %w", err)
+			return nil, fmt.Errorf("DSSE envelope: %w", err)
 		}
-		if !inTotoPayload(env.PayloadType) {
-			return Statement{}, false, nil
+		st, ok, err := fromEnvelope(env)
+		if !ok || err != nil {
+			return nil, err
 		}
-		payload, err := decodeBase64(env.Payload)
-		if err != nil {
-			return Statement{}, false, fmt.Errorf("DSSE payload is not base64: %w", err)
-		}
-		st, err := parseStatement(payload)
-		if err != nil {
-			return Statement{}, false, err
-		}
-		for _, s := range env.Signatures {
-			if s.KeyID != "" {
-				st.Signer = s.KeyID
-				break
-			}
-		}
-		st.Envelope = &Envelope{PayloadType: env.PayloadType, Payload: payload, Signatures: env.Signatures}
-		st.Digest = RecordDigest(payload)
-		return st, true, nil
+		return []Statement{st}, nil
 	case probe.Type != nil:
 		st, err := parseStatement(raw)
+		if err != nil {
+			return nil, err
+		}
 		st.Digest = RecordDigest(raw)
-		return st, err == nil, err
+		return []Statement{st}, nil
+	case probe.MediaType != nil && strings.HasPrefix(*probe.MediaType, "application/vnd.dev.sigstore.bundle"):
+		st, ok, err := fromSigstoreBundle(raw)
+		if !ok || err != nil {
+			return nil, err
+		}
+		return []Statement{st}, nil
+	case probe.Attestations != nil: // GitHub REST API: {"attestations":[{"bundle":{...}}]}
+		var out []Statement
+		for i, a := range probe.Attestations {
+			var item struct {
+				Bundle json.RawMessage `json:"bundle"`
+			}
+			if err := json.Unmarshal(a, &item); err != nil || item.Bundle == nil {
+				continue
+			}
+			st, ok, err := fromSigstoreBundle(item.Bundle)
+			if err != nil {
+				return nil, fmt.Errorf("attestations[%d]: %w", i, err)
+			}
+			if ok {
+				out = append(out, st)
+			}
+		}
+		return out, nil
 	}
-	return Statement{}, false, nil
+	return nil, nil
+}
+
+// fromEnvelope decodes the statement in a DSSE envelope; ok is false for an
+// envelope whose payload is not an in-toto statement.
+func fromEnvelope(env envelope) (Statement, bool, error) {
+	if !inTotoPayload(env.PayloadType) {
+		return Statement{}, false, nil
+	}
+	payload, err := decodeBase64(env.Payload)
+	if err != nil {
+		return Statement{}, false, fmt.Errorf("DSSE payload is not base64: %w", err)
+	}
+	st, err := parseStatement(payload)
+	if err != nil {
+		return Statement{}, false, err
+	}
+	for _, s := range env.Signatures {
+		if s.KeyID != "" {
+			st.Signer = s.KeyID
+			break
+		}
+	}
+	st.Envelope = &Envelope{PayloadType: env.PayloadType, Payload: payload, Signatures: env.Signatures}
+	st.Digest = RecordDigest(payload)
+	return st, true, nil
+}
+
+// fromSigstoreBundle reads the DSSE envelope of a Sigstore bundle. A bundle
+// with a message signature (no envelope) holds no attestation: ok is false.
+// A bundle signed with a public key gives its hint as the signature's key ID
+// (verifiable against the trust root); one signed with a certificate is
+// marked Keyless.
+func fromSigstoreBundle(raw json.RawMessage) (Statement, bool, error) {
+	var b sigstoreBundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return Statement{}, false, fmt.Errorf("Sigstore bundle: %w", err)
+	}
+	if !sigstoreBundleTypes[b.MediaType] {
+		return Statement{}, false, fmt.Errorf("Sigstore bundle media type %q is not supported", b.MediaType)
+	}
+	if b.DSSEEnvelope == nil {
+		if b.MessageSignature == nil {
+			return Statement{}, false, errors.New("Sigstore bundle has neither dsseEnvelope nor messageSignature")
+		}
+		return Statement{}, false, nil
+	}
+	vm := b.VerificationMaterial
+	keyless := vm.Certificate != nil || vm.X509CertificateChain != nil
+	if !keyless && vm.PublicKey == nil {
+		return Statement{}, false, errors.New("Sigstore bundle has no verificationMaterial")
+	}
+	env := *b.DSSEEnvelope
+	if vm.PublicKey != nil && vm.PublicKey.Hint != "" {
+		sigs := make([]trust.Signature, len(env.Signatures))
+		copy(sigs, env.Signatures)
+		for i := range sigs {
+			if sigs[i].KeyID == "" {
+				sigs[i].KeyID = vm.PublicKey.Hint
+			}
+		}
+		env.Signatures = sigs
+	}
+	st, ok, err := fromEnvelope(env)
+	if !ok || err != nil {
+		return Statement{}, ok, err
+	}
+	st.Keyless = keyless
+	return st, true, nil
 }
 
 // RecordDigest identifies a record: "sha256:<hex>" of the signed payload, or
