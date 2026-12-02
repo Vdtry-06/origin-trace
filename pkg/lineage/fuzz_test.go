@@ -65,9 +65,9 @@ func FuzzNormalizeURIIdempotent(f *testing.F) {
 		if strings.HasSuffix(u, "/") {
 			// Known bug in released behaviour, left unchanged here: a path
 			// that still ends in "/" after one trailing "/" is removed
-			// ("s3://b/a//" -> "s3://b/a/" -> "s3://b/a"). Tracked in the
-			// issue "NormalizeURI is not idempotent for paths ending in
-			// several slashes, and decodes %2F"; to be fixed in a fix/ PR.
+			// ("s3://b/a//" -> "s3://b/a/" -> "s3://b/a"). Tracked in
+			// https://github.com/Vdtry-06/origin-trace/issues/32; the fix
+			// (branch fix/normalize-uri) removes this early return.
 			return
 		}
 		again, err := NormalizeURI(u)

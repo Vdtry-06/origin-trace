@@ -256,9 +256,9 @@ func TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared(t *testing.T) {
 // invalid_signature changes no status, whatever its type and content.
 //
 // key_revoked events are left out: they currently count invalid_signature
-// evidence by the key ID the record claims (an unauthenticated hint). That is
-// tracked in the issue "key_revoked counts invalid_signature evidence by its
-// self-claimed keyid", to be fixed in a separate fix/ PR.
+// evidence by the key ID the record claims (an unauthenticated hint).
+// Tracked in https://github.com/Vdtry-06/origin-trace/issues/33; the fix
+// (branch fix/key-revoked-claimed-signer) removes this exclusion.
 func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
 		if len(c.g.Edges) == 0 {
