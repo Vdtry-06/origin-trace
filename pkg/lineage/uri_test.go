@@ -1,6 +1,9 @@
 package lineage
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalizeURI(t *testing.T) {
 	for in, want := range map[string]string{
@@ -54,6 +57,48 @@ func TestNameJoinValidation(t *testing.T) {
 	} {
 		if _, issues := Build(&Graph{Version: Version, Artifacts: []Artifact{a}}); !HasErrors(issues) {
 			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+const secret = "ghp_secret"
+
+func TestNormalizeURIUserInfo(t *testing.T) {
+	// Azure keeps its container name; every other scheme's user part may be a token.
+	for in, want := range map[string]string{
+		"abfss://Data@acct.dfs.core.windows.net/x": "abfss://Data@acct.dfs.core.windows.net/x",
+		"wasb://c@acct.blob.core.windows.net/y/":   "wasb://c@acct.blob.core.windows.net/y",
+	} {
+		if got, err := NormalizeURI(in); err != nil || got != want {
+			t.Errorf("NormalizeURI(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{
+		"https://" + secret + "@github.com/org/repo",
+		"git+https://" + secret + "@github.com/org/repo@refs/heads/main",
+		"s3://" + secret + "@bucket/x",
+		"wasbs://c:" + secret + "@acct.dfs.core.windows.net/x", // a password, even on Azure
+		"%zz://" + secret, // unparseable: url.Parse would quote it
+		"https://host/x?token=" + secret,
+	} {
+		got, err := NormalizeURI(in)
+		if err == nil || got != "" || strings.Contains(err.Error(), secret) {
+			t.Errorf("NormalizeURI(%q) = %q, %v", in, got, err)
+		}
+	}
+}
+
+func TestRedactURI(t *testing.T) {
+	for in, want := range map[string]string{
+		"git+https://" + secret + "@github.com/org/repo@refs/heads/main": "git+https://github.com/org/repo@refs/heads/main",
+		"https://u:" + secret + "@host/p?token=" + secret + "#" + secret: "https://host/p",
+		"wasbs://data:" + secret + "@acct.dfs.core.windows.net/x":        "wasbs://data@acct.dfs.core.windows.net/x",
+		"%zz://" + secret:                  "(unparseable URI)",
+		"s3://example-raw/photos-2026-10/": "s3://example-raw/photos-2026-10/", // nothing to remove: unchanged
+		"pkg:pypi/torch@2.12.1":            "pkg:pypi/torch@2.12.1",
+	} {
+		if got := RedactURI(in); got != want || strings.Contains(got, secret) {
+			t.Errorf("RedactURI(%q) = %q; want %q", in, got, want)
 		}
 	}
 }

@@ -19,6 +19,19 @@ import (
 // defaultPorts are removed by scheme-based normalization (RFC 3986 §6.2.3).
 var defaultPorts = map[string]string{"http": "80", "https": "443", "ftp": "21"}
 
+// azureSchemes put the storage container in the user part of the authority
+// (container@account.dfs.core.windows.net), so it is part of the location.
+// Every other scheme's user information is treated as a possible credential
+// (https://<token>@github.com/...): never kept, printed or stored.
+var azureSchemes = map[string]bool{"wasbs": true, "wasb": true, "abfs": true, "abfss": true}
+
+// Errors of NormalizeURI. They never contain the URI, which may hold a
+// credential.
+var (
+	ErrURIInvalid  = errors.New("not a valid URI")
+	ErrURIUserInfo = errors.New("has user information (possibly a credential); not recorded")
+)
+
 // NormalizeURI returns raw in a canonical form, so that two URIs naming the
 // same location compare equal:
 //
@@ -30,18 +43,20 @@ var defaultPorts = map[string]string{"http": "80", "https": "443", "ftp": "21"}
 //   - beyond RFC 3986, a trailing "/" is removed: object stores and
 //     OpenLineage name "bucket/prefix" and "bucket/prefix/" alike.
 //
-// A URI with no scheme, a password, a query or a fragment is an
-// error: such a URI is not a plain location and is never joined.
+// A URI with no scheme, a query or a fragment is an error: such a URI is
+// not a plain location and is never joined. So is one with user
+// information, except the container name of Azure's wasbs, wasb, abfs and
+// abfss (never with a password). Errors never repeat the URI.
 func NormalizeURI(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", err
+		return "", ErrURIInvalid // url.Parse errors quote the input
 	}
 	switch {
 	case u.Scheme == "":
 		return "", errors.New("no scheme")
-	case hasPassword(u):
-		return "", errors.New("contains a password")
+	case u.User != nil && (hasPassword(u) || !azureSchemes[strings.ToLower(u.Scheme)]):
+		return "", ErrURIUserInfo
 	case u.RawQuery != "" || u.ForceQuery:
 		return "", errors.New("has a query")
 	case u.Fragment != "" || strings.Contains(raw, "#"):
@@ -64,12 +79,32 @@ func NormalizeURI(raw string) (string, error) {
 		p = ""
 	}
 	out := &url.URL{Scheme: scheme, Host: host, Path: p}
-	if u.User != nil {
-		// User information is case-sensitive and kept: Azure's wasbs:// puts
-		// the container there (container@account.dfs.core.windows.net).
+	if u.User != nil { // an Azure container name, case-sensitive
 		out.User = url.User(u.User.Username())
 	}
 	return out.String(), nil
+}
+
+// RedactURI returns raw for display: user information (except an Azure
+// container name), query and fragment removed, so that a credential in a
+// URI is never printed or stored. Unparseable input gives a placeholder.
+func RedactURI(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "(unparseable URI)"
+	}
+	if u.User != nil {
+		if azureSchemes[strings.ToLower(u.Scheme)] {
+			u.User = url.User(u.User.Username())
+		} else {
+			u.User = nil
+		}
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	if u.Opaque != "" {
+		return u.Scheme + ":" + u.Opaque
+	}
+	return u.String()
 }
 
 func hasPassword(u *url.URL) bool {
