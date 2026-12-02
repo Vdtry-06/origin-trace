@@ -36,12 +36,22 @@ func (r RunRecord) row() []string {
 func parseRow(f []string) (RunRecord, error) {
 	var r RunRecord
 	var errs []error
+	// count reads a non-negative int with strconv.Atoi, which fails on a
+	// value outside int's range (32 bits on 386 or arm) instead of wrapping.
+	count := func(name, s string) int {
+		n, err := strconv.Atoi(s)
+		if err == nil && n < 0 {
+			err = fmt.Errorf("%s %d is negative", name, n)
+		}
+		errs = append(errs, err)
+		return n
+	}
 	num := func(s string) int64 {
 		n, err := strconv.ParseInt(s, 10, 64)
 		errs = append(errs, err)
 		return n
 	}
-	r.Shape.Nodes = int(num(f[0]))
+	r.Shape.Nodes = count("nodes", f[0])
 	d, err := strconv.ParseFloat(f[1], 64)
 	errs = append(errs, err)
 	r.Shape.Density = d
@@ -55,10 +65,10 @@ func parseRow(f []string) (RunRecord, error) {
 	seed, err := strconv.ParseUint(f[3], 10, 64)
 	errs = append(errs, err)
 	r.Shape.Seed = seed
-	r.Edges = int(num(f[4]))
+	r.Edges = count("edges", f[4])
 	r.GraphBytes = num(f[5])
 	r.Op = f[6]
-	r.Rep = int(num(f[7]))
+	r.Rep = count("run", f[7])
 	r.Status = f[8]
 	ms, err := strconv.ParseFloat(f[9], 64)
 	errs = append(errs, err)

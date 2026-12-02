@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -433,4 +434,44 @@ func writeSelf(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// TestRunsFileRejectsOutOfRangeCounts: a count that does not fit in int, or
+// is negative, is an error naming the line, not a wrapped or nonsensical
+// value (on 386 or arm, int is 32 bits: 3000000000 nodes would wrap).
+func TestRunsFileRejectsOutOfRangeCounts(t *testing.T) {
+	head := strings.Join(runsHeader, ",") + "\n"
+	ok := []string{"1000", "1.5", "none", "1", "1500", "4096", "validate", "1", "ok", "12.500", "-1"}
+	for _, c := range []struct {
+		field int
+		value string
+	}{
+		{0, "3000000000000000000000"}, {0, "-5"},
+		{4, "99999999999999999999"}, {4, "-1"},
+		{7, "-2"}, {7, "1e3"},
+	} {
+		row := append([]string(nil), ok...)
+		row[c.field] = c.value
+		p := filepath.Join(t.TempDir(), "runs.csv")
+		if err := os.WriteFile(p, []byte(head+strings.Join(row, ",")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadRuns(p); err == nil || !strings.Contains(err.Error(), "line 2") {
+			t.Errorf("%s=%s: err %v, want an error on line 2", runsHeader[c.field], c.value, err)
+		}
+	}
+	// 3000000000 nodes fits a 64-bit int and is read as is; on a 32-bit
+	// platform it does not fit and is an error.
+	row := append([]string(nil), ok...)
+	row[0] = "3000000000"
+	p := filepath.Join(t.TempDir(), "runs.csv")
+	os.WriteFile(p, []byte(head+strings.Join(row, ",")+"\n"), 0o644)
+	recs, err := ReadRuns(p)
+	if strconv.IntSize == 64 {
+		if err != nil || len(recs) != 1 || int64(recs[0].Shape.Nodes) != 3000000000 {
+			t.Errorf("64-bit: %v %+v", err, recs)
+		}
+	} else if err == nil {
+		t.Errorf("32-bit: 3000000000 nodes read as %d", recs[0].Shape.Nodes)
+	}
 }
