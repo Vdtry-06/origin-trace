@@ -18,6 +18,16 @@ test -z "$(gofmt -l .)" && go vet ./... && go test -race -cover ./...
 
 Every change needs tests, including error cases. Fixtures go in the package's `testdata/`. Never commit private keys; generate keys in tests or in memory (see `examples/slsa-build/sign.go`).
 
+### Fuzzing
+
+Every parser of untrusted input has a native Go fuzz test, `FuzzParse`: the graph (`pkg/lineage`), trust roots (`pkg/trust`), in-toto / DSSE (`pkg/ingest/intoto`), OpenLineage (`pkg/ingest/openlineage`) and influence reports (`pkg/ingest/influence`). The seed corpus is the package's `testdata/` (for `pkg/lineage`, the example graphs). `go test ./...`, and so CI, runs only the seeds. To fuzz, one package at a time:
+
+```sh
+go test ./pkg/ingest/intoto -run '^$' -fuzz '^FuzzParse$' -fuzztime 3m
+```
+
+A crash is saved under the package's `testdata/fuzz/`. Commit that file with the fix, so the input stays in the corpus as a regression test.
+
 ## Branches and pull requests
 
 - Work on a branch: `feat/<name>`, `fix/<name>` or `chore/<name>`, one per stage of [docs/PLAN.md](docs/PLAN.md).
