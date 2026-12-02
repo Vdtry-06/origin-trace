@@ -32,13 +32,17 @@ type Op struct {
 	// (operations that do not read the generated graph run once per size
 	// and density).
 	Evidence, NoEvidence bool
-	// Before runs before each repetition (cleanup).
+	// Before runs before each run (cleanup).
 	Before func(dir string)
 }
 
+// OpRoundtrip is the first operation: reading and writing the graph. When it
+// hits a limit at a single-run size, the shape's other operations are not run.
+const OpRoundtrip = "read + write graph.json"
+
 // Ops are the measured operations, in report order.
 var Ops = []Op{
-	{Name: "read + write graph.json", Self: true, Args: []string{"-roundtrip", GraphFile}, Want: []int{0}},
+	{Name: OpRoundtrip, Self: true, Args: []string{"-roundtrip", GraphFile}, Want: []int{0}},
 	{Name: "validate", Args: []string{"validate", GraphFile}, Want: []int{0}},
 	{Name: "impact", Args: []string{"impact", "-g", GraphFile, "-e", "dataset_right_revoked:" + ID(0), "-o", "json"}, Want: []int{0, 3}},
 	{Name: "coverage", Args: []string{"coverage", "-g", GraphFile, "-o", "json"}, Want: []int{0}},
@@ -73,26 +77,242 @@ type Options struct {
 	Bin  string // origin-trace binary
 	Self string // origin-perf binary (for Roundtrip)
 	Dir  string // work directory; each shape gets a subdirectory, removed afterwards
-	// Sizes, Densities, Evidence: the shapes, every combination.
+	// Runs is the CSV file every run is appended to as soon as it ends. If
+	// it exists, the runs it holds are not repeated (see Run).
+	Runs string
+	// Sizes, Densities: the shapes, every combination, each with and
+	// without evidence.
 	Sizes     []int
 	Densities []float64
-	Reps      int
-	Timeout   time.Duration
-	Seed      uint64
-	Logf      func(format string, a ...any)
+	// Reps is the number of runs per operation, reduced to one when the
+	// first run takes longer than OneRunAfter, or when the graph has at
+	// least SingleRunFrom nodes (0: never).
+	Reps          int
+	OneRunAfter   time.Duration
+	SingleRunFrom int
+	Timeout       time.Duration
+	Seed          uint64
+	Logf          func(format string, a ...any)
 }
 
-// Result is one operation on one shape.
+// Statuses of a run that hit a limit.
+const (
+	StatusTimeout = "timeout"
+	StatusOOM     = "OOM"
+	notRunPrefix  = "not run: "
+)
+
+func hitLimit(status string) bool { return status == StatusTimeout || status == StatusOOM }
+
+// measureFn runs one process; tests replace it.
+var measureFn = measure
+
+// Run measures every operation on every shape and appends each run to
+// o.Runs, synced, as soon as it ends. It resumes from the runs already in
+// that file: an operation whose recorded runs include a failure, a timeout,
+// an OOM or "not run", or that has all the runs it needs, is not run again.
+//
+// An operation that times out or runs out of memory is not run on a larger
+// graph of the same density and evidence ("not run"). At SingleRunFrom nodes
+// and above, if reading and writing the graph hits a limit, the shape's
+// other operations are not run either.
+func Run(o Options) ([]RunRecord, error) {
+	if o.Logf == nil {
+		o.Logf = func(string, ...any) {}
+	}
+	recs, err := ReadRuns(o.Runs)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range recs {
+		if r.Shape.Seed != o.Seed {
+			return nil, fmt.Errorf("%s holds runs with seed %d, not %d: use another file", o.Runs, r.Shape.Seed, o.Seed)
+		}
+	}
+	if len(recs) > 0 {
+		o.Logf("resuming: %d runs already in %s", len(recs), o.Runs)
+	}
+	w, err := openRuns(o.Runs)
+	if err != nil {
+		return recs, err
+	}
+	defer w.Close()
+
+	done := map[string][]RunRecord{} // shape|op -> recorded runs
+	failed := map[string]string{}    // op|density|evidence -> why larger sizes are not run
+	for _, r := range recs {
+		done[opKey(r.Shape, r.Op)] = append(done[opKey(r.Shape, r.Op)], r)
+		if hitLimit(r.Status) {
+			failed[cfgKey(r.Shape, r.Op)] = fmt.Sprintf("%s at %d nodes", r.Status, r.Shape.Nodes)
+		}
+	}
+	add := func(r RunRecord) error {
+		recs = append(recs, r)
+		done[opKey(r.Shape, r.Op)] = append(done[opKey(r.Shape, r.Op)], r)
+		return w.Append(r)
+	}
+	for _, n := range o.Sizes {
+		for _, d := range o.Densities {
+			for _, ev := range []bool{false, true} {
+				s := Shape{Nodes: n, Density: d, Evidence: ev, Seed: o.Seed}
+				if err := runShape(o, s, done, failed, add); err != nil {
+					return recs, err
+				}
+			}
+		}
+	}
+	return recs, nil
+}
+
+func (o Options) singleRun(s Shape) bool { return o.SingleRunFrom > 0 && s.Nodes >= o.SingleRunFrom }
+
+// reps is how many runs an operation needs, given its first run.
+func (o Options) reps(s Shape, first *RunRecord) int {
+	if o.singleRun(s) {
+		return 1
+	}
+	if first != nil && o.OneRunAfter > 0 && first.Time > o.OneRunAfter {
+		return 1
+	}
+	return o.Reps
+}
+
+func applies(op Op, s Shape) bool {
+	return !(op.Evidence && !s.Evidence) && !(op.NoEvidence && s.Evidence)
+}
+
+// finished reports whether an operation needs no more runs.
+func (o Options) finished(s Shape, runs []RunRecord) bool {
+	if len(runs) == 0 {
+		return false
+	}
+	for _, r := range runs {
+		if r.Status != "ok" {
+			return true
+		}
+	}
+	return len(runs) >= o.reps(s, &runs[0])
+}
+
+func runShape(o Options, s Shape, done map[string][]RunRecord, failed map[string]string, add func(RunRecord) error) error {
+	pending := false
+	for _, op := range Ops {
+		if applies(op, s) && !o.finished(s, done[opKey(s, op.Name)]) {
+			pending = true
+		}
+	}
+	if !pending {
+		return nil
+	}
+	dir := filepath.Join(o.Dir, fmt.Sprintf("n%d-d%g-e%t", s.Nodes, s.Density, s.Evidence))
+	defer os.RemoveAll(dir)
+	var gen *Generated
+	generate := func() error {
+		if gen != nil {
+			return nil
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		o.Logf("generate %s", s)
+		g, err := Generate(dir, s)
+		if err != nil {
+			return fmt.Errorf("generate %s: %w", s, err)
+		}
+		if !s.Evidence {
+			if err := GenerateEvents(dir, s); err != nil {
+				return fmt.Errorf("events %s: %w", s, err)
+			}
+		}
+		gen = &g
+		return nil
+	}
+
+	skipShape := ""
+	if o.singleRun(s) {
+		for _, r := range done[opKey(s, OpRoundtrip)] {
+			if hitLimit(r.Status) {
+				skipShape = fmt.Sprintf("%s %s at %d nodes", OpRoundtrip, r.Status, s.Nodes)
+			}
+		}
+	}
+	for _, op := range Ops {
+		if !applies(op, s) {
+			continue
+		}
+		runs := done[opKey(s, op.Name)]
+		if o.finished(s, runs) {
+			continue
+		}
+		why := skipShape
+		if why == "" {
+			why = failed[cfgKey(s, op.Name)]
+		}
+		if why != "" {
+			r := RunRecord{Shape: s, Op: op.Name, Rep: len(runs) + 1, Status: notRunPrefix + why, PeakRSS: -1}
+			if gen != nil {
+				r.Edges, r.GraphBytes = gen.Edges, gen.GraphBytes
+			}
+			o.Logf("  %s: %s", op.Name, r.Status)
+			if err := add(r); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := generate(); err != nil {
+			return err
+		}
+		for !o.finished(s, runs) {
+			var first *RunRecord
+			if len(runs) > 0 {
+				first = &runs[0]
+			}
+			rep := len(runs) + 1
+			if op.Before != nil {
+				op.Before(dir)
+			}
+			bin := o.Bin
+			if op.Self {
+				bin = o.Self
+			}
+			o.Logf("  %s (run %d of %d)", op.Name, rep, o.reps(s, first))
+			d, rss, status := measureFn(dir, bin, op.Args, op.Want, o.Timeout)
+			r := RunRecord{Shape: s, Edges: gen.Edges, GraphBytes: gen.GraphBytes, Op: op.Name, Rep: rep, Status: status, Time: d, PeakRSS: rss}
+			o.Logf("  %s: %s in %s", op.Name, status, fmtDuration(d))
+			if err := add(r); err != nil {
+				return err
+			}
+			runs = done[opKey(s, op.Name)]
+			if hitLimit(status) {
+				failed[cfgKey(s, op.Name)] = fmt.Sprintf("%s at %d nodes", status, s.Nodes)
+				if op.Name == OpRoundtrip && o.singleRun(s) {
+					skipShape = fmt.Sprintf("%s %s at %d nodes", OpRoundtrip, status, s.Nodes)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func opKey(s Shape, op string) string {
+	return fmt.Sprintf("%d|%g|%t|%s", s.Nodes, s.Density, s.Evidence, op)
+}
+
+func cfgKey(s Shape, op string) string { return fmt.Sprintf("%s|%g|%t", op, s.Density, s.Evidence) }
+
+// Result is one operation on one shape: its runs taken together.
 type Result struct {
 	Shape      Shape
 	Op         string
 	Edges      int
 	GraphBytes int64
-	// Status: "ok", "timeout", "out of memory", "error: ...", or "not run: ...".
+	// Status: "ok", or the first other status of its runs: "timeout",
+	// "OOM", "error: ...", or "not run: ...".
 	Status string
-	Times  []time.Duration
-	// PeakRSS is the largest peak resident set size over the repetitions,
-	// in bytes; -1 when the platform does not report it.
+	// Times of the runs that ended ok.
+	Times []time.Duration
+	// PeakRSS is the largest peak resident set size over the runs, in
+	// bytes; -1 when the platform does not report it.
 	PeakRSS int64
 }
 
@@ -106,84 +326,33 @@ func (r Result) Median() time.Duration {
 	return t[len(t)/2]
 }
 
-// Run generates every shape and measures every operation on it. A shape
-// whose operation timed out or ran out of memory is not attempted again at
-// a larger size; that result says so.
-func Run(o Options) ([]Result, error) {
-	if o.Logf == nil {
-		o.Logf = func(string, ...any) {}
-	}
-	failed := map[string]string{} // op|density|evidence -> why larger sizes are not run
+// Aggregate groups runs into one result per shape and operation, in the
+// order they first appear.
+func Aggregate(recs []RunRecord) []Result {
 	var out []Result
-	for _, n := range o.Sizes {
-		for _, d := range o.Densities {
-			for _, ev := range []bool{false, true} {
-				s := Shape{Nodes: n, Density: d, Evidence: ev, Seed: o.Seed}
-				res, err := runShape(o, s, failed)
-				out = append(out, res...)
-				if err != nil {
-					return out, err
-				}
-			}
+	idx := map[string]int{}
+	for _, r := range recs {
+		k := opKey(r.Shape, r.Op)
+		i, ok := idx[k]
+		if !ok {
+			i = len(out)
+			idx[k] = i
+			out = append(out, Result{Shape: r.Shape, Op: r.Op, Status: "ok", PeakRSS: -1})
+		}
+		res := &out[i]
+		if r.Edges > 0 || r.GraphBytes > 0 {
+			res.Edges, res.GraphBytes = r.Edges, r.GraphBytes
+		}
+		if r.PeakRSS > res.PeakRSS {
+			res.PeakRSS = r.PeakRSS
+		}
+		if r.Status == "ok" {
+			res.Times = append(res.Times, r.Time)
+		} else if res.Status == "ok" {
+			res.Status = r.Status
 		}
 	}
-	return out, nil
-}
-
-func runShape(o Options, s Shape, failed map[string]string) ([]Result, error) {
-	dir := filepath.Join(o.Dir, fmt.Sprintf("n%d-d%g-e%t", s.Nodes, s.Density, s.Evidence))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	o.Logf("generate %s", s)
-	gen, err := Generate(dir, s)
-	if err != nil {
-		return nil, fmt.Errorf("generate %s: %w", s, err)
-	}
-	if !s.Evidence {
-		if err := GenerateEvents(dir, s); err != nil {
-			return nil, fmt.Errorf("events %s: %w", s, err)
-		}
-	}
-	var out []Result
-	for _, op := range Ops {
-		if (op.Evidence && !s.Evidence) || (op.NoEvidence && s.Evidence) {
-			continue
-		}
-		r := Result{Shape: s, Op: op.Name, Edges: gen.Edges, GraphBytes: gen.GraphBytes, PeakRSS: -1}
-		key := fmt.Sprintf("%s|%g|%t", op.Name, s.Density, s.Evidence)
-		if why, ok := failed[key]; ok {
-			r.Status = "not run: " + why
-			out = append(out, r)
-			continue
-		}
-		r.Status = "ok"
-		for rep := 0; rep < o.Reps; rep++ {
-			if op.Before != nil {
-				op.Before(dir)
-			}
-			bin, args := o.Bin, op.Args
-			if op.Self {
-				bin = o.Self
-			}
-			o.Logf("  %s (rep %d/%d)", op.Name, rep+1, o.Reps)
-			d, rss, status := measure(dir, bin, args, op.Want, o.Timeout)
-			if rss > r.PeakRSS {
-				r.PeakRSS = rss
-			}
-			if status != "ok" {
-				r.Status = status
-				if status == "timeout" || status == "out of memory" {
-					failed[key] = fmt.Sprintf("%s at %d nodes", status, s.Nodes)
-				}
-				break
-			}
-			r.Times = append(r.Times, d)
-		}
-		out = append(out, r)
-	}
-	return out, nil
+	return out
 }
 
 // measure runs bin once and returns its wall time, peak RSS (-1 unknown) and
@@ -210,11 +379,11 @@ func measure(dir, bin string, args []string, want []int, timeout time.Duration) 
 func classify(ctxErr, runErr error, ps *os.ProcessState, want []int, stderr string) string {
 	switch {
 	case errors.Is(ctxErr, context.DeadlineExceeded):
-		return "timeout"
+		return StatusTimeout
 	case strings.Contains(stderr, "out of memory"):
-		return "out of memory"
+		return StatusOOM
 	case ps != nil && strings.Contains(ps.String(), "signal: killed"):
-		return "out of memory" // the Linux OOM killer sends SIGKILL
+		return StatusOOM // the Linux OOM killer sends SIGKILL
 	}
 	if ps == nil {
 		return "error: " + runErr.Error()

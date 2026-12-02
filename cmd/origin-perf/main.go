@@ -1,5 +1,7 @@
 // Command origin-perf measures origin-trace on synthetic lineage graphs and
-// writes docs/performance.md and docs/perf/results.csv.
+// writes docs/performance.md. Every run is appended to docs/perf/runs.csv as
+// soon as it ends; run the same command again to resume an interrupted
+// measurement (or, once complete, to rewrite performance.md from it).
 //
 //	go build -o bin/origin-trace ./cmd/origin-trace
 //	go build -o bin/origin-perf ./cmd/origin-perf
@@ -32,7 +34,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	timeout := fs.Duration("timeout", 10*time.Minute, "stop a run after this long")
 	seed := fs.Uint64("seed", 1, "graph generator seed")
 	work := fs.String("work", "", "work directory for generated graphs (default: a temporary directory)")
-	out := fs.String("out", "docs", "write performance.md and perf/results.csv here")
+	out := fs.String("out", "docs", "write performance.md here, and the runs to perf/runs.csv")
+	runs := fs.String("runs", "", "runs file to append to and resume from (default <out>/perf/runs.csv)")
+	oneRunAfter := fs.Duration("one-run-after", 2*time.Minute, "run an operation once when its first run takes longer than this")
+	singleRunFrom := fs.Int("single-run-from", 1000000, "run every operation once at this many nodes and more (0: never)")
 	hardware := fs.String("hardware", "", "description of the machine (CPU, memory, OS) for the report")
 	roundtrip := fs.String("roundtrip", "", "internal: read and write this graph, then exit")
 	if err := fs.Parse(args); err != nil {
@@ -69,34 +74,36 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		defer os.RemoveAll(dir)
 	}
-	results, err := perf.Run(perf.Options{Bin: binAbs, Self: self, Dir: dir, Sizes: ns, Densities: ds, Reps: *reps,
-		Timeout: *timeout, Seed: *seed, Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }})
+	if *runs == "" {
+		*runs = filepath.Join(*out, "perf", "runs.csv")
+	}
+	if err := os.MkdirAll(filepath.Dir(*runs), 0o755); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	logf := func(f string, a ...any) {
+		fmt.Fprintf(stderr, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(f, a...))
+	}
+	recs, err := perf.Run(perf.Options{Bin: binAbs, Self: self, Dir: dir, Runs: *runs, Sizes: ns, Densities: ds, Reps: *reps,
+		OneRunAfter: *oneRunAfter, SingleRunFrom: *singleRunFrom, Timeout: *timeout, Seed: *seed, Logf: logf})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	meta := perf.Meta{Machine: perf.Machine(), Hardware: *hardware, Date: time.Now().UTC().Format("2006-01-02"), Reps: *reps, Timeout: *timeout,
-		Command: fmt.Sprintf("origin-perf -bin bin/origin-trace -sizes %s -densities %s -reps %d -timeout %s -seed %d -hardware ...", *sizes, *densities, *reps, *timeout, *seed)}
-	var md, csv bytes.Buffer
-	if err := perf.WriteMarkdown(&md, meta, results); err != nil {
+		OneRunAfter: *oneRunAfter, SingleRunFrom: *singleRunFrom,
+		Command: fmt.Sprintf("origin-perf -bin bin/origin-trace -sizes %s -densities %s -reps %d -timeout %s -one-run-after %s -single-run-from %d -seed %d -hardware ...",
+			*sizes, *densities, *reps, *timeout, *oneRunAfter, *singleRunFrom, *seed)}
+	var md bytes.Buffer
+	if err := perf.WriteMarkdown(&md, meta, perf.Aggregate(recs)); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if err := perf.WriteCSV(&csv, results); err != nil {
+	if err := os.WriteFile(filepath.Join(*out, "performance.md"), md.Bytes(), 0o644); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if err := os.MkdirAll(filepath.Join(*out, "perf"), 0o755); err != nil {
-		fmt.Fprintln(stderr, "error:", err)
-		return 1
-	}
-	for name, b := range map[string][]byte{"performance.md": md.Bytes(), filepath.Join("perf", "results.csv"): csv.Bytes()} {
-		if err := os.WriteFile(filepath.Join(*out, name), b, 0o644); err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-	}
-	fmt.Fprintf(stdout, "ok: %d results -> %s\n", len(results), filepath.Join(*out, "performance.md"))
+	fmt.Fprintf(stdout, "ok: %d runs -> %s\n", len(recs), filepath.Join(*out, "performance.md"))
 	return 0
 }
 
