@@ -1,0 +1,164 @@
+# osv-scanner configuration for case-study/requirements.txt.
+#
+# osv-scanner applies an osv-scanner.toml only to files in its own directory
+# (docs/configuration.md, osv-scanner v2.7.1), so this file sits next to
+# requirements.txt rather than at the repository root.
+#
+# These packages run only the case-study experiment (docs/case-study.md). They
+# are not part of any release: the released binaries are Go, standard library
+# only, and their SBOMs do not cover case-study/. The versions are pinned so the
+# committed results can be reproduced; upgrading them would change the results.
+# The experiment downloads its data with urllib.request (standard library, then
+# checked by md5) and does not call torch.jit.
+#
+# Found with the OSV API (api.osv.dev) on 2026-12-02: 30 IDs in 7 of 27 pinned packages.
+
+# anyio==4.13.0: AnyIO process-pool workers can block indefinitely on undrained stderr (fixed in 4.14.2)
+[[IgnoredVulns]]
+id = "GHSA-5p39-cfhj-2xmp"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# anyio==4.13.0: AnyIO: TLSStream IDNA 2003 host name encoding enables potential TLS certificate spoofing (fixed in 4.14.2)
+[[IgnoredVulns]]
+id = "GHSA-82r6-8w77-94w6"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# anyio==4.13.0: AnyIO process-pool workers can block indefinitely on undrained stderr (fixed in 4.14.2)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4024"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# anyio==4.13.0: AnyIO: TLSStream IDNA 2003 host name encoding enables potential TLS certificate spoofing (fixed in 4.14.2)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4025"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# certifi==2026.5.20: certifi bundles emSign root CAs with compromised intermediate CA keys (fixed in 2026.10.18)
+[[IgnoredVulns]]
+id = "GHSA-6q48-6c7w-9gw2"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# certifi==2026.5.20: certifi bundles emSign root CAs with compromised intermediate CA keys (fixed in 2026.10.18)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4320"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock: UnixFileLock truncates and chmods any regular file another user renames or hard-links onto the lock path (fixed in 4.2.1)
+[[IgnoredVulns]]
+id = "GHSA-69hj-f68j-2879"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock: WindowsFileLock ignores mode: a 0o600 lock file and the ReadWriteLock database inherit the directory ACL (fixed in 4.2.1)
+[[IgnoredVulns]]
+id = "GHSA-8mx5-7m5m-r77g"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock Time-of-Check-Time-of-Use (TOCTOU) Symlink Vulnerability in SoftFileLock (fixed in 3.20.3)
+[[IgnoredVulns]]
+id = "GHSA-qmgc-5h2g-mvrw"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock has a TOCTOU race condition which allows symlink attacks during lock file creation (fixed in 3.20.1)
+[[IgnoredVulns]]
+id = "GHSA-w853-jp5j-5j7f"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock Time-of-Check-Time-of-Use (TOCTOU) Symlink Vulnerability in SoftFileLock (fixed in 3.20.3)
+[[IgnoredVulns]]
+id = "PYSEC-2026-1374"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# filelock==3.19.1: filelock has a TOCTOU race condition which allows symlink attacks during lock file creation (fixed in 3.20.1)
+[[IgnoredVulns]]
+id = "PYSEC-2026-1375"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# requests==2.32.5: Requests has Insecure Temp File Reuse in its extract_zipped_paths() utility function (fixed in 2.33.0)
+[[IgnoredVulns]]
+id = "GHSA-gc5v-m9x4-r6x2"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# requests==2.32.5: CVE-2026-25645, GHSA-gc5v-m9x4-r6x2 (fixed in 2.33.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-2275"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: setuptools has a path traversal vulnerability in PackageIndex.download that leads to Arbitrary File Write (fixed in 78.1.1)
+[[IgnoredVulns]]
+id = "GHSA-5rjg-fvgr-3xxf"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: setuptools vulnerable to Command Injection via package URL (fixed in 70.0.0)
+[[IgnoredVulns]]
+id = "GHSA-cx63-2mw6-8hw5"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: setuptools: MANIFEST.in exclusion bypass in sdist via Unicode normalization collision (NFC/NFD) on macOS APFS/HFS+ (fixed in 83.0.0)
+[[IgnoredVulns]]
+id = "GHSA-h35f-9h28-mq5c"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: pypa/setuptools vulnerable to Regular Expression Denial of Service (ReDoS) (fixed in 65.5.1)
+[[IgnoredVulns]]
+id = "GHSA-r9hx-vwmv-q579"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: setuptools: Windows path escape via namespace_packages.txt during legacy wheel installation  Description (fixed in 84.1.0)
+[[IgnoredVulns]]
+id = "GHSA-xmj3-9gf7-h52w"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: CVE-2022-40897, GHSA-r9hx-vwmv-q579 (fixed in 65.5.1)
+[[IgnoredVulns]]
+id = "PYSEC-2022-43012"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: CVE-2025-47273, GHSA-5rjg-fvgr-3xxf (fixed in 78.1.1)
+[[IgnoredVulns]]
+id = "PYSEC-2025-49"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: setuptools vulnerable to Command Injection via package URL (fixed in 70.0.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-1918"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# setuptools==65.5.0: CVE-2026-59890, GHSA-h35f-9h28-mq5c (fixed in 83.0.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-3447"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# torch==2.12.1: PyTorch is vulnerable to memory corruption through its torch.jit.script function (fixed in 2.13.0)
+[[IgnoredVulns]]
+id = "GHSA-rrmf-rvhw-rf47"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: HTTPS proxy TLS configuration may be ignored or overridden (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "GHSA-8988-9cw3-xx77"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: Chunked Deflate streaming can enter an infinite loop (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "GHSA-gh4c-6fx4-qh6g"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "GHSA-vxq7-64xx-v4gw"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: HTTPS proxy TLS configuration may be ignored or overridden (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4175"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: Chunked Deflate streaming can enter an infinite loop (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4176"
+reason = "case-study only, not shipped; pinned for reproducibility"
+
+# urllib3==2.7.0: urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory (fixed in 2.8.0)
+[[IgnoredVulns]]
+id = "PYSEC-2026-4177"
+reason = "case-study only, not shipped; pinned for reproducibility"
