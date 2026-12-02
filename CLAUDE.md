@@ -17,6 +17,7 @@ pkg/ingest/intoto/         import in-toto / SLSA Provenance v1, DSSE, Sigstore b
 pkg/ingest/openlineage/    import OpenLineage RunEvent (gộp theo run, version facet, nối theo URI)
 pkg/ingest/influence/      import influence report (trần hoặc đã ký) vào cạnh có sẵn
 pkg/trust/                 trust root (trust.json), xác minh chữ ký DSSE (ECDSA P-256, Ed25519)
+pkg/filelock/              khóa file giữa các tiến trình (<graph>.lock) cho import
 pkg/reverify/              lệnh verify: đọc lại bản ghi gốc và kiểm lại evidence
 pkg/coverage/              những gì graph chưa có bằng chứng
 pkg/audit/                 báo cáo audit (Markdown, HTML, JSON) ghép verify + coverage + impact

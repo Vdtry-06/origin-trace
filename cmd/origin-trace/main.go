@@ -9,11 +9,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
+	"github.com/Vdtry-06/origin-trace/pkg/filelock"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
@@ -59,6 +63,13 @@ to an attested artifact with the same normalized URI when no digest joins
 them. It is a join by name, weaker than one by digest: the artifact records
 it in name_joins, coverage lists it, audit marks it. Versioned datasets and
 URIs that match several artifacts are never joined.
+
+Every import locks the graph it writes (-o, else -into) with <graph>.lock, so
+that two imports into one graph run one after the other instead of one
+overwriting the other. An import waits up to 10s for the lock, then fails
+(exit 1) naming the lock file and the pid, host and start time of its
+holder. A lock left by a process that no longer runs is not removed
+automatically: delete the lock file.
 
 impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
 now revoked counts as revoked_key. It never upgrades unverified or failed
@@ -321,16 +332,29 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	dest := *into
+	if *out != "" {
+		dest = *out
+	}
+	// Lock dest before reading -into, so that a concurrent import into the
+	// same file waits instead of being overwritten (lost update).
+	lock, err := filelock.Acquire(dest, lockTimeout)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	defer lock.Release()
+	defer releaseOnInterrupt(lock, stderr)()
+	if afterLock != nil {
+		afterLock()
+	}
+
 	var existing *lineage.Graph
 	if g, err := lineage.Load(*into); err == nil {
 		existing = g
 	} else if !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
-	}
-	dest := *into
-	if *out != "" {
-		dest = *out
 	}
 	switch format {
 	case "openlineage":
@@ -340,6 +364,36 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	kinds.JoinByURI = joinByURI
 	return importIntoto(files, existing, dest, *trustPath, kinds, stdout, stderr)
+}
+
+// lockTimeout is how long import waits for another import into the same
+// graph to finish. A variable so tests can shorten it.
+var lockTimeout = 10 * time.Second
+
+// afterLock, when set (tests only), runs once import holds the lock.
+var afterLock func()
+
+// releaseOnInterrupt removes the lock if the process is interrupted (Ctrl-C,
+// SIGTERM) while it holds it, then exits with status 1. A graph being
+// written is replaced atomically, so it is either the old or the new one.
+// The returned function stops watching for signals.
+func releaseOnInterrupt(lock *filelock.Lock, stderr io.Writer) func() {
+	ch := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-ch:
+			lock.Release()
+			fmt.Fprintln(stderr, "error: interrupted; lock released")
+			os.Exit(1)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(ch)
+		close(done)
+	}
 }
 
 // refOf cleans a file path so "./x" and "x" give the same evidence ref.
