@@ -101,6 +101,14 @@ func Build(g *Graph) (*Index, []Issue) {
 		ix.series[a.Series] = append(ix.series[a.Series], a.ID)
 	}
 	for _, a := range g.Artifacts {
+		for _, j := range a.NameJoins {
+			switch {
+			case j.Source == "" || j.Dataset == "" || j.URI == "":
+				errf("artifact "+a.ID, "name join needs source, dataset and uri: %+v", j)
+			case j.URI != a.URI:
+				errf("artifact "+a.ID, "name join of %q is by uri %q, but the artifact's uri is %q", j.Dataset, j.URI, a.URI)
+			}
+		}
 		if len(a.Aliases) > 0 && a.Series == "" {
 			errf("artifact "+a.ID, "aliases need a series: they are other versions of the same dataset")
 		}
