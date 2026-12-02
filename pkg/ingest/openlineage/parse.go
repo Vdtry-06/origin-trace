@@ -118,24 +118,36 @@ var joinableSchemes = map[string]bool{"s3": true, "gs": true, "hdfs": true, "fil
 // URI returns the normalized URI of a dataset stored as a file or object,
 // and false for any other dataset.
 func (d Dataset) URI() (string, bool) {
+	u, err := d.uri()
+	return u, err == nil && u != ""
+}
+
+// rawLocation is namespace + "/" + name for datasets in joinable stores.
+func (d Dataset) rawLocation() string {
+	if d.Namespace == "file" {
+		return "file://" + d.Name
+	}
+	return strings.TrimSuffix(d.Namespace, "/") + "/" + strings.TrimPrefix(d.Name, "/")
+}
+
+// uri is URI with the reason it failed: "" and nil for a dataset that is not
+// in a joinable store, lineage.ErrURIUserInfo for a location with a possible
+// credential in it.
+func (d Dataset) uri() (string, error) {
 	var raw string
 	if d.Namespace == "file" { // local file system: name is the path
 		if !strings.HasPrefix(d.Name, "/") {
-			return "", false
+			return "", nil
 		}
-		raw = "file://" + d.Name
+		raw = d.rawLocation()
 	} else {
 		scheme, _, ok := strings.Cut(d.Namespace, "://")
 		if !ok || !joinableSchemes[strings.ToLower(scheme)] || d.Name == "" {
-			return "", false
+			return "", nil
 		}
-		raw = strings.TrimSuffix(d.Namespace, "/") + "/" + strings.TrimPrefix(d.Name, "/")
+		raw = d.rawLocation()
 	}
-	u, err := lineage.NormalizeURI(raw)
-	if err != nil {
-		return "", false
-	}
-	return u, true
+	return lineage.NormalizeURI(raw)
 }
 
 // VersionFacet is the dataset facet key of DatasetVersionDatasetFacet.

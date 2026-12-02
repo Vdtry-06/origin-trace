@@ -2,6 +2,7 @@ package openlineage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -373,7 +374,11 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	}
 	uri := ""
 	if !versioned { // a version is not compared with a location
-		uri, _ = d.URI()
+		var err error
+		if uri, err = d.uri(); errors.Is(err, lineage.ErrURIUserInfo) {
+			m.issue("warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded, not joined by URI",
+				lineage.RedactURI(d.rawLocation()))
+		}
 	}
 	if i, ok := m.joinedByURI(id, uri, len(digests) > 0, where); ok {
 		return i, nil

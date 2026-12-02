@@ -160,7 +160,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 		if u, err := lineage.NormalizeURI(d.URI); err == nil {
 			uri = u
 		} else {
-			m.issue("warning", st, "uri %q not recorded: %v", d.URI, err)
+			m.issue("warning", st, "uri %s not recorded: %v", lineage.RedactURI(d.URI), err)
 		}
 	}
 	for _, dg := range digests {
@@ -193,7 +193,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 	}
 	name := d.Name
 	if name == "" {
-		name = d.URI
+		name = lineage.RedactURI(d.URI) // a URI may carry a credential
 	}
 	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first, URI: uri})
 	i := len(m.g.Artifacts) - 1
@@ -301,7 +301,7 @@ func label(d ResourceDescriptor) string {
 	case d.Name != "":
 		return fmt.Sprintf("%q", d.Name)
 	case d.URI != "":
-		return fmt.Sprintf("%q", d.URI)
+		return fmt.Sprintf("%q", lineage.RedactURI(d.URI))
 	}
 	return "(unnamed)"
 }

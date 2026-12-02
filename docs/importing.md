@@ -57,7 +57,7 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 
 | OpenLineage | Graph |
 |---|---|
-| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent |
+| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent. The ID is copied verbatim, so a producer must not put credentials in a namespace or name |
 | `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
 | every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
 | the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
@@ -120,7 +120,8 @@ When no digest joins an OpenLineage dataset to an attested artifact, the two can
   - `.` and `..` segments removed;
   - default ports removed.
 
-  One rule goes beyond RFC 3986: a trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A URI with a password, a query or a fragment is never joined.
+  One rule goes beyond RFC 3986: a trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A URI with a query or a fragment is never joined.
+- **Credentials.** User information in a URI can be a token (`https://<token>@github.com/…`). It is kept only for Azure's `wasbs`, `wasb`, `abfs` and `abfss`, where it is the container name, and never with a password. For any other scheme, a URI with user information gets no `uri` field and is not joined. The warning names the location with the user information removed. When a descriptor has no `name`, its URI becomes the artifact's `name` only in that redacted form (no user information, query or fragment). The import never writes the credential to `graph.json` or prints it, and so it never reaches an audit report.
 - **The join.** The dataset and the artifact become **one artifact**, which keeps the ID it had first. The join is recorded in the artifact's `name_joins` ([graph format](graph-format.md#artifact)). Importing again finds the recorded join, so the result does not change.
 - **When it does not join:**
   - the dataset is versioned (a version is not compared with a location);
