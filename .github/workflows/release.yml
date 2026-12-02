@@ -65,11 +65,21 @@ jobs:
         working-directory: dist
         run: sha256sum origin-trace_* > checksums.txt && cat checksums.txt
       - name: provenance
+        id: provenance
         # Subjects are the binaries and their SBOMs, so each SBOM can be
         # checked with `gh attestation verify` like the binary it describes.
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/origin-trace_*
+      - name: attach the provenance bundle
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          # The action writes the signed Sigstore bundle as one JSON line. Shipping it
+          # with the release lets anyone verify offline (gh attestation verify --bundle).
+          test -s "$BUNDLE"
+          cp "$BUNDLE" "dist/origin-trace_${TAG}.intoto.jsonl"
+          jq -e '.mediaType | startswith("application/vnd.dev.sigstore.bundle")' "dist/origin-trace_${TAG}.intoto.jsonl"
       - name: release
         run: |
           # A release created by hand is kept as is; only the files are added.
