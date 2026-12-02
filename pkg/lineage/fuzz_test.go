@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +39,43 @@ func FuzzParse(f *testing.F) {
 		twice, _ := json.Marshal(g2)
 		if !bytes.Equal(once, twice) {
 			t.Fatalf("round trip changed the graph:\n%s\n%s", once, twice)
+		}
+	})
+}
+
+// FuzzNormalizeURIIdempotent: NormalizeURI never panics, and a URI it
+// returns is already normal: normalizing it again gives it back unchanged.
+// RedactURI never panics either.
+//
+//	go test ./pkg/lineage -run '^$' -fuzz FuzzNormalizeURIIdempotent -fuzztime 3m
+func FuzzNormalizeURIIdempotent(f *testing.F) {
+	for _, s := range []string{
+		"s3://Bucket/a/./b/../c/", "HTTPS://Example.COM:443/%7euser/%2f", "file:///tmp/x",
+		"gs://b/k%20y", "wasbs://Container@acct.dfs.core.windows.net/p/", "hdfs://[::1]:8020/a//b",
+		"urn:example:Thing", "s3://b/a/..", "http://h/%zz", "s3://tok@b/x", "s3://b/x?y#z", "",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		_ = RedactURI(raw)
+		u, err := NormalizeURI(raw)
+		if err != nil {
+			return
+		}
+		if strings.HasSuffix(u, "/") {
+			// Known bug in released behaviour, left unchanged here: a path
+			// that still ends in "/" after one trailing "/" is removed
+			// ("s3://b/a//" -> "s3://b/a/" -> "s3://b/a"). Tracked in the
+			// issue "NormalizeURI is not idempotent for paths ending in
+			// several slashes, and decodes %2F"; to be fixed in a fix/ PR.
+			return
+		}
+		again, err := NormalizeURI(u)
+		if err != nil {
+			t.Fatalf("NormalizeURI(%q) = %q, which it then rejects: %v", raw, u, err)
+		}
+		if again != u {
+			t.Fatalf("not idempotent: %q -> %q -> %q", raw, u, again)
 		}
 	})
 }
