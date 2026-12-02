@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
@@ -200,10 +201,20 @@ func (r *Report) Markdown(w io.Writer) error {
 	p("")
 	p("| Gap | Count | Meaning |")
 	p("|---|---|---|")
-	for _, m := range r.Coverage.Graph.Metrics {
+	for _, m := range r.Coverage.Graph.Shown() {
 		p("| %s | %s | %s |", mdText(m.Name), mdText(ratio(m.N, m.Total)), mdText(m.Description))
 	}
 	p("")
+	if len(r.Coverage.Graph.ProvenanceConflicts) > 0 {
+		p("### Provenance conflicts")
+		p("")
+		p("%s", mdText(conflictIntro))
+		p("")
+		for _, c := range r.Coverage.Graph.ProvenanceConflicts {
+			p("- %s", mdText(c.Line()))
+		}
+		p("")
+	}
 
 	p("## Verify")
 	p("")
@@ -348,20 +359,25 @@ func verifyLine(v *Verify) string {
 var htmlSource string
 
 var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"vis":      Visible,
-	"prose":    htmlProse,
-	"upper":    statusLabel,
-	"policy":   policyLine,
-	"evidence": evidenceLine,
-	"ratio":    ratio,
-	"graph":    graphLine,
-	"verify":   verifyLine,
-	"lower":    func(s impact.Status) string { return s.String() },
-	"version":  versionCell,
-	"join":     joinLine,
-	"sources":  sourcesLine,
-	"toUpper":  strings.ToUpper,
+	"vis":           Visible,
+	"prose":         htmlProse,
+	"upper":         statusLabel,
+	"policy":        policyLine,
+	"evidence":      evidenceLine,
+	"ratio":         ratio,
+	"graph":         graphLine,
+	"verify":        verifyLine,
+	"lower":         func(s impact.Status) string { return s.String() },
+	"version":       versionCell,
+	"join":          joinLine,
+	"sources":       sourcesLine,
+	"toUpper":       strings.ToUpper,
+	"conflict":      func(c coverage.ProvenanceConflict) string { return c.Line() },
+	"conflictIntro": func() string { return conflictIntro },
 }).Parse(htmlSource))
+
+// conflictIntro explains the provenance conflicts section.
+const conflictIntro = "An input that one source records and a signed record for the same output does not mention. Not mentioned is not denied; origin-trace does not decide which is right."
 
 // htmlProse renders the report's own sentences, with `code` spans as <code>.
 func htmlProse(s string) template.HTML {

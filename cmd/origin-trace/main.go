@@ -694,7 +694,7 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 		rep.Artifacts, rep.Models, rep.Datasets, other, rep.Edges)
 	fmt.Fprintf(stdout, "valid means: %s\n\n", rep.Verification)
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	for _, m := range rep.Metrics {
+	for _, m := range rep.Shown() {
 		pct := "-"
 		if m.Total > 0 {
 			pct = fmt.Sprintf("%.1f%%", 100*float64(m.N)/float64(m.Total))
@@ -707,6 +707,13 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		fmt.Fprintf(stdout, "\n%s:\n", m.Name)
+		if m.Name == coverage.ProvenanceConflicts {
+			for _, c := range rep.ProvenanceConflicts {
+				fmt.Fprintf(stdout, "  %s\n", c.Line())
+			}
+			fmt.Fprintln(stdout, "  (not mentioned is not denied: origin-trace does not decide which record is right)")
+			continue
+		}
 		for _, it := range m.Items {
 			fmt.Fprintf(stdout, "  %s\n", it)
 		}

@@ -31,12 +31,13 @@ Markdown and HTML follow this order; JSON has the same content.
 1. **Inputs.** The graph and trust root, each with its path **exactly as given** on the command line and the sha256 of the bytes that were analysed. The report never prints an absolute path the user did not type. Also the event, the settings, the tool version and the time. When the event's target is a dataset series (an OpenLineage table name), an **Applies to** row lists every version the event covers.
 2. **Conclusion.** Per policy, how many artifacts are `affected`, `needs_review` and `cleared`; whether verify ran and what it found; how many coverage gaps lie on the event's paths. Notes from impact follow.
 3. **Findings.** Per policy, a table of the reached artifacts (with the **version** of each dataset version, and the dataset it belongs to), then for each artifact its digest, any caveat, and its path hop by hop. Each hop lists every evidence on the edge: its type, the verification **recorded** in the graph, verify's result for it (and the actual status if it differs), the signer, and the source record.
-4. **Coverage.** First the gaps that lie on the event's paths (edges between reached artifacts, and the reached artifacts themselves), then the whole graph's metrics.
+4. **Coverage.** First the gaps that lie on the event's paths (edges between reached artifacts, and the reached artifacts themselves), then the whole graph's metrics, then, when there are any, the [provenance conflicts](coverage.md#provenance-conflicts). The `provenance_conflicts` row and section appear only when there is a conflict; the JSON report always has them.
 5. **Verify.** The counts, and every result other than `ok` and `skipped`; discrepancies are marked.
 6. **Limitations.** Fixed statements, plus statements that depend on how the report was produced:
    - `cleared` holds only within the lineage the graph records;
    - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
    - when a path crosses an artifact joined to an OpenLineage dataset by URI only, that two records naming one location do not prove the same content (the finding itself says *Joined by URI (name), not digest*);
+   - when the graph has provenance conflicts, that not mentioned is not denied and origin-trace does not decide which record is right;
    - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;
    - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;
    - in `ancestry` mode, every descendant is reported affected.

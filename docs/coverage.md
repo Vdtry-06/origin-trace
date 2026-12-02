@@ -33,6 +33,7 @@ models_without_inputs:
 | `models_without_inputs` | models with no incoming edge. This is the clearest sign of missing lineage: nothing revoked upstream can ever reach them in the analysis |
 | `models_without_signed_provenance` | models that have inputs, none of them backed by a valid `execution` record |
 | `artifacts_joined_by_name` | artifacts joined to an OpenLineage dataset by URI alone (`name_joins`), not by digest: the records name one location, which does not prove they describe the same content ([joining by URI](importing.md#joining-by-uri)) |
+| `provenance_conflicts` | edges into an artifact that has signed provenance, from an input the signed record does not mention (see below). Shown in text only when there is one; JSON always has it |
 
 The model and dataset metrics look at `kind` = `model` / `dataset` exactly; other kinds are counted separately. "Valid" means the status stored in the graph by default, downgraded for revoked keys with `-trust`, or re-verified from the source records with `-trust -reverify`. `-o json` gives the same report as JSON. `coverage` only reports, and exits `0`.
 
@@ -42,3 +43,21 @@ The model and dataset metrics look at `kind` = `model` / `dataset` exactly; othe
 - A `cleared` artifact gets a caveat when **any** path from the revoked source to it crosses a declared-only edge or an artifact without a digest: `note: cleared within an incompletely evidenced graph: …` (`caveat` in JSON). In that case the clearance rests on unbacked parts of the graph.
 
 Neither note changes a status or the exit code.
+
+## Provenance conflicts
+
+A signed build attestation lists the inputs of its output; another source, typically an OpenLineage run, may record an input it does not list. `provenance_conflicts` reports each such input. It does not say which source is right: **not mentioned is not denied**. A build may list only some of its inputs, and an orchestrator may record a read that did not go into the build.
+
+- **Same scope** means the same output artifact: the same content (digest), or the same name when the output was joined by URI only, which the entry marks (`joined_by_name`).
+- **A signed record** is an in-toto attestation, identified by its `source_digest` (by its `ref` in graphs older than v0.7.0), with `execution` evidence whose verification is valid on an edge into the output. "Valid" follows the same rule as the other metrics (stored, downgraded by `-trust`, or re-verified with `-reverify`). An unsigned or unverified attestation defines no scope.
+- **The inputs it mentions** are the sources of the edges into the output that carry any evidence from that record.
+- **A conflict** is every other edge into the output that carries evidence, influence measurements aside, from somewhere else: an OpenLineage run, another attestation, a declaration. Each entry lists that evidence (type, verification, ref or source) and the signed records that do not mention the input. An edge with nothing but influence measurements is not listed: no source records it (`declared_only_edges` does).
+- Two signed records for one output that list different inputs each produce a conflict for the other's inputs.
+
+```console
+provenance_conflicts:
+  Y -[airflow/train]-> M: recorded by [execution unsigned ref run-1]; not mentioned by the signed record train.intoto.jsonl (sha256:aaaa…) signed by ci
+  (not mentioned is not denied: origin-trace does not decide which record is right)
+```
+
+Conflicts change no status, edge or exit code. `audit` lists them under *Coverage → Provenance conflicts*, counts a conflicting edge on the event's paths among the gaps on the paths, and adds a limitation.

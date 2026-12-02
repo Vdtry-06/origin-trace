@@ -604,8 +604,16 @@
           "n": 0,
           "total": 8,
           "items": []
+        },
+        {
+          "name": "provenance_conflicts",
+          "description": "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)",
+          "n": 0,
+          "total": 0,
+          "items": []
         }
-      ]
+      ],
+      "provenance_conflicts": []
     }
   },
   "verify": {

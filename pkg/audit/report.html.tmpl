@@ -88,9 +88,14 @@
 <p>{{vis (graph .)}}</p>
 <table>
 <tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
-{{range .Coverage.Graph.Metrics}}<tr><td><code>{{vis .Name}}</code></td><td>{{ratio .N .Total}}</td><td>{{vis .Description}}</td></tr>
+{{range .Coverage.Graph.Shown}}<tr><td><code>{{vis .Name}}</code></td><td>{{ratio .N .Total}}</td><td>{{vis .Description}}</td></tr>
 {{end}}</table>
-
+{{if .Coverage.Graph.ProvenanceConflicts}}<h3>Provenance conflicts</h3>
+<p>{{conflictIntro}}</p>
+<ul>
+{{range .Coverage.Graph.ProvenanceConflicts}}<li class="id">{{vis (conflict .)}}</li>
+{{end}}</ul>
+{{end}}
 <h2>Verify</h2>
 {{if .Verify}}<p>{{vis (verify .Verify)}}</p>
 {{if .Verify.Findings}}<table>
