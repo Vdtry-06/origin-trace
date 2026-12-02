@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit report: dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; overflow-wrap: anywhere; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f3f3f3; }
+  code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+  .status { font-weight: 700; white-space: nowrap; }
+  .affected { color: #9b1c1c; }
+  .needs_review { color: #8a5a00; }
+  .cleared { color: #1d5e2e; }
+  .discrepancy { font-weight: 700; color: #9b1c1c; }
+  .finding { border: 1px solid #ddd; padding: .5rem .75rem; margin: .75rem 0; break-inside: avoid; }
+  ol.path > li { margin: .25rem 0; }
+  ul.evidence { margin: .15rem 0 .35rem; color: #333; }
+  .muted { color: #555; }
+  .caveat { font-weight: 600; }
+  @media print {
+    body { margin: 0; max-width: none; font-size: 11pt; }
+    h2 { break-after: avoid; }
+    table, .finding { break-inside: avoid; }
+    th { background: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Audit report: <span class="id">dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads</span></h1>
+
+<h2>Inputs</h2>
+<table>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 128f132c10762cd7bdf331ce0ce600f5b74c0436421c0deab27b4a783d43b615)</span></td></tr>
+<tr><th>Trust root</th><td><span class="id">../slsa-build/trust.json</span> <span class="muted">(sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794)</span></td></tr>
+<tr><th>Event</th><td><span class="id">dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads</span></td></tr>
+
+<tr><th>Settings</th><td>mode evidence, reverify true, base <span class="id">..</span></td></tr>
+<tr><th>Tool</th><td>origin-trace dev, report format origin-trace/audit-report/v0</td></tr>
+<tr><th>Generated</th><td>2026-12-01T00:00:00Z</td></tr>
+</table>
+
+<h2>Conclusion</h2>
+<ul>
+<li>Under policy builtin:default-use (trigger use): 3 affected, 0 needs review, 0 cleared.</li>
+<li>Verify re-read the source records of 12 evidence and found no discrepancy.</li>
+<li>4 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>Note: trust root applied: valid evidence signed by a key now revoked counts as revoked_key (downgrade only; re-import to upgrade)</li>
+<li>Note: no policy attached to postgres://db.example.com:5432/app.public.photo_uploads; defaulting to use trigger</li>
+</ul>
+
+<h2>Findings</h2>
+
+<h3>Policy <span class="id">builtin:default-use</span></h3>
+<p>trigger use, source postgres://db.example.com:5432/app.public.photo_uploads. Affected 3, needs review 0, cleared 0.</p>
+
+<table>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">sha256:2329964a2db7</td><td>photos-clean-v1.tar</td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution,integrity]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">sha256:840bef319f51</td><td>s3://example-raw/photos-2026-10/</td><td>artifact</td><td class="id"></td><td>use trigger; backed by [execution]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">sha256:a3bc7702f692</td><td>vit-ft-photos.safetensors</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,integrity]</td></tr>
+</table>
+
+<div class="finding">
+<p><span class="status affected">AFFECTED</span> <span class="id">sha256:2329964a2db7</span></p>
+<p class="muted">Digest: <span class="id">sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d</span></p>
+
+<ol class="path">
+<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
+<li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
+<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
+</ol>
+</div>
+
+<div class="finding">
+<p><span class="status affected">AFFECTED</span> <span class="id">sha256:840bef319f51</span></p>
+<p class="muted">Digest: <span class="id">sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4</span></p>
+<p class="caveat">Joined by URI (name), not digest: openlineage dataset s3://example-raw/photos-2026-10/ at s3://example-raw/photos-2026-10</p>
+<ol class="path">
+<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
+</ol>
+</div>
+
+<div class="finding">
+<p><span class="status affected">AFFECTED</span> <span class="id">sha256:a3bc7702f692</span></p>
+<p class="muted">Digest: <span class="id">sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66</span></p>
+
+<ol class="path">
+<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
+<li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
+<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
+<li><span class="id">sha256:2329964a2db7 -[built_from]-&gt; sha256:a3bc7702f692</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
+<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li></ul></li>
+</ol>
+</div>
+
+
+
+
+<h2>Coverage</h2>
+<p>Valid means: re-verified from source records.</p>
+<h3>On the paths of this event</h3>
+<table>
+<tr><th>Gap</th><th>Item</th></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td class="id">sha256:840bef319f51</td></tr>
+</table>
+<h3>Whole graph</h3>
+<p>8 artifacts (1 models, 3 datasets; not evaluated as model or dataset: artifact 4), 7 edges.</p>
+<table>
+<tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
+<tr><td><code>declared_only_edges</code></td><td>0/7 (0.0%)</td><td>edges with only declared evidence, or none</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td>2/7 (28.6%)</td><td>edges with no evidence whose verification is valid</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td>2/8 (25.0%)</td><td>artifacts with no digest</td></tr>
+<tr><td><code>datasets_without_version</code></td><td>2/3 (66.7%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
+<tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
+<tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>1/8 (12.5%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+</table>
+
+<h2>Verify</h2>
+<p>Re-read 12 evidence: ok 10, skipped 2. Discrepancies: 0.</p>
+
+
+
+<h2>Limitations</h2>
+<ul>
+<li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
+<li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
+<li>Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.</li>
+</ul>
+</body>
+</html>
