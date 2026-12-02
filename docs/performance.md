@@ -1,0 +1,106 @@
+# Performance
+
+How long origin-trace takes, and how much memory it uses, on synthetic lineage graphs of 1K to 1M nodes. **These numbers hold only for the shapes and the machine below**; they are not a prediction for other graphs or machines.
+
+## How it was measured
+
+- **Graphs** ([`pkg/perf`](../pkg/perf/gen.go)): node `N0000000` is the source; every later node derives from distinct earlier nodes chosen at random (seeded), on average 1.5 (sparse) or 5 (dense) per node, so the source reaches most of the graph. The first tenth of the nodes are datasets, the rest models; every artifact has a digest; one `use` policy is attached to the source.
+- **Evidence**: *none* (edges carry no evidence), or *signed*: each edge carries the `execution` and `integrity` evidence that `import intoto` records for a valid signed attestation, and the DSSE-signed attestations (Ed25519 test key, one per node) are written next to the graph so that `verify` re-checks every one.
+- **Operations**, each in its own process: *read + write graph.json* (`origin-perf -roundtrip`: `lineage.Load`, then the indented JSON write `import` does), `validate`, `impact` (`dataset_right_revoked` on the source, JSON output), `coverage` (JSON output), `verify` (signed shapes only), and `import openlineage` into an empty graph (one run per node with inputs, START and COMPLETE, in a Postgres namespace, so no URI join; measured once per size and density, under *none*).
+- **Time**: wall-clock time of the process, median of 3 runs. An operation whose first run took longer than 2.0 min ran once, and at 1000000 nodes every operation ran once: the *Runs* column says so, and **those figures are single measurements, not medians**. **Memory**: peak resident set size of the process (`getrusage` `ru_maxrss`), the largest over the runs; Windows does not report it here (*not measured*).
+- **Limits**: a run that takes longer than 10.0 min is stopped and recorded as *timeout*; a process the system kills, or that reports `out of memory`, is recorded as *OOM*. Either way the measurement moves on, and the same operation is not tried on a larger graph of the same density and evidence (*not run*): it would need more time and memory still. At 1000000 nodes, when reading and writing the graph hits a limit, the configuration's other operations are not run either. Every run is written to [`perf/runs.csv`](perf/runs.csv) as soon as it ends.
+
+## Machine
+
+- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement
+- Process: linux/amd64, 2 logical CPUs, go1.27.4
+- **Every *timeout* and *OOM* below is a limit of this configuration** (the CPUs and memory given to the measuring system, and the time limit), not of origin-trace in general. On a machine with more memory, a level marked *OOM* may run, and was not measured.
+- **A *timeout* near the memory limit is usually about memory, not a slow algorithm.** The system has swap: when a process nears the memory limit it starts swapping and slows down sharply, so it may hit the time limit before it runs out of memory. Peak RSS of the smaller levels shows how close a level comes to the limit.
+- Windows: not measured. Peak RSS is read with `getrusage`, which Windows does not have; the Windows build is tested in CI but its time and memory are not measured here.
+- Date: 2026-12-02
+- Reproduce: `origin-perf -bin bin/origin-trace -sizes 1000,10000,100000,1000000 -densities 1.5,5 -reps 3 -timeout 10m0s -one-run-after 2m0s -single-run-from 1000000 -seed 1 -hardware ...`
+
+## Results
+
+| Nodes | Edges | Density | Evidence | graph.json | Operation | Runs | Median time | Peak RSS | Status |
+|---:|---:|---:|---|---:|---|---|---:|---:|---|
+| 1000 | 1497 | 1.5 | none | 249 KiB | read + write graph.json | 3 | 9 ms | 11 MiB | ok |
+| 1000 | 1497 | 1.5 | none | 249 KiB | validate | 3 | 14 ms | 14 MiB | ok |
+| 1000 | 1497 | 1.5 | none | 249 KiB | impact | 3 | 26 ms | 19 MiB | ok |
+| 1000 | 1497 | 1.5 | none | 249 KiB | coverage | 3 | 19 ms | 15 MiB | ok |
+| 1000 | 1497 | 1.5 | none | 249 KiB | import openlineage | 3 | 35 ms | 16 MiB | ok |
+| 1000 | 1497 | 1.5 | signed | 1 MiB | read + write graph.json | 3 | 19 ms | 17 MiB | ok |
+| 1000 | 1497 | 1.5 | signed | 1 MiB | validate | 3 | 16 ms | 17 MiB | ok |
+| 1000 | 1497 | 1.5 | signed | 1 MiB | impact | 3 | 28 ms | 23 MiB | ok |
+| 1000 | 1497 | 1.5 | signed | 1 MiB | coverage | 3 | 22 ms | 17 MiB | ok |
+| 1000 | 1497 | 1.5 | signed | 1 MiB | verify | 3 | 197 ms | 19 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | read + write graph.json | 3 | 11 ms | 13 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | validate | 3 | 18 ms | 15 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | impact | 3 | 23 ms | 21 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | coverage | 3 | 19 ms | 16 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | import openlineage | 3 | 96 ms | 24 MiB | ok |
+| 1000 | 4985 | 5 | signed | 4 MiB | read + write graph.json | 3 | 47 ms | 35 MiB | ok |
+| 1000 | 4985 | 5 | signed | 4 MiB | validate | 3 | 37 ms | 25 MiB | ok |
+| 1000 | 4985 | 5 | signed | 4 MiB | impact | 3 | 53 ms | 25 MiB | ok |
+| 1000 | 4985 | 5 | signed | 4 MiB | coverage | 3 | 40 ms | 25 MiB | ok |
+| 1000 | 4985 | 5 | signed | 4 MiB | verify | 3 | 659 ms | 30 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | read + write graph.json | 3 | 42 ms | 30 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | validate | 3 | 71 ms | 29 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | impact | 3 | 166 ms | 128 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | coverage | 3 | 68 ms | 31 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | import openlineage | 3 | 761 ms | 56 MiB | ok |
+| 10000 | 14988 | 1.5 | signed | 12 MiB | read + write graph.json | 3 | 148 ms | 94 MiB | ok |
+| 10000 | 14988 | 1.5 | signed | 12 MiB | validate | 3 | 127 ms | 61 MiB | ok |
+| 10000 | 14988 | 1.5 | signed | 12 MiB | impact | 3 | 268 ms | 150 MiB | ok |
+| 10000 | 14988 | 1.5 | signed | 12 MiB | coverage | 3 | 139 ms | 59 MiB | ok |
+| 10000 | 14988 | 1.5 | signed | 12 MiB | verify | 3 | 2.93 s | 93 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | read + write graph.json | 3 | 80 ms | 51 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | validate | 3 | 153 ms | 54 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | impact | 3 | 240 ms | 151 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | coverage | 3 | 153 ms | 66 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | import openlineage | 3 | 7.03 s | 143 MiB | ok |
+| 10000 | 49985 | 5 | signed | 37 MiB | read + write graph.json | 3 | 420 ms | 305 MiB | ok |
+| 10000 | 49985 | 5 | signed | 37 MiB | validate | 3 | 336 ms | 158 MiB | ok |
+| 10000 | 49985 | 5 | signed | 37 MiB | impact | 3 | 538 ms | 183 MiB | ok |
+| 10000 | 49985 | 5 | signed | 37 MiB | coverage | 3 | 358 ms | 161 MiB | ok |
+| 10000 | 49985 | 5 | signed | 37 MiB | verify | 3 | 9.64 s | 184 MiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | read + write graph.json | 3 | 367 ms | 212 MiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | validate | 3 | 805 ms | 177 MiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | impact | 3 | 2.74 s | 1.39 GiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | coverage | 3 | 754 ms | 273 MiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | import openlineage | 3 | 1.4 min | 395 MiB | ok |
+| 100000 | 150218 | 1.5 | signed | 121 MiB | read + write graph.json | 3 | 1.59 s | 1016 MiB | ok |
+| 100000 | 150218 | 1.5 | signed | 121 MiB | validate | 3 | 1.44 s | 471 MiB | ok |
+| 100000 | 150218 | 1.5 | signed | 121 MiB | impact | 3 | 3.93 s | 1.39 GiB | ok |
+| 100000 | 150218 | 1.5 | signed | 121 MiB | coverage | 3 | 1.53 s | 477 MiB | ok |
+| 100000 | 150218 | 1.5 | signed | 121 MiB | verify | 1 (first run over 2.0 min) | 5.8 min | 886 MiB | ok |
+| 100000 | 499985 | 5 | none | 53 MiB | read + write graph.json | 3 | 901 ms | 420 MiB | ok |
+| 100000 | 499985 | 5 | none | 53 MiB | validate | 3 | 1.92 s | 445 MiB | ok |
+| 100000 | 499985 | 5 | none | 53 MiB | impact | 3 | 3.30 s | 1.31 GiB | ok |
+| 100000 | 499985 | 5 | none | 53 MiB | coverage | 3 | 1.98 s | 469 MiB | ok |
+| 100000 | 499985 | 5 | none | 53 MiB | import openlineage | 0 |  | 382 MiB | timeout |
+| 100000 | 499985 | 5 | signed | 374 MiB | read + write graph.json | 3 | 6.80 s | 2.83 GiB | ok |
+| 100000 | 499985 | 5 | signed | 374 MiB | validate | 3 | 4.16 s | 1.41 GiB | ok |
+| 100000 | 499985 | 5 | signed | 374 MiB | impact | 3 | 7.18 s | 1.76 GiB | ok |
+| 100000 | 499985 | 5 | signed | 374 MiB | coverage | 3 | 4.43 s | 1.42 GiB | ok |
+| 100000 | 499985 | 5 | signed | 374 MiB | verify | 0 |  | 1.52 GiB | timeout |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | read + write graph.json | 1 (size 1000000: one run) | 20.06 s | 1.56 GiB | ok |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | validate | 1 (size 1000000: one run) | 10.80 s | 1.87 GiB | ok |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | impact | 0 |  | 3.50 GiB | OOM |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | coverage | 1 (size 1000000: one run) | 11.41 s | 2.32 GiB | ok |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | import openlineage | 0 |  | 1.80 GiB | timeout |
+| 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | read + write graph.json | 0 |  | 3.62 GiB | OOM |
+| 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | validate | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | impact | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | coverage | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | verify | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 4999985 | 5 | none | 530 MiB | read + write graph.json | 1 (size 1000000: one run) | 38.42 s | 3.42 GiB | ok |
+| 1000000 | 4999985 | 5 | none | 530 MiB | validate | 1 (size 1000000: one run) | 43.66 s | 3.53 GiB | ok |
+| 1000000 | 4999985 | 5 | none | 530 MiB | impact | 0 |  | 3.57 GiB | OOM |
+| 1000000 | 4999985 | 5 | none | 530 MiB | coverage | 1 (size 1000000: one run) | 47.65 s | 3.62 GiB | ok |
+| 1000000 | 4999985 | 5 | none | 530 MiB | import openlineage | 0 |  |  | not run: timeout at 100000 nodes |
+| 1000000 | 4999985 | 5 | signed | 3.65 GiB | read + write graph.json | 0 |  | 3.61 GiB | OOM |
+| 1000000 | 4999985 | 5 | signed | 3.65 GiB | validate | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 4999985 | 5 | signed | 3.65 GiB | impact | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 4999985 | 5 | signed | 3.65 GiB | coverage | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+| 1000000 | 4999985 | 5 | signed | 3.65 GiB | verify | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |

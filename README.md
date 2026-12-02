@@ -69,9 +69,10 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 | Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version only ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
-| `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs | [coverage](docs/coverage.md) |
+| `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs, and inputs another source records that a signed build record does not mention (reported, not resolved) | [coverage](docs/coverage.md) |
 | `audit` | One report (Markdown, self-contained HTML, JSON) joining verify, coverage and impact for an event | [audit](docs/audit.md) |
 | Impact analysis | Propagates a revocation through typed evidence (`declared`, `integrity`, `execution`) under `use` policies, with an ancestry baseline | [propagation](docs/propagation.md) |
+| Safe repeated and concurrent imports | Importing the same records again changes nothing, the order of records within one importer does not matter, and concurrent imports into one graph wait for each other (`<graph>.lock`) | [importing](docs/importing.md#repeating-an-import-and-import-order) |
 
 ## Commands
 
@@ -117,6 +118,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
 - [Comparison](docs/comparison.md): GUAC, Marquez / OpenLineage, Apache Atlas, and when not to use origin-trace
+- [Performance](docs/performance.md): time and memory on synthetic graphs of 1K to 1M nodes, on one machine
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
 ## Roadmap
