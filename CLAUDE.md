@@ -9,11 +9,21 @@
 ## Cấu trúc
 
 ```
-cmd/origin-trace/   CLI (main.go chỉ parse flag + in kết quả; logic nằm trong pkg/)
-pkg/lineage/        data model, parse, validate, index (topo order)
-pkg/impact/         phân tích tác động thu hồi (max-min path)
-examples/           graph mẫu; mỗi ví dụ phải chạy được trong CI
-docs/               PLAN.md, graph-format.md
+cmd/origin-trace/          CLI (main.go, audit.go chỉ parse flag + in kết quả; logic nằm trong pkg/)
+cmd/origin-bench/          chạy benchmark tổng hợp, ghi docs/benchmark.md và docs/bench/*.csv
+pkg/lineage/               data model, parse, validate, index (topo order), digest, chuẩn hóa URI
+pkg/impact/                phân tích tác động thu hồi (max-min path)
+pkg/ingest/intoto/         import in-toto / SLSA Provenance v1, DSSE, Sigstore bundle
+pkg/ingest/openlineage/    import OpenLineage RunEvent (gộp theo run, version facet, nối theo URI)
+pkg/ingest/influence/      import influence report (trần hoặc đã ký) vào cạnh có sẵn
+pkg/trust/                 trust root (trust.json), xác minh chữ ký DSSE (ECDSA P-256, Ed25519)
+pkg/reverify/              lệnh verify: đọc lại bản ghi gốc và kiểm lại evidence
+pkg/coverage/              những gì graph chưa có bằng chứng
+pkg/audit/                 báo cáo audit (Markdown, HTML, JSON) ghép verify + coverage + impact
+pkg/bench/                 benchmark tổng hợp so với baseline ancestry
+examples/                  graph mẫu; mỗi ví dụ phải chạy được trong CI
+case-study/                pipeline Fashion-MNIST thật (Python), kết quả trong case-study/results/
+docs/                      PLAN.md, graph-format.md, tài liệu người dùng, rfc/, schemas/, facets/
 ```
 
 Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/trust`.
@@ -21,7 +31,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 ## Quy tắc bắt buộc
 
 1. **Chỉ dùng Go standard library.** Muốn thêm dependency phải dừng lại và hỏi người dùng, kèm lý do vì sao stdlib không đủ.
-2. **Mỗi giai đoạn trong PLAN.md làm trên một nhánh** (`feat/<tên>`), commit nhỏ, cuối cùng mở một PR. Không push thẳng vào `main`. Không `git push -f`.
+2. **Mỗi giai đoạn trong PLAN.md làm trên một nhánh** dạng `<loại>/<tên>`, với loại là một trong `feat`, `fix`, `test`, `perf`, `docs`, `release`; commit nhỏ, cuối cùng mở một PR. Không push thẳng vào `main`. Không `git push -f`.
 3. **Trước khi commit**, các lệnh sau phải pass: `gofmt -l .` (không in ra gì), `go vet ./...`, `go test -race ./...`.
 4. **Mọi tính năng mới phải có test**, gồm cả case lỗi. Fixture để trong `testdata/` của package.
 5. **Xác minh đặc tả từ nguồn gốc** (in-toto, SLSA, DSSE, OpenLineage, ODRL) trước khi viết parser. Không viết theo trí nhớ. Ghi URL và phiên bản đặc tả vào comment đầu file parser.
@@ -29,6 +39,9 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 7. **Không tuyên bố quá khả năng thật.** Chưa xác minh chữ ký thì không ghi "verified". README phải phản ánh đúng những gì code đang làm.
 8. **Exit code của CLI:** 0 = ok, 1 = lỗi, 2 = sai cách dùng, 3 = có ảnh hưởng, 4 = `verify` phát hiện sai lệch giữa graph và bản ghi gốc. Không đổi ý nghĩa các mã này.
 9. Cập nhật README và `docs/graph-format.md` trong cùng PR với thay đổi tương ứng.
+10. **Mỗi giai đoạn phải gửi thiết kế và chờ duyệt trước khi code.** Bản thiết kế (tối đa khoảng 1 trang) gửi người dùng; chưa được duyệt thì không viết code.
+11. **Commit có chữ ký** (`git commit -S`).
+12. **Trình tự làm việc** theo mục "Cách Claude CLI thực hiện một giai đoạn" trong `docs/PLAN.md`.
 
 ## Lệnh hay dùng
 

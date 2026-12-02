@@ -132,13 +132,20 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [x] Artifact kinds on in-toto import (`-subject-kind`, `-dependency-kind`)
 - [x] Versioned OpenLineage dataset IDs (`namespace/name@version`) from DatasetVersionDatasetFacet; events on a table or on one version
 - [x] Join OpenLineage to SLSA by URI when no digest does; read Sigstore bundles directly ([importing](docs/importing.md#joining-by-uri))
-- [ ] Use OpenLineage `columnLineage` to annotate edges
-- [ ] Influence across several hops (e.g. dataset → distilled model)
-- [ ] X.509 / Sigstore (Fulcio, Rekor) verification, as a separate module, and trusted timestamps
-- [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
-- [ ] C2PA manifest ingest (ingredients → edges)
 - [x] Case study on a real (small) ML pipeline with retraining as ground truth ([docs/case-study.md](docs/case-study.md))
-- [ ] Case study on an enterprise-scale pipeline
+
+Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehouse table to a model, run an audit for a dataset withdrawal and understand the result, without help from the tool's author. The plan is in [docs/PLAN.md](docs/PLAN.md).
+
+- [ ] v0.13 Core hardening: graph format versioning and compatibility tests, deterministic imports and reports, property and adversarial tests for impact, a lock against concurrent writes, provenance conflicts in coverage and audit, measured performance
+- [ ] v0.14 Join warehouse tables (Postgres first) to attestations; event semantics for a table and its versions
+- [ ] v0.15 Generate SLSA provenance predicates and the digest facet, with safe file hashing
+- [ ] v0.16 GitHub Action, shorter README, issue templates
+- [ ] v0.17 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
+- [ ] v0.18 End-to-end test with real tools (Airflow, dbt, Postgres in Docker)
+- [ ] v0.19 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
+- [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output
+
+Later, only when a pilot needs it: one AI-metadata integration (MLflow or Hugging Face Hub), Sigstore model signing, CycloneDX ML-BOM, Iceberg / Delta, more of OpenLineage (`columnLineage`, `JobEvent`, `symlinks`), source-to-target influence, ODRL policies and conflict reporting, C2PA via `c2patool`, partition lineage, a server or UI, X.509 chains outside Sigstore.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Kế hoạch phát triển origin-trace
 
-Trạng thái hiện tại là **v0.1.0**: model, validate, impact (evidence/ancestry), CLI `validate | impact | dot`, ví dụ, CI.
+Trạng thái hiện tại: Giai đoạn 0–12 đã xong (**v0.12.0**). Từ Giai đoạn 13, mục tiêu là **có người dùng thật**: mỗi giai đoạn phải gỡ một trở ngại cụ thể khiến một đội ML không dùng được tool trên pipeline của họ. Tính năng không gỡ trở ngại nào nằm ở mục *Để sau*, kèm điều kiện để đưa lại vào kế hoạch.
 
 Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một tag. Giai đoạn chỉ được coi là xong khi mọi mục *Tiêu chí hoàn thành* đều đạt. Gặp chỗ nào mơ hồ thì ghi vào mục *Câu hỏi mở* trong PR, không tự đoán.
 
@@ -112,9 +112,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: (chuyển thành Giai đoạn 14)
+## Giai đoạn 6: (hoãn, không gán phiên bản)
 
-Policy kiểu ODRL được hoãn sau Giai đoạn 10–13, nên lấy số Giai đoạn 14 (v0.14.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.14.
+Policy kiểu ODRL được chuyển vào mục *Để sau* ở cuối file, không giữ số giai đoạn hay số phiên bản nào. Số phiên bản tăng đều theo thứ tự làm.
 
 ---
 
@@ -215,41 +215,226 @@ Mục tiêu: một pipeline dùng Airflow (OpenLineage) và GitHub Actions (arti
 
 ---
 
-## Giai đoạn 13: Kiểm chữ ký keyless (v0.13.0) — nhánh `feat/keyless`
+## Lộ trình tới v1.0 (khóa ngày 2026-12-02)
 
-- Module Go **riêng** `cmd/origin-trace-keyless` (go.mod riêng, sigstore-go), để module chính vẫn chỉ dùng thư viện chuẩn và SBOM của binary chính không đổi.
-- Policy danh tính trong trust root: OIDC issuer, repository, workflow và ref (regexp trên SAN), tùy chọn từ chối self-hosted runner. Trust root Sigstore qua TUF hoặc `trusted_root.json` offline. Kiểm theo digest đã ghi trong graph, không cần file artifact.
-- Số liệu đo trước khi quyết (2026-12-01): sigstore-go v1.4.1 cần Go 1.27, liên kết 68 module, chương trình thử 18,0 MB so với origin-trace 5,2 MB; kiểm được attestation thật của v0.11.0 và từ chối file bị sửa.
+**Mục tiêu duy nhất:** một đội ML nối được lineage từ bảng warehouse tới model, chạy audit cho một lần thu hồi dataset và hiểu kết quả, **mà không cần người viết tool can thiệp tay**. Giai đoạn nào không phục vụ mục tiêu này thì nằm ở *Để sau*. Roadmap này đã khóa: chỉ được sửa thứ tự hoặc nội dung khi có phản hồi từ pilot, hoặc khi một giai đoạn phát hiện giả định sai.
+
+| GĐ | Phiên bản | Nhánh | Nội dung | Cổng |
+|---|---|---|---|---|
+| 13 | v0.13.0 | `feat/core-hardening` | Làm chắc core: định dạng, tính tất định, property test, chống đầu độc, xung đột provenance, đo hiệu năng | thiết kế |
+| 14 | v0.14.0 | `feat/warehouse-join` | Nối bảng warehouse ↔ attestation, ngữ nghĩa sự kiện bảng / version | thiết kế |
+| 15 | v0.15.0 | `feat/predicate` | Sinh predicate SLSA và facet digest, tính digest an toàn | thiết kế |
+| 16 | v0.16.0 | `feat/github-action` | GitHub Action, rút gọn README, issue template | thiết kế |
+| 17 | v0.17.0 | `feat/pilot-kit` | `stats` không lộ ID, import report, `docs/pilot.md` | thiết kế |
+| 18 | v0.18.0 | `test/e2e` | Kiểm thử đầu-cuối Airflow + dbt + Postgres trong Docker | thiết kế |
+| 19 | v0.19.0 | `feat/keyless` | Kiểm chữ ký keyless (module riêng, sigstore-go), hợp lệ tại thời điểm ký | thiết kế + **dependency** |
+| — | v1.0.0 | `release/v1` | `docs/compatibility.md`, chốt định dạng, getting-started được người ngoài làm thử | người dùng |
+
+Người dùng **bắt đầu tìm pilot ngay sau khi v0.16.0 được phát hành**, không chờ tới Giai đoạn 17. Giai đoạn 17 chỉ chuẩn hóa cách thu phản hồi.
 
 ---
 
-## Giai đoạn 14: Policy kiểu ODRL và xung đột (v0.14.0) — nhánh `feat/odrl`
+## Cách Claude CLI thực hiện một giai đoạn
 
-Trước đây là Giai đoạn 6, rồi 11, 12, 13.
+Mỗi phiên làm **đúng một giai đoạn**, theo trình tự sau:
 
-- Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
-- Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
+1. Đọc `CLAUDE.md`, mục giai đoạn đó trong file này và các tài liệu `docs/` liên quan. Chạy `git switch main && git pull`, rồi tạo nhánh ghi trong bảng.
+2. **Kiểm kê trước khi làm.** Liệt kê những gì repo đã có liên quan tới giai đoạn (test, hàm, tài liệu) để không làm lại. Ví dụ: fuzz test đã có ở `pkg/{lineage,trust,ingest/*}`, ghi file nguyên tử đã có (`os.CreateTemp` + `os.Rename` trong `cmd/origin-trace/main.go`), graph đã có field `version: "origin-trace/v0"`.
+3. **Xác minh đặc tả từ nguồn** (quy tắc 5 trong CLAUDE.md). Ghi URL, phiên bản và ngày đọc vào comment đầu file. Đặc tả không đọc được, hoặc hai nguồn mâu thuẫn, thì ghi vào thiết kế dưới dạng câu hỏi; không viết theo trí nhớ.
+4. **Cổng thiết kế:** trước khi viết code, gửi người dùng bản tóm tắt thiết kế (tối đa khoảng 1 trang) gồm: kết quả kiểm kê, đặc tả đã đọc, thay đổi định dạng `graph.json` (nếu có), lệnh / flag mới, các quyết định đã chọn và lý do, danh sách test, và câu hỏi mở. **Dừng và chờ duyệt.**
+5. Sau khi được duyệt: commit nhỏ, **có chữ ký** (`git commit -S`), theo Conventional Commits. Trước mỗi commit chạy `make lint` và `go test -race ./...`. Có ví dụ thì chạy thêm `make demo`.
+6. Cập nhật README, `docs/graph-format.md`, tài liệu liên quan và Roadmap trong README ngay trong cùng PR.
+7. Push nhánh và mở PR. Mô tả PR có bảng đối chiếu từng *Tiêu chí hoàn thành* (đạt / chưa đạt, kèm lệnh và output làm bằng chứng) và mục *Câu hỏi mở*. CI phải xanh trên cả 3 hệ điều hành.
+8. **Dừng.** Không merge, không tạo tag, không bắt đầu giai đoạn tiếp theo.
 
-**Tiêu chí hoàn thành:** có fixture xung đột được phát hiện; tài liệu ghi rõ những phần ODRL không hỗ trợ.
+Phải dừng và hỏi người dùng khi:
+- cần thêm dependency, kể cả trong module riêng hay dùng trong CI;
+- cần đổi `graph.json` theo cách không tương thích ngược;
+- một tiêu chí hoàn thành không đạt được nếu không làm sai tinh thần của giai đoạn;
+- phát hiện bug trong hành vi đã phát hành. Trường hợp này mở issue hoặc ghi vào PR, không tự đổi ngữ nghĩa.
 
 ---
 
-## Để sau (chưa làm)
+## Giai đoạn 13: Làm chắc core (v0.13.0) — nhánh `feat/core-hardening`
 
-- **`import intoto -kind '<glob>=<kind>'`** cho bundle trộn nhiều loại artifact (dataset, model, code trong cùng file). Chỉ làm khi có người dùng cần; hiện tách bundle thành nhiều file là đủ.
-- **Source-conditional multi-hop influence:** đo ảnh hưởng của một nguồn lên artifact cách nhiều bước với chi phí thấp, có điều kiện theo nguồn đó. Case study cho thấy điểm theo từng cạnh không ghép được: bỏ một phần input khác bỏ cả input (P2 → B score 1 trong khi câu hỏi là bỏ S6), và ảnh hưởng bị loãng qua merge/distill.
-- Influence gián tiếp qua nhiều bước (ví dụ dataset → model distill), hiện report chỉ gắn vào cạnh trực tiếp.
-- **Row-fraction scores on dataset edges are not influence**; a small poisoned subset (< τ of rows) can change a model strongly. Consider a rule that only model-level influence measurements may clear.
-- **Phương sai seed theo từng bước** cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
-- **Nhiễu loạn giữ khởi tạo chung cho merge** khi đo hệ số suy giảm (RFC 0001, (d) bước 2): thay input của merge bằng bản cùng khởi tạo, vì thay bằng bản của seed khác làm hệ số qua M thành phóng đại (2,6–5,6). **Điều kiện:** chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study.
-- OpenLineage: dùng `columnLineage` để ghi chú cạnh (DIRECT/INDIRECT), không dùng để xóa cạnh.
-- OpenLineage: `symlinks` (gộp danh tính dataset), `LineageFacet` 1-0-0, `JobEvent` → evidence `declared`, job STREAMING/SERVICE.
-- C2PA: đọc output JSON của `c2patool` (ingredient → cạnh) thay vì viết parser C2PA trong Go.
-- Xác minh chuỗi X.509 và Sigstore/Rekor.
-- Chạy dạng server/API, UI hiển thị graph.
+**Lý do làm trước:** các giai đoạn 14–19 thêm importer và field mới. Nếu tính tất định, tương thích định dạng và các bất biến của impact chưa được khóa bằng test, mỗi giai đoạn sau sẽ phải sửa lại core. Phạm vi giới hạn ở 6 mục dưới đây, không mở rộng thêm.
+
+1. **Phiên bản định dạng.** Graph đã có `version: "origin-trace/v0"`. Cần ghi rõ quy tắc: tool đọc mọi `origin-trace/v0`, và từ chối (exit 1, thông báo rõ) phiên bản major lạ thay vì đọc sai. Field mới luôn `omitempty`. Thêm test đọc graph của **mọi ví dụ trong lịch sử** (lấy bằng `git show <tag>:examples/...` khi viết test, rồi commit vào `testdata/compat/`): graph cũ vẫn validate được và kết quả impact không đổi. Không thêm field `schema_version` thứ hai.
+2. **Tất định và idempotent.** Test ở mức CLI cho mọi importer: import hai lần thì `graph.json` giống từng byte; import cùng tập file theo thứ tự khác nhau thì graph giống từng byte (nếu không làm được với một importer, ghi rõ lý do vào thiết kế); `audit` cùng đầu vào và cùng `SOURCE_DATE_EPOCH` thì ra cùng output ở cả 3 định dạng. Kiểm thứ tự duyệt map ở mọi nơi ghi output.
+3. **Property test cho impact** (`testing.F` hoặc generator có seed, không thêm dependency), trên graph ngẫu nhiên:
+   - thêm evidence không bao giờ đổi một node từ `affected` sang `cleared`, trừ khi policy có trigger `influence` cho phép clear và evidence đó đủ điều kiện clear;
+   - bỏ evidence không bao giờ làm số node `cleared` tăng;
+   - evidence `invalid_signature` không bao giờ làm kết quả thay đổi so với khi không có nó;
+   - chế độ `ancestry` luôn flag một tập lớn hơn hoặc bằng chế độ `evidence` ở dạng bảo thủ (`needs_review` tính là flag).
+   Thêm fuzz cho `NormalizeURI` (bất biến: chuẩn hóa hai lần thì như một lần) nếu chưa có.
+4. **Test cho tình huống đối kháng**, mỗi tình huống một test có tên rõ:
+   - *cleared sai:* graph thiếu một cạnh thật thì `cleared` phải mang caveat và `coverage` phải báo;
+   - *đầu độc bằng evidence không tin cậy:* evidence `unverified` hoặc `unknown_key` có score thấp không được clear khi policy `require_verified`;
+   - *alias digest:* hai thuật toán digest hoặc hai artifact trùng digest rút gọn 12 ký tự không được gộp sai;
+   - *ghi song song:* hai tiến trình `import` cùng ghi một graph. Hiện ghi nguyên tử nhưng người ghi sau thắng, nên mất cập nhật. Thêm khóa file (`<graph>.lock`, tạo bằng `O_EXCL`, có thông báo rõ khi bị khóa, không chờ vô hạn), dùng được trên cả 3 hệ điều hành.
+5. **Báo xung đột provenance.** Khi một attestation có chữ ký liệt kê tập dependency của một subject, mà nguồn khác (OpenLineage) khai thêm input cho cùng output đó trong cùng phạm vi, thì báo một mục `provenance_conflicts`: cạnh nào, nguồn nào hỗ trợ, nguồn nào không nhắc tới. Ghi rõ "không nhắc tới" **không** có nghĩa là phủ nhận. Không chọn bên đúng, không xóa cạnh, không đổi trạng thái hay exit code. Hiển thị trong `coverage` và `audit`. Định nghĩa "cùng phạm vi" phải nằm trong bản thiết kế.
+6. **Đo hiệu năng** (`cmd/origin-perf`, hoặc `go test -bench` kèm script): graph tổng hợp 1K, 10K, 100K node, thêm 1M nếu máy chạy được trong 10 phút. Mỗi mức đo với 2 mật độ cạnh (thưa khoảng 1,5 cạnh / node, dày khoảng 5 cạnh / node) và có / không có evidence trên mỗi cạnh. Đo đọc / ghi `graph.json`, `validate`, `impact`, `coverage`, `verify` (với evidence ký bằng khóa test) và `import openlineage`. Bộ nhớ đo **peak RSS của tiến trình** (`syscall.Getrusage` trên Linux / macOS; trên Windows thì ghi là chưa đo), không chỉ `runtime.MemStats`. Kết quả ghi vào `docs/performance.md`, kèm cấu hình máy và lệnh tái tạo, **không suy rộng** ra ngoài các mức đã đo. Chỉ tối ưu khi có số liệu trước / sau.
+
+**Tiêu chí hoàn thành:** đủ 6 mục; graph ví dụ của các tag cũ đọc được và ra cùng kết quả; output mọi ví dụ trong CI không đổi byte (trừ khi thêm `provenance_conflicts`, khi đó giải thích trong PR); test khóa file pass trên 3 hệ điều hành; có `docs/performance.md`.
+
+---
+
+## Giai đoạn 14: Nối dataset warehouse (v0.14.0) — nhánh `feat/warehouse-join`
+
+**Trở ngại:** dataset là bảng trong warehouse thì không có digest, và join theo URI ở v0.12 chỉ áp dụng cho kho dạng file / blob. Kết quả là sự kiện thu hồi trên bảng không lan tới model được build bằng in-toto.
+
+**Đặc tả cần đọc:** OpenLineage dataset naming (https://openlineage.io/docs/spec/naming); SLSA Provenance v1 `ResourceDescriptor` (`uri`, `name`, `digest`, `annotations`); `DatasetVersionDatasetFacet` (đã dùng ở Giai đoạn 11).
+
+**Ngữ nghĩa phải chốt trong thiết kế, trước khi code:**
+- Artifact cấp bảng `namespace/name` là **định danh phạm vi**, không phải một version.
+- Sự kiện trên bảng mở rộng tới **mọi artifact cùng series**, gồm artifact cấp bảng (nếu có) và mọi `@version`. Sự kiện trên `@version` chỉ tác động tới version đó.
+- Việc mở rộng phạm vi **không tạo cạnh lineage**. Resolver xử lý việc này độc lập với duyệt graph. Kiểm lại xem logic series ở Giai đoạn 11 (`policiesFor`, `unknownTarget`, chỗ mở rộng sự kiện) đã bao gồm artifact cấp bảng hay chưa.
+- Dependency in-toto mang version bằng `annotations["origin-trace.dataset_version"]`. Đây là **quy ước riêng của origin-trace**, không phải field chuẩn của SLSA; ghi rõ như vậy trong `docs/importing.md`. Có annotation thì nối với `namespace/name@version`. Không có annotation thì nối với artifact cấp bảng, và coverage báo `name_joins_without_version`.
+- URI của SLSA và `namespace/name` của OpenLineage chỉ được coi là cùng một dataset khi URI tuân **đúng** quy tắc đặt tên OpenLineage cho scheme đó. Nối kiểu này vẫn là nối theo tên, và vẫn được đánh dấu như Giai đoạn 12.
+
+**Phạm vi theo từng connector:**
+- **Postgres: bắt buộc**, có fixture từ event thật (xem bên dưới).
+- MySQL, Snowflake, BigQuery, Redshift: chỉ coi là hỗ trợ khi naming convention đã được xác minh trong tài liệu chính thức **và** có fixture event thật (từ test data của repo OpenLineage, ghi nguồn, commit và license vào `testdata/README.md`). Thiếu một trong hai thì không bật connector đó và ghi vào PR.
+- Iceberg, Delta: **không** làm ở giai đoạn này. Ghi vào *Để sau*, kèm điều kiện là có event thật từ integration tương ứng.
+- Không viết một bộ chuẩn hóa chung cho mọi scheme rồi kết luận là hỗ trợ tất cả. Mỗi connector có hàm chuẩn hóa và bảng test riêng; chỉ hạ chữ thường những phần đặc tả cho phép.
+
+**Ví dụ:** `examples/warehouse-join/`: bảng Postgres có 2 version (OpenLineage), rồi bước train có attestation không ghi version (ký bằng khóa test), sau đó audit trên bảng. CI dựng lại và so khác.
+
+**Tiêu chí hoàn thành:** **test quan trọng nhất** là SLSA không có version, OpenLineage có `@v1` và `@v2`: sự kiện trên bảng chạm tới model và cả hai version, sự kiện trên `@v1` không chạm tới model (vì model nối với cấp bảng, không qua `@v1`), và audit giải thích được điều đó. Ngoài ra có test chuẩn hóa từng connector được bật; có / không có annotation version; version không tồn tại (exit 1); nhiều ứng viên trùng URI thì không nối và có cảnh báo; tắt cờ; ví dụ cũ không đổi byte.
+
+---
+
+## Giai đoạn 15: Sinh predicate và facet (v0.15.0) — nhánh `feat/predicate`
+
+**Trở ngại:** muốn có cạnh dataset → model được ký, người dùng phải tự viết predicate SLSA với `resolvedDependencies`; còn facet `originTrace_digest` do origin-trace định nghĩa thì không có công cụ nào phát ra.
+
+**Đặc tả cần đọc:** SLSA Provenance v1 (bản mới nhất của dòng v1; predicate type `https://slsa.dev/provenance/v1`); input `predicate-type` / `predicate-path` của `actions/attest` (README ở tag mới nhất); `docs/facets/originTrace_digest.json`.
+
+**Phần cần làm:**
+- `origin-trace predicate slsa -build-type <uri> -builder <id> -dep <uri>[=sha256:<hex>] ... [-dep-file <path>] [-dataset-version <uri>=<v>] [-started-on t] [-finished-on t] [-o predicate.json]`. Output **chỉ là predicate** (`buildDefinition.buildType`, `buildDefinition.resolvedDependencies`, `runDetails.builder.id`, và `runDetails.metadata` nếu có thời gian), **không phải attestation hoàn chỉnh**: không có subject, không có chữ ký. Help và tài liệu ghi rõ điều này, và chỉ cách đưa predicate vào `actions/attest`.
+- `origin-trace facet digest <file>...`: in JSON facet đúng schema.
+- **Tính digest an toàn** (`-dep-file` và `facet digest`):
+  - đọc theo luồng, không nạp cả file vào bộ nhớ;
+  - mở file một lần, và so kích thước + mtime (`Stat` trên file handle) trước và sau khi hash; khác nhau thì báo lỗi "file changed while hashing";
+  - symlink bị từ chối, trừ khi có `-follow-symlinks`; thư mục và file đặc biệt bị từ chối, kèm gợi ý đóng gói thành tar;
+  - digest được ghi ra **từ chính lần đọc đó**, không đọc lại file.
+- `integrations/python/origin_trace_facet.py`: một file Python chỉ dùng thư viện chuẩn, tạo facet theo đúng quy tắc trên, kèm test `unittest` chạy trong CI.
+- Viết lại `docs/getting-started.md` bước 5–7 để dùng các lệnh mới. Thêm workflow mẫu `examples/github-actions/train.yml` (chỉ để đọc).
+
+**Tiêu chí hoàn thành:** predicate sinh ra, bọc thành Statement trong test, được `import intoto` đọc lại và tạo đúng cạnh (kể cả annotation version → nối `@version` như Giai đoạn 14); facet khớp schema; có test cho file bị sửa trong lúc hash (dùng hook test), symlink, thư mục và file rỗng; test Python chạy trong CI.
+
+---
+
+## Giai đoạn 16: GitHub Action (v0.16.0) — nhánh `feat/github-action`
+
+**Trở ngại:** muốn thử tool phải tải binary, kiểm checksum và tự viết bước CI.
+
+**Phần cần làm:**
+- `action.yml` (composite action ở gốc repo), với các input `version` (ghim, ví dụ `v0.16.0`), `binary-path` (tùy chọn, dùng binary có sẵn thay cho bản tải về), `graph`, `event`, `trust`, `reverify`, `base`, `fail-on`.
+- Khi tải release, action phải kiểm `checksums.txt` **và** `gh attestation verify <binary> --repo Vdtry-06/origin-trace --signer-workflow <đường dẫn release.yml>` (kiểm lại tên flag trong tài liệu `gh` hiện hành), tức là ràng buộc đúng binary, đúng repository và đúng workflow phát hành. Thất bại bất kỳ bước nào thì dừng.
+- Ánh xạ exit code:
+
+  | `fail-on` | exit 3 (affected) | exit 4 (discrepancy) | exit 1 / 2 |
+  |---|---|---|---|
+  | `discrepancy` (mặc định) | không fail | fail | fail |
+  | `affected` | fail | fail | fail |
+  | `never` | không fail | không fail | fail |
+
+- Ghi Markdown của audit vào `$GITHUB_STEP_SUMMARY`, và upload `audit.html` + `audit.json` làm artifact.
+- **Kiểm thử ở hai tầng:**
+  1. `.github/workflows/action-test.yml` chạy trên mọi PR: build binary từ commit hiện tại, gọi `uses: ./` với `binary-path`, kiểm đủ 3 giá trị `fail-on` trên `examples/openlineage` (có thêm graph bị sửa để ra exit 4);
+  2. `.github/workflows/action-release-test.yml` chạy khi có release và chạy tay: tải binary của release thật, kiểm cả trường hợp version sai và checksum sai.
+- Rút gọn README: phần đầu chỉ còn vấn đề, sơ đồ, cài đặt, quickstart và GitHub Action. Mục "What it is, and what it is not" chuyển sang `docs/limits.md`; README giữ 3 dòng tóm tắt kèm link. **Không xóa** nội dung nào. Câu định vị dùng: "Verifiable lineage for AI systems. Know what your AI depends on — and what the evidence shows."
+- `.github/ISSUE_TEMPLATE/bug.yml` và `integration.yml` (hỏi: orchestrator, kho dữ liệu, cách build model, đã ký attestation hay chưa).
+
+**Tiêu chí hoàn thành:** `action-test.yml` xanh, đúng bảng ánh xạ ở mọi ô; PR đối chiếu được rằng README không mất câu nào; có hai issue template.
+
+---
+
+## Giai đoạn 17: Bộ công cụ pilot (v0.17.0) — nhánh `feat/pilot-kit`
+
+**Trở ngại:** đội pilot không thể gửi `graph.json` (chứa tên bảng, tên model nội bộ), nên không biết tool hỏng ở đâu trên pipeline thật.
+
+- `import ... -report import-report.json` (tùy chọn): ghi số bản ghi đọc được, số cạnh và artifact tạo mới / gộp, và số bản ghi bị bỏ qua theo lý do (run FAIL, chưa COMPLETE, STREAMING, URI trùng nhiều ứng viên…). Report **không chứa ID**.
+- `origin-trace stats -g graph.json [-trust trust.json] [-import-report f]...`: chỉ in số đếm (artifact theo kind; cạnh theo loại evidence, theo trạng thái xác minh và theo cách nối digest / URI / tên; các tỉ lệ coverage; số xung đột provenance; phiên bản tool). Số bản ghi bị bỏ qua **chỉ** lấy từ import report. Không có report thì field đó là `null`, không được suy đoán. Output JSON có schema ổn định.
+- Test bảo đảm output của `stats` và của import report không chứa chuỗi nào lấy từ ID, tên, URI hay namespace đầu vào (fuzz với ID ngẫu nhiên).
+- `docs/pilot.md`: checklist pilot 1 tuần và mẫu phản hồi.
+
+**Tiêu chí hoàn thành:** test rò rỉ pass; `null` đúng khi không có report; checklist chạy được trên `examples/warehouse-join`.
+
+---
+
+## Giai đoạn 18: Kiểm thử đầu-cuối với công cụ thật (v0.18.0) — nhánh `test/e2e`
+
+**Mục tiêu:** chứng minh luồng hoàn chỉnh trên công cụ thật thay vì fixture viết tay. Giai đoạn này thay cho "case study quy mô doanh nghiệp" cho tới khi có pilot.
+
+- `e2e/`: `docker compose` gồm Postgres, Airflow (provider OpenLineage, file transport) và dbt-postgres (với integration OpenLineage), mọi image ghim theo digest. Pipeline: nạp bảng nguồn → dbt model → Airflow task xuất dataset → bước "train" (script nhỏ) ký attestation bằng khóa test, dùng `origin-trace predicate slsa` → import → `verify` → `coverage` → `audit` trên bảng nguồn.
+- Kiểm: audit ra exit 3 và chạm tới model; các cạnh từ OpenLineage được nối với attestation (theo URI Postgres của Giai đoạn 14); `verify` ra exit 0.
+- Event OpenLineage thật thu được được commit vào `pkg/ingest/openlineage/testdata/real/` (ghi phiên bản Airflow, dbt và provider), để test thường dùng làm fixture.
+- Workflow riêng `.github/workflows/e2e.yml`: chạy tay và hằng tuần, **không** nằm trong CI chính. Image Docker và package Python của e2e không thuộc dependency của module Go, nhưng vẫn phải liệt kê trong thiết kế để người dùng duyệt.
+
+**Tiêu chí hoàn thành:** `make e2e` chạy từ đầu đến cuối dưới 15 phút trên laptop; workflow e2e xanh; có fixture thật được commit; `docs/getting-started.md` trỏ tới e2e như ví dụ đầy đủ.
+
+---
+
+## Giai đoạn 19: Kiểm chữ ký keyless (v0.19.0) — nhánh `feat/keyless` **[cổng: dependency]**
+
+**Người dùng phải duyệt** việc thêm `sigstore-go` trong module riêng. Chưa được duyệt thì dừng ở bản thiết kế.
+
+- Module Go **riêng** `cmd/origin-trace-keyless` (go.mod riêng, sigstore-go). Module chính vẫn chỉ dùng thư viện chuẩn, và SBOM của binary chính không đổi (CI so sánh).
+- Policy danh tính trong trust root: OIDC issuer, repository, workflow và ref (regexp trên SAN), tùy chọn từ chối self-hosted runner. Trust root Sigstore lấy qua TUF, hoặc `trusted_root.json` offline. Kiểm theo digest đã ghi trong graph, không cần file artifact.
+- **Tách ba câu hỏi** trong kết quả, thay vì một trạng thái gộp:
+  1. chữ ký có hợp lệ về mặt mật mã không;
+  2. danh tính có khớp policy tin cậy không;
+  3. chữ ký có hợp lệ **tại thời điểm ký** không (dựa trên timestamp từ Rekor hoặc TSA).
+  Áp dụng cả cho khóa thường: khóa bị thu hồi **sau** thời điểm ký đã được chứng thực sẽ có trạng thái riêng (ví dụ `valid_at_signing_revoked_now`). Mặc định policy vẫn bảo thủ, tức tính như `revoked_key`; chỉ policy ghi rõ cho phép mới chấp nhận. Chữ ký không có timestamp đáng tin thì không bao giờ được hưởng ngoại lệ này. Trạng thái mới được thêm theo cách tương thích ngược (Giai đoạn 13, mục 1).
+- Kết quả ghi theo mô hình `verification` hiện có, để `verify`, `coverage` và `audit` của core dùng được. Core gặp evidence keyless thì gợi ý chạy `origin-trace-keyless` thay vì ghi `valid`.
+- Release build thêm binary thứ hai, có checksum, SBOM và provenance riêng. GitHub Action có input `keyless: true`.
+- Số liệu đo trước khi quyết (2026-12-01): sigstore-go v1.4.1 cần Go 1.27, liên kết 68 module, chương trình thử 18,0 MB so với origin-trace 5,2 MB.
+
+**Tiêu chí hoàn thành:** attestation thật của v0.11.1 hoặc v0.12.0 ra `valid` với policy đúng; từ chối khi sai repo, sai workflow, sai ref hoặc file bị sửa; test offline với `trusted_root.json` đã commit; có test cho khóa bị thu hồi trước / sau thời điểm ký, và cho trường hợp không có timestamp.
+
+---
+
+## v1.0.0 — nhánh `release/v1`
+
+- `docs/compatibility.md`: cam kết semver cho định dạng `graph.json` (`origin-trace/v0` → `v1`, có hàm migrate nếu cần), cho tên lệnh và flag của CLI, cho ý nghĩa exit code, cho schema JSON output của `audit`, `coverage`, `verify` và `stats`. Ghi rõ những gì **không** được cam kết (ví dụ văn bản Markdown / HTML).
+- Đổi `version` của graph thành `origin-trace/v1` chỉ khi có thay đổi phải chốt; nếu không thì ghi rõ rằng v0 chính là định dạng của bản 1.0.
+- **Câu hỏi phải trả lời trước v1.0:** có lưu `graph.json` theo thứ tự chuẩn (artifact và cạnh được sắp xếp) không? Hiện thứ tự byte theo thứ tự đầu vào, nên import cùng tập file theo thứ tự khác nhau chỉ cho graph giống nhau sau khi sắp xếp (Giai đoạn 13). Đổi sang thứ tự chuẩn sẽ làm mọi graph ví dụ đổi byte.
+- **Người dùng** nhờ ít nhất một người ngoài dự án làm theo `docs/getting-started.md` từ đầu, ghi lại chỗ vướng; Claude sửa tài liệu theo phản hồi đó.
+
+**Tiêu chí hoàn thành:** có compatibility.md; có test bảo vệ từng cam kết (exit code, tên flag, schema output); có biên bản làm thử getting-started của người ngoài (trong PR).
+
+---
+
+## Để sau (chỉ đưa lại khi đủ điều kiện)
+
+| Việc | Điều kiện |
+|---|---|
+| **Một** integration AI-metadata: MLflow (đọc JSON từ REST API bằng thư viện chuẩn) **hoặc** Hugging Face Hub (đọc JSON từ `/api/models`; `siblings[].lfs.sha256` chỉ là digest của từng file, không phải của cả repo) | Sau v1.0, chọn theo nhu cầu của pilot; chỉ làm một cái |
+| Sigstore model signing (repo `sigstore/model-transparency`), field `attestations` trên artifact | Sau keyless, và có pilot ký model; thiết kế schema phải được duyệt trước |
+| CycloneDX ML-BOM (1.6 / 1.7, ưu tiên 1.7 cho fixture; không giả định mọi quan hệ nằm trong `modelCard`) | Có pilot đã sinh ML-BOM |
+| Iceberg / Delta | Có event thật từ integration tương ứng |
+| OpenLineage đầy đủ: `columnLineage` (ghi chú DIRECT/INDIRECT, không xóa cạnh), `JobEvent` → `declared`, `symlinks`, job STREAMING/SERVICE; `import intoto -kind '<glob>=<kind>'` | Gặp trong event thật của pilot hoặc e2e |
+| Influence nguồn → đích (influence report v1 `kind: source`, theo RFC 0001 §4; chỉ ghi nhận số đo người dùng cung cấp, không phải phương pháp đo mới); quy tắc tỉ lệ dòng không được dùng để clear | Có người dùng có số đo nguồn → đích thật |
+| ODRL: import một tập con ODRL 2.2 ở dạng JSON-LD compact (`permission`, `prohibition`, `duty`, `action`, `constraint` đơn giản), ánh xạ sang `lineage.Policy`; lệnh `origin-trace policies -g graph.json -a <artifact>` liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Chỉ báo xung đột, không tự giải** và không mặc định chọn policy chặt nhất | Có pilot cần biểu diễn policy bằng ODRL |
+| Phương sai seed theo từng bước cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)) | Chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study |
+| Nhiễu loạn giữ khởi tạo chung cho merge khi đo hệ số suy giảm (RFC 0001, (d) bước 2): thay input của merge bằng bản cùng khởi tạo, vì thay bằng bản của seed khác làm hệ số qua M thành phóng đại (2,6–5,6) | Chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study |
+| C2PA qua JSON của `c2patool` | Có pilot làm nội dung sinh ra cần truy nguồn |
+| Partition lineage | Có pilot cần thu hồi ở mức partition |
+| Server / API đọc file, có job bất đồng bộ; UI xem graph và báo cáo | Sau v1.0, khi pilot yêu cầu |
+| X.509 chain ngoài Sigstore | Có pilot dùng PKI nội bộ |
+
+## Không làm
+
+- Backend PostgreSQL, multi-tenancy, phân quyền theo tổ chức: vượt sức một người làm và kéo theo nhiều dependency.
+- Nhiều integration MLOps cùng lúc (MLflow, Kubeflow, DVC, Feast, Hugging Face): tối đa một cái, sau v1.0.
+- Mọi câu chữ ngụ ý graph là *bằng chứng* (kiểu "prove why"): graph là bản ghi lại bằng chứng, có giới hạn của nó.
 
 ## Việc của người dùng (Claude không tự làm)
 
-- Review và merge PR, tạo tag release.
-- Quyết định có thêm dependency hay không.
+- Duyệt thiết kế của từng giai đoạn; review và merge PR; tạo tag release.
+- Quyết định có thêm dependency hay không (Giai đoạn 18 với image Docker, Giai đoạn 19 với sigstore-go).
+- Tìm 2–3 đội pilot **ngay sau v0.16.0**; chuyển phản hồi thành issue; sắp xếp lại *Để sau* theo phản hồi.
+- Nhờ người ngoài làm thử getting-started cho v1.0.
 - Mọi tuyên bố mang tính nghiên cứu trong báo cáo ORIGIN.
