@@ -112,9 +112,9 @@ Làm **theo thứ tự**. Mỗi giai đoạn gồm một nhánh, một PR, một
 
 ---
 
-## Giai đoạn 6: (chuyển thành Giai đoạn 13)
+## Giai đoạn 6: (chuyển thành Giai đoạn 14)
 
-Policy kiểu ODRL được hoãn sau Giai đoạn 10, 11 và 12, nên lấy số Giai đoạn 13 (v0.13.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.13.
+Policy kiểu ODRL được hoãn sau Giai đoạn 10–13, nên lấy số Giai đoạn 14 (v0.14.0). Số phiên bản tăng đều theo thứ tự làm: 0.1 → 0.14.
 
 ---
 
@@ -207,17 +207,25 @@ Làm trước Giai đoạn 6, nên lấy v0.7.0.
 
 Mục tiêu: một pipeline dùng Airflow (OpenLineage) và GitHub Actions (artifact attestation) cho ra một graph nối liền và kiểm chứng được, không cần bước thủ công ngoài tool. Các trở ngại được ghi trong `docs/getting-started.md` (Giai đoạn 11 / chore supply-chain).
 
-1. **Nối OpenLineage ↔ SLSA theo URI khi không có digest.** Ghép `namespace` + `name` của dataset thành URI (chỉ với kho dạng file / blob theo quy ước đặt tên của OpenLineage), chuẩn hóa theo RFC 3986 §6.2.2–6.2.3, so với `uri` của subject và `resolvedDependencies`. Đây là liên kết theo **tên**, yếu hơn digest: được ghi lại trên artifact, coverage báo riêng, audit hiển thị. Trùng nhiều ứng viên thì không nối.
-2. **Đọc Sigstore bundle trực tiếp** (định dạng mà `gh attestation download` và GitHub API trả về; protobuf-specs v0.5.2, media type `application/vnd.dev.sigstore.bundle.v0.3+json` và các bản cũ), không cần `jq`. `verify` đọc lại được nguồn dạng bundle.
-3. **Kiểm chữ ký keyless (Sigstore / Fulcio).** So sánh (A) sigstore-go và (B) gọi `gh` / `cosign` bên ngoài: chi phí dependency, kích thước binary, SBOM, policy danh tính (issuer, repository, workflow, ref). **Chưa thêm dependency nào trước khi người dùng quyết** (quy tắc 1 của CLAUDE.md).
+1. **Nối OpenLineage ↔ SLSA theo URI khi không có digest** (cờ `-join-by-uri`, mặc định bật). Ghép `namespace` + `name` của dataset thành URI (chỉ với kho dạng file / blob theo quy ước đặt tên của OpenLineage), chuẩn hóa theo RFC 3986 §6.2.2–6.2.3, so với `uri` của subject và `resolvedDependencies`. Hai bên **gộp thành một artifact**, ghi lại bằng field mới `uri` và `name_joins` (`omitempty`). Đây là liên kết theo **tên**, yếu hơn digest: coverage báo riêng, audit ghi "joined by URI (name), not digest". **Không nối** với dataset có version, và không nối khi nhiều artifact trùng URI. Ví dụ cũ được phép đổi byte (thêm `uri`).
+2. **Đọc Sigstore bundle trực tiếp** (định dạng mà `gh attestation download` và GitHub API trả về; protobuf-specs v0.5.2, media type `application/vnd.dev.sigstore.bundle.v0.3+json` và các bản cũ), không cần `jq`. Bundle ký keyless (chứng chỉ Fulcio) được ghi `unverified`; `verify` đọc lại được nguồn dạng bundle.
+3. **Không thêm dependency** ở giai đoạn này.
 
-**Tiêu chí hoàn thành:** import trực tiếp attestation thật của một release origin-trace; ví dụ nối OpenLineage với SLSA chỉ bằng URI, được coverage và audit đánh dấu là liên kết theo tên; test cho chuẩn hóa URI, trường hợp nhiều ứng viên, bundle hỏng; mục 3 làm theo quyết định của người dùng.
+**Tiêu chí hoàn thành:** import trực tiếp attestation thật của một release origin-trace; ví dụ nối OpenLineage với SLSA chỉ bằng URI, được coverage và audit đánh dấu là liên kết theo tên; test cho chuẩn hóa URI, nhiều ứng viên, dataset có version, tắt cờ, bundle hỏng, bundle keyless.
 
 ---
 
-## Giai đoạn 13: Policy kiểu ODRL và xung đột (v0.13.0) — nhánh `feat/odrl`
+## Giai đoạn 13: Kiểm chữ ký keyless (v0.13.0) — nhánh `feat/keyless`
 
-Trước đây là Giai đoạn 6, rồi 11, rồi 12.
+- Module Go **riêng** `cmd/origin-trace-keyless` (go.mod riêng, sigstore-go), để module chính vẫn chỉ dùng thư viện chuẩn và SBOM của binary chính không đổi.
+- Policy danh tính trong trust root: OIDC issuer, repository, workflow và ref (regexp trên SAN), tùy chọn từ chối self-hosted runner. Trust root Sigstore qua TUF hoặc `trusted_root.json` offline. Kiểm theo digest đã ghi trong graph, không cần file artifact.
+- Số liệu đo trước khi quyết (2026-12-01): sigstore-go v1.4.1 cần Go 1.27, liên kết 68 module, chương trình thử 18,0 MB so với origin-trace 5,2 MB; kiểm được attestation thật của v0.11.0 và từ chối file bị sửa.
+
+---
+
+## Giai đoạn 14: Policy kiểu ODRL và xung đột (v0.14.0) — nhánh `feat/odrl`
+
+Trước đây là Giai đoạn 6, rồi 11, 12, 13.
 
 - Import một tập con ODRL 2.2 ở dạng JSON-LD compact: `permission`, `prohibition`, `duty`, `action`, và `constraint` đơn giản. Ánh xạ sang `lineage.Policy` (obligations / restrictions / permissions). Trigger và threshold để trong một extension riêng, có tài liệu.
 - Khi một artifact bị nhiều policy chạm tới, thêm báo cáo `origin-trace policies -g graph.json -a <artifact>`: liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Không tự giải xung đột** và không mặc định chọn policy chặt nhất; chỉ báo cáo.
