@@ -34,7 +34,7 @@ func TestCoverageCommand(t *testing.T) {
 			Items []string `json:"items"`
 		} `json:"metrics"`
 	}
-	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 8 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" {
+	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 9 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" {
 		t.Fatalf("json: %v %+v", err, rep)
 	}
 	if m := rep.Metrics[4]; m.Name != "models_without_inputs" || m.N != 1 || m.Items[0] != "base" {
@@ -88,7 +88,7 @@ func TestCoverageProvenanceConflicts(t *testing.T) {
 	out := runOK(t, 0, "coverage", "-g", conflicts)
 	for _, want := range []string{
 		"provenance_conflicts                 2/5",
-		"Y -[airflow/train]-> M: recorded by [execution unsigned ref run-1]; not mentioned by the signed record train.intoto.jsonl",
+		"Y -[airflow/train]-> M: recorded by [execution unsigned ref run-1 (openlineage)]; not mentioned by the signed record train.intoto.jsonl",
 		"not mentioned is not denied",
 	} {
 		if !strings.Contains(out, want) {

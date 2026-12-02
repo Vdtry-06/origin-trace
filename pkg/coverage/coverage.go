@@ -46,33 +46,39 @@ type Report struct {
 	// statuses downgraded by a trust root, or re-verified ones.
 	Verification string   `json:"verification"`
 	Metrics      []Metric `json:"metrics"`
-	// ProvenanceConflicts details the provenance_conflicts metric. Always
-	// present in JSON, empty when there is none.
+	// ProvenanceConflicts details the provenance_conflicts metric, and
+	// ProvenanceUnchecked the provenance_unchecked_name_joins metric. Both
+	// always present in JSON, empty when there is none.
 	ProvenanceConflicts []ProvenanceConflict `json:"provenance_conflicts"`
+	ProvenanceUnchecked []ProvenanceConflict `json:"provenance_unchecked_name_joins"`
 }
 
 // ProvenanceConflict is an input of an artifact that some source records and
 // a signed record for the same artifact does not mention.
 //
-// Scope: the same output artifact, that is the same content (digest; or a
-// name when the artifact was joined by URI, see JoinedByName). A signed
-// record R is an in-toto attestation (identified by source_digest) with valid
-// execution evidence on an edge into the output; the inputs R mentions are
-// the sources of the edges into the output that carry any evidence from R.
-// Every other edge into the output whose evidence, influence measurements
-// aside, comes from somewhere else is listed.
+// A signed record R is an in-toto attestation (identified by source_digest)
+// with valid execution evidence on an edge into the output O; the inputs R
+// mentions are the sources of the edges into O that carry any evidence from
+// R. Every other edge X -> O is looked at, edge by edge, with its evidence
+// (influence measurements aside, which record no input):
+//
+//   - it is a conflict when at least one of that evidence comes from a
+//     source that identifies O by its digest, the same scope as R;
+//   - otherwise (every source knows O by name only, or cannot be told) it is
+//     listed as unchecked (provenance_unchecked_name_joins), not as a
+//     conflict: whether the records describe the same content is not known.
+//
+// The graph does not record which importer wrote evidence; see
+// InferredSource for how it is inferred.
 //
 // Not mentioned is not denied: a build attestation may list only some of
 // its inputs, and another system may record an input the build did not use.
 // origin-trace does not decide which is right; no status, edge or exit code
 // changes.
 type ProvenanceConflict struct {
-	Edge   string `json:"edge"`
-	Input  string `json:"input"`
-	Output string `json:"output"`
-	// JoinedByName: the output was joined to a dataset by URI only, so the
-	// records may describe different content at one location.
-	JoinedByName   bool             `json:"joined_by_name,omitempty"`
+	Edge           string           `json:"edge"`
+	Input          string           `json:"input"`
+	Output         string           `json:"output"`
 	SupportedBy    []EvidenceSource `json:"supported_by"`
 	NotMentionedBy []SignedRecord   `json:"not_mentioned_by"`
 }
@@ -83,6 +89,52 @@ type EvidenceSource struct {
 	Verification lineage.Verification `json:"verification,omitempty"`
 	Ref          string               `json:"ref,omitempty"`
 	Source       string               `json:"source,omitempty"`
+	// Inferred is the kind of source the evidence is inferred to come from
+	// (see InferredSource), and ByDigest whether that source identifies the
+	// output by its digest.
+	Inferred string `json:"inferred_source"`
+	ByDigest bool   `json:"identifies_output_by_digest"`
+}
+
+// Kinds of evidence source, as InferredSource gives them.
+const (
+	SourceInToto      = "in-toto"
+	SourceOpenLineage = "openlineage"
+	SourceDeclared    = "declaration"
+	SourceUnknown     = "unknown"
+)
+
+// InferredSource tells which kind of source evidence on an edge into out
+// comes from, and whether that source identifies out by its digest. Evidence
+// does not record its importer, so this is inferred from the fields each
+// importer writes; a hand-written graph can imitate any of them:
+//
+//   - execution or integrity evidence with a source_digest: an in-toto
+//     attestation (every one imported since v0.7.0), which names out by
+//     digest;
+//   - execution evidence, unsigned, with neither source nor source_digest:
+//     an OpenLineage run, which names out by digest unless out has a
+//     name_join from openlineage (then by name only);
+//   - declared evidence: a statement, which names out by digest when out has
+//     a digest and no name_joins;
+//   - anything else (including in-toto evidence from before v0.7.0, without
+//     source_digest): unknown, by name at best.
+func InferredSource(ev lineage.Evidence, out lineage.Artifact) (kind string, byDigest bool) {
+	olByName := false
+	for _, j := range out.NameJoins {
+		if j.Source == "openlineage" {
+			olByName = true
+		}
+	}
+	switch {
+	case ev.SourceDigest != "" && (ev.Type == lineage.Execution || ev.Type == lineage.Integrity):
+		return SourceInToto, true
+	case ev.Type == lineage.Execution && ev.Verification == lineage.Unsigned && ev.Source == "" && ev.SourceDigest == "":
+		return SourceOpenLineage, !olByName
+	case ev.Type == lineage.Declared:
+		return SourceDeclared, out.Digest != "" && len(out.NameJoins) == 0
+	}
+	return SourceUnknown, false
 }
 
 // SignedRecord is a signed attestation for an output.
@@ -103,6 +155,7 @@ const (
 	ModelsWithoutSignedProv  = "models_without_signed_provenance"
 	JoinedByName             = "artifacts_joined_by_name"
 	ProvenanceConflicts      = "provenance_conflicts"
+	ProvenanceUnchecked      = "provenance_unchecked_name_joins"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -114,6 +167,7 @@ const (
 	descModelsNoSignedOrigin = "models with inputs, none backed by signed provenance (execution evidence that is valid)"
 	descJoinedByName         = "artifacts joined to an OpenLineage dataset by URI (name), not digest"
 	descConflicts            = "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)"
+	descUnchecked            = "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared"
 )
 
 // Options control Compute.
@@ -218,12 +272,17 @@ func Compute(ix *lineage.Index, opt Options) Report {
 	}
 
 	conflicts := Metric{Name: ProvenanceConflicts, Description: descConflicts, Items: []string{}}
-	r.ProvenanceConflicts, conflicts.Total = provenanceConflicts(ix, valid)
+	unchecked := Metric{Name: ProvenanceUnchecked, Description: descUnchecked, Items: []string{}}
+	r.ProvenanceConflicts, r.ProvenanceUnchecked, conflicts.Total = provenanceConflicts(ix, valid)
+	unchecked.Total = conflicts.Total
 	for _, c := range r.ProvenanceConflicts {
 		conflicts.Items = append(conflicts.Items, c.Edge)
 	}
+	for _, c := range r.ProvenanceUnchecked {
+		unchecked.Items = append(unchecked.Items, c.Edge)
+	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts} {
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
@@ -239,11 +298,11 @@ func recordKey(ev lineage.Evidence) string {
 	return "ref:" + ev.Ref
 }
 
-// provenanceConflicts lists the conflicts of ix (see ProvenanceConflict) and
-// the number of edges into artifacts that have signed provenance.
-func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) ([]ProvenanceConflict, int) {
-	out := []ProvenanceConflict{}
-	total := 0
+// provenanceConflicts lists the conflicts of ix and the unchecked edges (see
+// ProvenanceConflict), and the number of edges into artifacts that have
+// signed provenance.
+func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (conflicts, unchecked []ProvenanceConflict, total int) {
+	conflicts, unchecked = []ProvenanceConflict{}, []ProvenanceConflict{}
 	for _, a := range ix.Graph.Artifacts {
 		in := ix.In(a.ID)
 		var signed []SignedRecord
@@ -289,28 +348,37 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 				continue
 			}
 			var support []EvidenceSource
+			byDigest := false
 			for _, ev := range e.Evidence {
 				if ev.Type == lineage.Influence {
 					continue // a measurement on an edge, not a record of the input
 				}
-				support = append(support, EvidenceSource{Type: ev.Type, Verification: ev.Verification, Ref: ev.Ref, Source: ev.Source})
+				kind, dg := InferredSource(ev, a)
+				byDigest = byDigest || dg
+				support = append(support, EvidenceSource{Type: ev.Type, Verification: ev.Verification, Ref: ev.Ref, Source: ev.Source,
+					Inferred: kind, ByDigest: dg})
 			}
 			if len(support) == 0 {
 				continue // no source records this input (declared_only_edges lists it)
 			}
-			out = append(out, ProvenanceConflict{Edge: e.Key(), Input: e.From, Output: a.ID, JoinedByName: len(a.NameJoins) > 0,
-				SupportedBy: support, NotMentionedBy: notBy})
+			c := ProvenanceConflict{Edge: e.Key(), Input: e.From, Output: a.ID, SupportedBy: support, NotMentionedBy: notBy}
+			if byDigest {
+				conflicts = append(conflicts, c)
+			} else {
+				unchecked = append(unchecked, c)
+			}
 		}
 	}
-	return out, total
+	return conflicts, unchecked, total
 }
 
 // Shown returns the metrics a text report prints: every metric, except
-// provenance_conflicts when there is none (JSON always has it).
+// provenance_conflicts and provenance_unchecked_name_joins when they are
+// empty (JSON always has them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if m.Name == ProvenanceConflicts && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)
@@ -332,7 +400,15 @@ func (c ProvenanceConflict) Line() string {
 		case s.Ref != "":
 			x += " ref " + s.Ref
 		}
-		by = append(by, x)
+		kind := s.Inferred
+		if kind == SourceDeclared {
+			kind = "unsigned statement"
+		}
+		x += " (" + kind
+		if !s.ByDigest {
+			x += ", by name only"
+		}
+		by = append(by, x+")")
 	}
 	var not []string
 	for _, r := range c.NotMentionedBy {
@@ -348,12 +424,8 @@ func (c ProvenanceConflict) Line() string {
 		}
 		not = append(not, x)
 	}
-	s := fmt.Sprintf("%s: recorded by [%s]; not mentioned by the signed record%s %s", c.Edge,
+	return fmt.Sprintf("%s: recorded by [%s]; not mentioned by the signed record%s %s", c.Edge,
 		strings.Join(by, "; "), plural(len(not), "", "s"), strings.Join(not, "; "))
-	if c.JoinedByName {
-		s += " (output joined by URI, not digest)"
-	}
-	return s
 }
 
 func plural(n int, one, many string) string {

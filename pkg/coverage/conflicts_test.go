@@ -85,8 +85,8 @@ func TestProvenanceConflicts(t *testing.T) {
 			t.Errorf("line lacks %q: %s", s, line)
 		}
 	}
-	if len(r.Shown()) != len(r.Metrics) {
-		t.Error("a metric with conflicts is hidden from text")
+	if len(r.Shown()) != len(r.Metrics)-1 {
+		t.Error("a metric with conflicts is hidden from text, or the empty unchecked metric shown")
 	}
 }
 
@@ -101,8 +101,8 @@ func TestProvenanceConflictsNeedValidSignedRecord(t *testing.T) {
 		if len(r.ProvenanceConflicts) != 0 || metricNamed(r, ProvenanceConflicts).Total != 0 {
 			t.Errorf("verification %q: %+v", v, r.ProvenanceConflicts)
 		}
-		if len(r.Shown()) != len(r.Metrics)-1 {
-			t.Errorf("verification %q: provenance_conflicts with N=0 shown in text", v)
+		if len(r.Shown()) != len(r.Metrics)-2 {
+			t.Errorf("verification %q: an empty provenance metric shown in text", v)
 		}
 	}
 }
@@ -128,20 +128,130 @@ func TestProvenanceConflictsTwoSignedRecords(t *testing.T) {
 	}
 }
 
-// TestProvenanceConflictsJoinedByName marks a conflict whose output was
-// joined by URI only, and JSON always carries the field.
-func TestProvenanceConflictsJoinedByName(t *testing.T) {
+// edgesOf lists the edges of conflicts, in order.
+func edgesOf(cs []ProvenanceConflict) string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Edge)
+	}
+	return strings.Join(out, ",")
+}
+
+// TestProvenanceNameJoinOnlyIsUnchecked: when the output has a name_join
+// from OpenLineage, an input recorded only by OpenLineage is not compared
+// with the signed record: it is unchecked, not a conflict. A declaration on
+// such an output is unchecked too. JSON always has both lists.
+func TestProvenanceNameJoinOnlyIsUnchecked(t *testing.T) {
 	g := conflictGraph()
 	g.Artifacts[4].URI = "s3://b/m"
 	g.Artifacts[4].NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/m", URI: "s3://b/m"}}
 	r := conflictsOf(t, g, Options{})
-	if !r.ProvenanceConflicts[0].JoinedByName || !strings.Contains(r.ProvenanceConflicts[0].Line(), "joined by URI") {
-		t.Errorf("%+v", r.ProvenanceConflicts[0])
+	if got := edgesOf(r.ProvenanceConflicts); got != "" {
+		t.Errorf("conflicts %s, want none", got)
+	}
+	if got := edgesOf(r.ProvenanceUnchecked); got != "Y -[airflow/train]-> M,Z -[declared]-> M" {
+		t.Errorf("unchecked %s", got)
+	}
+	if m := metricNamed(r, ProvenanceUnchecked); m.N != 2 || m.Total != 5 {
+		t.Errorf("metric %+v", m)
+	}
+	ol := r.ProvenanceUnchecked[0].SupportedBy[0]
+	if ol.Inferred != SourceOpenLineage || ol.ByDigest || !strings.Contains(r.ProvenanceUnchecked[0].Line(), "(openlineage, by name only)") {
+		t.Errorf("%+v: %s", ol, r.ProvenanceUnchecked[0].Line())
+	}
+	if len(r.Shown()) != len(r.Metrics)-1 {
+		t.Error("text shows the empty provenance_conflicts, or hides provenance_unchecked_name_joins")
 	}
 
 	empty := conflictsOf(t, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "A"}}}, Options{})
 	b, _ := json.Marshal(empty)
-	if !strings.Contains(string(b), `"provenance_conflicts":[]`) {
-		t.Errorf("JSON lacks an empty provenance_conflicts: %s", b)
+	for _, f := range []string{`"provenance_conflicts":[]`, `"provenance_unchecked_name_joins":[]`} {
+		if !strings.Contains(string(b), f) {
+			t.Errorf("JSON lacks %s: %s", f, b)
+		}
+	}
+	if len(empty.Shown()) != len(empty.Metrics)-2 {
+		t.Error("text shows an empty provenance metric")
+	}
+}
+
+// TestProvenanceTwoAttestationsDespiteNameJoin: the output has a name_join
+// from OpenLineage, but two in-toto attestations for the same digest list
+// different inputs: both identify the output by digest, so each input is a
+// conflict with the other attestation. The OpenLineage-only edge stays
+// unchecked.
+func TestProvenanceTwoAttestationsDespiteNameJoin(t *testing.T) {
+	g := conflictGraph()
+	g.Artifacts[4].URI = "s3://b/m"
+	g.Artifacts[4].NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/m", URI: "s3://b/m"}}
+	g.Artifacts[1].Digest = "sha256:" + strings.Repeat("2", 64)
+	ev := signedEvidence("sha256:"+strings.Repeat("b", 64), lineage.SignatureValid, "ci2")
+	ev[1].FromDigest = g.Artifacts[1].Digest
+	g.Edges = append(g.Edges, lineage.Edge{From: "Y", To: "M", Relation: "built_from", Evidence: ev})
+	r := conflictsOf(t, g, Options{})
+	if got := edgesOf(r.ProvenanceConflicts); got != "X -[built_from]-> M,Y -[built_from]-> M" {
+		t.Errorf("conflicts %s", got)
+	}
+	for _, c := range r.ProvenanceConflicts {
+		if len(c.NotMentionedBy) != 1 || c.SupportedBy[0].Inferred != SourceInToto || !c.SupportedBy[0].ByDigest {
+			t.Errorf("%s: %+v", c.Edge, c)
+		}
+	}
+	if got := edgesOf(r.ProvenanceUnchecked); !strings.Contains(got, "Y -[airflow/train]-> M") {
+		t.Errorf("unchecked %s", got)
+	}
+}
+
+// TestProvenanceDeclaredIsConflict: a declaration of an input of an output
+// that has a digest and no name_joins, which the signed record does not
+// mention, is a conflict, marked as an unsigned statement.
+func TestProvenanceDeclaredIsConflict(t *testing.T) {
+	r := conflictsOf(t, conflictGraph(), Options{})
+	var decl *ProvenanceConflict
+	for i, c := range r.ProvenanceConflicts {
+		if c.Edge == "Z -[declared]-> M" {
+			decl = &r.ProvenanceConflicts[i]
+		}
+	}
+	if decl == nil {
+		t.Fatalf("declared edge not a conflict: %s", edgesOf(r.ProvenanceConflicts))
+	}
+	if s := decl.SupportedBy[0]; s.Type != lineage.Declared || s.Inferred != SourceDeclared || !s.ByDigest {
+		t.Errorf("%+v", s)
+	}
+	if !strings.Contains(decl.Line(), "declared (unsigned statement)") {
+		t.Errorf("line: %s", decl.Line())
+	}
+	// Without a digest on the output, the same declaration is unchecked.
+	g := conflictGraph()
+	g.Artifacts[4].Digest = ""
+	g.Edges[0].Evidence = g.Edges[0].Evidence[:1] // integrity evidence needs the digest
+	if r := conflictsOf(t, g, Options{}); strings.Contains(edgesOf(r.ProvenanceConflicts), "declared") || !strings.Contains(edgesOf(r.ProvenanceUnchecked), "Z -[declared]-> M") {
+		t.Errorf("no digest: conflicts %s, unchecked %s", edgesOf(r.ProvenanceConflicts), edgesOf(r.ProvenanceUnchecked))
+	}
+}
+
+func TestInferredSource(t *testing.T) {
+	out := lineage.Artifact{ID: "M", Digest: "sha256:" + strings.Repeat("9", 64)}
+	joined := out
+	joined.NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "d", URI: "s3://b/m"}}
+	for _, c := range []struct {
+		ev     lineage.Evidence
+		out    lineage.Artifact
+		kind   string
+		digest bool
+	}{
+		{lineage.Evidence{Type: lineage.Execution, SourceDigest: "sha256:x", Verification: lineage.Unsigned}, joined, SourceInToto, true},
+		{lineage.Evidence{Type: lineage.Integrity, SourceDigest: "sha256:x"}, out, SourceInToto, true},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, out, SourceOpenLineage, true},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, joined, SourceOpenLineage, false},
+		{lineage.Evidence{Type: lineage.Declared}, out, SourceDeclared, true},
+		{lineage.Evidence{Type: lineage.Declared}, joined, SourceDeclared, false},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.SignatureValid, Ref: "old.intoto.jsonl", Signer: "k"}, out, SourceUnknown, false},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Source: "f.json"}, out, SourceUnknown, false},
+	} {
+		if k, d := InferredSource(c.ev, c.out); k != c.kind || d != c.digest {
+			t.Errorf("%+v on %d joins: %s %v, want %s %v", c.ev, len(c.out.NameJoins), k, d, c.kind, c.digest)
+		}
 	}
 }

@@ -714,6 +714,13 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "  (not mentioned is not denied: origin-trace does not decide which record is right)")
 			continue
 		}
+		if m.Name == coverage.ProvenanceUnchecked {
+			for _, c := range rep.ProvenanceUnchecked {
+				fmt.Fprintf(stdout, "  %s\n", c.Line())
+			}
+			fmt.Fprintln(stdout, "  (not compared: every source of these inputs knows the artifact by name only, or cannot be told)")
+			continue
+		}
 		for _, it := range m.Items {
 			fmt.Fprintf(stdout, "  %s\n", it)
 		}

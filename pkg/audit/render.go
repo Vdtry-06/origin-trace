@@ -215,6 +215,16 @@ func (r *Report) Markdown(w io.Writer) error {
 		}
 		p("")
 	}
+	if len(r.Coverage.Graph.ProvenanceUnchecked) > 0 {
+		p("### Provenance not compared (joined by name)")
+		p("")
+		p("%s", mdText(uncheckedIntro))
+		p("")
+		for _, c := range r.Coverage.Graph.ProvenanceUnchecked {
+			p("- %s", mdText(c.Line()))
+		}
+		p("")
+	}
 
 	p("## Verify")
 	p("")
@@ -359,25 +369,29 @@ func verifyLine(v *Verify) string {
 var htmlSource string
 
 var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"vis":           Visible,
-	"prose":         htmlProse,
-	"upper":         statusLabel,
-	"policy":        policyLine,
-	"evidence":      evidenceLine,
-	"ratio":         ratio,
-	"graph":         graphLine,
-	"verify":        verifyLine,
-	"lower":         func(s impact.Status) string { return s.String() },
-	"version":       versionCell,
-	"join":          joinLine,
-	"sources":       sourcesLine,
-	"toUpper":       strings.ToUpper,
-	"conflict":      func(c coverage.ProvenanceConflict) string { return c.Line() },
-	"conflictIntro": func() string { return conflictIntro },
+	"vis":            Visible,
+	"prose":          htmlProse,
+	"upper":          statusLabel,
+	"policy":         policyLine,
+	"evidence":       evidenceLine,
+	"ratio":          ratio,
+	"graph":          graphLine,
+	"verify":         verifyLine,
+	"lower":          func(s impact.Status) string { return s.String() },
+	"version":        versionCell,
+	"join":           joinLine,
+	"sources":        sourcesLine,
+	"toUpper":        strings.ToUpper,
+	"conflict":       func(c coverage.ProvenanceConflict) string { return c.Line() },
+	"conflictIntro":  func() string { return conflictIntro },
+	"uncheckedIntro": func() string { return uncheckedIntro },
 }).Parse(htmlSource))
 
 // conflictIntro explains the provenance conflicts section.
 const conflictIntro = "An input that one source records and a signed record for the same output does not mention. Not mentioned is not denied; origin-trace does not decide which is right."
+
+// uncheckedIntro explains the unchecked provenance section.
+const uncheckedIntro = "An input that a signed record for the output does not mention, recorded only by sources that know the output by name (a URI join) or whose kind cannot be told. Whether those records describe the same content as the signed record is not known, so they are not compared and not counted as conflicts."
 
 // htmlProse renders the report's own sentences, with `code` spans as <code>.
 func htmlProse(s string) template.HTML {

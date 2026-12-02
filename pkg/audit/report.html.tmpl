@@ -95,6 +95,11 @@
 <ul>
 {{range .Coverage.Graph.ProvenanceConflicts}}<li class="id">{{vis (conflict .)}}</li>
 {{end}}</ul>
+{{end}}{{if .Coverage.Graph.ProvenanceUnchecked}}<h3>Provenance not compared (joined by name)</h3>
+<p>{{uncheckedIntro}}</p>
+<ul>
+{{range .Coverage.Graph.ProvenanceUnchecked}}<li class="id">{{vis (conflict .)}}</li>
+{{end}}</ul>
 {{end}}
 <h2>Verify</h2>
 {{if .Verify}}<p>{{vis (verify .Verify)}}</p>
