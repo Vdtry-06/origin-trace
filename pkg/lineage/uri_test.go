@@ -4,21 +4,22 @@ import "testing"
 
 func TestNormalizeURI(t *testing.T) {
 	for in, want := range map[string]string{
-		"s3://example-raw/photos-2026-10/":    "s3://example-raw/photos-2026-10", // trailing slash
-		"S3://Example-Raw/photos-2026-10":     "s3://example-raw/photos-2026-10", // scheme and host case
-		"s3://bucket/Path/Case":               "s3://bucket/Path/Case",           // path case is kept
-		"s3://bucket/a/./b/../c":              "s3://bucket/a/c",                 // dot segments
-		"s3://bucket/%7Euser/%2a":             "s3://bucket/~user/%2A",           // unreserved decoded, hex uppercased
-		"s3://bucket/with%20space":            "s3://bucket/with%20space",
-		"https://Host.example.com:443/x":      "https://host.example.com/x", // default port
-		"https://host.example.com:8443/x":     "https://host.example.com:8443/x",
-		"hdfs://namenode:8020/data/x":         "hdfs://namenode:8020/data/x",
-		"file:///data/x/":                     "file:///data/x",
-		"s3://bucket":                         "s3://bucket",
-		"s3://bucket/":                        "s3://bucket",
-		"https://[2001:DB8::1]:443/a":         "https://[2001:db8::1]/a",
-		"pkg:pypi/torch@2.12.1":               "pkg:pypi/torch@2.12.1", // opaque: scheme lowercased only
-		"git+https://github.com/example/x@v1": "git+https://github.com/example/x@v1",
+		"s3://example-raw/photos-2026-10/":          "s3://example-raw/photos-2026-10", // trailing slash
+		"S3://Example-Raw/photos-2026-10":           "s3://example-raw/photos-2026-10", // scheme and host case
+		"s3://bucket/Path/Case":                     "s3://bucket/Path/Case",           // path case is kept
+		"s3://bucket/a/./b/../c":                    "s3://bucket/a/c",                 // dot segments
+		"s3://bucket/%7Euser/%2a":                   "s3://bucket/~user/%2A",           // unreserved decoded, hex uppercased
+		"s3://bucket/with%20space":                  "s3://bucket/with%20space",
+		"https://Host.example.com:443/x":            "https://host.example.com/x", // default port
+		"https://host.example.com:8443/x":           "https://host.example.com:8443/x",
+		"hdfs://namenode:8020/data/x":               "hdfs://namenode:8020/data/x",
+		"file:///data/x/":                           "file:///data/x",
+		"s3://bucket":                               "s3://bucket",
+		"s3://bucket/":                              "s3://bucket",
+		"https://[2001:DB8::1]:443/a":               "https://[2001:db8::1]/a",
+		"pkg:pypi/torch@2.12.1":                     "pkg:pypi/torch@2.12.1", // opaque: scheme lowercased only
+		"git+https://github.com/example/x@v1":       "git+https://github.com/example/x@v1",
+		"wasbs://Data@Acct.dfs.core.windows.net/x/": "wasbs://Data@acct.dfs.core.windows.net/x", // user info kept, host lowercased
 	} {
 		got, err := NormalizeURI(in)
 		if err != nil || got != want {

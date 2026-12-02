@@ -30,7 +30,7 @@ var defaultPorts = map[string]string{"http": "80", "https": "443", "ftp": "21"}
 //   - beyond RFC 3986, a trailing "/" is removed: object stores and
 //     OpenLineage name "bucket/prefix" and "bucket/prefix/" alike.
 //
-// A URI with no scheme, with user information, a query or a fragment is an
+// A URI with no scheme, a password, a query or a fragment is an
 // error: such a URI is not a plain location and is never joined.
 func NormalizeURI(raw string) (string, error) {
 	u, err := url.Parse(raw)
@@ -40,8 +40,8 @@ func NormalizeURI(raw string) (string, error) {
 	switch {
 	case u.Scheme == "":
 		return "", errors.New("no scheme")
-	case u.User != nil:
-		return "", errors.New("contains user information")
+	case hasPassword(u):
+		return "", errors.New("contains a password")
 	case u.RawQuery != "" || u.ForceQuery:
 		return "", errors.New("has a query")
 	case u.Fragment != "" || strings.Contains(raw, "#"):
@@ -52,6 +52,7 @@ func NormalizeURI(raw string) (string, error) {
 		return scheme + ":" + u.Opaque, nil
 	}
 	host := strings.ToLower(u.Host) // keeps the brackets of an IPv6 literal
+
 	if p := u.Port(); p != "" && p == defaultPorts[scheme] {
 		host = strings.TrimSuffix(host, ":"+p)
 	}
@@ -62,7 +63,21 @@ func NormalizeURI(raw string) (string, error) {
 	if p == "/" {
 		p = ""
 	}
-	return (&url.URL{Scheme: scheme, Host: host, Path: p}).String(), nil
+	out := &url.URL{Scheme: scheme, Host: host, Path: p}
+	if u.User != nil {
+		// User information is case-sensitive and kept: Azure's wasbs:// puts
+		// the container there (container@account.dfs.core.windows.net).
+		out.User = url.User(u.User.Username())
+	}
+	return out.String(), nil
+}
+
+func hasPassword(u *url.URL) bool {
+	if u.User == nil {
+		return false
+	}
+	_, set := u.User.Password()
+	return set
 }
 
 // removeDotSegments is RFC 3986 §5.2.4.
