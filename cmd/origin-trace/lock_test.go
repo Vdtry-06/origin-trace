@@ -26,7 +26,121 @@ func TestHelperImport(t *testing.T) {
 		os.Exit(99)
 	}
 	afterLock = func() { time.Sleep(400 * time.Millisecond) }
+	// ORIGIN_TRACE_HELPER_PAUSE stops the import at one point, holding the
+	// lock, until the parent kills it: it writes ORIGIN_TRACE_HELPER_READY
+	// and waits.
+	pause := func() {
+		if err := os.WriteFile(os.Getenv("ORIGIN_TRACE_HELPER_READY"), []byte("ready"), 0o644); err != nil {
+			os.Exit(98)
+		}
+		select {}
+	}
+	switch os.Getenv("ORIGIN_TRACE_HELPER_PAUSE") {
+	case "before-rename":
+		beforeRename = pause
+	case "after-save":
+		afterSave = pause
+	}
 	os.Exit(run(args, os.Stdout, os.Stderr))
+}
+
+// TestImportKilledHoldingLock kills an import while it holds the lock (the
+// process gets no chance to clean up, as with kill -9 or a power cut): just
+// before its new graph replaces the old one, and just after. The graph is
+// always the old one or the complete new one, never partial; the lock
+// stays, and the next import fails with exit 1 and a message naming the
+// lock file, the dead holder's pid, host and start time, and how to remove
+// the lock safely. Removing it lets the import run.
+func TestImportKilledHoldingLock(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts processes")
+	}
+	trust := "../../examples/slsa-build/trust.json"
+	first := []string{"import", "intoto", slsa, "-trust", trust, "-subject-kind", "dataset"}
+	second := []string{"import", "intoto", slsaTrn, "-trust", trust, "-subject-kind", "model"}
+
+	// The old and the new graph, from imports that are not killed.
+	ref := filepath.Join(t.TempDir(), "graph.json")
+	runOK(t, 0, append(first, "-into", ref)...)
+	oldGraph, _ := os.ReadFile(ref)
+	runOK(t, 0, append(second, "-into", ref)...)
+	newGraph, _ := os.ReadFile(ref)
+	if bytes.Equal(oldGraph, newGraph) {
+		t.Fatal("the second import changes nothing; the test would not tell old from new")
+	}
+
+	host, _ := os.Hostname()
+	defer func(d time.Duration) { lockTimeout = d }(lockTimeout)
+	lockTimeout = 300 * time.Millisecond
+
+	for _, c := range []struct{ pause, want string }{{"before-rename", "old"}, {"after-save", "new"}} {
+		t.Run(c.pause, func(t *testing.T) {
+			dir := t.TempDir()
+			g := filepath.Join(dir, "graph.json")
+			if err := os.WriteFile(g, oldGraph, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ready := filepath.Join(dir, "ready")
+			args, _ := json.Marshal(append(second, "-into", g))
+			cmd := exec.Command(os.Args[0], "-test.run=^TestHelperImport$")
+			cmd.Env = append(os.Environ(), "ORIGIN_TRACE_HELPER_ARGS="+string(args),
+				"ORIGIN_TRACE_HELPER_PAUSE="+c.pause, "ORIGIN_TRACE_HELPER_READY="+ready)
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(ready); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					cmd.Process.Kill()
+					t.Fatalf("helper never reached %s:\n%s", c.pause, out.String())
+				}
+			}
+			pid := cmd.Process.Pid
+			if err := cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			cmd.Wait()
+
+			got, err := os.ReadFile(g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string][]byte{"old": oldGraph, "new": newGraph}[c.want]
+			if !bytes.Equal(got, want) {
+				t.Errorf("graph after the kill is not the %s graph:\n%s", c.want, got)
+			}
+			if _, err := os.Stat(g + ".lock"); err != nil {
+				t.Fatalf("the lock of the killed import is gone: %v", err)
+			}
+
+			var stderr bytes.Buffer
+			code := run(append(second, "-into", g), &bytes.Buffer{}, &stderr)
+			msg := stderr.String()
+			if code != 1 {
+				t.Errorf("import with a stale lock: exit %d, want 1\n%s", code, msg)
+			}
+			for _, s := range []string{g + ".lock", "pid " + strconv.Itoa(pid), strconv.Quote(host), "since ", "delete the lock file"} {
+				if !strings.Contains(msg, s) {
+					t.Errorf("message lacks %q:\n%s", s, msg)
+				}
+			}
+			if after, _ := os.ReadFile(g); !bytes.Equal(after, got) {
+				t.Error("the refused import changed the graph")
+			}
+
+			if err := os.Remove(g + ".lock"); err != nil {
+				t.Fatal(err)
+			}
+			runOK(t, 0, append(second, "-into", g)...)
+			if after, _ := os.ReadFile(g); !bytes.Equal(after, newGraph) {
+				t.Errorf("after removing the lock, the import gives:\n%s", after)
+			}
+		})
+	}
 }
 
 // TestConcurrentImportLock: two processes importing into the same graph at

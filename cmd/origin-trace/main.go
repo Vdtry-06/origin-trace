@@ -373,6 +373,11 @@ var lockTimeout = 10 * time.Second
 // afterLock, when set (tests only), runs once import holds the lock.
 var afterLock func()
 
+// beforeRename and afterSave, when set (tests only), run just before a graph
+// written to its temporary file replaces the old one, and just after it has
+// (import still holds its lock).
+var beforeRename, afterSave func()
+
 // releaseOnInterrupt removes the lock if the process is interrupted (Ctrl-C,
 // SIGTERM) while it holds it, then exits with status 1. A graph being
 // written is replaced atomically, so it is either the old or the new one.
@@ -563,6 +568,9 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, dest string, stderr io.
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return false
+	}
+	if afterSave != nil {
+		afterSave()
 	}
 	return true
 }
@@ -794,6 +802,9 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	}
 	if err = os.Chmod(tmp.Name(), 0o644); err != nil {
 		return err
+	}
+	if beforeRename != nil {
+		beforeRename()
 	}
 	return os.Rename(tmp.Name(), path)
 }
