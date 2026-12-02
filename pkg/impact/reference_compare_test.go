@@ -136,7 +136,7 @@ func compareWithReference(t *testing.T, ix *lineage.Index, rep *Report, opt Opti
 // Both ways are also chosen by themselves on these graphs.
 func TestMatchesReference(t *testing.T) {
 	chosen := map[bool]int{}
-	onCaveatBranch = func(bitset bool) { chosen[bitset]++ }
+	onCaveatBranch = func(bitset bool, _ [2]int) { chosen[bitset]++ }
 	defer func() { onCaveatBranch, caveatBranch = nil, "" }()
 	for _, branch := range []string{"", "each", "bitset"} {
 		caveatBranch = branch
@@ -166,6 +166,99 @@ func TestMatchesReference(t *testing.T) {
 	}
 	if chosen[true] == 0 || chosen[false] == 0 {
 		t.Errorf("caveats computed by bitset %d times, per finding %d times: both ways must be exercised", chosen[true], chosen[false])
+	}
+}
+
+// genWideCleared is a graph where most artifacts are cleared and the
+// gaps after the source are many more than 64, of both kinds: the source
+// W000 reaches W001 only by an influence measurement under the policy's
+// threshold, and everything else derives from W001 through a random graph
+// of 70 to 200 artifacts, many without digest (as OpenLineage records
+// them), many edges with only declared evidence.
+func genWideCleared(r *rand.Rand) (*lineage.Graph, lineage.Event) {
+	n := 70 + r.IntN(131)
+	noDigest := []float64{0.2, 0.5, 0.9}[r.IntN(3)]
+	declaredOnly := []float64{0.1, 0.4, 0.8}[r.IntN(3)]
+	g := &lineage.Graph{Version: lineage.Version}
+	id := func(i int) string { return fmt.Sprintf("W%03d", i) }
+	for i := 0; i < n; i++ {
+		a := lineage.Artifact{ID: id(i), Kind: lineage.KindModel}
+		if i == 0 {
+			a.Kind = lineage.KindDataset
+		}
+		if i == 0 || r.Float64() >= noDigest {
+			a.Digest = fmt.Sprintf("sha256:%064x", i+1)
+		}
+		g.Artifacts = append(g.Artifacts, a)
+	}
+	score := 0.01
+	g.Edges = append(g.Edges, lineage.Edge{From: id(0), To: id(1), Relation: "trained_on",
+		Evidence: []lineage.Evidence{{Type: lineage.Influence, Score: &score, Method: "ablation"}}})
+	for to := 2; to < n; to++ {
+		seen := map[int]bool{}
+		for k := 1 + r.IntN(3); k > 0; k-- {
+			from := 1 + r.IntN(to-1)
+			if seen[from] {
+				continue
+			}
+			seen[from] = true
+			e := lineage.Edge{From: id(from), To: id(to), Relation: "derived_from",
+				Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "run", Verification: lineage.Unsigned}}}
+			if r.Float64() < declaredOnly {
+				e.Evidence = []lineage.Evidence{{Type: lineage.Declared}}
+			}
+			g.Edges = append(g.Edges, e)
+		}
+	}
+	g.Policies = []lineage.Policy{{ID: "p", Source: id(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5,
+		InfluenceMethods: []string{"ablation"}, ClearMargin: 0.1}}
+	return g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: id(0)}
+}
+
+// TestManyGapsMatchReference: with more than 64 gaps, a pass of
+// bitsetCaveats holds gaps of both kinds, and there are several passes;
+// both ways of computing caveats still give the report of the code before
+// #35, on graphs mostly without digests among others.
+func TestManyGapsMatchReference(t *testing.T) {
+	var mixed, multi, clearedSeen int
+	onCaveatBranch = func(bitset bool, gaps [2]int) {
+		if g := gaps[0] + gaps[1]; g > 64 {
+			multi++
+			if gaps[0] > 0 && gaps[0] < 64 && gaps[1] > 0 {
+				mixed++ // the first pass holds both kinds
+			}
+		}
+	}
+	defer func() { onCaveatBranch, caveatBranch = nil, "" }()
+	for seed := uint64(1); seed <= 60; seed++ {
+		r := rand.New(rand.NewPCG(seed, 35))
+		g, ev := genWideCleared(r)
+		ix, issues := lineage.Build(g)
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		for _, branch := range []string{"", "each", "bitset"} {
+			caveatBranch = branch
+			for _, mode := range []Mode{ModeEvidence, ModeAncestry} {
+				opt := Options{Mode: mode}
+				rep, err := Analyze(ix, ev, opt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range rep.Results[0].Findings {
+					if f.Status == Cleared {
+						clearedSeen++
+					}
+				}
+				if msg := compareWithReference(t, ix, rep, opt); msg != "" {
+					t.Fatalf("seed %d, branch %q, %s: %s", seed, branch, mode, msg)
+				}
+			}
+		}
+	}
+	t.Logf("cleared findings %d, sources with over 64 gaps %d, with a pass of both kinds %d", clearedSeen, multi, mixed)
+	if clearedSeen == 0 || multi == 0 || mixed == 0 {
+		t.Errorf("cleared findings %d, sources with over 64 gaps %d, with a pass of both kinds %d: all must be exercised", clearedSeen, multi, mixed)
 	}
 }
 

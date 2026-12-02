@@ -633,16 +633,19 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 
 // caveatBranch, when set (tests only), forces how caveats are computed:
 // "each" with clearedCaveat per finding, "bitset" with bitsetCaveats.
-// onCaveatBranch, when set (tests only), is told which one ran.
+// onCaveatBranch, when set (tests only), is told which one ran and how
+// many gaps of each kind (declared-only edges, artifacts without digest)
+// lie after the source.
 var (
 	caveatBranch   string
-	onCaveatBranch func(bitset bool)
+	onCaveatBranch func(bitset bool, gaps [2]int)
 )
 
 // caveats sets the caveat of the cleared findings fs[i], i in cleared. For
 // each source, it takes the cheaper way: one walk over the graph per
-// cleared finding (clearedCaveat), or one per 64 gaps (bitsetCaveats). Both
-// give the same text.
+// cleared finding (clearedCaveat), or one per 64 gaps of either kind
+// (bitsetCaveats): bitsetCaveats when ⌈G/64⌉ < C, for G gaps after the
+// source and C cleared findings from it. Both give the same text.
 func caveats(ix *lineage.Index, fs []Finding, cleared []int) {
 	if len(cleared) == 0 {
 		return
@@ -680,10 +683,10 @@ func caveats(ix *lineage.Index, fs []Finding, cleared []int) {
 				}
 			}
 		}
-		walks := (gaps[0]+63)/64 + (gaps[1]+63)/64
+		walks := (gaps[0] + gaps[1] + 63) / 64
 		each := caveatBranch == "each" || caveatBranch == "" && walks >= len(group)
 		if onCaveatBranch != nil {
-			onCaveatBranch(!each)
+			onCaveatBranch(!each, gaps)
 		}
 		if each {
 			for _, i := range group {
@@ -704,8 +707,9 @@ func caveats(ix *lineage.Index, fs []Finding, cleared []int) {
 // pass in graph order, where each artifact takes the gaps of its reachable
 // parents, the gaps of the edges from them, and its own, gives every
 // artifact its set. Gaps are numbered in the order clearedCaveat lists
-// them, and handled 64 at a time, one bit each, so a pass needs one word
-// per artifact.
+// them, the declared-only edges first, then the artifacts without digest,
+// and handled 64 at a time whatever their kind, one bit each, so a pass
+// needs one word per artifact and there are ⌈G/64⌉ passes.
 func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from []bool, fs []Finding, group []int) {
 	declared := map[*lineage.Edge]int{}
 	var declaredKeys []string
@@ -732,7 +736,8 @@ func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from [
 	}
 	results := make([][2]found, len(group))
 	words := make([]uint64, len(order))
-	pass := func(kind, lo int, names []string) {
+	nd := len(declaredKeys) // gap k < nd is declaredKeys[k], else noDigestIDs[k-nd]
+	pass := func(lo int) {
 		in := func(k int, ok bool) uint64 {
 			if ok && k >= lo && k < lo+64 {
 				return 1 << (k - lo)
@@ -743,38 +748,44 @@ func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from [
 			if !from[i] {
 				continue
 			}
-			var b uint64
-			if kind == 1 {
-				k, ok := noDigest[id]
-				b = in(k, ok)
-			}
+			k, ok := noDigest[id]
+			b := in(nd+k, ok)
 			for e := range ix.InEdges(id) {
 				j := pos[e.From]
 				if !from[j] {
 					continue
 				}
-				b |= words[j]
-				if kind == 0 {
-					k, ok := declared[e]
-					b |= in(k, ok)
-				}
+				k, ok := declared[e]
+				b |= words[j] | in(k, ok)
 			}
 			words[i] = b
 		}
+		// Bits below dmask are declared-only edges, the rest artifacts.
+		var dmask uint64
+		switch {
+		case nd-lo >= 64:
+			dmask = ^uint64(0)
+		case nd > lo:
+			dmask = 1<<(nd-lo) - 1
+		}
 		for g, fi := range group {
 			x := words[pos[fs[fi].Artifact]]
-			r := &results[g][kind]
-			r.n += bits.OnesCount64(x)
-			for ; x != 0 && len(r.names) < 3; x &= x - 1 {
-				r.names = append(r.names, names[lo+bits.TrailingZeros64(x)])
+			for kind, part := range [2]uint64{x & dmask, x &^ dmask} {
+				r := &results[g][kind]
+				r.n += bits.OnesCount64(part)
+				for ; part != 0 && len(r.names) < 3; part &= part - 1 {
+					k := lo + bits.TrailingZeros64(part)
+					if kind == 0 {
+						r.names = append(r.names, declaredKeys[k])
+					} else {
+						r.names = append(r.names, noDigestIDs[k-nd])
+					}
+				}
 			}
 		}
 	}
-	for lo := 0; lo < len(declaredKeys); lo += 64 {
-		pass(0, lo, declaredKeys)
-	}
-	for lo := 0; lo < len(noDigestIDs); lo += 64 {
-		pass(1, lo, noDigestIDs)
+	for lo := 0; lo < nd+len(noDigestIDs); lo += 64 {
+		pass(lo)
 	}
 	for g, fi := range group {
 		r := results[g]
