@@ -31,7 +31,9 @@ func TestValidationErrors(t *testing.T) {
 			"policies":[{"id":"p","source":"A","trigger":"sometimes"}]}`,
 		"influence without threshold": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"influence"}]}`,
-		"duplicate id": `{"artifacts":[{"id":"A"},{"id":"A"}],"edges":[]}`,
+		"duplicate id":        `{"artifacts":[{"id":"A"},{"id":"A"}],"edges":[]}`,
+		"other major version": `{"version":"origin-trace/v1","artifacts":[{"id":"A"}],"edges":[]}`,
+		"unknown version":     `{"version":"something-else","artifacts":[{"id":"A"}],"edges":[]}`,
 		"empty relation": `{"artifacts":[{"id":"A"},{"id":"B"}],
 			"edges":[{"from":"A","to":"B","relation":"","evidence":[{"type":"declared"}]}]}`,
 		"missing relation": `{"artifacts":[{"id":"A"},{"id":"B"}],
@@ -127,8 +129,7 @@ func TestBuilderOnNonExecutionWarns(t *testing.T) {
 
 func TestValidationWarnings(t *testing.T) {
 	cases := map[string]struct{ doc, want string }{
-		"missing version": {`{"artifacts":[{"id":"A"}],"edges":[]}`, `version "" is not`},
-		"other version":   {`{"version":"origin-trace/v9","artifacts":[{"id":"A"}],"edges":[]}`, `version "origin-trace/v9"`},
+		"missing version": {`{"artifacts":[{"id":"A"}],"edges":[]}`, `no version; read as origin-trace/v0`},
 		"digest no alg":   {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"abcd"}],"edges":[]}`, "not <alg>:<lowercase hex>"},
 		"digest upper":    {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"sha256:ABCD"}],"edges":[]}`, "not <alg>:<lowercase hex>"},
 		"digest not hex":  {`{"version":"origin-trace/v0","artifacts":[{"id":"A","digest":"sha256:xyz"}],"edges":[]}`, "not <alg>:<lowercase hex>"},

@@ -69,8 +69,13 @@ func Build(g *Graph) (*Index, []Issue) {
 		issues = append(issues, Issue{"warning", where, fmt.Sprintf(f, a...)})
 	}
 
-	if g.Version != Version {
-		warnf("graph", "version %q is not %q; fields may be read differently", g.Version, Version)
+	switch g.Version {
+	case Version:
+	case "":
+		warnf("graph", "no version; read as %s", Version)
+	default:
+		// Reading another format as v0 could silently misread its fields.
+		errf("graph", "format %q is not read by this origin-trace, which reads %s; use a release that reads it", g.Version, Version)
 	}
 
 	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
