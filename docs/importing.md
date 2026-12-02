@@ -57,7 +57,7 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 
 | OpenLineage | Graph |
 |---|---|
-| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent. The ID is copied verbatim, so a producer must not put credentials in a namespace or name |
+| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent, except user information in the namespace (see below) |
 | `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
 | every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
 | the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
@@ -72,6 +72,7 @@ The import follows these rules:
   - runs with conflicting terminal events;
   - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
 - **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
+- **User information is removed from namespaces before anything is built from them.** A namespace like `s3://<token>@bucket` or `postgres://user:password@host:5432` can carry a credential in its authority. It is removed from every dataset and job namespace before IDs, relations and messages are built, so the artifact is `s3://bucket/…` and the credential never reaches `graph.json`, a warning, or an audit report. For Azure's `wasbs`, `wasb`, `abfs` and `abfss`, the user part is the container name and is kept; a password is never kept. A warning names the cleaned namespace. A namespace without user information is used byte for byte, so IDs do not change.
 - **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
 - **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest.json`](facets/originTrace_digest.json):
 

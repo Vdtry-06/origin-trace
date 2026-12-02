@@ -74,20 +74,43 @@ func TestURICredentialsAreNeverWritten(t *testing.T) {
 	}
 }
 
-// An OpenLineage dataset in a joinable store with user information gets no
-// uri, is not joined, and the warning does not print the user information.
-func TestOpenLineageCredentialWarning(t *testing.T) {
+// User information in an OpenLineage namespace is removed before any ID is
+// built: the token reaches neither the graph, the warnings, nor the audit.
+func TestOpenLineageNamespaceCredentials(t *testing.T) {
 	dir := t.TempDir()
 	ev := `{"eventType":"COMPLETE","eventTime":"2026-12-01T00:00:00Z","producer":"x","schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",` +
-		`"run":{"runId":"r"},"job":{"namespace":"j","name":"n"},` +
-		`"inputs":[{"namespace":"s3://` + secret + `@bucket","name":"in"}],"outputs":[{"namespace":"s3://bucket","name":"out"}]}`
+		`"run":{"runId":"r"},"job":{"namespace":"airflow://admin:` + secret + `@scheduler","name":"export"},` +
+		`"inputs":[{"namespace":"s3://` + secret + `@bucket","name":"in"},{"namespace":"postgres://app:` + secret + `@db:5432","name":"app.public.t"}],` +
+		`"outputs":[{"namespace":"s3://bucket","name":"out"}]}`
 	events := filepath.Join(dir, "events.jsonl")
 	write(t, events, []byte(ev+"\n"))
+	graph := filepath.Join(dir, "g.json")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"import", "openlineage", events, "-into", filepath.Join(dir, "g.json")}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"import", "openlineage", events, "-into", graph}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "dataset at s3://bucket/in: its location has user information") || strings.Contains(stderr.String(), secret) {
-		t.Errorf("warning:\n%s", stderr.String())
+	outputs := map[string]string{"import": stdout.String() + stderr.String()}
+	if !strings.Contains(stderr.String(), "namespace s3://bucket: user information (possibly a credential) removed") {
+		t.Errorf("no warning:\n%s", stderr.String())
+	}
+	g, _ := os.ReadFile(graph)
+	outputs["graph.json"] = string(g)
+	for _, want := range []string{`"s3://bucket/in"`, `"postgres://db:5432/app.public.t"`, `"airflow://scheduler/export"`} {
+		if !strings.Contains(string(g), want) {
+			t.Errorf("graph lacks %s:\n%s", want, g)
+		}
+	}
+	for _, f := range []string{"md", "html", "json"} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run([]string{"audit", "-g", graph, "-e", "dataset_right_revoked:s3://bucket/in", "-o", f}, &stdout, &stderr); code != 3 {
+			t.Fatalf("audit -o %s: exit %d: %s", f, code, stderr.String())
+		}
+		outputs["audit "+f] = stdout.String() + stderr.String()
+	}
+	for name, s := range outputs {
+		if strings.Contains(s, secret) {
+			t.Errorf("%s contains the credential:\n%s", name, s)
+		}
 	}
 }

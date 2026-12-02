@@ -141,7 +141,9 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 	byID := map[string]*run{}
 	var order []*run
 	warnedSchema := map[string]bool{}
+	warnedUser := map[string]bool{}
 	for _, ev := range events {
+		ev = m.withoutUserInfo(ev, warnedUser)
 		if v := specVersion.FindStringSubmatch(ev.SchemaURL); v != nil && v[1] != "1" && v[1] != "2" && !warnedSchema[v[1]] {
 			warnedSchema[v[1]] = true
 			m.issue("warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
@@ -177,6 +179,39 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 	}
 	st.Runs = len(order)
 	return order
+}
+
+// withoutUserInfo returns ev with user information removed from its job and
+// dataset namespaces (see StripUserInfo), before any ID, relation or message
+// is built from them. ev's slices and job are copied, never modified. The
+// warning names the cleaned namespace only.
+func (m *merger) withoutUserInfo(ev Event, warned map[string]bool) Event {
+	clean := func(ns string) string {
+		c, changed := StripUserInfo(ns)
+		if changed && !warned[c] {
+			warned[c] = true
+			m.issue("warning", ev.Source, "namespace %s: user information (possibly a credential) removed before building IDs", c)
+		}
+		return c
+	}
+	if ev.Job != nil {
+		job := *ev.Job
+		job.Namespace = clean(job.Namespace)
+		ev.Job = &job
+	}
+	cleanAll := func(ds []Dataset) []Dataset {
+		if ds == nil {
+			return nil
+		}
+		out := make([]Dataset, len(ds))
+		for i, d := range ds {
+			d.Namespace = clean(d.Namespace)
+			out[i] = d
+		}
+		return out
+	}
+	ev.Inputs, ev.Outputs = cleanAll(ev.Inputs), cleanAll(ev.Outputs)
+	return ev
 }
 
 // later reports whether eventTime a is after b, so a resent COMPLETE gives

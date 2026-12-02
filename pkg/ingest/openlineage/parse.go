@@ -122,6 +122,40 @@ func (d Dataset) URI() (string, bool) {
 	return u, err == nil && u != ""
 }
 
+// azureNamespaces put the storage container in the user part of the
+// authority (container@account.dfs.core.windows.net); it is kept.
+var azureNamespaces = map[string]bool{"wasbs": true, "wasb": true, "abfs": true, "abfss": true}
+
+// StripUserInfo removes user information, which may be a credential
+// (s3://<token>@bucket, postgres://user:password@host), from the authority of
+// a namespace "scheme://[userinfo@]host...". For wasbs, wasb, abfs and abfss
+// the user name is the container and is kept, never a password. changed
+// reports whether anything was removed; a namespace without user
+// information is returned byte for byte, so existing IDs do not change.
+func StripUserInfo(ns string) (clean string, changed bool) {
+	scheme, rest, ok := strings.Cut(ns, "://")
+	if !ok {
+		return ns, false
+	}
+	authority, path := rest, ""
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority, path = rest[:i], rest[i:]
+	}
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return ns, false
+	}
+	userinfo, host := authority[:at], authority[at+1:]
+	if azureNamespaces[strings.ToLower(scheme)] {
+		user, _, hasPassword := strings.Cut(userinfo, ":")
+		if !hasPassword {
+			return ns, false // a container name, no credential
+		}
+		return scheme + "://" + user + "@" + host + path, true
+	}
+	return scheme + "://" + host + path, true
+}
+
 // rawLocation is namespace + "/" + name for datasets in joinable stores.
 func (d Dataset) rawLocation() string {
 	if d.Namespace == "file" {
