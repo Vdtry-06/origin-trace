@@ -77,7 +77,10 @@ type Finding struct {
 	Status  impact.Status `json:"status"`
 	Reason  string        `json:"reason"`
 	Caveat  string        `json:"caveat,omitempty"`
-	Path    []Hop         `json:"path"`
+	// NameJoins are the records joined to this artifact by URI alone (a
+	// name), not by digest.
+	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
+	Path      []Hop              `json:"path"`
 }
 
 // PolicyResult is the outcome under one policy.
@@ -189,7 +192,7 @@ func Build(in Input) *Report {
 		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
 		for _, f := range pr.Findings {
 			a := artifacts[f.Artifact]
-			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases,
+			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases, NameJoins: a.NameJoins,
 				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, Path: []Hop{}}
 			for _, h := range f.Path {
 				hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}
@@ -321,6 +324,12 @@ func limitations(r *Report) []string {
 	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
+	}
+	for _, g := range r.Coverage.OnPaths {
+		if g.Metric == coverage.JoinedByName {
+			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")
+			break
+		}
 	}
 	return out
 }

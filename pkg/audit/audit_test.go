@@ -358,3 +358,46 @@ func TestAliasesInReport(t *testing.T) {
 		t.Errorf("versionCell = %q", got)
 	}
 }
+
+func TestNameJoinsInReport(t *testing.T) {
+	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
+	join := lineage.NameJoin{Source: "openlineage", Dataset: "s3://raw/export", URI: "s3://raw/export"}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+		{ID: "pg/photos", Kind: "dataset"},
+		{ID: "sha256:aa", Kind: "dataset", Digest: "sha256:aa", URI: "s3://raw/export", NameJoins: []lineage.NameJoin{join}},
+		{ID: "M", Kind: "model"},
+	}, Edges: []lineage.Edge{
+		{From: "pg/photos", To: "sha256:aa", Relation: "export", Evidence: exec},
+		{From: "sha256:aa", To: "M", Relation: "train", Evidence: exec},
+	}}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "pg/photos"}
+	imp, err := impact.Analyze(ix, ev, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Build(Input{ToolVersion: "test", GeneratedAt: fixedTime, Graph: File{Path: "g.json", SHA256: "00"},
+		Settings: Settings{Mode: impact.ModeEvidence}, Event: ev, Recorded: g, Impact: imp,
+		Coverage: coverage.Compute(ix, coverage.Options{})})
+	md, html := render(t, r, "md"), render(t, r, "html")
+	for _, want := range []string{
+		`Joined by URI (name), not digest: openlineage dataset s3://raw/export at s3://raw/export`,
+		`| artifacts\_joined\_by\_name | sha256:aa |`, // coverage gap on the event's paths
+		`Some paths cross an artifact joined to an OpenLineage dataset by URI only`,
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown lacks %q", want)
+		}
+	}
+	if !strings.Contains(html, `<p class="caveat">Joined by URI (name), not digest: openlineage dataset s3://raw/export at s3://raw/export</p>`) {
+		t.Error("HTML lacks the join")
+	}
+	// Without joins on the paths, no such limitation.
+	plain := fixture(t, nil)
+	if strings.Contains(strings.Join(plain.Limitations, "\n"), "joined to an OpenLineage dataset") {
+		t.Error("join limitation without a join")
+	}
+}

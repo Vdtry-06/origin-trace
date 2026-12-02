@@ -597,6 +597,13 @@
             "M6",
             "M7"
           ]
+        },
+        {
+          "name": "artifacts_joined_by_name",
+          "description": "artifacts joined to an OpenLineage dataset by URI (name), not digest",
+          "n": 0,
+          "total": 8,
+          "items": []
         }
       ]
     }

@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 // JSON writes the report as indented JSON.
@@ -163,6 +164,10 @@ func (r *Report) Markdown(w io.Writer) error {
 				p("Caveat: %s", mdText(f.Caveat))
 				p("")
 			}
+			for _, j := range f.NameJoins {
+				p("%s", mdText(joinLine(j)))
+				p("")
+			}
 			for i, h := range f.Path {
 				p("%d. %s **\\[%s\\]**: %s", i+1, mdText(h.Edge), h.Verdict, mdText(h.Note))
 				for _, ev := range h.Evidence {
@@ -244,6 +249,11 @@ func versionCell(f Finding) string {
 
 func sourcesLine(s []string) string {
 	return fmt.Sprintf("%d %s of the dataset: %s", len(s), plural(len(s), "artifact", "artifacts"), strings.Join(s, ", "))
+}
+
+// joinLine describes one join by URI.
+func joinLine(j lineage.NameJoin) string {
+	return fmt.Sprintf("Joined by URI (name), not digest: %s dataset %s at %s", j.Source, j.Dataset, j.URI)
 }
 
 func policyLine(p PolicyResult) string {
@@ -348,6 +358,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"verify":   verifyLine,
 	"lower":    func(s impact.Status) string { return s.String() },
 	"version":  versionCell,
+	"join":     joinLine,
 	"sources":  sourcesLine,
 	"toUpper":  strings.ToUpper,
 }).Parse(htmlSource))

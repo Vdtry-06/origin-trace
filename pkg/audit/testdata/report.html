@@ -24,6 +24,7 @@
   ol.path > li { margin: .25rem 0; }
   ul.evidence { margin: .15rem 0 .35rem; color: #333; }
   .muted { color: #555; }
+  .caveat { font-weight: 600; }
   @media print {
     body { margin: 0; max-width: none; font-size: 11pt; }
     h2 { break-after: avoid; }
@@ -225,6 +226,7 @@
 <tr><td><code>datasets_without_version</code></td><td>0/1 (0.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
 <tr><td><code>models_without_inputs</code></td><td>2/7 (28.6%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>5/7 (71.4%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>0/8 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
 </table>
 
 <h2>Verify</h2>
