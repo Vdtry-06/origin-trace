@@ -64,8 +64,8 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 
 | Feature | What it does | Docs |
 |---|---|---|
-| Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare or in DSSE envelopes, `.intoto.jsonl` bundles; artifact kinds per import | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
-| Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run, joined to in-toto by digest | [importing](docs/importing.md#importing-openlineage) |
+| Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare, in DSSE envelopes, `.intoto.jsonl` bundles or Sigstore bundles (`gh attestation download`); artifact kinds per import | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
+| Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run, joined to in-toto by digest, or by URI (a weaker join by name, marked in coverage and audit) | [importing](docs/importing.md#importing-openlineage) |
 | Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version only ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
@@ -77,8 +77,8 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 
 | Command | Purpose |
 |---|---|
-| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
-| `origin-trace import openlineage <events>... -into <graph.json> [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
+| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
@@ -105,7 +105,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](docs/case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
 - **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](docs/rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](docs/propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
-- **It verifies raw public keys only.** It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps.
+- **It verifies raw public keys only.** It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps. It imports GitHub artifact attestations (Sigstore bundles), but records them as `unverified`; use `gh attestation verify`.
 
 ## Documentation
 
@@ -131,9 +131,10 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [x] Audit report joining verify, coverage and impact (Markdown, self-contained HTML, JSON)
 - [x] Artifact kinds on in-toto import (`-subject-kind`, `-dependency-kind`)
 - [x] Versioned OpenLineage dataset IDs (`namespace/name@version`) from DatasetVersionDatasetFacet; events on a table or on one version
+- [x] Join OpenLineage to SLSA by URI when no digest does; read Sigstore bundles directly ([importing](docs/importing.md#joining-by-uri))
 - [ ] Use OpenLineage `columnLineage` to annotate edges
 - [ ] Influence across several hops (e.g. dataset → distilled model)
-- [ ] X.509 / Sigstore (Fulcio, Rekor) verification and trusted timestamps
+- [ ] X.509 / Sigstore (Fulcio, Rekor) verification, as a separate module, and trusted timestamps
 - [ ] ODRL import for policy expression; multi-policy combination and conflict reporting
 - [ ] C2PA manifest ingest (ingredients → edges)
 - [x] Case study on a real (small) ML pipeline with retraining as ground truth ([docs/case-study.md](docs/case-study.md))

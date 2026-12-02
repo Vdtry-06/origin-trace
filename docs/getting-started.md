@@ -107,18 +107,16 @@ steps:
 
 With no predicate input it creates SLSA build provenance. According to the action's README, artifact attestations are available for public repositories on all current GitHub plans, and for private or internal ones only on GitHub Enterprise Cloud. See also [Using artifact attestations](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds).
 
-To import an attestation, [download it](https://cli.github.com/manual/gh_attestation_download) and take the DSSE envelope out of each Sigstore bundle:
+To import an attestation, [download it](https://cli.github.com/manual/gh_attestation_download) and import the file as is. origin-trace reads the Sigstore bundles in it directly:
 
 ```sh
 gh attestation download model.safetensors --repo my-org/my-repo   # writes sha256:<digest>.jsonl (sha256-<digest>.jsonl on Windows)
-jq -c '.dsseEnvelope // .bundle.dsseEnvelope' sha256:*.jsonl > model.intoto.jsonl
-origin-trace import intoto model.intoto.jsonl -into graph.json -subject-kind model
+origin-trace import intoto sha256:*.jsonl -into graph.json -subject-kind model
 ```
 
-Two limits apply here:
+One limit applies here:
 
-- **origin-trace does not read Sigstore bundles directly**; the `jq` step extracts the envelope it does read.
-- **It cannot verify their signatures.** GitHub signs with short-lived Sigstore certificates, and origin-trace verifies raw public keys only. The evidence is recorded as `unverified`; check the signature with `gh attestation verify` (step 1). `origin-trace verify` and `-trust` apply to records signed with keys in your trust root.
+- **origin-trace cannot verify their signatures.** GitHub signs with short-lived Sigstore certificates, and origin-trace verifies raw public keys only. The evidence is recorded as `unverified`; check the signature with `gh attestation verify` (step 1). `origin-trace verify` and `-trust` apply to records signed with keys in your trust root.
 
 ### 7. Join, check and audit
 
@@ -128,4 +126,8 @@ origin-trace coverage -g graph.json
 origin-trace audit -g graph.json -e "dataset_right_revoked:<namespace>/<name>" -o html -out audit.html
 ```
 
-**The OpenLineage part and the attested part join only by digest.** An OpenLineage dataset is matched to an attested artifact when the dataset carries the `originTrace_digest` facet ([importing](importing.md#importing-openlineage)). The Airflow provider does not emit that facet: your producer or a custom extractor has to add it. Without it, the graph has two disconnected parts, and an event on a table will not reach the model trained from its export. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.
+**How the OpenLineage part and the attested part join.**
+
+- **By digest**, when the dataset carries the `originTrace_digest` facet ([importing](importing.md#importing-openlineage)). The Airflow provider does not emit that facet: your producer or a custom extractor has to add it.
+- **Otherwise by URI**, when the dataset is in a file or object store (S3, GCS, HDFS, Azure Blob, files) and the attestation names the same location in a descriptor's `uri` ([joining by URI](importing.md#joining-by-uri)). This is a join by name, weaker than by digest; `coverage` and the audit report mark it.
+- **Not at all** otherwise, for example for a warehouse table. The graph then has two disconnected parts, and an event on the table will not reach the model trained from its export. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.

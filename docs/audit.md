@@ -36,6 +36,7 @@ Markdown and HTML follow this order; JSON has the same content.
 6. **Limitations.** Fixed statements, plus statements that depend on how the report was produced:
    - `cleared` holds only within the lineage the graph records;
    - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
+   - when a path crosses an artifact joined to an OpenLineage dataset by URI only, that two records naming one location do not prove the same content (the finding itself says *Joined by URI (name), not digest*);
    - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;
    - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;
    - in `ancestry` mode, every descendant is reported affected.
