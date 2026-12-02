@@ -68,19 +68,18 @@
 <tr><td class="status affected">AFFECTED</td><td class="id">sha256:a3bc7702f692</td><td>vit-ft-photos.safetensors</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,integrity]</td></tr>
 </table>
 
-<div class="finding">
+<div class="finding" id="p1-f1">
 <p><span class="status affected">AFFECTED</span> <span class="id">sha256:2329964a2db7</span></p>
 <p class="muted">Digest: <span class="id">sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d</span></p>
 
-<ol class="path">
-<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
-<ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
+<p>Path: 2 hops from <span class="id">postgres://db.example.com:5432/app.public.photo_uploads</span>. Hop 1 is the path of <a href="#p1-f2"><span class="id">sha256:840bef319f51</span></a>.</p>
+<ol class="path" start="2">
 <li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
 <ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f2">
 <p><span class="status affected">AFFECTED</span> <span class="id">sha256:840bef319f51</span></p>
 <p class="muted">Digest: <span class="id">sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4</span></p>
 <p class="caveat">Joined by URI (name), not digest: openlineage dataset s3://example-raw/photos-2026-10/ at s3://example-raw/photos-2026-10</p>
@@ -90,15 +89,12 @@
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f3">
 <p><span class="status affected">AFFECTED</span> <span class="id">sha256:a3bc7702f692</span></p>
 <p class="muted">Digest: <span class="id">sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66</span></p>
 
-<ol class="path">
-<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
-<ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
-<li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
-<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
+<p>Path: 3 hops from <span class="id">postgres://db.example.com:5432/app.public.photo_uploads</span>. Hops 1–2 are the path of <a href="#p1-f1"><span class="id">sha256:2329964a2db7</span></a>.</p>
+<ol class="path" start="3">
 <li><span class="id">sha256:2329964a2db7 -[built_from]-&gt; sha256:a3bc7702f692</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
 <ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li></ul></li>
 </ol>

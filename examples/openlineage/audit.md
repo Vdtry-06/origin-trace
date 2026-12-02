@@ -31,32 +31,29 @@ trigger use, source postgres://db.example.com:5432/app.public.photo\_uploads. Af
 | **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact |  | use trigger; backed by \[execution\] |
 | **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model |  | use trigger; backed by \[execution,integrity\] |
 
-#### AFFECTED: sha256:2329964a2db7
+#### AFFECTED: sha256:2329964a2db7 <a id="p1-f1"></a>
 
 Digest: sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d
 
-1. postgres://db.example.com:5432/app.public.photo\_uploads -\[airflow://scheduler.example.com/photos.export\_uploads\]-&gt; sha256:840bef319f51 **\[affected\]**: use trigger; backed by \[execution\]
-   - execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02
+Path: 2 hops from postgres://db.example.com:5432/app.public.photo\_uploads. Hop 1 is the path of [sha256:840bef319f51](#p1-f2).
+
 2. sha256:840bef319f51 -\[built\_from\]-&gt; sha256:2329964a2db7 **\[affected\]**: use trigger; backed by \[execution,integrity\]
    - execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl
    - integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl
 
-#### AFFECTED: sha256:840bef319f51
+#### AFFECTED: sha256:840bef319f51 <a id="p1-f2"></a>
 
 Digest: sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4
 
 1. postgres://db.example.com:5432/app.public.photo\_uploads -\[airflow://scheduler.example.com/photos.export\_uploads\]-&gt; sha256:840bef319f51 **\[affected\]**: use trigger; backed by \[execution\]
    - execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02
 
-#### AFFECTED: sha256:a3bc7702f692
+#### AFFECTED: sha256:a3bc7702f692 <a id="p1-f3"></a>
 
 Digest: sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66
 
-1. postgres://db.example.com:5432/app.public.photo\_uploads -\[airflow://scheduler.example.com/photos.export\_uploads\]-&gt; sha256:840bef319f51 **\[affected\]**: use trigger; backed by \[execution\]
-   - execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02
-2. sha256:840bef319f51 -\[built\_from\]-&gt; sha256:2329964a2db7 **\[affected\]**: use trigger; backed by \[execution,integrity\]
-   - execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl
-   - integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl
+Path: 3 hops from postgres://db.example.com:5432/app.public.photo\_uploads. Hops 1–2 are the path of [sha256:2329964a2db7](#p1-f1).
+
 3. sha256:2329964a2db7 -\[built\_from\]-&gt; sha256:a3bc7702f692 **\[affected\]**: use trigger; backed by \[execution,integrity\]
    - execution; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl
    - integrity; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl

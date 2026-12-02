@@ -6,6 +6,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
@@ -80,7 +81,105 @@ type Finding struct {
 	// NameJoins are the records joined to this artifact by URI alone (a
 	// name), not by digest.
 	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
+
+	// The explanation path is read from the impact finding, with each hop's
+	// evidence looked up when it is written: a report never holds the paths
+	// of all findings at once (#35). Path, OwnHops and Parent read it.
+	imp    impact.Finding
+	rows   *evidenceRows
+	anchor string // the HTML id of this finding's section
+	parent string // the anchor of the finding whose path this one continues
+	hole   string // set only while Report.JSON marshals a skeleton
+}
+
+// findingJSON is a finding as JSON has it: the whole path, every hop with
+// its evidence.
+type findingJSON struct {
+	Artifact  string             `json:"artifact"`
+	Name      string             `json:"name,omitempty"`
+	Kind      string             `json:"kind,omitempty"`
+	Digest    string             `json:"digest,omitempty"`
+	Version   string             `json:"version,omitempty"`
+	Series    string             `json:"series,omitempty"`
+	Aliases   []string           `json:"aliases,omitempty"`
+	Status    impact.Status      `json:"status"`
+	Reason    string             `json:"reason"`
+	Caveat    string             `json:"caveat,omitempty"`
+	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
 	Path      []Hop              `json:"path"`
+}
+
+// MarshalJSON writes the finding with its whole path.
+func (f Finding) MarshalJSON() ([]byte, error) {
+	if f.hole != "" {
+		return json.Marshal(f.hole)
+	}
+	return json.Marshal(findingJSON{Artifact: f.Artifact, Name: f.Name, Kind: f.Kind, Digest: f.Digest, Version: f.Version,
+		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Reason: f.Reason, Caveat: f.Caveat, NameJoins: f.NameJoins,
+		Path: f.Path()})
+}
+
+// Path returns the whole explanation path from the source, each hop with
+// its evidence.
+func (f Finding) Path() []Hop { return f.hopsFrom(0) }
+
+// OwnHops returns the hops of the path after the ones it shares with its
+// parent (see Parent): all of them when there is no parent.
+func (f Finding) OwnHops() []Hop {
+	_, n := f.imp.Parent()
+	return f.hopsFrom(n)
+}
+
+func (f Finding) hopsFrom(from int) []Hop {
+	path := []Hop{}
+	for _, h := range f.imp.Hops(from) {
+		path = append(path, f.rows.hop(h))
+	}
+	return path
+}
+
+// Len returns the number of hops on the path.
+func (f Finding) Len() int { return f.imp.Len() }
+
+// Source returns the artifact the path starts from.
+func (f Finding) Source() string { return f.imp.Source() }
+
+// Parent returns the artifact whose path this one continues and the number
+// of hops they share ("", 0 when there is none); both findings are under
+// the same policy.
+func (f Finding) Parent() (string, int) { return f.imp.Parent() }
+
+// Anchor is the id of the finding's section in HTML and Markdown: its
+// position, not its ID, which is data (#35).
+func (f Finding) Anchor() string { return f.anchor }
+
+// ParentAnchor is the anchor of the parent's section ("" when none).
+func (f Finding) ParentAnchor() string { return f.parent }
+
+// evidenceRows builds the evidence rows of a hop from the recorded graph
+// and verify's results.
+type evidenceRows struct {
+	recorded  *lineage.Graph
+	edgeIndex map[string]int
+	verified  map[[2]int]reverify.Finding
+}
+
+func (r *evidenceRows) hop(h impact.Hop) Hop {
+	hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}
+	if r == nil {
+		return hop
+	}
+	if ei, ok := r.edgeIndex[h.Edge]; ok {
+		for vi, ev := range r.recorded.Edges[ei].Evidence {
+			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Signer: ev.Signer,
+				Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
+			if vf, ok := r.verified[[2]int{ei, vi}]; ok {
+				row.Reverified, row.Actual, row.Discrepancy = vf.Result, vf.Actual, vf.Discrepancy
+			}
+			hop.Evidence = append(hop.Evidence, row)
+		}
+	}
+	return hop
 }
 
 // PolicyResult is the outcome under one policy.
@@ -172,15 +271,13 @@ func Build(in Input) *Report {
 	for _, a := range in.Recorded.Artifacts {
 		artifacts[a.ID] = a
 	}
-	edgeIndex := map[string]int{}
+	rows := &evidenceRows{recorded: in.Recorded, edgeIndex: map[string]int{}, verified: map[[2]int]reverify.Finding{}}
 	for i, e := range in.Recorded.Edges {
-		edgeIndex[e.Key()] = i
+		rows.edgeIndex[e.Key()] = i
 	}
-	type pos struct{ edge, ev int }
-	verified := map[pos]reverify.Finding{}
 	if in.Verify != nil {
 		for _, f := range in.Verify.Findings {
-			verified[pos{f.EdgeIndex, f.EvidenceIndex}] = f
+			rows.verified[[2]int{f.EdgeIndex, f.EvidenceIndex}] = f
 		}
 	}
 
@@ -188,25 +285,18 @@ func Build(in Input) *Report {
 	for _, s := range in.Impact.Sources {
 		reached[s] = true
 	}
-	for _, pr := range in.Impact.Results {
+	for k, pr := range in.Impact.Results {
 		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
+		anchors := map[string]string{}
+		for i, f := range pr.Findings {
+			anchors[f.Artifact] = fmt.Sprintf("p%d-f%d", k+1, i+1)
+		}
 		for _, f := range pr.Findings {
 			a := artifacts[f.Artifact]
 			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases, NameJoins: a.NameJoins,
-				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, Path: []Hop{}}
-			for _, h := range f.Path {
-				hop := Hop{Edge: h.Edge, Verdict: h.Verdict, Note: h.Note, Evidence: []EvidenceRow{}}
-				if ei, ok := edgeIndex[h.Edge]; ok {
-					for vi, ev := range in.Recorded.Edges[ei].Evidence {
-						row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Signer: ev.Signer,
-							Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
-						if vf, ok := verified[pos{ei, vi}]; ok {
-							row.Reverified, row.Actual, row.Discrepancy = vf.Result, vf.Actual, vf.Discrepancy
-						}
-						hop.Evidence = append(hop.Evidence, row)
-					}
-				}
-				out.Path = append(out.Path, hop)
+				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, imp: f, rows: rows, anchor: anchors[f.Artifact]}
+			if p, _ := f.Parent(); p != "" {
+				out.parent = anchors[p]
 			}
 			switch f.Status {
 			case impact.Affected:

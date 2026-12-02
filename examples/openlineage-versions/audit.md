@@ -31,12 +31,12 @@ trigger use, source iceberg://lake.example.com/sales.orders. Affected 2, needs r
 | **AFFECTED** | s3://models/churn/v7 |  | dataset |  | use trigger; backed by \[execution\] |
 | **AFFECTED** | s3://reports/weekly/2026-w48.parquet |  | dataset |  | use trigger; backed by \[execution\] |
 
-#### AFFECTED: s3://models/churn/v7
+#### AFFECTED: s3://models/churn/v7 <a id="p1-f1"></a>
 
 1. iceberg://lake.example.com/sales.orders@102 -\[airflow://scheduler.example.com/ml.train\_churn\]-&gt; s3://models/churn/v7 **\[affected\]**: use trigger; backed by \[execution\]
    - execution; recorded verification: unsigned; ref 0193b2d0-6a1f-7c40-8e00-000000000004
 
-#### AFFECTED: s3://reports/weekly/2026-w48.parquet
+#### AFFECTED: s3://reports/weekly/2026-w48.parquet <a id="p1-f2"></a>
 
 1. iceberg://lake.example.com/sales.orders -\[airflow://scheduler.example.com/bi.weekly\_report\]-&gt; s3://reports/weekly/2026-w48.parquet **\[affected\]**: use trigger; backed by \[execution\]
    - execution; recorded verification: unsigned; ref 0193b2d0-6a1f-7c40-8e00-000000000005

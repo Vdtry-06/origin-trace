@@ -13,11 +13,16 @@
 package impact
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"iter"
+	"math/bits"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Vdtry-06/origin-trace/pkg/jsonstream"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
@@ -78,31 +83,141 @@ type Hop struct {
 }
 
 // Finding is the outcome for one artifact.
+//
+// Its explanation path is not stored in the finding: it is a chain of
+// nodes, one per reached artifact, each pointing to the node of the
+// artifact it was reached from, so a report holds one hop per artifact
+// rather than one path per finding (#35). Path, Hops and Len read it.
 type Finding struct {
-	Artifact string `json:"artifact"`
-	Status   Status `json:"status"`
-	Path     []Hop  `json:"path,omitempty"`
+	Artifact string
+	Status   Status
 	// Caveat qualifies a cleared finding when some path from the source to
 	// the artifact crosses a declared-only edge or an artifact without a
 	// digest. It never changes Status.
-	Caveat string `json:"caveat,omitempty"`
+	Caveat string
+
+	last *pathNode // the last hop of the path; nil when there is none
+	hole string    // set only while Report.WriteJSON marshals a skeleton
+}
+
+// pathNode is one hop of an explanation path. parent is the hop before it,
+// nil at the first hop. Hops of a propagation path belong to the artifact
+// they lead to (to); a key revocation finding chains all of its hops, which
+// all lead to its artifact.
+type pathNode struct {
+	hop      Hop
+	from, to string // the edge's ends
+	src      string // where the path starts: from of the first hop
+	parent   *pathNode
+	depth    int // hops up to and including this one
+	// first[s] is the first hop of the path whose verdict is s, nil if none.
+	first [Affected + 1]*pathNode
+}
+
+func newNode(h Hop, from, to string, parent *pathNode) *pathNode {
+	n := &pathNode{hop: h, from: from, to: to, src: from, parent: parent, depth: 1}
+	if parent != nil {
+		n.src, n.depth, n.first = parent.src, parent.depth+1, parent.first
+	}
+	if h.Verdict >= Cleared && h.Verdict <= Affected && n.first[h.Verdict] == nil {
+		n.first[h.Verdict] = n
+	}
+	return n
+}
+
+// NewFinding returns a finding with the given path, for building reports
+// outside Analyze (tests). Every hop is taken to lead to artifact.
+func NewFinding(artifact string, status Status, path []Hop, caveat string) Finding {
+	f := Finding{Artifact: artifact, Status: status, Caveat: caveat}
+	for _, h := range path {
+		f.last = newNode(h, "", artifact, f.last)
+	}
+	return f
+}
+
+// Len returns the number of hops on the path.
+func (f Finding) Len() int {
+	if f.last == nil {
+		return 0
+	}
+	return f.last.depth
+}
+
+// Path returns the explanation path from the source, as a new slice.
+func (f Finding) Path() []Hop {
+	path := make([]Hop, f.Len())
+	for n := f.last; n != nil; n = n.parent {
+		path[n.depth-1] = n.hop
+	}
+	return path
+}
+
+// Hops yields the hops from position from (0-based) to the end of the path.
+func (f Finding) Hops(from int) iter.Seq2[int, Hop] {
+	return func(yield func(int, Hop) bool) {
+		if f.last == nil || from >= f.last.depth {
+			return
+		}
+		nodes := make([]*pathNode, f.last.depth-max(from, 0))
+		for n := f.last; n != nil && n.depth > from; n = n.parent {
+			nodes[n.depth-1-max(from, 0)] = n
+		}
+		for _, n := range nodes {
+			if !yield(n.depth-1, n.hop) {
+				return
+			}
+		}
+	}
+}
+
+// Source returns the artifact the path starts from ("" without a path).
+func (f Finding) Source() string {
+	if f.last == nil {
+		return ""
+	}
+	return f.last.src
+}
+
+// Parent returns the artifact whose path this one continues, and the
+// number of hops they share; "" and 0 when every hop of the path leads to
+// this finding's own artifact (a path from the source in one hop, or a key
+// revocation finding). The parent is itself a finding of the same result.
+func (f Finding) Parent() (string, int) {
+	n := f.last
+	for n != nil && n.to == f.Artifact {
+		n = n.parent
+	}
+	if n == nil {
+		return "", 0
+	}
+	return n.to, n.depth
 }
 
 // Reason returns the note of the decisive hop: the first hop where the path
 // drops to its final status, or the last hop if the path never drops.
 func (f Finding) Reason() string {
-	if f.Status == Affected && len(f.Path) > 0 {
-		return f.Path[len(f.Path)-1].Note
+	if f.last == nil {
+		return ""
 	}
-	for _, h := range f.Path {
-		if h.Verdict == f.Status {
-			return h.Note
+	if f.Status != Affected && f.Status >= Cleared && f.Status <= Affected {
+		if n := f.last.first[f.Status]; n != nil {
+			return n.hop.Note
 		}
 	}
-	if len(f.Path) > 0 {
-		return f.Path[len(f.Path)-1].Note
+	return f.last.hop.Note
+}
+
+// MarshalJSON writes the finding with its whole path, as before #35.
+func (f Finding) MarshalJSON() ([]byte, error) {
+	if f.hole != "" {
+		return json.Marshal(f.hole)
 	}
-	return ""
+	return json.Marshal(struct {
+		Artifact string `json:"artifact"`
+		Status   Status `json:"status"`
+		Path     []Hop  `json:"path,omitempty"`
+		Caveat   string `json:"caveat,omitempty"`
+	}{f.Artifact, f.Status, f.Path(), f.Caveat})
 }
 
 // PolicyResult groups findings under one policy.
@@ -132,6 +247,44 @@ type Report struct {
 	Mode    Mode           `json:"mode"`
 	Results []PolicyResult `json:"results"`
 	Notes   []string       `json:"notes,omitempty"`
+}
+
+// WriteJSON writes the report as indented JSON, exactly as json.Encoder
+// with SetIndent("", "  ") writes it, but one finding at a time: the paths
+// of all findings together can be much larger than the graph (#35).
+func (r *Report) WriteJSON(w io.Writer) error {
+	sp, err := jsonstream.New()
+	if err != nil {
+		return err
+	}
+	skel := *r
+	skel.Results = nil
+	if r.Results != nil {
+		skel.Results = make([]PolicyResult, len(r.Results))
+	}
+	var all []*Finding
+	for k, res := range r.Results {
+		skel.Results[k].Policy = res.Policy
+		if res.Findings == nil {
+			continue
+		}
+		skel.Results[k].Findings = make([]Finding, len(res.Findings))
+		for i := range res.Findings {
+			skel.Results[k].Findings[i].hole = sp.Token(len(all))
+			all = append(all, &r.Results[k].Findings[i])
+		}
+	}
+	b, err := json.MarshalIndent(&skel, "", "  ")
+	if err != nil {
+		return err
+	}
+	return sp.Write(w, append(b, '\n'), len(all), func(w io.Writer, i int, indent string) error {
+		b, err := json.MarshalIndent(all[i], indent, "  ")
+		if err == nil {
+			_, err = w.Write(b)
+		}
+		return err
+	})
 }
 
 // Options tune Analyze.
@@ -434,55 +587,199 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 	for _, s := range srcs {
 		status[s], isSrc[s] = Affected, true
 	}
-	via := map[string]lineage.Edge{}
-	notes := map[string]Hop{}
+	nodes := map[string]*pathNode{}
 
 	for _, id := range ix.Order() {
 		if isSrc[id] {
 			continue
 		}
 		best := unreached
-		for _, e := range ix.In(id) {
+		var via *lineage.Edge
+		var hop Hop
+		for e := range ix.InEdges(id) {
 			ps, ok := status[e.From]
 			if !ok {
 				continue
 			}
-			v, note := verdict(ix, e, p, opt)
+			v, note := verdict(ix, *e, p, opt)
 			s := min(ps, v)
 			if s > best {
-				best = s
-				via[id] = e
-				notes[id] = Hop{Edge: e.Key(), Verdict: v, Note: note}
+				best, via = s, e
+				hop = Hop{Edge: e.Key(), Verdict: v, Note: note}
 			}
 		}
 		if best != unreached {
 			status[id] = best
+			nodes[id] = newNode(hop, via.From, id, nodes[via.From]) // nil parent: via leaves a source
 		}
 	}
 
 	res := PolicyResult{Policy: p}
+	var cleared []int
 	for _, id := range ix.Order() {
 		s, ok := status[id]
 		if !ok || isSrc[id] {
 			continue
 		}
-		var path []Hop
-		cur := id
-		for ; !isSrc[cur]; cur = via[cur].From {
-			path = append(path, notes[cur])
-		}
-		src := cur // the source this path starts from
-		for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
-			path[i], path[j] = path[j], path[i]
-		}
-		f := Finding{Artifact: id, Status: s, Path: path}
 		if s == Cleared {
-			f.Caveat = clearedCaveat(ix, src, id)
+			cleared = append(cleared, len(res.Findings))
 		}
-		res.Findings = append(res.Findings, f)
+		res.Findings = append(res.Findings, Finding{Artifact: id, Status: s, last: nodes[id]})
 	}
+	caveats(ix, res.Findings, cleared)
 	sortFindings(res.Findings)
 	return res
+}
+
+// caveatBranch, when set (tests only), forces how caveats are computed:
+// "each" with clearedCaveat per finding, "bitset" with bitsetCaveats.
+// onCaveatBranch, when set (tests only), is told which one ran.
+var (
+	caveatBranch   string
+	onCaveatBranch func(bitset bool)
+)
+
+// caveats sets the caveat of the cleared findings fs[i], i in cleared. For
+// each source, it takes the cheaper way: one walk over the graph per
+// cleared finding (clearedCaveat), or one per 64 gaps (bitsetCaveats). Both
+// give the same text.
+func caveats(ix *lineage.Index, fs []Finding, cleared []int) {
+	if len(cleared) == 0 {
+		return
+	}
+	bySrc := map[string][]int{}
+	var srcs []string
+	for _, i := range cleared {
+		s := fs[i].Source()
+		if _, ok := bySrc[s]; !ok {
+			srcs = append(srcs, s)
+		}
+		bySrc[s] = append(bySrc[s], i)
+	}
+	order := ix.Order()
+	pos := make(map[string]int, len(order))
+	for i, id := range order {
+		pos[id] = i
+	}
+	for _, src := range srcs {
+		group := bySrc[src]
+		from := make([]bool, len(order)) // reachable from src
+		from[pos[src]] = true
+		gaps := [2]int{} // declared-only edges, artifacts without digest
+		for i, id := range order {
+			if !from[i] {
+				continue
+			}
+			if a, _ := ix.Artifact(id); a.Digest == "" {
+				gaps[1]++
+			}
+			for e := range ix.OutEdges(id) {
+				from[pos[e.To]] = true
+				if e.DeclaredOnly() {
+					gaps[0]++
+				}
+			}
+		}
+		walks := (gaps[0]+63)/64 + (gaps[1]+63)/64
+		each := caveatBranch == "each" || caveatBranch == "" && walks >= len(group)
+		if onCaveatBranch != nil {
+			onCaveatBranch(!each)
+		}
+		if each {
+			for _, i := range group {
+				fs[i].Caveat = clearedCaveat(ix, src, fs[i].Artifact)
+			}
+			continue
+		}
+		bitsetCaveats(ix, order, pos, from, fs, group)
+	}
+}
+
+// bitsetCaveats computes clearedCaveat(src, dst) for every cleared finding
+// fs[i], i in group, whose path starts at src; from marks what src reaches.
+//
+// A gap (a declared-only edge u -> v, or an artifact w without digest)
+// belongs to dst's caveat when it lies on a path from src to dst: u, or w,
+// is reachable from src, and v, or w, is dst or an ancestor of dst. So one
+// pass in graph order, where each artifact takes the gaps of its reachable
+// parents, the gaps of the edges from them, and its own, gives every
+// artifact its set. Gaps are numbered in the order clearedCaveat lists
+// them, and handled 64 at a time, one bit each, so a pass needs one word
+// per artifact.
+func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from []bool, fs []Finding, group []int) {
+	declared := map[*lineage.Edge]int{}
+	var declaredKeys []string
+	noDigest := map[string]int{}
+	var noDigestIDs []string
+	for i, id := range order {
+		if !from[i] {
+			continue
+		}
+		if a, _ := ix.Artifact(id); a.Digest == "" {
+			noDigest[id] = len(noDigestIDs)
+			noDigestIDs = append(noDigestIDs, id)
+		}
+		for e := range ix.OutEdges(id) {
+			if e.DeclaredOnly() {
+				declared[e] = len(declaredKeys)
+				declaredKeys = append(declaredKeys, e.Key())
+			}
+		}
+	}
+	type found struct {
+		n     int
+		names []string
+	}
+	results := make([][2]found, len(group))
+	words := make([]uint64, len(order))
+	pass := func(kind, lo int, names []string) {
+		in := func(k int, ok bool) uint64 {
+			if ok && k >= lo && k < lo+64 {
+				return 1 << (k - lo)
+			}
+			return 0
+		}
+		for i, id := range order {
+			if !from[i] {
+				continue
+			}
+			var b uint64
+			if kind == 1 {
+				k, ok := noDigest[id]
+				b = in(k, ok)
+			}
+			for e := range ix.InEdges(id) {
+				j := pos[e.From]
+				if !from[j] {
+					continue
+				}
+				b |= words[j]
+				if kind == 0 {
+					k, ok := declared[e]
+					b |= in(k, ok)
+				}
+			}
+			words[i] = b
+		}
+		for g, fi := range group {
+			x := words[pos[fs[fi].Artifact]]
+			r := &results[g][kind]
+			r.n += bits.OnesCount64(x)
+			for ; x != 0 && len(r.names) < 3; x &= x - 1 {
+				r.names = append(r.names, names[lo+bits.TrailingZeros64(x)])
+			}
+		}
+	}
+	for lo := 0; lo < len(declaredKeys); lo += 64 {
+		pass(0, lo, declaredKeys)
+	}
+	for lo := 0; lo < len(noDigestIDs); lo += 64 {
+		pass(1, lo, noDigestIDs)
+	}
+	for g, fi := range group {
+		r := results[g]
+		fs[fi].Caveat = caveatText(r[0].n, r[0].names, r[1].n, r[1].names)
+	}
 }
 
 // keyRevocation marks every artifact with evidence signed by key as
@@ -553,11 +850,11 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
 		if i, ok := seen[e.To]; ok {
-			res.Findings[i].Path = append(res.Findings[i].Path, hop)
+			res.Findings[i].last = newNode(hop, e.From, e.To, res.Findings[i].last)
 			continue
 		}
 		seen[e.To] = len(res.Findings)
-		res.Findings = append(res.Findings, Finding{Artifact: e.To, Status: NeedsReview, Path: []Hop{hop}})
+		res.Findings = append(res.Findings, Finding{Artifact: e.To, Status: NeedsReview, last: newNode(hop, e.From, e.To, nil)})
 	}
 	sortFindings(res.Findings)
 	return res, reportNote
@@ -571,7 +868,7 @@ func clearedCaveat(ix *lineage.Index, src, dst string) string {
 	from := map[string]bool{src: true} // reachable from src
 	for _, id := range ix.Order() {
 		if from[id] {
-			for _, e := range ix.Out(id) {
+			for e := range ix.OutEdges(id) {
 				from[e.To] = true
 			}
 		}
@@ -580,7 +877,7 @@ func clearedCaveat(ix *lineage.Index, src, dst string) string {
 	order := ix.Order()
 	for i := len(order) - 1; i >= 0; i-- {
 		if to[order[i]] {
-			for _, e := range ix.In(order[i]) {
+			for e := range ix.InEdges(order[i]) {
 				to[e.From] = true
 			}
 		}
@@ -593,23 +890,38 @@ func clearedCaveat(ix *lineage.Index, src, dst string) string {
 		if a, _ := ix.Artifact(id); a.Digest == "" {
 			noDigest = append(noDigest, id)
 		}
-		for _, e := range ix.Out(id) {
+		for e := range ix.OutEdges(id) {
 			if from[e.To] && to[e.To] && e.DeclaredOnly() {
 				declared = append(declared, e.Key())
 			}
 		}
 	}
+	return caveatText(len(declared), declared[:min(3, len(declared))], len(noDigest), noDigest[:min(3, len(noDigest))])
+}
+
+// caveatText is the caveat for n declared-only edges and m artifacts
+// without digest, of which the first (at most 3, in graph order) are named.
+func caveatText(n int, declared []string, m int, noDigest []string) string {
 	var parts []string
-	if n := len(declared); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d declared-only %s (%s)", n, plural(n, "edge", "edges"), shortList(declared, 3)))
+	if n > 0 {
+		parts = append(parts, fmt.Sprintf("%d declared-only %s (%s)", n, plural(n, "edge", "edges"), named(declared, n)))
 	}
-	if n := len(noDigest); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s without digest (%s)", n, plural(n, "artifact", "artifacts"), shortList(noDigest, 3)))
+	if m > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s without digest (%s)", m, plural(m, "artifact", "artifacts"), named(noDigest, m)))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
 	return "cleared within an incompletely evidenced graph: " + strings.Join(parts, ", ")
+}
+
+// named is shortList(items, 3) for a list of n items of which the first
+// (up to 3) are given.
+func named(first []string, n int) string {
+	if n <= 3 {
+		return strings.Join(first, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(first, ", "), n-3)
 }
 
 func plural(n int, one, many string) string {

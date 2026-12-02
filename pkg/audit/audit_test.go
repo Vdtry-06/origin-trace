@@ -119,7 +119,7 @@ func TestSummaryAndSections(t *testing.T) {
 	// The verify result is joined onto the evidence of the hop it concerns.
 	found := false
 	for _, f := range r.Policies[0].Findings {
-		for _, h := range f.Path {
+		for _, h := range f.Path() {
 			for _, ev := range h.Evidence {
 				if ev.Discrepancy && ev.Reverified == reverify.ContentMismatch && strings.HasPrefix(h.Edge, "D -[") {
 					found = true
@@ -201,9 +201,15 @@ func TestHTMLSelfContained(t *testing.T) {
 		t.Error("the CSP must come before any content it governs")
 	}
 	lower := strings.ToLower(html)
-	for _, bad := range []string{"<script", "<link", "<img", "<iframe", "<object", "src=", "href=", "@import", "url(", "javascript:"} {
+	for _, bad := range []string{"<script", "<link", "<img", "<iframe", "<object", "src=", "@import", "url(", "javascript:"} {
 		if strings.Contains(lower, bad) {
 			t.Errorf("HTML contains %q", bad)
+		}
+	}
+	// The only links are to sections of the page itself (#35).
+	for _, m := range regexp.MustCompile(`href=("[^"]*"|'[^']*'|[^\s>]*)`).FindAllStringSubmatch(lower, -1) {
+		if !regexp.MustCompile(`^"#p\d+-f\d+"$`).MatchString(m[1]) {
+			t.Errorf("HTML links outside the page: href=%s", m[1])
 		}
 	}
 }
@@ -217,8 +223,8 @@ func hostileReport() *Report {
 	g.Edges = []lineage.Edge{edge}
 	imp := &impact.Report{Event: lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Mode: impact.ModeEvidence,
 		Results: []impact.PolicyResult{{Policy: lineage.Policy{ID: hostile, Trigger: lineage.TriggerUse},
-			Findings: []impact.Finding{{Artifact: hostile, Status: impact.Affected,
-				Path: []impact.Hop{{Edge: edge.Key(), Verdict: impact.Affected, Note: hostile}}}}}},
+			Findings: []impact.Finding{impact.NewFinding(hostile, impact.Affected,
+				[]impact.Hop{{Edge: edge.Key(), Verdict: impact.Affected, Note: hostile}}, "")}}},
 		Notes: []string{hostile}}
 	return Build(Input{ToolVersion: "test", GeneratedAt: fixedTime, Graph: File{Path: hostile, SHA256: "00"},
 		Settings: Settings{Mode: impact.ModeEvidence, Base: hostile}, Event: imp.Event, Recorded: g, Impact: imp,

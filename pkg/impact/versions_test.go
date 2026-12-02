@@ -60,8 +60,8 @@ func TestEventOnTableAppliesToEveryVersion(t *testing.T) {
 	}
 	// Each path starts at the version it comes from.
 	for _, f := range rep.Results[0].Findings {
-		if f.Artifact == "M3" && (len(f.Path) != 1 || f.Path[0].Edge != "T@3 -[train]-> M3") {
-			t.Errorf("M3 path %+v", f.Path)
+		if f.Artifact == "M3" && (f.Len() != 1 || f.Path()[0].Edge != "T@3 -[train]-> M3") {
+			t.Errorf("M3 path %+v", f.Path())
 		}
 	}
 }

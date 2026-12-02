@@ -33,7 +33,7 @@ trigger use, source D, accept\_evidence integrity,execution,influence. Affected 
 | **AFFECTED** | M6 | nsfw-filter | model |  | use trigger; backed by \[execution,influence\] |
 | **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
 
-#### AFFECTED: M1
+#### AFFECTED: M1 <a id="p1-f1"></a>
 
 Digest: sha256:51c0de77
 
@@ -42,34 +42,27 @@ Digest: sha256:51c0de77
    - integrity; recorded verification: none; signer ci-runner-2026
    - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
 
-#### AFFECTED: M2
+#### AFFECTED: M2 <a id="p1-f2"></a>
 
 Digest: sha256:2b8a6f40
 
-1. D -\[trained\_on\]-&gt; M1 **\[affected\]**: use trigger; backed by \[execution,integrity,influence\]
-   - execution; recorded verification: none; verify content\_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl
-   - integrity; recorded verification: none; signer ci-runner-2026
-   - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
+Path: 2 hops from D. Hop 1 is the path of [M1](#p1-f1).
+
 2. M1 -\[merged\_from\]-&gt; M2 **\[affected\]**: use trigger; backed by \[integrity\]
    - declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md
    - integrity; recorded verification: none; signer alice-2026
 
-#### AFFECTED: M4
+#### AFFECTED: M4 <a id="p1-f3"></a>
 
 Digest: sha256:4f4d2c19
 
-1. D -\[trained\_on\]-&gt; M1 **\[affected\]**: use trigger; backed by \[execution,integrity,influence\]
-   - execution; recorded verification: none; verify content\_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl
-   - integrity; recorded verification: none; signer ci-runner-2026
-   - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
-2. M1 -\[merged\_from\]-&gt; M2 **\[affected\]**: use trigger; backed by \[integrity\]
-   - declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md
-   - integrity; recorded verification: none; signer alice-2026
+Path: 3 hops from D. Hops 1–2 are the path of [M2](#p1-f2).
+
 3. M2 -\[distilled\_from\]-&gt; M4 **\[affected\]**: use trigger; backed by \[execution,influence\]
    - execution; recorded verification: none; signer ci-runner-2026; ref attestations/m4-distill.intoto.jsonl
    - influence score 0.88 (teacher-agreement); recorded verification: none
 
-#### AFFECTED: M6
+#### AFFECTED: M6 <a id="p1-f4"></a>
 
 Digest: sha256:6c61a0d5
 
@@ -77,7 +70,7 @@ Digest: sha256:6c61a0d5
    - execution; recorded verification: none; signer ci-runner-2026; ref attestations/m6-train.intoto.jsonl
    - influence score 0 (ablation-retrain); recorded verification: none; ref reports/m6-ablation.json
 
-#### NEEDS_REVIEW: M7
+#### NEEDS_REVIEW: M7 <a id="p1-f5"></a>
 
 Digest: sha256:7a7b7c7d
 
@@ -96,7 +89,7 @@ trigger influence, source D, threshold 0.05, clear\_margin 0.02, influence\_meth
 | **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
 | **CLEARED** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
 
-#### AFFECTED: M1
+#### AFFECTED: M1 <a id="p2-f1"></a>
 
 Digest: sha256:51c0de77
 
@@ -105,41 +98,34 @@ Digest: sha256:51c0de77
    - integrity; recorded verification: none; signer ci-runner-2026
    - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
 
-#### NEEDS_REVIEW: M2
+#### NEEDS_REVIEW: M2 <a id="p2-f2"></a>
 
 Digest: sha256:2b8a6f40
 
-1. D -\[trained\_on\]-&gt; M1 **\[affected\]**: influence 0.31 &gt;= threshold 0.05
-   - execution; recorded verification: none; verify content\_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl
-   - integrity; recorded verification: none; signer ci-runner-2026
-   - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
+Path: 2 hops from D. Hop 1 is the path of [M1](#p2-f1).
+
 2. M1 -\[merged\_from\]-&gt; M2 **\[needs_review\]**: evidence \[declared,integrity\] not accepted by policy
    - declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md
    - integrity; recorded verification: none; signer alice-2026
 
-#### NEEDS_REVIEW: M4
+#### NEEDS_REVIEW: M4 <a id="p2-f3"></a>
 
 Digest: sha256:4f4d2c19
 
-1. D -\[trained\_on\]-&gt; M1 **\[affected\]**: influence 0.31 &gt;= threshold 0.05
-   - execution; recorded verification: none; verify content\_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl
-   - integrity; recorded verification: none; signer ci-runner-2026
-   - influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json
-2. M1 -\[merged\_from\]-&gt; M2 **\[needs_review\]**: evidence \[declared,integrity\] not accepted by policy
-   - declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md
-   - integrity; recorded verification: none; signer alice-2026
+Path: 3 hops from D. Hops 1–2 are the path of [M2](#p2-f2).
+
 3. M2 -\[distilled\_from\]-&gt; M4 **\[needs_review\]**: influence measured only by \[teacher-agreement\], not in influence\_methods \[ablation-retrain\]
    - execution; recorded verification: none; signer ci-runner-2026; ref attestations/m4-distill.intoto.jsonl
    - influence score 0.88 (teacher-agreement); recorded verification: none
 
-#### NEEDS_REVIEW: M7
+#### NEEDS_REVIEW: M7 <a id="p2-f4"></a>
 
 Digest: sha256:7a7b7c7d
 
 1. D -\[trained\_on\]-&gt; M7 **\[needs_review\]**: evidence \[declared\] not accepted by policy
    - declared; recorded verification: none; ref partner-disclosure.pdf
 
-#### CLEARED: M6
+#### CLEARED: M6 <a id="p2-f5"></a>
 
 Digest: sha256:6c61a0d5
 

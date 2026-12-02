@@ -70,7 +70,7 @@
 <tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td class="id"></td><td>evidence [declared] not accepted by policy</td></tr>
 </table>
 
-<div class="finding">
+<div class="finding" id="p1-f1">
 <p><span class="status affected">AFFECTED</span> <span class="id">M1</span></p>
 <p class="muted">Digest: <span class="id">sha256:51c0de77</span></p>
 
@@ -80,33 +80,29 @@
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f2">
 <p><span class="status affected">AFFECTED</span> <span class="id">M2</span></p>
 <p class="muted">Digest: <span class="id">sha256:2b8a6f40</span></p>
 
-<ol class="path">
-<li><span class="id">D -[trained_on]-&gt; M1</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity,influence]
-<ul class="evidence"><li class="discrepancy">execution; recorded verification: none; verify content_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl</li><li>integrity; recorded verification: none; signer ci-runner-2026</li><li>influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json</li></ul></li>
+<p>Path: 2 hops from <span class="id">D</span>. Hop 1 is the path of <a href="#p1-f1"><span class="id">M1</span></a>.</p>
+<ol class="path" start="2">
 <li><span class="id">M1 -[merged_from]-&gt; M2</span> <span class="status affected">[affected]</span>: use trigger; backed by [integrity]
 <ul class="evidence"><li>declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md</li><li>integrity; recorded verification: none; signer alice-2026</li></ul></li>
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f3">
 <p><span class="status affected">AFFECTED</span> <span class="id">M4</span></p>
 <p class="muted">Digest: <span class="id">sha256:4f4d2c19</span></p>
 
-<ol class="path">
-<li><span class="id">D -[trained_on]-&gt; M1</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity,influence]
-<ul class="evidence"><li class="discrepancy">execution; recorded verification: none; verify content_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl</li><li>integrity; recorded verification: none; signer ci-runner-2026</li><li>influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json</li></ul></li>
-<li><span class="id">M1 -[merged_from]-&gt; M2</span> <span class="status affected">[affected]</span>: use trigger; backed by [integrity]
-<ul class="evidence"><li>declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md</li><li>integrity; recorded verification: none; signer alice-2026</li></ul></li>
+<p>Path: 3 hops from <span class="id">D</span>. Hops 1–2 are the path of <a href="#p1-f2"><span class="id">M2</span></a>.</p>
+<ol class="path" start="3">
 <li><span class="id">M2 -[distilled_from]-&gt; M4</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,influence]
 <ul class="evidence"><li>execution; recorded verification: none; signer ci-runner-2026; ref attestations/m4-distill.intoto.jsonl</li><li>influence score 0.88 (teacher-agreement); recorded verification: none</li></ul></li>
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f4">
 <p><span class="status affected">AFFECTED</span> <span class="id">M6</span></p>
 <p class="muted">Digest: <span class="id">sha256:6c61a0d5</span></p>
 
@@ -116,7 +112,7 @@
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p1-f5">
 <p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">M7</span></p>
 <p class="muted">Digest: <span class="id">sha256:7a7b7c7d</span></p>
 
@@ -140,7 +136,7 @@
 <tr><td class="status cleared">CLEARED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td class="id"></td><td>influence 0 &#43; margin 0.02 &lt; threshold 0.05 (unverified)</td></tr>
 </table>
 
-<div class="finding">
+<div class="finding" id="p2-f1">
 <p><span class="status affected">AFFECTED</span> <span class="id">M1</span></p>
 <p class="muted">Digest: <span class="id">sha256:51c0de77</span></p>
 
@@ -150,33 +146,29 @@
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p2-f2">
 <p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">M2</span></p>
 <p class="muted">Digest: <span class="id">sha256:2b8a6f40</span></p>
 
-<ol class="path">
-<li><span class="id">D -[trained_on]-&gt; M1</span> <span class="status affected">[affected]</span>: influence 0.31 &gt;= threshold 0.05
-<ul class="evidence"><li class="discrepancy">execution; recorded verification: none; verify content_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl</li><li>integrity; recorded verification: none; signer ci-runner-2026</li><li>influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json</li></ul></li>
+<p>Path: 2 hops from <span class="id">D</span>. Hop 1 is the path of <a href="#p2-f1"><span class="id">M1</span></a>.</p>
+<ol class="path" start="2">
 <li><span class="id">M1 -[merged_from]-&gt; M2</span> <span class="status needs_review">[needs_review]</span>: evidence [declared,integrity] not accepted by policy
 <ul class="evidence"><li>declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md</li><li>integrity; recorded verification: none; signer alice-2026</li></ul></li>
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p2-f3">
 <p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">M4</span></p>
 <p class="muted">Digest: <span class="id">sha256:4f4d2c19</span></p>
 
-<ol class="path">
-<li><span class="id">D -[trained_on]-&gt; M1</span> <span class="status affected">[affected]</span>: influence 0.31 &gt;= threshold 0.05
-<ul class="evidence"><li class="discrepancy">execution; recorded verification: none; verify content_mismatch, DISCREPANCY; signer ci-runner-2026; ref attestations/m1-train.intoto.jsonl</li><li>integrity; recorded verification: none; signer ci-runner-2026</li><li>influence score 0.31 (ablation-retrain); recorded verification: none; ref reports/m1-ablation.json</li></ul></li>
-<li><span class="id">M1 -[merged_from]-&gt; M2</span> <span class="status needs_review">[needs_review]</span>: evidence [declared,integrity] not accepted by policy
-<ul class="evidence"><li>declared; recorded verification: none; signer alice-2026; ref model-cards/vit-merged.md</li><li>integrity; recorded verification: none; signer alice-2026</li></ul></li>
+<p>Path: 3 hops from <span class="id">D</span>. Hops 1–2 are the path of <a href="#p2-f2"><span class="id">M2</span></a>.</p>
+<ol class="path" start="3">
 <li><span class="id">M2 -[distilled_from]-&gt; M4</span> <span class="status needs_review">[needs_review]</span>: influence measured only by [teacher-agreement], not in influence_methods [ablation-retrain]
 <ul class="evidence"><li>execution; recorded verification: none; signer ci-runner-2026; ref attestations/m4-distill.intoto.jsonl</li><li>influence score 0.88 (teacher-agreement); recorded verification: none</li></ul></li>
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p2-f4">
 <p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">M7</span></p>
 <p class="muted">Digest: <span class="id">sha256:7a7b7c7d</span></p>
 
@@ -186,7 +178,7 @@
 </ol>
 </div>
 
-<div class="finding">
+<div class="finding" id="p2-f5">
 <p><span class="status cleared">CLEARED</span> <span class="id">M6</span></p>
 <p class="muted">Digest: <span class="id">sha256:6c61a0d5</span></p>
 

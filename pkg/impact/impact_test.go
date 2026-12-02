@@ -98,7 +98,7 @@ func TestKeyRevokedOnlyFlagsDirectlySignedEdges(t *testing.T) {
 	}
 	got := statuses(rep.Results[0])
 	check(t, got, map[string]Status{"M2": NeedsReview})
-	if len(rep.Results[0].Findings[0].Path) != 2 {
+	if rep.Results[0].Findings[0].Len() != 2 {
 		t.Errorf("M2 should list both merge edges signed by alice-2026")
 	}
 }
