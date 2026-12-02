@@ -10,8 +10,10 @@ func TestNormalizeURI(t *testing.T) {
 		"s3://example-raw/photos-2026-10/":          "s3://example-raw/photos-2026-10", // trailing slash
 		"S3://Example-Raw/photos-2026-10":           "s3://example-raw/photos-2026-10", // scheme and host case
 		"s3://bucket/Path/Case":                     "s3://bucket/Path/Case",           // path case is kept
-		"s3://bucket/a/./b/../c":                    "s3://bucket/a/c",                 // dot segments
-		"s3://bucket/%7Euser/%2a":                   "s3://bucket/~user/%2A",           // unreserved decoded, hex uppercased
+		"s3://bucket/a/./b/../c":                    "s3://bucket/a/./b/../c",          // object store: dots are key characters
+		"file:///data/a/./b/../c":                   "file:///data/a/c",                // dot segments
+		"hdfs://nn:8020/a/./b/../c/":                "hdfs://nn:8020/a/c",
+		"s3://bucket/%7Euser/%2a":                   "s3://bucket/~user/%2A", // unreserved decoded, hex uppercased
 		"s3://bucket/with%20space":                  "s3://bucket/with%20space",
 		"https://Host.example.com:443/x":            "https://host.example.com/x", // default port
 		"https://host.example.com:8443/x":           "https://host.example.com:8443/x",
@@ -40,6 +42,62 @@ func TestNormalizeURI(t *testing.T) {
 	} {
 		if got, err := NormalizeURI(bad); err == nil {
 			t.Errorf("NormalizeURI(%q) = %q, want an error", bad, got)
+		}
+	}
+}
+
+// TestNormalizeURIIssue32 holds the cases of issue #32: a trailing "/" is
+// removed once, never repeatedly, so normalizing is idempotent; and a
+// reserved character stays escaped, so "%2F" is never "/".
+func TestNormalizeURIIssue32(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"s3://b/a/", "s3://b/a"},
+		{"s3://b/a//", "s3://b/a//"},
+		{"s3://b/a///", "s3://b/a///"},
+		{"s3://b/a/./", "s3://b/a/."},
+		{"s3://b/a/.//", "s3://b/a/.//"},
+		{"s3://b/", "s3://b"},
+		{"s3://b//", "s3://b//"},
+		{"s3://b/a%2Fb", "s3://b/a%2Fb"},
+		{"s3://b/a%2fb", "s3://b/a%2Fb"},
+		{"s3://b/a/b", "s3://b/a/b"},
+		{"s3://b/a%2F", "s3://b/a%2F"}, // an escaped "/" is not a trailing "/"
+		{"s3://b/%7euser/%41%2a", "s3://b/~user/A%2A"},
+		{"s3://b/a(1)", "s3://b/a(1)"},         // reserved, as written
+		{"s3://b/a%281%29", "s3://b/a%281%29"}, // ... and escaped: not the same path
+		{"s3://b/a b", "s3://b/a%20b"},         // not allowed in a URI: encoded
+		{"s3://b/caf%c3%a9", "s3://b/caf%C3%A9"},
+		{"file:///x/a/./", "file:///x/a"},
+		{"file:///x/a/.//", "file:///x/a//"},
+		{"hdfs://nn/a%2F../b", "hdfs://nn/a%2F../b"}, // "a%2F.." is one segment, not ".."
+		{"hdfs://nn/a/%2E%2E/b", "hdfs://nn/b"},      // "%2E%2E" is ".."
+	} {
+		got, err := NormalizeURI(c.in)
+		if err != nil || got != c.want {
+			t.Errorf("NormalizeURI(%q) = %q, %v; want %q", c.in, got, err, c.want)
+			continue
+		}
+		if again, err := NormalizeURI(got); err != nil || again != got {
+			t.Errorf("NormalizeURI(%q) = %q, %v; not idempotent", got, again, err)
+		}
+	}
+	same := func(a, b string) bool {
+		x, err1 := NormalizeURI(a)
+		y, err2 := NormalizeURI(b)
+		return err1 == nil && err2 == nil && x == y
+	}
+	if !same("s3://b/a%2Fb", "s3://b/a%2fb") {
+		t.Error("a%2Fb and a%2fb differ")
+	}
+	for _, pair := range [][2]string{
+		{"s3://b/a%2Fb", "s3://b/a/b"},
+		{"s3://b/a//", "s3://b/a"},
+		{"s3://b//", "s3://b"},
+		{"s3://b/a/../c", "s3://b/c"},
+		{"s3://b/a(1)", "s3://b/a%281%29"},
+	} {
+		if same(pair[0], pair[1]) {
+			t.Errorf("%s and %s normalize to the same URI", pair[0], pair[1])
 		}
 	}
 }

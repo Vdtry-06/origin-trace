@@ -19,11 +19,14 @@ func TestDatasetURI(t *testing.T) {
 		{"file", "/data/x.csv", "file:///data/x.csv"},
 		{"file://host", "/data/x.csv", "file://host/data/x.csv"},
 		{"wasbs://c@svc.dfs.core.windows.net", "dir/x", "wasbs://c@svc.dfs.core.windows.net/dir/x"},
-		{"file", "relative/x.csv", ""},             // a local path must be absolute
-		{"postgres://db:5432", "app.public.t", ""}, // a table, not a path
-		{"bigquery", "project.dataset.table", ""},  // no scheme
-		{"s3://bucket", "", ""},                    // no name
-		{"s3://bucket", "x?versionId=1", ""},       // query: not a plain location
+		{"file", "relative/x.csv", ""},                  // a local path must be absolute
+		{"postgres://db:5432", "app.public.t", ""},      // a table, not a path
+		{"bigquery", "project.dataset.table", ""},       // no scheme
+		{"s3://bucket", "", ""},                         // no name
+		{"s3://bucket", "x?versionId=1", ""},            // query: not a plain location
+		{"s3://bucket", "a%2fb", "s3://bucket/a%2Fb"},   // an escaped "/" stays escaped (#32)
+		{"s3://bucket", "a//", "s3://bucket/a//"},       // "//" at the end is kept (#32)
+		{"s3://bucket", "a/../b", "s3://bucket/a/../b"}, // object store: dots are key characters
 	} {
 		got, ok := Dataset{Namespace: c.ns, Name: c.name}.URI()
 		if got != c.want || ok != (c.want != "") {
@@ -100,6 +103,20 @@ func TestJoinByURIRefusals(t *testing.T) {
 	g, _, _ = ToGraphWith(ver, attested(), Options{JoinByURI: true})
 	if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins) != 0 || artifact(g, "s3://example-raw/photos-2026-10@7") == nil {
 		t.Error("joined a versioned dataset")
+	}
+	// Issue #32: a name whose "/" is escaped, or that ends in "//", is another
+	// key, so it is never joined to the attested location.
+	for _, name := range []string{"photos%2F2026-10", "photos-2026-10//"} {
+		g := attested()
+		g.Artifacts[0].URI = "s3://example-raw/photos/2026-10"
+		if name == "photos-2026-10//" {
+			g.Artifacts[0].URI = "s3://example-raw/photos-2026-10"
+		}
+		ev := []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", name, "")})}
+		g, _, _ = ToGraphWith(ev, g, Options{JoinByURI: true})
+		if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins) != 0 {
+			t.Errorf("%s joined to %s", name, a.URI)
+		}
 	}
 	// A dataset whose digest facet matches nothing has other content: no join by name.
 	other := exportEvents()

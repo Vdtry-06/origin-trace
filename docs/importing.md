@@ -128,11 +128,15 @@ When no digest joins an OpenLineage dataset to an attested artifact, the two can
 - **Which artifacts.** In-toto artifacts record the `uri` of their `subject` or `resolvedDependencies` descriptor.
 - **Normalization.** Both sides are normalized before they are compared, following [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) §6.2.2–6.2.3:
   - scheme and host in lowercase (in-toto already requires this of `ResourceURI`);
-  - canonical percent-encoding;
-  - `.` and `..` segments removed;
+  - canonical percent-encoding, applied to the path as written: only escapes of unreserved characters (`A`–`Z`, `a`–`z`, `0`–`9`, `-`, `.`, `_`, `~`) are decoded, other escapes get uppercase hex, and reserved characters stay as written. So `a%2fb` and `a%2Fb` are the same path, but `a%2Fb` (one key containing a `/`) is not `a/b`, and `a%281%29` is not `a(1)`. Characters not allowed in a URI (a space, non-ASCII) are percent-encoded;
+  - `.` and `..` segments removed, **except** for object stores (`s3`, `gs`, `wasb`, `wasbs`, `abfs`, `abfss`), where they are ordinary characters of a key: `s3://b/a/../c` and `s3://b/c` are different objects;
   - default ports removed.
 
-  One rule goes beyond RFC 3986: a trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A URI with a query or a fragment is never joined.
+  One rule goes beyond RFC 3986: one trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A path ending in `//` is kept as is (`prefix//` has an empty last segment; it is not `prefix`). A URI with a query or a fragment is never joined.
+
+  When in doubt, two locations are kept apart: a missed join shows in `coverage`, a wrong one would not.
+
+  *Changed after v0.13.0 ([#32](https://github.com/Vdtry-06/origin-trace/issues/32)).* Earlier versions decoded every escape, so `a%2Fb` joined `a/b`; removed more than one trailing `/` over repeated imports (`a//` became `a`); removed dot segments for object stores; and treated an escaped reserved character as its literal form (`%28` as `(`). Each of these now joins less, never more. A graph imported by an earlier version keeps the `uri` it stored; a later import that normalizes a location differently creates a separate artifact rather than joining it. To apply the new rule to such locations, import the records again into a new graph.
 - **Credentials.** User information in a URI can be a token (`https://<token>@github.com/…`). It is kept only for Azure's `wasbs`, `wasb`, `abfs` and `abfss`, where it is the container name, and never with a password. For any other scheme, a URI with user information gets no `uri` field and is not joined. The warning names the location with the user information removed. When a descriptor has no `name`, its URI becomes the artifact's `name` only in that redacted form (no user information, query or fragment). The import never writes the credential to `graph.json` or prints it, and so it never reaches an audit report.
 - **The join.** The dataset and the artifact become **one artifact**, which keeps the ID it had first. The join is recorded in the artifact's `name_joins` ([graph format](graph-format.md#artifact)). Importing again finds the recorded join, so the result does not change.
 - **When it does not join:**
