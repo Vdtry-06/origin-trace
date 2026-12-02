@@ -3,7 +3,8 @@
 // records"; coverage shows how far that can be trusted, by listing what the
 // graph does not back: declared-only edges, edges without a valid signature,
 // artifacts without a digest, datasets without a version, models with no
-// recorded inputs, and models whose inputs carry no signed provenance.
+// recorded inputs, models whose inputs carry no signed provenance, and
+// artifacts joined to a dataset by URI (a name) rather than by digest.
 package coverage
 
 import (
@@ -51,6 +52,7 @@ const (
 	DatasetsWithoutVersion   = "datasets_without_version"
 	ModelsWithoutInputs      = "models_without_inputs"
 	ModelsWithoutSignedProv  = "models_without_signed_provenance"
+	JoinedByName             = "artifacts_joined_by_name"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -60,6 +62,7 @@ const (
 	descDatasetsNoVersion    = "datasets with neither a digest nor a recorded version"
 	descModelsNoInputs       = "models with no incoming edge: their inputs are not recorded"
 	descModelsNoSignedOrigin = "models with inputs, none backed by signed provenance (execution evidence that is valid)"
+	descJoinedByName         = "artifacts joined to an OpenLineage dataset by URI (name), not digest"
 )
 
 // Options control Compute.
@@ -116,8 +119,12 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		noInputs.Items = []string{}
 	}
 	noProv := Metric{Name: ModelsWithoutSignedProv, Description: descModelsNoSignedOrigin, Items: []string{}}
+	byName := Metric{Name: JoinedByName, Description: descJoinedByName, Total: len(g.Artifacts), Items: []string{}}
 	other := map[string]int{}
 	for _, a := range g.Artifacts {
+		if len(a.NameJoins) > 0 {
+			byName.Items = append(byName.Items, a.ID)
+		}
 		if a.Digest == "" {
 			noDigest.Items = append(noDigest.Items, a.ID)
 		}
@@ -159,7 +166,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		r.OtherKinds = append(r.OtherKinds, KindCount{Kind: k, N: other[k]})
 	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv} {
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}

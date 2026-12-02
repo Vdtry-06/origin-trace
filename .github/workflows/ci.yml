@@ -75,6 +75,38 @@ jobs:
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
           done
+      - name: example uri-join
+        shell: bash
+        working-directory: examples/uri-join
+        run: |
+          # OpenLineage without digests, joined to the signed attestations by URI only.
+          out=ci-graph.json
+          rm -f "$out"
+          "../../bin/origin-trace${EXE}" import intoto ../slsa-build/preprocess.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json -subject-kind dataset
+          "../../bin/origin-trace${EXE}" import intoto ../slsa-build/train.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json -subject-kind model
+          "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into "$out"
+          diff -u graph.json "$out"
+          rm "$out"
+          "../../bin/origin-trace${EXE}" verify -g graph.json -trust ../slsa-build/trust.json -base ..
+          for f in md html; do
+            rc=0
+            "../../bin/origin-trace${EXE}" audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
+              -trust ../slsa-build/trust.json -reverify -base .. -o "$f" -out "ci-audit.$f" || rc=$?
+            if [ "$rc" -ne 3 ]; then echo "audit -o $f: expected exit 3, got $rc"; exit 1; fi
+            diff -u "audit.$f" "ci-audit.$f"
+            rm "ci-audit.$f"
+          done
+          # Without the join, the event does not reach the model.
+          "../../bin/origin-trace${EXE}" import intoto ../slsa-build/preprocess.intoto.jsonl -into nojoin.json -subject-kind dataset
+          "../../bin/origin-trace${EXE}" import intoto ../slsa-build/train.intoto.jsonl -into nojoin.json -subject-kind model
+          "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into nojoin.json -join-by-uri=false
+          grep -q "sha256:a3bc7702f692" nojoin.json || { echo "the model is missing from nojoin.json"; exit 1; }
+          rc=0
+          "../../bin/origin-trace${EXE}" impact -g nojoin.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" > nojoin.txt || rc=$?
+          if grep -q "sha256:a3bc7702f692" nojoin.txt; then echo "reached the model without the join"; exit 1; fi
+          rm nojoin.json nojoin.txt
+        env:
+          SOURCE_DATE_EPOCH: "1796083200"
       - name: example openlineage-versions
         shell: bash
         working-directory: examples/openlineage-versions

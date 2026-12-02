@@ -14,6 +14,11 @@
 //	                            https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json
 //	                            (checked 2026-12-01 at release 1.55.0: facet key "version" in a
 //	                            dataset's facets, required string field "datasetVersion")
+//	Dataset naming (for URIs)   https://openlineage.io/docs/spec/naming (checked 2026-12-01):
+//	                            S3 s3://{bucket}, GCS gs://{bucket}, HDFS hdfs://{host}:{port},
+//	                            WASBS wasbs://{container}@{service}.dfs.core.windows.net,
+//	                            remote file file://{host}: name is the object key or path;
+//	                            local file: namespace "file", name {path}
 //	originTrace_digest (custom) https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json
 //
 // Only RunEvents produce lineage. Events of one run are accumulative ("Consumers
@@ -30,6 +35,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 // Event types defined by the spec (RunEvent.eventType).
@@ -101,6 +108,81 @@ func (e Event) Kind() string {
 
 // ID returns the artifact ID of a dataset: namespace + "/" + name, unchanged.
 func (d Dataset) ID() string { return d.Namespace + "/" + d.Name }
+
+// joinableSchemes are the dataset namespaces whose name is a path, per the
+// OpenLineage naming conventions: namespace + "/" + name is then a URI that
+// can be compared with an in-toto descriptor's uri. Warehouses (postgres,
+// snowflake, ...) name tables, not paths, and are not joined.
+var joinableSchemes = map[string]bool{"s3": true, "gs": true, "hdfs": true, "file": true, "wasbs": true}
+
+// URI returns the normalized URI of a dataset stored as a file or object,
+// and false for any other dataset.
+func (d Dataset) URI() (string, bool) {
+	u, err := d.uri()
+	return u, err == nil && u != ""
+}
+
+// azureNamespaces put the storage container in the user part of the
+// authority (container@account.dfs.core.windows.net); it is kept.
+var azureNamespaces = map[string]bool{"wasbs": true, "wasb": true, "abfs": true, "abfss": true}
+
+// StripUserInfo removes user information, which may be a credential
+// (s3://<token>@bucket, postgres://user:password@host), from the authority of
+// a namespace "scheme://[userinfo@]host...". For wasbs, wasb, abfs and abfss
+// the user name is the container and is kept, never a password. changed
+// reports whether anything was removed; a namespace without user
+// information is returned byte for byte, so existing IDs do not change.
+func StripUserInfo(ns string) (clean string, changed bool) {
+	scheme, rest, ok := strings.Cut(ns, "://")
+	if !ok {
+		return ns, false
+	}
+	authority, path := rest, ""
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority, path = rest[:i], rest[i:]
+	}
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return ns, false
+	}
+	userinfo, host := authority[:at], authority[at+1:]
+	if azureNamespaces[strings.ToLower(scheme)] {
+		user, _, hasPassword := strings.Cut(userinfo, ":")
+		if !hasPassword {
+			return ns, false // a container name, no credential
+		}
+		return scheme + "://" + user + "@" + host + path, true
+	}
+	return scheme + "://" + host + path, true
+}
+
+// rawLocation is namespace + "/" + name for datasets in joinable stores.
+func (d Dataset) rawLocation() string {
+	if d.Namespace == "file" {
+		return "file://" + d.Name
+	}
+	return strings.TrimSuffix(d.Namespace, "/") + "/" + strings.TrimPrefix(d.Name, "/")
+}
+
+// uri is URI with the reason it failed: "" and nil for a dataset that is not
+// in a joinable store, lineage.ErrURIUserInfo for a location with a possible
+// credential in it.
+func (d Dataset) uri() (string, error) {
+	var raw string
+	if d.Namespace == "file" { // local file system: name is the path
+		if !strings.HasPrefix(d.Name, "/") {
+			return "", nil
+		}
+		raw = d.rawLocation()
+	} else {
+		scheme, _, ok := strings.Cut(d.Namespace, "://")
+		if !ok || !joinableSchemes[strings.ToLower(scheme)] || d.Name == "" {
+			return "", nil
+		}
+		raw = d.rawLocation()
+	}
+	return lineage.NormalizeURI(raw)
+}
 
 // VersionFacet is the dataset facet key of DatasetVersionDatasetFacet.
 const VersionFacet = "version"

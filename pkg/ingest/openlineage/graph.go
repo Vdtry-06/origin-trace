@@ -2,6 +2,7 @@ package openlineage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -58,12 +59,28 @@ type run struct {
 // OpenLineage says a job read its inputs; it does not show that an input
 // influenced an output, so no influence evidence is ever produced.
 func ToGraph(events []Event, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue, Stats) {
+	return ToGraphWith(events, existing, Options{})
+}
+
+// Options control ToGraphWith.
+type Options struct {
+	// JoinByURI joins an unversioned dataset without a digest facet to the
+	// one artifact with no version and the same normalized URI (for example
+	// one imported from in-toto with that descriptor uri). The join is
+	// recorded in the artifact's name_joins: a join by name, weaker than one
+	// by digest. Several candidates: no join, a warning.
+	JoinByURI bool
+}
+
+// ToGraphWith is ToGraph with Options.
+func ToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue, Stats) {
 	var st Stats
 	g, err := existing.Clone()
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{},
+		joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		for _, al := range a.Aliases {
@@ -94,6 +111,8 @@ type merger struct {
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+	// joinByURI: see Options.JoinByURI.
+	joinByURI bool
 }
 
 // identity is what makes a dataset distinct: namespace, name and, when the
@@ -122,7 +141,9 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 	byID := map[string]*run{}
 	var order []*run
 	warnedSchema := map[string]bool{}
+	warnedUser := map[string]bool{}
 	for _, ev := range events {
+		ev = m.withoutUserInfo(ev, warnedUser)
 		if v := specVersion.FindStringSubmatch(ev.SchemaURL); v != nil && v[1] != "1" && v[1] != "2" && !warnedSchema[v[1]] {
 			warnedSchema[v[1]] = true
 			m.issue("warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
@@ -158,6 +179,39 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 	}
 	st.Runs = len(order)
 	return order
+}
+
+// withoutUserInfo returns ev with user information removed from its job and
+// dataset namespaces (see StripUserInfo), before any ID, relation or message
+// is built from them. ev's slices and job are copied, never modified. The
+// warning names the cleaned namespace only.
+func (m *merger) withoutUserInfo(ev Event, warned map[string]bool) Event {
+	clean := func(ns string) string {
+		c, changed := StripUserInfo(ns)
+		if changed && !warned[c] {
+			warned[c] = true
+			m.issue("warning", ev.Source, "namespace %s: user information (possibly a credential) removed before building IDs", c)
+		}
+		return c
+	}
+	if ev.Job != nil {
+		job := *ev.Job
+		job.Namespace = clean(job.Namespace)
+		ev.Job = &job
+	}
+	cleanAll := func(ds []Dataset) []Dataset {
+		if ds == nil {
+			return nil
+		}
+		out := make([]Dataset, len(ds))
+		for i, d := range ds {
+			d.Namespace = clean(d.Namespace)
+			out[i] = d
+		}
+		return out
+	}
+	ev.Inputs, ev.Outputs = cleanAll(ev.Inputs), cleanAll(ev.Outputs)
+	return ev
 }
 
 // later reports whether eventTime a is after b, so a resent COMPLETE gives
@@ -353,7 +407,21 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		// This version was recorded as having the same content as another.
 		return i, nil
 	}
+	uri := ""
+	if !versioned { // a version is not compared with a location
+		var err error
+		if uri, err = d.uri(); errors.Is(err, lineage.ErrURIUserInfo) {
+			m.issue("warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded, not joined by URI",
+				lineage.RedactURI(d.rawLocation()))
+		}
+	}
+	if i, ok := m.joinedByURI(id, uri, len(digests) > 0, where); ok {
+		return i, nil
+	}
 	if i, ok := m.byID[id]; ok {
+		if m.g.Artifacts[i].URI == "" {
+			m.g.Artifacts[i].URI = uri
+		}
 		a := m.g.Artifacts[i]
 		if a.Series != wantSeries || a.Version != wantVersion {
 			return 0, fmt.Errorf("ID %q is already in the graph with series %q and version %q; this dataset is %s, which would get the same ID",
@@ -370,7 +438,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		}
 		return i, nil
 	}
-	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries}
+	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries, URI: uri}
 	if len(digests) > 0 {
 		a.Digest = digests[0]
 	}
@@ -381,6 +449,50 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.byDigest[a.Digest] = i
 	}
 	return i, nil
+}
+
+// joinedByURI returns the artifact this dataset is joined to by URI: one
+// it was joined to before, or, when joining is on, the dataset has no
+// digest facet and no artifact has its ID yet, the one artifact with no
+// version and the same URI. The join is recorded on that artifact.
+func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int, bool) {
+	if uri == "" {
+		return 0, false
+	}
+	for i, a := range m.g.Artifacts {
+		for _, j := range a.NameJoins {
+			if j.Source == "openlineage" && j.Dataset == id {
+				return i, true
+			}
+		}
+	}
+	if !m.joinByURI || hasDigest {
+		return 0, false
+	}
+	if _, exists := m.byID[id]; exists {
+		return 0, false
+	}
+	var cands []int
+	for i, a := range m.g.Artifacts {
+		if a.URI == uri && a.Version == "" {
+			cands = append(cands, i)
+		}
+	}
+	if len(cands) != 1 {
+		if len(cands) > 1 {
+			var ids []string
+			for _, i := range cands {
+				ids = append(ids, m.g.Artifacts[i].ID)
+			}
+			m.issue("warning", where, "%s: uri %s matches %d artifacts (%s); not joined by name", id, uri, len(cands), strings.Join(ids, ", "))
+		}
+		return 0, false
+	}
+	i := cands[0]
+	a := &m.g.Artifacts[i]
+	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
+	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
+	return i, true
 }
 
 // alias records name as another version of artifact i with the same

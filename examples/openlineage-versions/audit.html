@@ -24,6 +24,7 @@
   ol.path > li { margin: .25rem 0; }
   ul.evidence { margin: .15rem 0 .35rem; color: #333; }
   .muted { color: #555; }
+  .caveat { font-weight: 600; }
   @media print {
     body { margin: 0; max-width: none; font-size: 11pt; }
     h2 { break-after: avoid; }
@@ -37,7 +38,7 @@
 
 <h2>Inputs</h2>
 <table>
-<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 e89e5b43c46c4fe9c839b319936cdec0918687c48fffbd77b1c855a6766fe24c)</span></td></tr>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 45b4afd4470cf6acc00f98b39ae854168fec657a505d07fb49ee8bb73acdca9c)</span></td></tr>
 <tr><th>Trust root</th><td>none: signatures not re-checked</td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked iceberg://lake.example.com/sales.orders</span></td></tr>
 <tr><th>Applies to</th><td class="id">4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103</td></tr>
@@ -118,6 +119,7 @@
 <tr><td><code>datasets_without_version</code></td><td>6/9 (66.7%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
 <tr><td><code>models_without_inputs</code></td><td>0/0</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/0</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>0/9 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
 </table>
 
 <h2>Verify</h2>

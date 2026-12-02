@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 e89e5b43c46c4fe9c839b319936cdec0918687c48fffbd77b1c855a6766fe24c) |
+| Graph | graph.json (sha256 45b4afd4470cf6acc00f98b39ae854168fec657a505d07fb49ee8bb73acdca9c) |
 | Trust root | none: signatures not re-checked |
 | Event | dataset\_right\_revoked iceberg://lake.example.com/sales.orders |
 | Applies to | 4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103 |
@@ -75,6 +75,7 @@ Valid means: stored, not re-verified.
 | datasets\_without\_version | 6/9 (66.7%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/0 | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/0 | models with inputs, none backed by signed provenance (execution evidence that is valid) |
+| artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
 
 ## Verify
 

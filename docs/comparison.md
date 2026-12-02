@@ -9,6 +9,7 @@ This page places origin-trace next to tools and work people ask about. It states
 | **GUAC** | Aggregates software security metadata into a graph database and answers questions through a GraphQL API | SBOMs (SPDX, CycloneDX), DSSE, in-toto ITE6, SLSA, Scorecard, OSV, VEX, deps.dev | Ingests in-toto / SLSA attestations into a queryable graph |
 | **Marquez** | A metadata service that collects, aggregates and visualises dataset, job and run metadata | OpenLineage events | Builds dataset lineage from OpenLineage |
 | **Apache Atlas** | Metadata management and governance services: catalog, classification, lineage, search, security | Its own type system, with hooks and bridges (Hadoop ecosystem and others) | Lineage, and classifications that propagate along it |
+| **Atlas** (Intel Labs, arXiv 2502.19567; unrelated to Apache Atlas) | A framework that makes ML pipelines attestable while they run, using trusted execution environments and a transparency log | Measurements and attestations it produces itself, as C2PA manifests | Verifying a model's lineage from signed records |
 | **origin-trace** | A CLI that joins in-toto / SLSA and OpenLineage records into one graph, re-checks them against their signed sources, lists what the graph does not back, and reports what an event (a revoked right, a revoked key) reaches | in-toto / SLSA (bare, DSSE, JSON Lines), OpenLineage RunEvents, its own influence reports | — |
 
 ## GUAC
@@ -49,6 +50,21 @@ Source: the [Atlas overview](https://github.com/apache/atlas/blob/master/docs/sr
 
 **Relation.** Atlas is an enterprise catalog with governance and access control; its classifications travel along lineage. origin-trace has no catalog, search, UI or access control, and enforces nothing. What it shares with Atlas's propagation is the idea of carrying a consequence along lineage. It does that for revocation events, typed by the evidence on each edge, and reports the result rather than acting on it.
 
+## Atlas: A Framework for ML Lifecycle Provenance & Transparency (arXiv 2502.19567)
+
+Source: Spoczynski, Melara and Szyller (Intel Labs), [arXiv:2502.19567](https://arxiv.org/abs/2502.19567), v2 of 14 May 2025; pages 1–6 were read. The name is shared with Apache Atlas; the two are unrelated.
+
+- **What it says it is.** "A framework that enables fully attestable ML pipelines". It "leverages runtime pipeline monitoring and open specifications for data and software provenance to collect model artifact integrity and end-to-end lineage metadata", and "combines trusted hardware and transparency logs".
+- **How, according to the paper:**
+  - an attestation client runs next to each ML system inside a trusted execution environment (Intel TDX, or AMD SEV-SNP). It measures every input and output artifact by hash, monitors the pipeline (for training: PyTorch hooks, checkpoints, hyperparameters), and signs *transformation attestations* with keys generated in the TEE;
+  - each attestation embeds the hashes of its precursor attestations, forming a provenance chain;
+  - a transparency log built on Merkle trees, implemented by extending Sigstore's Rekor, stores golden values and attestations;
+  - a verification service checks signatures, compares artifacts with golden values, checks the TEE attestations and traverses the chain.
+- **Prototype and evaluation.** It integrates PyTorch and Kubeflow and writes metadata as C2PA manifests through a Rust CLI ([IntelLabs/atlas-cli](https://github.com/IntelLabs/atlas-cli)); other provenance formats (SLSA, SPDX Build) are listed as future work. The case study fine-tunes BERT on CPU in a TDX environment. The paper reports training overhead under 8% and a provenance chain of 20 artifacts.
+- **Limits it states.** TEE protection covers CPU operations, not GPUs or accelerators without equivalent features. Confidentiality of data and models is future work.
+
+**Relation.** Atlas *produces* evidence: it instruments the pipeline and roots the records in trusted hardware and a transparency log, and its trust model assumes those components. origin-trace *consumes* evidence that already exists: in-toto / SLSA attestations and OpenLineage events, with no TEE, no transparency log, and no C2PA reader (C2PA is planned, see [plan](PLAN.md)). Both check a model's lineage against signed records. Atlas compares artifacts with golden values and verifies hardware attestations, which origin-trace does not do. The questions origin-trace answers are different: what a revocation reaches, on which typed evidence, whether the graph still matches its source records, and what the graph does not show.
+
 ## "Verifiable AI Provenance" (OpenSSF Community Day Europe 2026)
 
 Source: the OpenSSF blog posts of [2026-07-29](https://openssf.org/blog/2026/07/29/openssf-community-day-europe-2026-schedule-highlights-what-to-expect/) and [2026-11-06](https://openssf.org/blog/2026/11/06/openssf-community-day-europe-2026-driving-systemic-security-and-operational-resilience-in-open-source/).
@@ -60,11 +76,12 @@ Source: the OpenSSF blog posts of [2026-07-29](https://openssf.org/blog/2026/07/
 
 ## When not to use origin-trace
 
+- **You need evidence produced at run time with a hardware root of trust.** origin-trace only reads records that already exist. Frameworks such as Atlas (arXiv 2502.19567) instrument the pipeline inside trusted execution environments.
 - **You need a lineage service, history or UI.** origin-trace is a CLI over files. Marquez (OpenLineage) or a catalog such as Atlas are built for that.
 - **You need a catalog, search, classification or access control.** Atlas with Ranger is built for that. origin-trace enforces nothing.
 - **Your question is about software dependencies and vulnerabilities.** That means SBOMs, VEX, OSV or Scorecard across many artifacts; GUAC ingests those, origin-trace does not.
-- **You need Sigstore keyless attestations verified inside the tool.** origin-trace verifies raw public keys only. GitHub artifact attestations are recorded as `unverified`; use `gh attestation verify` ([getting started](getting-started.md#6-github-actions-attest-the-artifacts-you-build)).
 - **You want influence measurements to clear models across several pipeline steps.** The case study and RFC 0001 found that per-edge influence does not compose, and the cheaper alternatives tried did not clear more pairs safely ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md)).
-- **Your OpenLineage datasets and your build attestations do not share digests.** Then the two halves of the graph do not join, and an event on a table will not reach the models trained from it ([getting started](getting-started.md#7-join-check-and-audit)).
+- **Your OpenLineage datasets and your build attestations share neither a digest nor a file location.** For example, the dataset is a warehouse table. Then the two halves of the graph do not join, and an event on the table will not reach the models trained from it. A shared location joins them only by name, which the reports mark ([getting started](getting-started.md#7-join-check-and-audit)).
+- **You need GitHub artifact attestations verified inside the tool.** origin-trace imports them directly but records them as `unverified`; keyless verification is planned as a separate module ([plan](PLAN.md)).
 - **You need policy expression in ODRL, or conflict resolution between policies.** Not implemented. ODRL import is planned and will report conflicts, not resolve them ([plan](PLAN.md)).
 - **Your graphs are very large.** origin-trace loads `graph.json` into memory, and it has not been measured at enterprise scale.

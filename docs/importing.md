@@ -37,6 +37,9 @@ The import follows these rules:
 - New artifacts get the ID `<alg>:<first 12 hex chars>`. The full digest goes in `digest`, and the subject's `name` (or `uri`) goes in `name`.
 - **Kinds.** Artifacts get the kind `artifact` unless `-subject-kind` or `-dependency-kind` says otherwise; they apply to every statement of one import. An explicit kind also upgrades an existing artifact of kind `artifact`, and never overwrites another kind (a warning is printed and the existing kind is kept). Coverage evaluates only `model` and `dataset` artifacts, so set kinds where you know them. A bundle that mixes kinds must be split and its files imported separately.
 - A dependency with no accepted digest is skipped with a warning, because nothing would bind it to the build.
+- **Sigstore bundles are read directly**: the file that `gh attestation download` writes (one bundle per line), or a GitHub API response with `attestations[].bundle` ([bundle spec](https://github.com/sigstore/protobuf-specs/blob/v0.5.2/protos/sigstore_bundle.proto), media types `application/vnd.dev.sigstore.bundle.v0.3+json` and `…+json;version=0.1` to `0.3`). The DSSE envelope inside is imported like any other. A bundle signed with a public key is checked against the trust root, using the bundle's key hint as the key ID. A bundle signed **keyless**, with a short-lived Fulcio certificate as GitHub artifact attestations are, is recorded as `unverified`: origin-trace does not verify certificates. Check it with `gh attestation verify`. A bundle with a message signature instead of an envelope holds no attestation and is ignored.
+  Only `bundle` is read from an API response. **Before keeping a GitHub API response as a file** (a fixture, an archive, a ticket), remove `bundle_url`: it is a pre-signed Azure SAS URL whose `sig=` parameter is a credential, valid until it expires. `gh attestation download` writes only the bundles and is safe to keep.
+- Each artifact records the normalized `uri` of its descriptor, if it has one (see [joining by URI](#joining-by-uri)).
 - In a bundle, lines that are not in-toto attestations are ignored. Statements with other predicate types (SBOMs, scans, …) are skipped with a warning. A malformed attestation is an error: bad base64, wrong `_type`, or a subject without a digest.
 - Merging is idempotent: importing the same files twice gives the same graph. Evidence from the same attestation is updated in place, so importing again with `-trust` replaces an earlier result. The merged graph is validated before it is written. `-into` is created if missing and replaced on success, unless `-o` is given.
 
@@ -55,7 +58,7 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 
 | OpenLineage | Graph |
 |---|---|
-| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent |
+| dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`), names kept exactly as sent, except user information in the namespace (see below) |
 | `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
 | every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
 | the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
@@ -70,6 +73,7 @@ The import follows these rules:
   - runs with conflicting terminal events;
   - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
 - **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
+- **User information is removed from namespaces before anything is built from them.** A namespace like `s3://<token>@bucket` or `postgres://user:password@host:5432` can carry a credential in its authority. It is removed from every dataset and job namespace before IDs, relations and messages are built, so the artifact is `s3://bucket/…` and the credential never reaches `graph.json`, a warning, or an audit report. For Azure's `wasbs`, `wasb`, `abfs` and `abfss`, the user part is the container name and is kept; a password is never kept. A warning names the cleaned namespace. A namespace without user information is used byte for byte, so IDs do not change.
 - **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
 - **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest.json`](facets/originTrace_digest.json):
 
@@ -105,6 +109,29 @@ The import follows these rules:
 - `version` is self-reported. Only a digest binds content, so a version without a digest still appears under `artifacts_without_digest` in [coverage](coverage.md).
 
 **Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth, but they miss nothing. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
+
+### Joining by URI
+
+When no digest joins an OpenLineage dataset to an attested artifact, the two can be joined by the location they both name. This happens by default with `import openlineage` and `import intoto`; `-join-by-uri=false` turns it off.
+
+- **Which datasets.** Only datasets in file or object stores have a URI. Per the [naming conventions](https://openlineage.io/docs/spec/naming), their `namespace` plus `name` is a path: `s3://{bucket}`, `gs://{bucket}`, `hdfs://{host}:{port}`, `wasbs://{container}@{account}…`, `file://{host}`, and `file` with an absolute path. Warehouses (`postgres://`, Snowflake, BigQuery, …) name tables, not paths, and are never joined this way.
+- **Which artifacts.** In-toto artifacts record the `uri` of their `subject` or `resolvedDependencies` descriptor.
+- **Normalization.** Both sides are normalized before they are compared, following [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) §6.2.2–6.2.3:
+  - scheme and host in lowercase (in-toto already requires this of `ResourceURI`);
+  - canonical percent-encoding;
+  - `.` and `..` segments removed;
+  - default ports removed.
+
+  One rule goes beyond RFC 3986: a trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A URI with a query or a fragment is never joined.
+- **Credentials.** User information in a URI can be a token (`https://<token>@github.com/…`). It is kept only for Azure's `wasbs`, `wasb`, `abfs` and `abfss`, where it is the container name, and never with a password. For any other scheme, a URI with user information gets no `uri` field and is not joined. The warning names the location with the user information removed. When a descriptor has no `name`, its URI becomes the artifact's `name` only in that redacted form (no user information, query or fragment). The import never writes the credential to `graph.json` or prints it, and so it never reaches an audit report.
+- **The join.** The dataset and the artifact become **one artifact**, which keeps the ID it had first. The join is recorded in the artifact's `name_joins` ([graph format](graph-format.md#artifact)). Importing again finds the recorded join, so the result does not change.
+- **When it does not join:**
+  - the dataset is versioned (a version is not compared with a location);
+  - the dataset has a digest facet that matched nothing (its content is declared to differ);
+  - the URI matches several artifacts (for example one path written several times with different digests). This one prints a warning.
+- **A join by name is weaker than a join by digest.** Two records naming one location do not prove they describe the same content. [Coverage](coverage.md) lists such artifacts under `artifacts_joined_by_name`, and the [audit report](audit.md) marks each one *Joined by URI (name), not digest*. Emit `originTrace_digest` to join by content instead.
+
+[`examples/uri-join`](../examples/uri-join/README.md) joins the OpenLineage example to the signed SLSA build this way.
 
 ## Importing influence measurements
 

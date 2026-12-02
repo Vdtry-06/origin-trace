@@ -119,6 +119,23 @@ type Artifact struct {
 	// version a producer declared stays addressable. An event on an alias
 	// applies to this artifact.
 	Aliases []string `json:"aliases,omitempty"`
+	// URI is where a record says the artifact lives, normalized with
+	// NormalizeURI (e.g. an in-toto ResourceDescriptor uri). A location is a
+	// name, not content: only Digest binds content.
+	URI string `json:"uri,omitempty"`
+	// NameJoins lists the records joined to this artifact by URI alone,
+	// without a digest: a join by name, weaker than a join by digest.
+	NameJoins []NameJoin `json:"name_joins,omitempty"`
+}
+
+// NameJoin is one record joined to an artifact by its URI alone.
+type NameJoin struct {
+	// Source is the kind of record, e.g. "openlineage".
+	Source string `json:"source"`
+	// Dataset is the record's own name for it, e.g. OpenLineage namespace/name.
+	Dataset string `json:"dataset"`
+	// URI is the normalized URI both sides share.
+	URI string `json:"uri"`
 }
 
 // Edge states that To was derived (at least in part) from From.

@@ -7,6 +7,9 @@ import (
 
 // Verify checks each statement against root and sets its Verification and
 // Signer:
+//   - keyless (a Sigstore bundle signed with a certificate): unverified,
+//     whatever the root, and no Signer: origin-trace does not verify
+//     certificates (use gh attestation verify or cosign);
 //   - root nil: unverified (Signer stays the claimed keyid);
 //   - bare statement (no DSSE envelope): unsigned, no Signer;
 //   - DSSE envelope: the best outcome over its signatures (see
@@ -16,6 +19,8 @@ func Verify(stmts []Statement, root *trust.Root) {
 	for i := range stmts {
 		st := &stmts[i]
 		switch {
+		case st.Keyless:
+			st.Verification, st.Signer = lineage.Unverified, ""
 		case root == nil:
 			st.Verification = lineage.Unverified
 		case st.Envelope == nil:

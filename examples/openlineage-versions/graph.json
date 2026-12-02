@@ -3,7 +3,8 @@
   "artifacts": [
     {
       "id": "s3://raw-orders/exports/2026-11-28",
-      "kind": "dataset"
+      "kind": "dataset",
+      "uri": "s3://raw-orders/exports/2026-11-28"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@101",
@@ -13,7 +14,8 @@
     },
     {
       "id": "s3://raw-orders/exports/2026-11-29",
-      "kind": "dataset"
+      "kind": "dataset",
+      "uri": "s3://raw-orders/exports/2026-11-29"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@102",
@@ -23,7 +25,8 @@
     },
     {
       "id": "s3://raw-orders/exports/2026-11-30",
-      "kind": "dataset"
+      "kind": "dataset",
+      "uri": "s3://raw-orders/exports/2026-11-30"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@103",
@@ -33,7 +36,8 @@
     },
     {
       "id": "s3://models/churn/v7",
-      "kind": "dataset"
+      "kind": "dataset",
+      "uri": "s3://models/churn/v7"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders",
@@ -41,7 +45,8 @@
     },
     {
       "id": "s3://reports/weekly/2026-w48.parquet",
-      "kind": "dataset"
+      "kind": "dataset",
+      "uri": "s3://reports/weekly/2026-w48.parquet"
     }
   ],
   "edges": [

@@ -24,6 +24,7 @@
   ol.path > li { margin: .25rem 0; }
   ul.evidence { margin: .15rem 0 .35rem; color: #333; }
   .muted { color: #555; }
+  .caveat { font-weight: 600; }
   @media print {
     body { margin: 0; max-width: none; font-size: 11pt; }
     h2 { break-after: avoid; }
@@ -65,7 +66,7 @@
 <div class="finding">
 <p><span class="status {{lower .Status}}">{{upper .Status}}</span> <span class="id">{{vis .Artifact}}</span></p>
 {{if .Digest}}<p class="muted">Digest: <span class="id">{{vis .Digest}}</span></p>{{end}}
-{{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}
+{{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}{{range .NameJoins}}<p class="caveat">{{vis (join .)}}</p>{{end}}
 <ol class="path">
 {{range .Path}}<li><span class="id">{{vis .Edge}}</span> <span class="status {{lower .Verdict}}">[{{.Verdict}}]</span>: {{vis .Note}}
 <ul class="evidence">{{range .Evidence}}<li{{if .Discrepancy}} class="discrepancy"{{end}}>{{vis (evidence .)}}</li>{{end}}</ul></li>

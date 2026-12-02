@@ -31,8 +31,8 @@ Usage:
   origin-trace validate <graph.json>
   origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text|json]
-  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-o out.json]
-  origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-o out.json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json]
+  origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
   origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-o text|json]
@@ -49,6 +49,16 @@ replaces the recorded result. -subject-kind and -dependency-kind set the kind
 of the artifacts a statement names as subject or dependency (default
 "artifact"); an explicit kind also upgrades an existing "artifact", and never
 overwrites another kind. Import files with different kinds separately.
+Sigstore bundles (gh attestation download, or the GitHub API response) are
+read directly; a bundle signed keyless, with a Fulcio certificate, is
+recorded as unverified: origin-trace does not verify certificates.
+
+-join-by-uri (default true, for import intoto and import openlineage) joins
+an OpenLineage dataset in a file or object store (s3, gs, hdfs, file, wasbs)
+to an attested artifact with the same normalized URI when no digest joins
+them. It is a join by name, weaker than one by digest: the artifact records
+it in name_joins, coverage lists it, audit marks it. Versioned datasets and
+URIs that match several artifacts are never joined.
 
 impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
 now revoked counts as revoked_key. It never upgrades unverified or failed
@@ -285,6 +295,10 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&kinds.SubjectKind, "subject-kind", intoto.DefaultKind, "kind of subject artifacts (e.g. model, dataset)")
 		fs.StringVar(&kinds.DependencyKind, "dependency-kind", intoto.DefaultKind, "kind of resolvedDependencies artifacts")
 	}
+	joinByURI := true
+	if format != "influence" {
+		fs.BoolVar(&joinByURI, "join-by-uri", true, "join datasets and attested artifacts by normalized URI when no digest does (a join by name)")
+	}
 	// Accept flags before, between and after file arguments.
 	var files []string
 	rest := args[1:]
@@ -320,10 +334,11 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 	switch format {
 	case "openlineage":
-		return importOpenLineage(files, existing, dest, stdout, stderr)
+		return importOpenLineage(files, existing, dest, joinByURI, stdout, stderr)
 	case "influence":
 		return importInfluence(files, existing, dest, *trustPath, stdout, stderr)
 	}
+	kinds.JoinByURI = joinByURI
 	return importIntoto(files, existing, dest, *trustPath, kinds, stdout, stderr)
 }
 
@@ -442,7 +457,7 @@ func verificationSummary(counts map[lineage.Verification]int) string {
 	return strings.Join(parts, " ")
 }
 
-func importOpenLineage(files []string, existing *lineage.Graph, dest string, stdout, stderr io.Writer) int {
+func importOpenLineage(files []string, existing *lineage.Graph, dest string, joinByURI bool, stdout, stderr io.Writer) int {
 	var events []openlineage.Event
 	for _, path := range files {
 		f, err := os.Open(path)
@@ -462,7 +477,7 @@ func importOpenLineage(files []string, existing *lineage.Graph, dest string, std
 		events = append(events, got...)
 	}
 
-	g, issues, st := openlineage.ToGraph(events, existing)
+	g, issues, st := openlineage.ToGraphWith(events, existing, openlineage.Options{JoinByURI: joinByURI})
 	if !saveGraph(g, issues, dest, stderr) {
 		return 1
 	}

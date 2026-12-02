@@ -21,3 +21,16 @@ func TestDatasetsWithoutVersion(t *testing.T) {
 	// A version is self-reported: the versioned dataset still lacks a digest.
 	expect(t, r, ArtifactsWithoutDigest, 3, "plain", "t@1")
 }
+
+func TestJoinedByName(t *testing.T) {
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+		{ID: "sha256:aa", Kind: "dataset", Digest: "sha256:aa", URI: "s3://b/x",
+			NameJoins: []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/x", URI: "s3://b/x"}}},
+		{ID: "sha256:bb", Kind: "dataset", Digest: "sha256:bb", URI: "s3://b/y"}, // a uri alone is not a join
+	}}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	expect(t, Compute(ix, Options{}), JoinedByName, 2, "sha256:aa")
+}

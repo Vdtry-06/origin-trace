@@ -32,6 +32,7 @@ models_without_inputs:
 | `datasets_without_version` | datasets with neither a digest nor a `version` (for example an OpenLineage table without the version facet): nothing identifies which version was used. A `version` alone is self-reported; such a dataset still appears under `artifacts_without_digest` |
 | `models_without_inputs` | models with no incoming edge. This is the clearest sign of missing lineage: nothing revoked upstream can ever reach them in the analysis |
 | `models_without_signed_provenance` | models that have inputs, none of them backed by a valid `execution` record |
+| `artifacts_joined_by_name` | artifacts joined to an OpenLineage dataset by URI alone (`name_joins`), not by digest: the records name one location, which does not prove they describe the same content ([joining by URI](importing.md#joining-by-uri)) |
 
 The model and dataset metrics look at `kind` = `model` / `dataset` exactly; other kinds are counted separately. "Valid" means the status stored in the graph by default, downgraded for revoked keys with `-trust`, or re-verified from the source records with `-trust -reverify`. `-o json` gives the same report as JSON. `coverage` only reports, and exits `0`.
 
