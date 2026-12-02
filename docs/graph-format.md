@@ -11,7 +11,7 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 }
 ```
 
-`version` should be `origin-trace/v0`. Any other value, including a missing one, is a warning.
+`version` is the format. This release reads `origin-trace/v0`, and every import writes it. A missing `version` is read as `origin-trace/v0` with a warning. Any other value (another major version such as `origin-trace/v1`, or an unknown string) is an error: the graph is not analysed, and `import` does not rewrite it, because reading another format as v0 could misread its fields. New fields of v0 are always optional (`omitempty`), so a graph written by an older release still reads; the graphs of every earlier release's examples are kept in [`pkg/impact/testdata/compat`](../pkg/impact/testdata/compat) and checked in CI.
 
 ## Artifact
 
@@ -129,8 +129,9 @@ An artifact's status is the best path from the source, where each path is as str
 | Unknown evidence `type` or `verification`; `claimed_at` not RFC 3339 | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
 | `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
+| `version` set to anything other than `origin-trace/v0` | error |
 | Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence`; `influence_methods` on another trigger or containing an empty method; `clear_margin` outside [0,1] or on another trigger | error |
-| `version` is not `origin-trace/v0` | warning |
+| `version` missing (read as `origin-trace/v0`) | warning |
 | Artifact `digest` not `<alg>:<lowercase hex>` | warning |
 | Edge without evidence | warning |
 | `influence` trigger without `clear_margin` ("no clear_margin: noisy measurements near the threshold can clear affected artifacts") | warning |

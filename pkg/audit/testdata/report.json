@@ -604,8 +604,24 @@
           "n": 0,
           "total": 8,
           "items": []
+        },
+        {
+          "name": "provenance_conflicts",
+          "description": "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)",
+          "n": 0,
+          "total": 0,
+          "items": []
+        },
+        {
+          "name": "provenance_unchecked_name_joins",
+          "description": "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared",
+          "n": 0,
+          "total": 0,
+          "items": []
         }
-      ]
+      ],
+      "provenance_conflicts": [],
+      "provenance_unchecked_name_joins": []
     }
   },
   "verify": {

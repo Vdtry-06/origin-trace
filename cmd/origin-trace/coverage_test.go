@@ -34,7 +34,7 @@ func TestCoverageCommand(t *testing.T) {
 			Items []string `json:"items"`
 		} `json:"metrics"`
 	}
-	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 7 || rep.Metrics[6].Name != "artifacts_joined_by_name" {
+	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 9 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" {
 		t.Fatalf("json: %v %+v", err, rep)
 	}
 	if m := rep.Metrics[4]; m.Name != "models_without_inputs" || m.N != 1 || m.Items[0] != "base" {
@@ -79,4 +79,28 @@ func TestImpactCaveatAndOrphanNote(t *testing.T) {
 	if js := runOK(t, 3, "impact", "-g", graph, "-e", "dataset_right_revoked:S", "-o", "json"); !strings.Contains(js, `"caveat": "cleared within`) {
 		t.Errorf("json caveat missing:\n%s", js)
 	}
+}
+
+// TestCoverageProvenanceConflicts: the text report shows provenance_conflicts
+// only when there is one, with each conflict's sources; JSON always has it.
+func TestCoverageProvenanceConflicts(t *testing.T) {
+	const conflicts = "../../pkg/coverage/testdata/conflicts.json"
+	out := runOK(t, 0, "coverage", "-g", conflicts)
+	for _, want := range []string{
+		"provenance_conflicts                 2/5",
+		"Y -[airflow/train]-> M: recorded by [execution unsigned ref run-1 (openlineage)]; not mentioned by the signed record train.intoto.jsonl",
+		"not mentioned is not denied",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("text lacks %q:\n%s", want, out)
+		}
+	}
+	if out := runOK(t, 0, "coverage", "-g", gaps); strings.Contains(out, "provenance_conflicts") {
+		t.Errorf("provenance_conflicts shown with none:\n%s", out)
+	}
+	if out := runOK(t, 0, "coverage", "-g", gaps, "-o", "json"); !strings.Contains(out, `"provenance_conflicts": []`) {
+		t.Errorf("JSON lacks provenance_conflicts:\n%s", out)
+	}
+	// impact and its exit code ignore conflicts.
+	runOK(t, 3, "impact", "-g", conflicts, "-e", "dataset_right_revoked:Y")
 }

@@ -1,0 +1,224 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "D",
+      "kind": "dataset",
+      "name": "user-photos-v2",
+      "digest": "sha256:1d9f0c7a"
+    },
+    {
+      "id": "M0",
+      "kind": "model",
+      "name": "base-vit-b16",
+      "digest": "sha256:0a11e3b2"
+    },
+    {
+      "id": "M1",
+      "kind": "model",
+      "name": "vit-ft-photos",
+      "digest": "sha256:51c0de77"
+    },
+    {
+      "id": "M3",
+      "kind": "model",
+      "name": "vit-ft-medical",
+      "digest": "sha256:3e3e9a01"
+    },
+    {
+      "id": "M2",
+      "kind": "model",
+      "name": "vit-merged",
+      "digest": "sha256:2b8a6f40"
+    },
+    {
+      "id": "M4",
+      "kind": "model",
+      "name": "vit-tiny-distill",
+      "digest": "sha256:4f4d2c19"
+    },
+    {
+      "id": "M6",
+      "kind": "model",
+      "name": "nsfw-filter",
+      "digest": "sha256:6c61a0d5"
+    },
+    {
+      "id": "M7",
+      "kind": "model",
+      "name": "partner-model",
+      "digest": "sha256:7a7b7c7d"
+    }
+  ],
+  "edges": [
+    {
+      "from": "D",
+      "to": "M1",
+      "relation": "trained_on",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "attestations/m1-train.intoto.jsonl",
+          "signer": "ci-runner-2026"
+        },
+        {
+          "type": "integrity",
+          "signer": "ci-runner-2026",
+          "from_digest": "sha256:1d9f0c7a",
+          "to_digest": "sha256:51c0de77"
+        },
+        {
+          "type": "influence",
+          "ref": "reports/m1-ablation.json",
+          "score": 0.31,
+          "method": "ablation-retrain"
+        }
+      ]
+    },
+    {
+      "from": "M0",
+      "to": "M1",
+      "relation": "fine_tuned_from",
+      "evidence": [
+        {
+          "type": "integrity",
+          "signer": "ci-runner-2026",
+          "from_digest": "sha256:0a11e3b2",
+          "to_digest": "sha256:51c0de77"
+        },
+        {
+          "type": "execution",
+          "ref": "attestations/m1-train.intoto.jsonl",
+          "signer": "ci-runner-2026"
+        }
+      ]
+    },
+    {
+      "from": "M1",
+      "to": "M2",
+      "relation": "merged_from",
+      "evidence": [
+        {
+          "type": "declared",
+          "ref": "model-cards/vit-merged.md",
+          "signer": "alice-2026"
+        },
+        {
+          "type": "integrity",
+          "signer": "alice-2026",
+          "from_digest": "sha256:51c0de77",
+          "to_digest": "sha256:2b8a6f40"
+        },
+        {
+          "type": "influence",
+          "ref": "ablation.py --subset classes:0,1 (sklearn 1.7.1, seed 0)",
+          "signer": "lab-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-20T09:00:00Z",
+          "score": 0.1927,
+          "method": "ablation-retrain"
+        }
+      ]
+    },
+    {
+      "from": "M3",
+      "to": "M2",
+      "relation": "merged_from",
+      "evidence": [
+        {
+          "type": "declared",
+          "ref": "model-cards/vit-merged.md",
+          "signer": "alice-2026"
+        }
+      ]
+    },
+    {
+      "from": "M2",
+      "to": "M4",
+      "relation": "distilled_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "attestations/m4-distill.intoto.jsonl",
+          "signer": "ci-runner-2026"
+        },
+        {
+          "type": "influence",
+          "score": 0.88,
+          "method": "teacher-agreement"
+        }
+      ]
+    },
+    {
+      "from": "D",
+      "to": "M6",
+      "relation": "read_during_preprocessing",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "attestations/m6-train.intoto.jsonl",
+          "signer": "ci-runner-2026"
+        },
+        {
+          "type": "influence",
+          "ref": "reports/m6-ablation.json",
+          "score": 0,
+          "method": "ablation-retrain"
+        }
+      ]
+    },
+    {
+      "from": "D",
+      "to": "M7",
+      "relation": "trained_on",
+      "evidence": [
+        {
+          "type": "declared",
+          "ref": "partner-disclosure.pdf"
+        },
+        {
+          "type": "influence",
+          "ref": "ablation.py --subset random:0.2 (sklearn 1.7.1, seed 0)",
+          "signer": "lab-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-20T09:00:00Z",
+          "score": 0,
+          "method": "ablation-retrain"
+        }
+      ]
+    }
+  ],
+  "policies": [
+    {
+      "id": "lic-D",
+      "source": "D",
+      "trigger": "use",
+      "accept_evidence": [
+        "integrity",
+        "execution",
+        "influence"
+      ],
+      "obligations": [
+        "attribution"
+      ],
+      "restrictions": [
+        "non-commercial"
+      ]
+    },
+    {
+      "id": "consent-D",
+      "source": "D",
+      "trigger": "influence",
+      "threshold": 0.05,
+      "accept_evidence": [
+        "influence"
+      ],
+      "influence_methods": [
+        "ablation-retrain"
+      ],
+      "obligations": [
+        "retrain-or-unlearn-on-withdrawal"
+      ]
+    }
+  ]
+}

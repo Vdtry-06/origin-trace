@@ -1,0 +1,987 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "case-study/sources/S1",
+      "kind": "dataset",
+      "digest": "sha256:28d2feb819881b5c38a3c547563bfe008a5f26584d64c366f03b57f759d8595d"
+    },
+    {
+      "id": "case-study/sources/S5",
+      "kind": "dataset",
+      "digest": "sha256:9223083afaa5d82a611aab6c8336d8d350c15ca02ca15935f697ccf48910f63f"
+    },
+    {
+      "id": "case-study/data/P1",
+      "kind": "dataset",
+      "digest": "sha256:f0e721587571b6d6c84abbcdff679a2c56befc2b88d67681a47f72521144a3a1"
+    },
+    {
+      "id": "case-study/sources/S2",
+      "kind": "dataset",
+      "digest": "sha256:a0118d18f5731fe3b215aaf6df0fcddaf641af4f3437a46bbe95fae6a3a0001d"
+    },
+    {
+      "id": "case-study/sources/S6",
+      "kind": "dataset",
+      "digest": "sha256:937ce8b6865d9c9b1841fb1711edbecfdb0c9d4598df3fb11e086e922a7d10cf"
+    },
+    {
+      "id": "case-study/data/P2",
+      "kind": "dataset",
+      "digest": "sha256:eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688"
+    },
+    {
+      "id": "case-study/models/A",
+      "kind": "dataset",
+      "digest": "sha256:87a57d6d79823cb74b5ee6ad1b84bbc781b5edf785b50dad0b21c6e2221510e2"
+    },
+    {
+      "id": "case-study/models/B",
+      "kind": "dataset",
+      "digest": "sha256:39ae42c5c1cb9f1bc06c89c9388ec346c8f358cc961150ce4d1fae0932405bd8"
+    },
+    {
+      "id": "case-study/sources/S3",
+      "kind": "dataset",
+      "digest": "sha256:94d1b6adcf9aa06269da94028b0d568ab6cdf48c9113a407fd96b3cb03c889c1"
+    },
+    {
+      "id": "case-study/models/A2",
+      "kind": "dataset",
+      "digest": "sha256:ed2ccc16dc4a026bfde17d48e1d0b09094d7356503def662d714546661d55c06"
+    },
+    {
+      "id": "case-study/models/M",
+      "kind": "dataset",
+      "digest": "sha256:e854fff6fd2e946f1ae31f5b24778d859135ea9d3fe40abce2f0f396b6b27860"
+    },
+    {
+      "id": "case-study/models/D",
+      "kind": "dataset",
+      "digest": "sha256:7f97deb5b2ea19182a228b9533d7133a886b02b37fbac443f2064c07d4849118"
+    },
+    {
+      "id": "case-study/sources/S4",
+      "kind": "dataset",
+      "digest": "sha256:14550d07d3b97576657be2a2f045370b1b81ff60d1d3336c853f4d157a482888"
+    },
+    {
+      "id": "case-study/models/app",
+      "kind": "dataset",
+      "digest": "sha256:1b2cfa8c2f96e16acb8d87f5b2291d33361e7fb979d7dc515f40acdea5f70271"
+    }
+  ],
+  "edges": [
+    {
+      "from": "case-study/sources/S1",
+      "to": "case-study/data/P1",
+      "relation": "case-study/preprocess_a",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "94a4632a-34c3-5e9c-abc8-e9e4cab10a04",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:05:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S1-\u003eP1",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S5",
+      "to": "case-study/data/P1",
+      "relation": "case-study/preprocess_a",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "94a4632a-34c3-5e9c-abc8-e9e4cab10a04",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:05:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S5-\u003eP1",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0698,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S2",
+      "to": "case-study/data/P2",
+      "relation": "case-study/preprocess_b",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "f8c14c13-85a8-560a-af4f-f8c8bb73343f",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:15:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S2-\u003eP2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.9756,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S6",
+      "to": "case-study/data/P2",
+      "relation": "case-study/preprocess_b",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "f8c14c13-85a8-560a-af4f-f8c8bb73343f",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:15:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S6-\u003eP2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0244,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P1",
+      "to": "case-study/models/A",
+      "relation": "case-study/train_base_a",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "38d07b43-140a-56f0-b2e5-f64f61a49455",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:25:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P1-\u003eA",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P2",
+      "to": "case-study/models/B",
+      "relation": "case-study/train_base_b",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "aed2ac28-416c-5a8f-848e-f821de4efa90",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:35:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P2-\u003eB",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/A",
+      "to": "case-study/models/A2",
+      "relation": "case-study/finetune_a",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "efe3d28b-973e-56d8-be97-201570c8700e",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:45:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#A-\u003eA2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0455,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0099,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S3",
+      "to": "case-study/models/A2",
+      "relation": "case-study/finetune_a",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "efe3d28b-973e-56d8-be97-201570c8700e",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:45:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S3-\u003eA2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0086,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/A2",
+      "to": "case-study/models/M",
+      "relation": "case-study/merge",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "d2ac0465-1661-5867-a82d-05141a242f26",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:55:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#A2-\u003eM",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0745,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0059,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/B",
+      "to": "case-study/models/M",
+      "relation": "case-study/merge",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "d2ac0465-1661-5867-a82d-05141a242f26",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T09:55:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#B-\u003eM",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0715,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0058,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/M",
+      "to": "case-study/models/D",
+      "relation": "case-study/distill",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "e8cbc648-8fba-5f34-a927-b430c030cc59",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T10:05:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#M-\u003eD",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0495,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0078,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P2",
+      "to": "case-study/models/D",
+      "relation": "case-study/distill",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "e8cbc648-8fba-5f34-a927-b430c030cc59",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T10:05:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P2-\u003eD",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/D",
+      "to": "case-study/models/app",
+      "relation": "case-study/build_app",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "91c55fcb-9789-5985-ae8a-cd04915b40b8",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T10:15:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#D-\u003eapp",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S4",
+      "to": "case-study/models/app",
+      "relation": "case-study/build_app",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "91c55fcb-9789-5985-ae8a-cd04915b40b8",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T10:15:00Z"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S4-\u003eapp",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S1",
+      "to": "case-study/data/P1",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:05:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:aea1ceb5371ca985679a5a56d7de9ee5ca3f17173768a5b3c80b08929b1007bd"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:05:00Z",
+          "from_digest": "sha256:28d2feb819881b5c38a3c547563bfe008a5f26584d64c366f03b57f759d8595d",
+          "to_digest": "sha256:f0e721587571b6d6c84abbcdff679a2c56befc2b88d67681a47f72521144a3a1",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:aea1ceb5371ca985679a5a56d7de9ee5ca3f17173768a5b3c80b08929b1007bd"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S1-\u003eP1",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S5",
+      "to": "case-study/data/P1",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:05:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:aea1ceb5371ca985679a5a56d7de9ee5ca3f17173768a5b3c80b08929b1007bd"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:05:00Z",
+          "from_digest": "sha256:9223083afaa5d82a611aab6c8336d8d350c15ca02ca15935f697ccf48910f63f",
+          "to_digest": "sha256:f0e721587571b6d6c84abbcdff679a2c56befc2b88d67681a47f72521144a3a1",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:aea1ceb5371ca985679a5a56d7de9ee5ca3f17173768a5b3c80b08929b1007bd"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S5-\u003eP1",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0698,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S2",
+      "to": "case-study/data/P2",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:15:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:728eba5c23667aba203489a68447a8c104927d4cedc15908b8f823c2b5e4edf2"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:15:00Z",
+          "from_digest": "sha256:a0118d18f5731fe3b215aaf6df0fcddaf641af4f3437a46bbe95fae6a3a0001d",
+          "to_digest": "sha256:eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:728eba5c23667aba203489a68447a8c104927d4cedc15908b8f823c2b5e4edf2"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S2-\u003eP2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.9756,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S6",
+      "to": "case-study/data/P2",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:15:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:728eba5c23667aba203489a68447a8c104927d4cedc15908b8f823c2b5e4edf2"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:15:00Z",
+          "from_digest": "sha256:937ce8b6865d9c9b1841fb1711edbecfdb0c9d4598df3fb11e086e922a7d10cf",
+          "to_digest": "sha256:eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:728eba5c23667aba203489a68447a8c104927d4cedc15908b8f823c2b5e4edf2"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S6-\u003eP2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0244,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P1",
+      "to": "case-study/models/A",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:25:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f3fda3f759c91eaee95efb4592dc6500a56dd09fd124f9a483f2ac692413669e"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:25:00Z",
+          "from_digest": "sha256:f0e721587571b6d6c84abbcdff679a2c56befc2b88d67681a47f72521144a3a1",
+          "to_digest": "sha256:87a57d6d79823cb74b5ee6ad1b84bbc781b5edf785b50dad0b21c6e2221510e2",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f3fda3f759c91eaee95efb4592dc6500a56dd09fd124f9a483f2ac692413669e"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P1-\u003eA",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P2",
+      "to": "case-study/models/B",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:35:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:9d3279f7c769fd0d3d4b953697d47dc852099805485646d3b12b6c328d88ba7f"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:35:00Z",
+          "from_digest": "sha256:eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688",
+          "to_digest": "sha256:39ae42c5c1cb9f1bc06c89c9388ec346c8f358cc961150ce4d1fae0932405bd8",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:9d3279f7c769fd0d3d4b953697d47dc852099805485646d3b12b6c328d88ba7f"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P2-\u003eB",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/A",
+      "to": "case-study/models/A2",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:45:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:d0392bf384b0192b30df95a1ca3e8277a770691c77b9c4c653067cf8c163af3a"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:45:00Z",
+          "from_digest": "sha256:87a57d6d79823cb74b5ee6ad1b84bbc781b5edf785b50dad0b21c6e2221510e2",
+          "to_digest": "sha256:ed2ccc16dc4a026bfde17d48e1d0b09094d7356503def662d714546661d55c06",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:d0392bf384b0192b30df95a1ca3e8277a770691c77b9c4c653067cf8c163af3a"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#A-\u003eA2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0455,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0099,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S3",
+      "to": "case-study/models/A2",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:45:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:d0392bf384b0192b30df95a1ca3e8277a770691c77b9c4c653067cf8c163af3a"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:45:00Z",
+          "from_digest": "sha256:94d1b6adcf9aa06269da94028b0d568ab6cdf48c9113a407fd96b3cb03c889c1",
+          "to_digest": "sha256:ed2ccc16dc4a026bfde17d48e1d0b09094d7356503def662d714546661d55c06",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:d0392bf384b0192b30df95a1ca3e8277a770691c77b9c4c653067cf8c163af3a"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S3-\u003eA2",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0086,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/A2",
+      "to": "case-study/models/M",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:55:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:6adf345a9277396562faff6bc5bbbe75eceb0d3540a0659a6dd20cc553077a68"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:55:00Z",
+          "from_digest": "sha256:ed2ccc16dc4a026bfde17d48e1d0b09094d7356503def662d714546661d55c06",
+          "to_digest": "sha256:e854fff6fd2e946f1ae31f5b24778d859135ea9d3fe40abce2f0f396b6b27860",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:6adf345a9277396562faff6bc5bbbe75eceb0d3540a0659a6dd20cc553077a68"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#A2-\u003eM",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0745,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0059,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/B",
+      "to": "case-study/models/M",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:55:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:6adf345a9277396562faff6bc5bbbe75eceb0d3540a0659a6dd20cc553077a68"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T09:55:00Z",
+          "from_digest": "sha256:39ae42c5c1cb9f1bc06c89c9388ec346c8f358cc961150ce4d1fae0932405bd8",
+          "to_digest": "sha256:e854fff6fd2e946f1ae31f5b24778d859135ea9d3fe40abce2f0f396b6b27860",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:6adf345a9277396562faff6bc5bbbe75eceb0d3540a0659a6dd20cc553077a68"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#B-\u003eM",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0715,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0058,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/M",
+      "to": "case-study/models/D",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:05:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:e030378490b122f82e9a15fd8bf2666fa6e8dc1cf910e4b43ade2bb8d37ddfa5"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:05:00Z",
+          "from_digest": "sha256:e854fff6fd2e946f1ae31f5b24778d859135ea9d3fe40abce2f0f396b6b27860",
+          "to_digest": "sha256:7f97deb5b2ea19182a228b9533d7133a886b02b37fbac443f2064c07d4849118",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:e030378490b122f82e9a15fd8bf2666fa6e8dc1cf910e4b43ade2bb8d37ddfa5"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#M-\u003eD",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0.0495,
+          "method": "ablation-local-1seed",
+          "stderr": 0.0078,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/data/P2",
+      "to": "case-study/models/D",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:05:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:e030378490b122f82e9a15fd8bf2666fa6e8dc1cf910e4b43ade2bb8d37ddfa5"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:05:00Z",
+          "from_digest": "sha256:eca551ddac318163c28f12fe50e567402e8cd995d5337b8a0a8a24746c4bd688",
+          "to_digest": "sha256:7f97deb5b2ea19182a228b9533d7133a886b02b37fbac443f2064c07d4849118",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:e030378490b122f82e9a15fd8bf2666fa6e8dc1cf910e4b43ade2bb8d37ddfa5"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#P2-\u003eD",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/models/D",
+      "to": "case-study/models/app",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:15:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f8f9794253a4b15561fb39263662373eb52c7f574a94a3e695ef0b51a0258cbb"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:15:00Z",
+          "from_digest": "sha256:7f97deb5b2ea19182a228b9533d7133a886b02b37fbac443f2064c07d4849118",
+          "to_digest": "sha256:1b2cfa8c2f96e16acb8d87f5b2291d33361e7fb979d7dc515f40acdea5f70271",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f8f9794253a4b15561fb39263662373eb52c7f574a94a3e695ef0b51a0258cbb"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#D-\u003eapp",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 1,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    },
+    {
+      "from": "case-study/sources/S4",
+      "to": "case-study/models/app",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "builder": "https://github.com/Vdtry-06/origin-trace/case-study/run.py",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:15:00Z",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f8f9794253a4b15561fb39263662373eb52c7f574a94a3e695ef0b51a0258cbb"
+        },
+        {
+          "type": "integrity",
+          "ref": "provenance.intoto.jsonl",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T10:15:00Z",
+          "from_digest": "sha256:14550d07d3b97576657be2a2f045370b1b81ff60d1d3336c853f4d157a482888",
+          "to_digest": "sha256:1b2cfa8c2f96e16acb8d87f5b2291d33361e7fb979d7dc515f40acdea5f70271",
+          "source": "provenance.intoto.jsonl",
+          "source_digest": "sha256:f8f9794253a4b15561fb39263662373eb52c7f574a94a3e695ef0b51a0258cbb"
+        },
+        {
+          "type": "influence",
+          "ref": "case-study/results/evidence.json#S4-\u003eapp",
+          "signer": "case-study-2026",
+          "verification": "valid",
+          "claimed_at": "2026-12-01T12:00:00Z",
+          "score": 0,
+          "method": "ablation-local-1seed",
+          "stderr": 0,
+          "source": "influence-report.intoto.jsonl",
+          "source_digest": "sha256:dda6cc6fa9dbcff2148719bdca2011bae4ff81f6fa195d40f1001e80d08f4d43"
+        }
+      ]
+    }
+  ]
+}

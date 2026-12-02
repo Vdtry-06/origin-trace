@@ -1,0 +1,21 @@
+# Graphs from the examples (and case study) of every release tag, one copy per distinct blob.
+# Extracted with: git cat-file -p <blob>  (tag<TAB>path<TAB>blob)
+v0.1.0	examples/model-lineage/graph.json	d653b27baa0dd897847614f3cdaf8a9e00adc786
+v0.2.0	examples/slsa-build/graph.json	2420d720932b0b9e5cb96d83f47aea270901e77a
+v0.3.0	examples/slsa-build/graph.json	4195e24ce8ebb87e7eaebbbd5f36721b78d2c3fc
+v0.4.0	examples/openlineage/graph.json	6eff1c0dc65645dda87a746dd5d4610ba527a8f3
+v0.5.0	examples/influence/graph.json	681b55f6beaeb4d53d0c3aed6a1e61792643882f
+v0.5.0	examples/model-lineage/graph.json	7371cf782266a14be1b2c32aaace0c39d044ed86
+v0.6.0	examples/influence/graph.json	515ccb70c221e9e957d4b0a0ffc259764218dd93
+v0.6.0	examples/model-lineage/graph.json	cb0472e9102b72c6dad992aa828c49dc22552962
+v0.7.0	examples/influence/graph.json	b3003d720875cd6983c959bc3a86bce2ff1d009d
+v0.7.0	examples/openlineage/graph.json	f41d29d688d6cfc8f00969806dfdd15ace5d705a
+v0.7.0	examples/slsa-build/graph.json	6f5382855a1221b50563b09010cbb6c7ff7941a7
+v0.9.0	case-study/lineage/graph.json	c448e805ed0e8a841af957cd6363a00bc83a2eec
+v0.10.0	examples/openlineage/graph.json	8e523779e09b80a8c4e4afc94b5823508b420858
+v0.10.0	examples/slsa-build/graph.json	caed1cc3ab1822b48771ceba4fd80eb5d2ea2442
+v0.11.0	examples/openlineage-versions/graph.json	6b571ec041513c599952ca83ebe25bfda0019ac6
+v0.12.0	examples/openlineage-versions/graph.json	95289d334792f4f739391152f540e8f54b329458
+v0.12.0	examples/openlineage/graph.json	4975f870275e44b14c1285c67132ec7484c15903
+v0.12.0	examples/slsa-build/graph.json	580c1ecaee188155a675a7fb22c1561e2cde8d35
+v0.12.0	examples/uri-join/graph.json	723ba3c4e163c7114a8e39d6155541844a51dfa7

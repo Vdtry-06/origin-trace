@@ -325,6 +325,9 @@ func limitations(r *Report) []string {
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
 	}
+	if len(r.Coverage.Graph.ProvenanceConflicts) > 0 {
+		out = append(out, "A provenance conflict means a signed record for an artifact does not mention an input that another source records. Not mentioned is not denied: a build may list only some of its inputs, or another system may record an input the build did not use. origin-trace does not decide which is right, and conflicts change no status or exit code.")
+	}
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.JoinedByName {
 			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")

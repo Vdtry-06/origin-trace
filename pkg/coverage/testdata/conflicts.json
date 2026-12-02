@@ -1,0 +1,100 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "X",
+      "kind": "dataset",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "id": "Y",
+      "kind": "dataset"
+    },
+    {
+      "id": "Z",
+      "kind": "dataset"
+    },
+    {
+      "id": "W",
+      "kind": "dataset"
+    },
+    {
+      "id": "M",
+      "kind": "model",
+      "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  ],
+  "edges": [
+    {
+      "from": "X",
+      "to": "M",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "train.intoto.jsonl",
+          "signer": "ci",
+          "verification": "valid",
+          "source": "train.intoto.jsonl",
+          "source_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "type": "integrity",
+          "ref": "train.intoto.jsonl",
+          "signer": "ci",
+          "verification": "valid",
+          "from_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "to_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "source": "train.intoto.jsonl",
+          "source_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "from": "X",
+      "to": "M",
+      "relation": "airflow/train",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "run-1",
+          "verification": "unsigned"
+        }
+      ]
+    },
+    {
+      "from": "Y",
+      "to": "M",
+      "relation": "airflow/train",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "run-1",
+          "verification": "unsigned"
+        }
+      ]
+    },
+    {
+      "from": "Z",
+      "to": "M",
+      "relation": "declared",
+      "evidence": [
+        {
+          "type": "declared"
+        }
+      ]
+    },
+    {
+      "from": "W",
+      "to": "M",
+      "relation": "measured",
+      "evidence": [
+        {
+          "type": "influence",
+          "score": 0.5,
+          "method": "ablation"
+        }
+      ]
+    }
+  ]
+}
