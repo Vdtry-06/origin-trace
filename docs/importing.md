@@ -2,6 +2,15 @@
 
 origin-trace builds and extends a lineage graph from three kinds of record. See the [graph format](graph-format.md) for the fields they produce.
 
+## Repeating an import, and import order
+
+These hold for every importer and are checked in CI (`cmd/origin-trace/determinism_test.go`):
+
+- **Importing the same files again leaves `graph.json` unchanged, byte for byte.**
+- **The order of files of one importer does not change the graph's content**: importing `a` then `b`, `b` then `a`, or both in one command gives the same artifacts, edges and evidence. `graph.json` keeps them in the order the records arrived, so the bytes can differ; compare graphs after sorting artifacts by `id` and edges by `from`, `relation`, `to`. Whether `graph.json` should be written in a canonical order is an open question for v1.0 ([plan](PLAN.md)).
+- **The order of importers can change IDs when datasets are joined by URI.** The joined artifact keeps the ID it had first ([joining by URI](#joining-by-uri)): importing OpenLineage first keeps the dataset's `namespace/name`, importing in-toto first keeps `sha256:…`. The lineage is the same; the IDs differ. Use the same order every time, for example in-toto first, as the examples do.
+- All events of one OpenLineage run must be in the same import: a run is only imported once its events include a terminal event.
+
 ## Importing in-toto / SLSA provenance
 
 `import intoto` builds the graph from attestations, so you don't have to write the JSON by hand. It reads [in-toto Statements v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) whose predicate is [SLSA Provenance v1](https://slsa.dev/spec/v1.0/provenance) (`https://slsa.dev/provenance/v1`). It accepts them in these forms:
