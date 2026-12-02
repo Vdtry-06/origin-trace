@@ -400,6 +400,7 @@ Phải dừng và hỏi người dùng khi:
 
 - `docs/compatibility.md`: cam kết semver cho định dạng `graph.json` (`origin-trace/v0` → `v1`, có hàm migrate nếu cần), cho tên lệnh và flag của CLI, cho ý nghĩa exit code, cho schema JSON output của `audit`, `coverage`, `verify` và `stats`. Ghi rõ những gì **không** được cam kết (ví dụ văn bản Markdown / HTML).
 - Đổi `version` của graph thành `origin-trace/v1` chỉ khi có thay đổi phải chốt; nếu không thì ghi rõ rằng v0 chính là định dạng của bản 1.0.
+- **Câu hỏi phải trả lời trước v1.0:** có lưu `graph.json` theo thứ tự chuẩn (artifact và cạnh được sắp xếp) không? Hiện thứ tự byte theo thứ tự đầu vào, nên import cùng tập file theo thứ tự khác nhau chỉ cho graph giống nhau sau khi sắp xếp (Giai đoạn 13). Đổi sang thứ tự chuẩn sẽ làm mọi graph ví dụ đổi byte.
 - **Người dùng** nhờ ít nhất một người ngoài dự án làm theo `docs/getting-started.md` từ đầu, ghi lại chỗ vướng; Claude sửa tài liệu theo phản hồi đó.
 
 **Tiêu chí hoàn thành:** có compatibility.md; có test bảo vệ từng cam kết (exit code, tên flag, schema output); có biên bản làm thử getting-started của người ngoài (trong PR).
@@ -416,7 +417,9 @@ Phải dừng và hỏi người dùng khi:
 | Iceberg / Delta | Có event thật từ integration tương ứng |
 | OpenLineage đầy đủ: `columnLineage` (ghi chú DIRECT/INDIRECT, không xóa cạnh), `JobEvent` → `declared`, `symlinks`, job STREAMING/SERVICE; `import intoto -kind '<glob>=<kind>'` | Gặp trong event thật của pilot hoặc e2e |
 | Influence nguồn → đích (influence report v1 `kind: source`, theo RFC 0001 §4; chỉ ghi nhận số đo người dùng cung cấp, không phải phương pháp đo mới); quy tắc tỉ lệ dòng không được dùng để clear | Có người dùng có số đo nguồn → đích thật |
-| ODRL: import, gộp nhiều policy, báo xung đột (không tự giải) | Có pilot cần biểu diễn policy bằng ODRL |
+| ODRL: import một tập con ODRL 2.2 ở dạng JSON-LD compact (`permission`, `prohibition`, `duty`, `action`, `constraint` đơn giản), ánh xạ sang `lineage.Policy`; lệnh `origin-trace policies -g graph.json -a <artifact>` liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Chỉ báo xung đột, không tự giải** và không mặc định chọn policy chặt nhất | Có pilot cần biểu diễn policy bằng ODRL |
+| Phương sai seed theo từng bước cho phép đo có điều kiện (RFC 0001, (d) bước 1): ước lượng phương sai seed từ seed noise của từng bước thay vì từ 2 mẫu, vì 2 seed đã đánh giá thấp stderr của S3 → A' ([kết quả tập phát triển](rfc/0001-dev-results.md)) | Chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study |
+| Nhiễu loạn giữ khởi tạo chung cho merge khi đo hệ số suy giảm (RFC 0001, (d) bước 2): thay input của merge bằng bản cùng khởi tạo, vì thay bằng bản của seed khác làm hệ số qua M thành phóng đại (2,6–5,6) | Chỉ thử trên pipeline mới, dự đoán ghi trước; không thử lại trên tập phát triển của case study |
 | C2PA qua JSON của `c2patool` | Có pilot làm nội dung sinh ra cần truy nguồn |
 | Partition lineage | Có pilot cần thu hồi ở mức partition |
 | Server / API đọc file, có job bất đồng bộ; UI xem graph và báo cáo | Sau v1.0, khi pilot yêu cầu |

@@ -31,7 +31,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 ## Quy tắc bắt buộc
 
 1. **Chỉ dùng Go standard library.** Muốn thêm dependency phải dừng lại và hỏi người dùng, kèm lý do vì sao stdlib không đủ.
-2. **Mỗi giai đoạn trong PLAN.md làm trên một nhánh** (`feat/<tên>`), commit nhỏ, cuối cùng mở một PR. Không push thẳng vào `main`. Không `git push -f`.
+2. **Mỗi giai đoạn trong PLAN.md làm trên một nhánh** dạng `<loại>/<tên>`, với loại là một trong `feat`, `fix`, `test`, `perf`, `docs`, `release`; commit nhỏ, cuối cùng mở một PR. Không push thẳng vào `main`. Không `git push -f`.
 3. **Trước khi commit**, các lệnh sau phải pass: `gofmt -l .` (không in ra gì), `go vet ./...`, `go test -race ./...`.
 4. **Mọi tính năng mới phải có test**, gồm cả case lỗi. Fixture để trong `testdata/` của package.
 5. **Xác minh đặc tả từ nguồn gốc** (in-toto, SLSA, DSSE, OpenLineage, ODRL) trước khi viết parser. Không viết theo trí nhớ. Ghi URL và phiên bản đặc tả vào comment đầu file parser.
