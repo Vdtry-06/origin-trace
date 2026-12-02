@@ -26,6 +26,12 @@ type Options struct {
 	// kind is empty or DefaultKind; it never overwrites another kind (that is
 	// reported as a warning and the existing kind is kept).
 	SubjectKind, DependencyKind string
+	// JoinByURI joins a descriptor that matches no digest to an artifact
+	// that has no digest and no version but the same normalized uri (for
+	// example an OpenLineage dataset imported earlier): the artifact takes
+	// the digest, and the join is recorded in its name_joins as a join by
+	// name, weaker than one by digest. Several candidates: no join, a warning.
+	JoinByURI bool
 }
 
 // ToGraph merges stmts into a copy of existing (nil starts an empty graph) and
@@ -57,7 +63,7 @@ func ToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*line
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}
 	}
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{},
-		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind)}
+		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		if a.Digest != "" {
@@ -76,6 +82,7 @@ type merger struct {
 	byDigest                    map[string]int
 	issues                      []lineage.Issue
 	subjectKind, dependencyKind string
+	joinByURI                   bool
 }
 
 func kindOr(k string) string {
@@ -148,9 +155,20 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 	if err != nil {
 		return 0, err
 	}
+	uri := ""
+	if d.URI != "" {
+		if u, err := lineage.NormalizeURI(d.URI); err == nil {
+			uri = u
+		} else {
+			m.issue("warning", st, "uri %q not recorded: %v", d.URI, err)
+		}
+	}
 	for _, dg := range digests {
 		if i, ok := m.byDigest[dg]; ok {
 			a := &m.g.Artifacts[i]
+			if a.URI == "" && uri != "" {
+				a.URI = uri
+			}
 			switch {
 			case kind == DefaultKind || a.Kind == kind:
 			case a.Kind == "" || a.Kind == DefaultKind:
@@ -165,6 +183,9 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 		return 0, errNoDigest
 	}
 	first := digests[0]
+	if i, ok := m.joinDatasetByURI(uri, first, kind, st); ok {
+		return i, nil
+	}
 	alg, hex, _ := strings.Cut(first, ":")
 	id := alg + ":" + hex[:min(idHexLen, len(hex))]
 	if _, taken := m.byID[id]; taken {
@@ -174,11 +195,55 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 	if name == "" {
 		name = d.URI
 	}
-	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first})
+	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first, URI: uri})
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
 	m.byDigest[first] = i
 	return i, nil
+}
+
+// joinDatasetByURI looks for the one artifact with no digest, no version and this
+// normalized uri, and makes it this descriptor's artifact: it takes the
+// digest, keeps its ID, and records the join by name.
+func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, bool) {
+	if !m.joinByURI || uri == "" {
+		return 0, false
+	}
+	var cands []int
+	for i, a := range m.g.Artifacts {
+		if a.URI == uri && a.Digest == "" && a.Version == "" {
+			cands = append(cands, i)
+		}
+	}
+	if len(cands) != 1 {
+		if len(cands) > 1 {
+			var ids []string
+			for _, i := range cands {
+				ids = append(ids, m.g.Artifacts[i].ID)
+			}
+			m.issue("warning", st, "uri %s matches %d artifacts (%s); not joined by name", uri, len(cands), strings.Join(ids, ", "))
+		}
+		return 0, false
+	}
+	i := cands[0]
+	a := &m.g.Artifacts[i]
+	a.Digest = digest
+	if kind != DefaultKind && (a.Kind == "" || a.Kind == DefaultKind) {
+		a.Kind = kind
+	}
+	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+	m.byDigest[digest] = i
+	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
+	return i, true
+}
+
+func appendJoin(js []lineage.NameJoin, j lineage.NameJoin) []lineage.NameJoin {
+	for _, x := range js {
+		if x == j {
+			return js
+		}
+	}
+	return append(js, j)
 }
 
 // attach adds execution and integrity evidence to the built_from edge

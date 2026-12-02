@@ -1,0 +1,40 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "model.safetensors",
+      "digest": {
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  ],
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://example.com/train/v1",
+      "externalParameters": {},
+      "resolvedDependencies": [
+        {
+          "uri": "S3://Example-Raw/photos-2026-10/",
+          "digest": {
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+          }
+        },
+        {
+          "uri": "git+https://example.com/train@refs/heads/main",
+          "digest": {
+            "gitCommit": "3333333333333333333333333333333333333333"
+          }
+        }
+      ]
+    },
+    "runDetails": {
+      "builder": {
+        "id": "https://ci.example.com/runner"
+      },
+      "metadata": {
+        "finishedOn": "2026-12-01T00:00:00Z"
+      }
+    }
+  }
+}
