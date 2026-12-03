@@ -13,6 +13,21 @@ version 1). Standard library only.
 import json
 import sys
 
+# Packages published on PyPI only as a "download-at-install" sdist, whose
+# build backend downloads a prebuilt wheel and checks it against a sha256
+# embedded in the sdist. Building it would install the backend's own build
+# requirements without hash checking and download at install time, so the
+# lock names that wheel directly instead, with the sha256 from the sdist's
+# _dbt_sa_build/assets.json (sdist sha256
+# 3ad5c7a65bae2f5dfab4dfe1f3a6a224a12ede18dbd5274cf56d1b4ad69c5cb8).
+DIRECT_WHEELS = {
+    ("dbt-core-experimental-parser", "2.0.11"): (
+        "https://github.com/dbt-labs/dbt/releases/download/v2.0.11/"
+        "dbt_core_experimental_parser-2.0.11-py3-none-manylinux_2_28_x86_64.whl",
+        "49472e49985e747ff08769cc39e5efb9ad796e6a95e78430c96f6ad0ce0aad67",
+    ),
+}
+
 
 def lock(report):
     if report.get("version") != "1":
@@ -20,13 +35,18 @@ def lock(report):
     lines = []
     for item in report["install"]:
         meta, info = item["metadata"], item["download_info"]
+        name = meta["name"].lower()
+        direct = DIRECT_WHEELS.get((name, meta["version"]))
+        if direct:
+            lines.append("%s @ %s \\\n    --hash=sha256:%s" % (name, direct[0], direct[1]))
+            continue
         url = info["url"]
         if not url.endswith(".whl"):
             raise ValueError("%s %s is not a wheel: %s" % (meta["name"], meta["version"], url))
         digest = info.get("archive_info", {}).get("hashes", {}).get("sha256")
         if not digest:
             raise ValueError("%s %s has no sha256 in the report" % (meta["name"], meta["version"]))
-        lines.append("%s==%s \\\n    --hash=sha256:%s" % (meta["name"].lower(), meta["version"], digest))
+        lines.append("%s==%s \\\n    --hash=sha256:%s" % (name, meta["version"], digest))
     return sorted(lines)
 
 

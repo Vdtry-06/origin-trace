@@ -72,7 +72,7 @@ jobs:
       - name: install dbt
         run: |
           python3 -m venv "$DBT_VENV"
-          "$DBT_VENV/bin/pip" install --quiet --report "$OUT/pip-report-dbt.json"             dbt-core==1.12.8 dbt-postgres==1.11.0 openlineage-dbt==1.55.0
+          "$DBT_VENV/bin/pip" install --quiet --require-hashes --only-binary :all: -r e2e/requirements-dbt.txt
           "$DBT_VENV/bin/pip" freeze > "$OUT/pip-freeze-dbt.txt"
           "$DBT_VENV/bin/dbt" --version
       - name: chain with the canonical host

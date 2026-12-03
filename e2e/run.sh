@@ -28,7 +28,8 @@ AIRFLOW__OPENLINEAGE__TRANSPORT="{\"type\": \"file\", \"log_file_path\": \"$dir/
   "$AIRFLOW_VENV/bin/airflow" dags test load_orders > "$dir/airflow.log" 2>&1
 
 # 2. dbt: raw.orders -> stg_orders -> features.
-E2E_PG_HOST="$host" E2E_PG_PORT="$port" \
+# dbt-ol runs `dbt` from PATH.
+PATH="$DBT_VENV/bin:$PATH" E2E_PG_HOST="$host" E2E_PG_PORT="$port" \
 OPENLINEAGE_NAMESPACE=e2e_dbt \
 OPENLINEAGE__TRANSPORT__TYPE=file \
 OPENLINEAGE__TRANSPORT__LOG_FILE_PATH="$dir/events-dbt.jsonl" \
