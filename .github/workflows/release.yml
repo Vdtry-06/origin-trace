@@ -29,6 +29,7 @@ jobs:
         run: |
           go vet ./...
           go test ./...
+          (cd cmd/origin-trace-keyless && go vet ./... && go test ./...)
       - name: output directory
         # Outside the checkout: a file written into the working tree makes Go
         # stamp every later build as modified (vcs.modified=true, "+dirty").
@@ -43,6 +44,9 @@ jobs:
               out="$DIST/origin-trace_${TAG}_${os}_${arch}${ext}"
               CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
                 go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "$out" ./cmd/origin-trace
+              # The keyless verifier is its own module (sigstore-go), built from the same commit.
+              (cd cmd/origin-trace-keyless && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+                go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "$DIST/origin-trace-keyless_${TAG}_${os}_${arch}${ext}" .)
             done
           done
           ls -l "$DIST"
@@ -53,13 +57,20 @@ jobs:
           git status --porcelain --untracked-files=all
           want=$(git rev-parse HEAD)
           fail=0
-          for bin in "$DIST"/origin-trace_*; do
+          for bin in "$DIST"/origin-trace_* "$DIST"/origin-trace-keyless_*; do
             # go version -m prints "build<TAB>vcs.revision=<sha>" lines.
             rev=$(go version -m "$bin" | awk '$1 == "build" && $2 ~ /^vcs\.revision=/ {sub(/^vcs\.revision=/, "", $2); print $2}')
             mod=$(go version -m "$bin" | awk '$1 == "build" && $2 ~ /^vcs\.modified=/ {sub(/^vcs\.modified=/, "", $2); print $2}')
             echo "$(basename "$bin"): vcs.revision=$rev vcs.modified=$mod"
             if [ "$rev" != "$want" ] || [ "$mod" != "false" ]; then
               echo "::error::$(basename "$bin") is not a clean build of $want"
+              fail=1
+            fi
+          done
+          # origin-trace itself links no module but its own.
+          for bin in "$DIST"/origin-trace_*; do
+            if go version -m "$bin" | grep -E '^[[:space:]]+dep[[:space:]]'; then
+              echo "::error::$(basename "$bin") links a dependency"
               fail=1
             fi
           done
@@ -77,7 +88,7 @@ jobs:
           # writes 2.2 and 3.0). It covers the Go binary only: the main module,
           # its dependencies and the Go standard library, read from the
           # binary's build info. case-study/ (Python) is not shipped and not covered.
-          for bin in "$DIST"/origin-trace_*; do
+          for bin in "$DIST"/origin-trace_* "$DIST"/origin-trace-keyless_*; do
             "$SYFT" scan --from file "$bin" -o "spdx-json@2.3=${bin}.spdx.json" -q
             v=$(jq -r .spdxVersion "${bin}.spdx.json")
             if [ "$v" != "SPDX-2.3" ]; then echo "${bin}.spdx.json is $v, expected SPDX-2.3"; exit 1; fi
@@ -85,7 +96,7 @@ jobs:
           ls -l "$DIST"
       - name: checksums
         working-directory: ${{ env.DIST }}
-        run: sha256sum origin-trace_* > checksums.txt && cat checksums.txt
+        run: sha256sum origin-trace_* origin-trace-keyless_* > checksums.txt && cat checksums.txt
       - name: provenance
         id: provenance
         # Subjects are the binaries and their SBOMs, so each SBOM can be
@@ -93,15 +104,25 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ env.DIST }}/origin-trace_*
-      - name: attach the provenance bundle
+      - name: provenance (keyless verifier)
+        id: provenance-keyless
+        # A separate attestation, so each binary's provenance names only its own files.
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.DIST }}/origin-trace-keyless_*
+      - name: attach the provenance bundles
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          BUNDLE_KEYLESS: ${{ steps.provenance-keyless.outputs.bundle-path }}
         run: |
           # The action writes the signed Sigstore bundle as one JSON line. Shipping it
           # with the release lets anyone verify offline (gh attestation verify --bundle).
-          test -s "$BUNDLE"
+          test -s "$BUNDLE" && test -s "$BUNDLE_KEYLESS"
           cp "$BUNDLE" "$DIST/origin-trace_${TAG}.intoto.jsonl"
-          jq -e '.mediaType | startswith("application/vnd.dev.sigstore.bundle")' "$DIST/origin-trace_${TAG}.intoto.jsonl"
+          cp "$BUNDLE_KEYLESS" "$DIST/origin-trace-keyless_${TAG}.intoto.jsonl"
+          for f in "$DIST/origin-trace_${TAG}.intoto.jsonl" "$DIST/origin-trace-keyless_${TAG}.intoto.jsonl"; do
+            jq -e '.mediaType | startswith("application/vnd.dev.sigstore.bundle")' "$f"
+          done
       - name: release
         run: |
           # A release created by hand is kept as is; only the files are added.
