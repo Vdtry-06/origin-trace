@@ -3,6 +3,7 @@ package intoto
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -58,11 +59,18 @@ func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []line
 
 // ToGraphWith is ToGraph with Options.
 func ToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue) {
+	g, issues, _ := toGraph(stmts, existing, opt)
+	return g, issues
+}
+
+// toGraph is ToGraphWith; it also returns how many edges and artifacts the
+// import examined (merger.examined), for tests.
+func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue, int) {
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{},
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, edges: map[edgeKey]int{},
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
@@ -70,10 +78,17 @@ func ToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*line
 			m.byDigest[a.Digest] = i
 		}
 	}
+	for i, e := range g.Edges {
+		k := edgeKey{e.From, e.To, e.Relation}
+		if _, seen := m.edges[k]; !seen {
+			m.edges[k] = i // the first, as a scan of the edges finds
+		}
+	}
+	m.examined = len(g.Artifacts) + len(g.Edges)
 	for _, st := range stmts {
 		m.add(st)
 	}
-	return g, m.issues
+	return g, m.issues, m.examined
 }
 
 type merger struct {
@@ -83,6 +98,29 @@ type merger struct {
 	issues                      []lineage.Issue
 	subjectKind, dependencyKind string
 	joinByURI                   bool
+
+	// Indexes, so that an import does not scan the graph for each
+	// descriptor or edge (#34). Each gives what the scan it replaces found
+	// first.
+	edges map[edgeKey]int // edge -> index in g.Edges
+	// byURI holds, for each URI, the artifacts that have had it, in no
+	// particular order; candidates are checked again when looked up. Built
+	// the first time a URI join is tried.
+	byURI map[string][]int
+	// examined counts the edges and artifacts this import looked at, in
+	// indexes and lookups, for the tests.
+	examined int
+}
+
+// edgeKey identifies an edge. It is not Edge.Key(), whose text can be the
+// same for two different edges (#43).
+type edgeKey struct{ from, to, relation string }
+
+// addURI records artifact i under its URI once byURI is built.
+func (m *merger) addURI(i int) {
+	if u := m.g.Artifacts[i].URI; m.byURI != nil && u != "" {
+		m.byURI[u] = append(m.byURI[u], i)
+	}
 }
 
 func kindOr(k string) string {
@@ -168,6 +206,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 			a := &m.g.Artifacts[i]
 			if a.URI == "" && uri != "" {
 				a.URI = uri
+				m.addURI(i)
 			}
 			switch {
 			case kind == DefaultKind || a.Kind == kind:
@@ -199,6 +238,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
 	m.byDigest[first] = i
+	m.addURI(i)
 	return i, nil
 }
 
@@ -209,12 +249,21 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	if !m.joinByURI || uri == "" {
 		return 0, false
 	}
+	if m.byURI == nil {
+		m.byURI = map[string][]int{}
+		for i := range m.g.Artifacts {
+			m.addURI(i)
+		}
+		m.examined += len(m.g.Artifacts)
+	}
 	var cands []int
-	for i, a := range m.g.Artifacts {
-		if a.URI == uri && a.Digest == "" && a.Version == "" {
+	for _, i := range m.byURI[uri] {
+		m.examined++
+		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" {
 			cands = append(cands, i)
 		}
 	}
+	sort.Ints(cands) // graph order, as the warning lists them
 	if len(cands) != 1 {
 		if len(cands) > 1 {
 			var ids []string
@@ -257,16 +306,13 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string) {
 		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
 	}
-	idx := -1
-	for i, e := range m.g.Edges {
-		if e.From == f.ID && e.To == t.ID && e.Relation == Relation {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
+	m.examined++
+	k := edgeKey{f.ID, t.ID, Relation}
+	idx, ok := m.edges[k]
+	if !ok {
 		m.g.Edges = append(m.g.Edges, lineage.Edge{From: f.ID, To: t.ID, Relation: Relation})
 		idx = len(m.g.Edges) - 1
+		m.edges[k] = idx
 	}
 	e := &m.g.Edges[idx]
 	for _, ev := range evs {

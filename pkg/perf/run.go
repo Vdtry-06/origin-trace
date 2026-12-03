@@ -252,6 +252,8 @@ func runShape(o Options, s Shape, done map[string][]RunRecord, failed map[string
 			r := RunRecord{Shape: s, Op: op.Name, Rep: len(runs) + 1, Status: notRunPrefix + why, PeakRSS: -1}
 			if gen != nil {
 				r.Edges, r.GraphBytes = gen.Edges, gen.GraphBytes
+			} else {
+				r.Edges, r.GraphBytes = recordedSize(s, done)
 			}
 			o.Logf("  %s: %s", op.Name, r.Status)
 			if err := add(r); err != nil {
@@ -292,6 +294,20 @@ func runShape(o Options, s Shape, done map[string][]RunRecord, failed map[string
 		}
 	}
 	return nil
+}
+
+// recordedSize is the edge count and graph.json size of s from the runs
+// already recorded for it, for a "not run" row on a resume that does not
+// generate the graph (#42). Zero when none recorded them.
+func recordedSize(s Shape, done map[string][]RunRecord) (int, int64) {
+	for _, op := range Ops {
+		for _, r := range done[opKey(s, op.Name)] {
+			if r.Edges > 0 || r.GraphBytes > 0 {
+				return r.Edges, r.GraphBytes
+			}
+		}
+	}
+	return 0, 0
 }
 
 func opKey(s Shape, op string) string {
