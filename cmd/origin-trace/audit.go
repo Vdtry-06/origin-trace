@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
@@ -143,21 +143,28 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		Verify:   vr,
 	})
 
-	var b bytes.Buffer
-	switch *format {
-	case "md":
-		err = rep.Markdown(&b)
-	case "html":
-		err = rep.HTML(&b)
-	default:
-		err = rep.JSON(&b)
-	}
-	if err == nil {
-		if *outPath != "" {
-			err = writeFileAtomic(*outPath, b.Bytes())
-		} else {
-			_, err = stdout.Write(b.Bytes())
+	// The report is written as it is rendered, never held whole in memory:
+	// with long paths it can be much larger than the graph (#35).
+	write := func(w io.Writer) error {
+		bw := bufio.NewWriter(w)
+		var err error
+		switch *format {
+		case "md":
+			err = rep.Markdown(bw)
+		case "html":
+			err = rep.HTML(bw)
+		default:
+			err = rep.JSON(bw)
 		}
+		if err != nil {
+			return err
+		}
+		return bw.Flush()
+	}
+	if *outPath != "" {
+		err = writeFileAtomicWith(*outPath, write)
+	} else {
+		err = write(stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)

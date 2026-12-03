@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"os"
 	"regexp"
 	"sort"
@@ -324,6 +325,25 @@ func (ix *Index) PoliciesFor(source string) []Policy {
 		}
 	}
 	return ps
+}
+
+// InEdges yields each edge into id, in graph order, without copying the
+// edges as In does: for hot loops over the whole graph. The edges must not
+// be modified.
+func (ix *Index) InEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.in[id]) }
+
+// OutEdges yields each edge out of id, in graph order, without copying.
+// The edges must not be modified.
+func (ix *Index) OutEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.out[id]) }
+
+func (ix *Index) edgeRefs(idx []int) iter.Seq[*Edge] {
+	return func(yield func(*Edge) bool) {
+		for _, j := range idx {
+			if !yield(&ix.Graph.Edges[j]) {
+				return
+			}
+		}
+	}
 }
 
 func (ix *Index) edges(idx []int) []Edge {

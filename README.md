@@ -58,7 +58,7 @@ $ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.examp
     -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
 ```
 
-The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path, the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
+The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
 
 ## Features
 

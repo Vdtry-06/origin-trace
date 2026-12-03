@@ -1,7 +1,7 @@
 package audit
 
 import (
-	"bytes"
+	"bufio"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -12,14 +12,46 @@ import (
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/jsonstream"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
-// JSON writes the report as indented JSON.
+// JSON writes the report as indented JSON, exactly as json.Encoder with
+// SetIndent("", "  ") writes it, but one finding at a time: the paths of
+// all findings together can be much larger than the graph (#35).
 func (r *Report) JSON(w io.Writer) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(r)
+	sp, err := jsonstream.New()
+	if err != nil {
+		return err
+	}
+	skel := *r
+	skel.Policies = nil
+	if r.Policies != nil {
+		skel.Policies = make([]PolicyResult, len(r.Policies))
+	}
+	var all []*Finding
+	for k, pol := range r.Policies {
+		skel.Policies[k] = pol
+		if pol.Findings == nil {
+			continue
+		}
+		skel.Policies[k].Findings = make([]Finding, len(pol.Findings))
+		for i := range pol.Findings {
+			skel.Policies[k].Findings[i].hole = sp.Token(len(all))
+			all = append(all, &r.Policies[k].Findings[i])
+		}
+	}
+	b, err := json.MarshalIndent(&skel, "", "  ")
+	if err != nil {
+		return err
+	}
+	return sp.Write(w, append(b, '\n'), len(all), func(w io.Writer, i int, indent string) error {
+		b, err := json.MarshalIndent(all[i], indent, "  ")
+		if err == nil {
+			_, err = w.Write(b)
+		}
+		return err
+	})
 }
 
 // Visible makes every character of s visible: control characters become
@@ -94,8 +126,8 @@ func statusLabel(s impact.Status) string { return strings.ToUpper(s.String()) }
 
 // Markdown writes the report as GitHub-flavoured Markdown.
 func (r *Report) Markdown(w io.Writer) error {
-	var b bytes.Buffer
-	p := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
+	b := bufio.NewWriter(w)
+	p := func(format string, a ...any) { fmt.Fprintf(b, format+"\n", a...) }
 
 	p("# Audit report: %s %s", mdText(string(r.Event.Type)), mdText(r.Event.Target))
 	p("")
@@ -155,7 +187,7 @@ func (r *Report) Markdown(w io.Writer) error {
 		}
 		p("")
 		for _, f := range pol.Findings {
-			p("#### %s: %s", statusLabel(f.Status), mdText(f.Artifact))
+			p("#### %s: %s <a id=\"%s\"></a>", statusLabel(f.Status), mdText(f.Artifact), f.Anchor())
 			p("")
 			if f.Digest != "" {
 				p("Digest: %s", mdText(f.Digest))
@@ -169,8 +201,14 @@ func (r *Report) Markdown(w io.Writer) error {
 				p("%s", mdText(joinLine(j)))
 				p("")
 			}
-			for i, h := range f.Path {
-				p("%d. %s **\\[%s\\]**: %s", i+1, mdText(h.Edge), h.Verdict, mdText(h.Note))
+			parent, shared := f.Parent()
+			if parent != "" {
+				p("Path: %d hops from %s. %s the path of [%s](#%s).", f.Len(), mdText(f.Source()), sharedHops(shared),
+					mdText(parent), f.ParentAnchor())
+				p("")
+			}
+			for i, h := range f.OwnHops() {
+				p("%d. %s **\\[%s\\]**: %s", shared+i+1, mdText(h.Edge), h.Verdict, mdText(h.Note))
 				for _, ev := range h.Evidence {
 					p("   - %s", mdText(evidenceLine(ev)))
 				}
@@ -252,8 +290,7 @@ func (r *Report) Markdown(w io.Writer) error {
 	for _, l := range r.Limitations {
 		p("- %s", mdProse(l))
 	}
-	_, err := w.Write(b.Bytes())
-	return err
+	return b.Flush()
 }
 
 // versionCell is the version of a finding and the dataset it belongs to.
@@ -385,6 +422,9 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"conflict":       func(c coverage.ProvenanceConflict) string { return c.Line() },
 	"conflictIntro":  func() string { return conflictIntro },
 	"uncheckedIntro": func() string { return uncheckedIntro },
+	"parentName":     func(f Finding) string { p, _ := f.Parent(); return p },
+	"sharedHops":     func(f Finding) string { _, n := f.Parent(); return sharedHops(n) },
+	"startAt":        func(f Finding) int { _, n := f.Parent(); return n + 1 },
 }).Parse(htmlSource))
 
 // conflictIntro explains the provenance conflicts section.
@@ -412,10 +452,17 @@ func htmlProse(s string) template.HTML {
 // script, no external resource, and a Content-Security-Policy that forbids
 // both.
 func (r *Report) HTML(w io.Writer) error {
-	var b bytes.Buffer
-	if err := htmlTemplate.Execute(&b, r); err != nil {
+	b := bufio.NewWriter(w)
+	if err := htmlTemplate.Execute(b, r); err != nil {
 		return err
 	}
-	_, err := w.Write(b.Bytes())
-	return err
+	return b.Flush()
+}
+
+// sharedHops says which hops a finding shares with its parent.
+func sharedHops(n int) string {
+	if n == 1 {
+		return "Hop 1 is"
+	}
+	return fmt.Sprintf("Hops 1–%d are", n)
 }

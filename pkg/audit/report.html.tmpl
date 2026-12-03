@@ -63,12 +63,13 @@
 {{range .Findings}}<tr><td class="status {{lower .Status}}">{{upper .Status}}</td><td class="id">{{vis .Artifact}}</td><td>{{vis .Name}}</td><td>{{vis .Kind}}</td><td class="id">{{vis (version .)}}</td><td>{{vis .Reason}}</td></tr>
 {{end}}</table>
 {{range .Findings}}
-<div class="finding">
+<div class="finding" id="{{.Anchor}}">
 <p><span class="status {{lower .Status}}">{{upper .Status}}</span> <span class="id">{{vis .Artifact}}</span></p>
 {{if .Digest}}<p class="muted">Digest: <span class="id">{{vis .Digest}}</span></p>{{end}}
 {{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}{{range .NameJoins}}<p class="caveat">{{vis (join .)}}</p>{{end}}
-<ol class="path">
-{{range .Path}}<li><span class="id">{{vis .Edge}}</span> <span class="status {{lower .Verdict}}">[{{.Verdict}}]</span>: {{vis .Note}}
+{{$f := .}}{{with parentName $f}}<p>Path: {{$f.Len}} hops from <span class="id">{{vis $f.Source}}</span>. {{sharedHops $f}} the path of <a href="#{{$f.ParentAnchor}}"><span class="id">{{vis .}}</span></a>.</p>
+<ol class="path" start="{{startAt $f}}">{{else}}<ol class="path">{{end}}
+{{range .OwnHops}}<li><span class="id">{{vis .Edge}}</span> <span class="status {{lower .Verdict}}">[{{.Verdict}}]</span>: {{vis .Note}}
 <ul class="evidence">{{range .Evidence}}<li{{if .Discrepancy}} class="discrepancy"{{end}}>{{vis (evidence .)}}</li>{{end}}</ul></li>
 {{end}}</ol>
 </div>

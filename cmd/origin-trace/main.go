@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -240,14 +241,22 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 	}
 	switch *out {
 	case "json":
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		bw := bufio.NewWriter(stdout)
+		err := rep.WriteJSON(bw)
+		if err == nil {
+			err = bw.Flush()
+		}
+		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 	case "text":
-		printReport(stdout, rep)
+		bw := bufio.NewWriter(stdout)
+		printReport(bw, rep)
+		if err := bw.Flush(); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
 	default:
 		fmt.Fprintf(stderr, "unknown output %q\n", *out)
 		return 2
@@ -273,17 +282,7 @@ func printReport(w io.Writer, rep *impact.Report) {
 		}
 		fmt.Fprintf(w, ")  affected=%d needs_review=%d cleared=%d\n",
 			r.Count(impact.Affected), r.Count(impact.NeedsReview), r.Count(impact.Cleared))
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, f := range r.Findings {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\n", strings.ToUpper(f.Status.String()), f.Artifact, f.Reason())
-			for _, h := range f.Path {
-				fmt.Fprintf(tw, "\t\t  %s  [%s]\n", h.Edge, h.Verdict)
-			}
-			if f.Caveat != "" {
-				fmt.Fprintf(tw, "\t\t  note: %s\n", f.Caveat)
-			}
-		}
-		tw.Flush()
+		writeFindings(w, r.Findings)
 	}
 }
 
@@ -780,7 +779,16 @@ func loadTrust(path string, stderr io.Writer) (*trust.Root, bool) {
 
 // writeFileAtomic writes data to a temporary file next to path and renames it
 // over path, so a failed or interrupted write never leaves a truncated graph.
-func writeFileAtomic(path string, data []byte) (err error) {
+func writeFileAtomic(path string, data []byte) error {
+	return writeFileAtomicWith(path, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// writeFileAtomicWith is writeFileAtomic for content that write produces as
+// it goes, so it never has to be held in memory whole.
+func writeFileAtomicWith(path string, write func(io.Writer) error) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
@@ -791,7 +799,7 @@ func writeFileAtomic(path string, data []byte) (err error) {
 			os.Remove(tmp.Name())
 		}
 	}()
-	if _, err = tmp.Write(data); err != nil {
+	if err = write(tmp); err != nil {
 		return err
 	}
 	if err = tmp.Sync(); err != nil {
