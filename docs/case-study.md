@@ -144,12 +144,14 @@ A `clear_margin` at or above τ makes clearing impossible, because score + margi
 
 | Part | Wall time | Runs |
 |---|---|---|
-| Baseline pipeline (seed 0) | 7 s | 1 |
-| Cheap evidence (local ablations + seed noise) | 8 s | one step per edge |
-| Ground truth | 326 s | 8 seeds × (1 baseline + 6 re-runs) |
-| Whole case study (`run.py`) | 345 s | |
+| Baseline pipeline (seed 0) | 6 s | 1 |
+| Cheap evidence (local ablations + seed noise) | 7 s | one step per edge |
+| Ground truth | 306 s | 8 seeds × (1 baseline + 6 re-runs) |
+| Whole case study (`run.py`) | 323 s | |
 
-The cheap evidence cost 2.3% of the ground truth. Machine: AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD, 16 logical CPUs, torch 2.12.1+cpu with 4 threads, Python 3.11.4.
+The cheap evidence cost 2.2% of the ground truth. Machine: AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD, 16 logical CPUs, torch 2.13.0+cpu with 4 threads, Python 3.11.4.
+
+Timings re-measured on 2026-12-03 with torch 2.13.0 (PR #50). All results are byte-identical to the original run; only wall-clock times changed.
 
 ## Predictions vs results
 

@@ -1,6 +1,7 @@
 {
-  "baseline_s": 7.2,
-  "evidence_s": 7.5,
-  "groundtruth_s": 325.8,
-  "total_s": 345.1
+  "baseline_s": 5.7,
+  "evidence_s": 6.7,
+  "groundtruth_s": 306.2,
+  "note": "Timings re-measured on 2026-12-03 with torch 2.13.0 (PR #50). All results are byte-identical to the original run; only wall-clock times changed.",
+  "total_s": 323.3
 }

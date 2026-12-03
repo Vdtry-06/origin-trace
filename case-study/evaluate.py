@@ -405,6 +405,9 @@ def report(res):
     p('')
     p(f"The cheap evidence cost {100 * timing['evidence_s'] / timing['groundtruth_s']:.1f}% of the ground truth. "
       f"Machine: {env['processor']}, {env['cpu_count']} logical CPUs, torch {env['torch']} with {env['torch_threads']} threads, Python {env['python']}.")
+    if timing.get('note'):  # written by hand next to re-measured timings; run.py writes none
+        p('')
+        p(timing['note'])
     p('')
     p('## Predictions vs results')
     p('')

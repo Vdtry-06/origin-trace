@@ -593,6 +593,10 @@ def report(out, gt, ev):
       f"That is {timing['total_s'] / gt_s:.0%} of the ground truth's {gt_s:.0f} s, on top of the per-edge evidence ({ev_s:.0f} s). R0 exists already in practice; R1 and R2 are needed for the noise.")
     p(f"- **(a), k_a = 3, {len(a['order'])} sources:** {am['reruns']} whole-pipeline re-runs, {am['cost_share']:.0%} of the ground truth's {GT_RERUNS} re-runs "
       f"(about {am['reruns'] * gt_s / GT_RERUNS:.0f} s here). It is simulated from `gt.json`, so no ML ran for it.")
+    note = load('timing.json').get('note')  # written by hand next to re-measured timings; run.py writes none
+    if note:
+        p('')
+        p(note)
     p('')
 
     p('## Limitations')
