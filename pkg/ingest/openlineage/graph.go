@@ -69,6 +69,11 @@ type Options struct {
 	// one imported from in-toto with that descriptor uri). The join is
 	// recorded in the artifact's name_joins: a join by name, weaker than one
 	// by digest. Several candidates: no join, a warning.
+	//
+	// It also records the join of a warehouse table (lineage.WarehouseTable)
+	// with an artifact an in-toto dependency created for it by name: the
+	// IDs are the same, since both sides name the table as the OpenLineage
+	// naming conventions do. A table named otherwise gets a warning.
 	JoinByURI bool
 }
 
@@ -144,6 +149,8 @@ type merger struct {
 	// examined counts the edges and artifacts this import looked at, in
 	// indexes and lookups, for the tests.
 	examined int
+	// warnedTable: series already warned about as not joinable tables.
+	warnedTable map[string]bool
 }
 
 // edgeKey identifies an edge. It is not Edge.Key(), whose text can be the
@@ -463,6 +470,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			return 0, fmt.Errorf("ID %q is already in the graph with series %q and version %q; this dataset is %s, which would get the same ID",
 				id, a.Series, a.Version, ident)
 		}
+		m.joinTable(i, id, series, where)
 		if len(digests) > 0 {
 			if a.Digest != "" && a.Digest != digests[0] {
 				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
@@ -474,6 +482,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		}
 		return i, nil
 	}
+	m.checkTable(series, where)
 	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries, URI: uri}
 	if len(digests) > 0 {
 		a.Digest = digests[0]
@@ -544,6 +553,46 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	m.joined[id] = i
 	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
+}
+
+// joinTable records, on artifact i, which an in-toto dependency created for
+// warehouse table series by name (its uri is that table), the join with
+// the OpenLineage dataset id. Idempotent; nothing for any other artifact.
+func (m *merger) joinTable(i int, id, series, where string) {
+	a := &m.g.Artifacts[i]
+	if !m.joinByURI || a.URI != series || a.Digest != "" || !lineage.IsWarehouseTable(series) {
+		return
+	}
+	j := lineage.NameJoin{Source: "openlineage", Dataset: id, URI: series}
+	for _, x := range a.NameJoins {
+		if x == j {
+			return
+		}
+	}
+	a.NameJoins = append(a.NameJoins, j)
+	m.issue("warning", where, "%s joined to the table an in-toto dependency names, %s, by table name only (a name, not a digest)", id, a.ID)
+}
+
+// checkTable warns, once per table, when series has the scheme of a
+// supported warehouse but is not named exactly as the OpenLineage naming
+// conventions name its tables: an in-toto dependency naming the table
+// cannot be joined to it.
+func (m *merger) checkTable(series, where string) {
+	if !m.joinByURI || m.warnedTable[series] {
+		return
+	}
+	c, err := lineage.WarehouseTable(series)
+	switch {
+	case errors.Is(err, lineage.ErrNotWarehouse) || err == nil && c == series:
+		return
+	case err == nil:
+		err = fmt.Errorf("canonical form %s differs (scheme and host must be lowercase)", c)
+	}
+	if m.warnedTable == nil {
+		m.warnedTable = map[string]bool{}
+	}
+	m.warnedTable[series] = true
+	m.issue("warning", where, "%s: not a table named as OpenLineage names it (%v); an in-toto dependency without a digest is not joined to it", series, err)
 }
 
 // alias records name as another version of artifact i with the same
