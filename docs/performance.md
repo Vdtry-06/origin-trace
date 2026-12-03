@@ -12,12 +12,12 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 ## Machine
 
-- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35 on the same machine and settings; the other operations are from the earlier run the same day (their code did not change)
+- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35, and import openlineage after #34, on the same machine and settings; the other operations are from the earlier run (their code did not change). import openlineage at 1000000 nodes, density 5, ran out of memory after 7.6 min: the importer reads every event into memory before it builds the graph, and the events and the graph together do not fit in this 3.8 GiB limit. import openlineage at 100000 nodes, density 5 took 4.94, 5.13 and 13.37 s (median 5.13 s); a first measurement the same day took 6.16, 17.5 and 23.8 s. This spread is not explained. Peak RSS of one command on one graph varies by about 40-90 MiB from run to run, so a difference under about 100 MiB between rows is not a measured difference; see [perf/notes.md](perf/notes.md), which also has import intoto and import influence before and after #34
 - Process: linux/amd64, 2 logical CPUs, go1.27.4
 - **Every *timeout* and *OOM* below is a limit of this configuration** (the CPUs and memory given to the measuring system, and the time limit), not of origin-trace in general. On a machine with more memory, a level marked *OOM* may run, and was not measured.
 - **A *timeout* near the memory limit is usually about memory, not a slow algorithm.** The system has swap: when a process nears the memory limit it starts swapping and slows down sharply, so it may hit the time limit before it runs out of memory. Peak RSS of the smaller levels shows how close a level comes to the limit.
 - Windows: not measured. Peak RSS is read with `getrusage`, which Windows does not have; the Windows build is tested in CI but its time and memory are not measured here.
-- Date: 2026-12-02
+- Date: 2026-12-03
 - Reproduce: `origin-perf -bin bin/origin-trace -sizes 1000,10000,100000,1000000 -densities 1.5,5 -reps 3 -timeout 10m0s -one-run-after 2m0s -single-run-from 1000000 -seed 1 -hardware ...`
 
 ## Results
@@ -27,7 +27,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 1000 | 1497 | 1.5 | none | 249 KiB | read + write graph.json | 3 | 9 ms | 11 MiB | ok |
 | 1000 | 1497 | 1.5 | none | 249 KiB | validate | 3 | 14 ms | 14 MiB | ok |
 | 1000 | 1497 | 1.5 | none | 249 KiB | coverage | 3 | 19 ms | 15 MiB | ok |
-| 1000 | 1497 | 1.5 | none | 249 KiB | import openlineage | 3 | 35 ms | 16 MiB | ok |
+| 1000 | 1497 | 1.5 | none | 249 KiB | import openlineage | 3 | 32 ms | 15 MiB | ok |
 | 1000 | 1497 | 1.5 | signed | 1 MiB | read + write graph.json | 3 | 19 ms | 17 MiB | ok |
 | 1000 | 1497 | 1.5 | signed | 1 MiB | validate | 3 | 16 ms | 17 MiB | ok |
 | 1000 | 1497 | 1.5 | signed | 1 MiB | coverage | 3 | 22 ms | 17 MiB | ok |
@@ -35,7 +35,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 1000 | 4985 | 5 | none | 542 KiB | read + write graph.json | 3 | 11 ms | 13 MiB | ok |
 | 1000 | 4985 | 5 | none | 542 KiB | validate | 3 | 18 ms | 15 MiB | ok |
 | 1000 | 4985 | 5 | none | 542 KiB | coverage | 3 | 19 ms | 16 MiB | ok |
-| 1000 | 4985 | 5 | none | 542 KiB | import openlineage | 3 | 96 ms | 24 MiB | ok |
+| 1000 | 4985 | 5 | none | 542 KiB | import openlineage | 3 | 42 ms | 25 MiB | ok |
 | 1000 | 4985 | 5 | signed | 4 MiB | read + write graph.json | 3 | 47 ms | 35 MiB | ok |
 | 1000 | 4985 | 5 | signed | 4 MiB | validate | 3 | 37 ms | 25 MiB | ok |
 | 1000 | 4985 | 5 | signed | 4 MiB | coverage | 3 | 40 ms | 25 MiB | ok |
@@ -43,7 +43,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 10000 | 14988 | 1.5 | none | 2 MiB | read + write graph.json | 3 | 42 ms | 30 MiB | ok |
 | 10000 | 14988 | 1.5 | none | 2 MiB | validate | 3 | 71 ms | 29 MiB | ok |
 | 10000 | 14988 | 1.5 | none | 2 MiB | coverage | 3 | 68 ms | 31 MiB | ok |
-| 10000 | 14988 | 1.5 | none | 2 MiB | import openlineage | 3 | 761 ms | 56 MiB | ok |
+| 10000 | 14988 | 1.5 | none | 2 MiB | import openlineage | 3 | 216 ms | 55 MiB | ok |
 | 10000 | 14988 | 1.5 | signed | 12 MiB | read + write graph.json | 3 | 148 ms | 94 MiB | ok |
 | 10000 | 14988 | 1.5 | signed | 12 MiB | validate | 3 | 127 ms | 61 MiB | ok |
 | 10000 | 14988 | 1.5 | signed | 12 MiB | coverage | 3 | 139 ms | 59 MiB | ok |
@@ -51,7 +51,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 10000 | 49985 | 5 | none | 5 MiB | read + write graph.json | 3 | 80 ms | 51 MiB | ok |
 | 10000 | 49985 | 5 | none | 5 MiB | validate | 3 | 153 ms | 54 MiB | ok |
 | 10000 | 49985 | 5 | none | 5 MiB | coverage | 3 | 153 ms | 66 MiB | ok |
-| 10000 | 49985 | 5 | none | 5 MiB | import openlineage | 3 | 7.03 s | 143 MiB | ok |
+| 10000 | 49985 | 5 | none | 5 MiB | import openlineage | 3 | 422 ms | 131 MiB | ok |
 | 10000 | 49985 | 5 | signed | 37 MiB | read + write graph.json | 3 | 420 ms | 305 MiB | ok |
 | 10000 | 49985 | 5 | signed | 37 MiB | validate | 3 | 336 ms | 158 MiB | ok |
 | 10000 | 49985 | 5 | signed | 37 MiB | coverage | 3 | 358 ms | 161 MiB | ok |
@@ -59,7 +59,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 100000 | 150218 | 1.5 | none | 24 MiB | read + write graph.json | 3 | 367 ms | 212 MiB | ok |
 | 100000 | 150218 | 1.5 | none | 24 MiB | validate | 3 | 805 ms | 177 MiB | ok |
 | 100000 | 150218 | 1.5 | none | 24 MiB | coverage | 3 | 754 ms | 273 MiB | ok |
-| 100000 | 150218 | 1.5 | none | 24 MiB | import openlineage | 3 | 1.4 min | 395 MiB | ok |
+| 100000 | 150218 | 1.5 | none | 24 MiB | import openlineage | 3 | 2.72 s | 430 MiB | ok |
 | 100000 | 150218 | 1.5 | signed | 121 MiB | read + write graph.json | 3 | 1.59 s | 1016 MiB | ok |
 | 100000 | 150218 | 1.5 | signed | 121 MiB | validate | 3 | 1.44 s | 471 MiB | ok |
 | 100000 | 150218 | 1.5 | signed | 121 MiB | coverage | 3 | 1.53 s | 477 MiB | ok |
@@ -67,7 +67,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 100000 | 499985 | 5 | none | 53 MiB | read + write graph.json | 3 | 901 ms | 420 MiB | ok |
 | 100000 | 499985 | 5 | none | 53 MiB | validate | 3 | 1.92 s | 445 MiB | ok |
 | 100000 | 499985 | 5 | none | 53 MiB | coverage | 3 | 1.98 s | 469 MiB | ok |
-| 100000 | 499985 | 5 | none | 53 MiB | import openlineage | 0 |  | 382 MiB | timeout |
+| 100000 | 499985 | 5 | none | 53 MiB | import openlineage | 3 | 5.13 s | 1.09 GiB | ok |
 | 100000 | 499985 | 5 | signed | 374 MiB | read + write graph.json | 3 | 6.80 s | 2.83 GiB | ok |
 | 100000 | 499985 | 5 | signed | 374 MiB | validate | 3 | 4.16 s | 1.41 GiB | ok |
 | 100000 | 499985 | 5 | signed | 374 MiB | coverage | 3 | 4.43 s | 1.42 GiB | ok |
@@ -75,7 +75,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 1000000 | 1499704 | 1.5 | none | 243 MiB | read + write graph.json | 1 (size 1000000: one run) | 20.06 s | 1.56 GiB | ok |
 | 1000000 | 1499704 | 1.5 | none | 243 MiB | validate | 1 (size 1000000: one run) | 10.80 s | 1.87 GiB | ok |
 | 1000000 | 1499704 | 1.5 | none | 243 MiB | coverage | 1 (size 1000000: one run) | 11.41 s | 2.32 GiB | ok |
-| 1000000 | 1499704 | 1.5 | none | 243 MiB | import openlineage | 0 |  | 1.80 GiB | timeout |
+| 1000000 | 1499704 | 1.5 | none | 243 MiB | import openlineage | 1 (size 1000000: one run) | 1.2 min | 3.45 GiB | ok |
 | 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | read + write graph.json | 0 |  | 3.62 GiB | OOM |
 | 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | validate | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
 | 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | coverage | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
@@ -83,7 +83,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 1000000 | 4999985 | 5 | none | 530 MiB | read + write graph.json | 1 (size 1000000: one run) | 38.42 s | 3.42 GiB | ok |
 | 1000000 | 4999985 | 5 | none | 530 MiB | validate | 1 (size 1000000: one run) | 43.66 s | 3.53 GiB | ok |
 | 1000000 | 4999985 | 5 | none | 530 MiB | coverage | 1 (size 1000000: one run) | 47.65 s | 3.62 GiB | ok |
-| 1000000 | 4999985 | 5 | none | 530 MiB | import openlineage | 0 |  |  | not run: timeout at 100000 nodes |
+| 1000000 | 4999985 | 5 | none | 530 MiB | import openlineage | 0 |  | 3.61 GiB | OOM |
 | 1000000 | 4999985 | 5 | signed | 3.65 GiB | read + write graph.json | 0 |  | 3.61 GiB | OOM |
 | 1000000 | 4999985 | 5 | signed | 3.65 GiB | validate | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
 | 1000000 | 4999985 | 5 | signed | 3.65 GiB | coverage | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |

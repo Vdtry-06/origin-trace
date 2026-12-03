@@ -84,3 +84,26 @@ func TestImportGrowsLinearly(t *testing.T) {
 		t.Errorf("the code before #34 examines x%.2f when the import doubles: the test no longer tells them apart", ref)
 	}
 }
+
+// BenchmarkImport (#34) imports about 10K and 100K results (one per edge)
+// with the importer and with the code before #34, for docs/performance.md:
+//
+//	go test -run '^$' -bench Import -benchtime 1x ./pkg/ingest/influence
+func BenchmarkImport(b *testing.B) {
+	for _, n := range []int{5000, 50000} {
+		in, g := chainImport(n)
+		for _, which := range []string{"now", "before"} {
+			b.Run(fmt.Sprintf("n=%d/%s", n, which), func(b *testing.B) {
+				var out *lineage.Graph
+				for b.Loop() {
+					if which == "before" {
+						out, _, _ = refToGraph(in, g)
+					} else {
+						out, _, _ = toGraph(in, g)
+					}
+				}
+				b.ReportMetric(float64(len(out.Edges)), "edges")
+			})
+		}
+	}
+}

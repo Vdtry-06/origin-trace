@@ -8,9 +8,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 1000,1.5,none,1,1497,255084,coverage,1,ok,31.471,14979072
 1000,1.5,none,1,1497,255084,coverage,2,ok,9.318,15224832
 1000,1.5,none,1,1497,255084,coverage,3,ok,19.108,13082624
-1000,1.5,none,1,1497,255084,import openlineage,1,ok,49.097,15364096
-1000,1.5,none,1,1497,255084,import openlineage,2,ok,35.071,16994304
-1000,1.5,none,1,1497,255084,import openlineage,3,ok,32.523,15749120
+1000,1.5,none,1,1497,255084,import openlineage,1,ok,32.222,15704064
+1000,1.5,none,1,1497,255084,import openlineage,2,ok,27.240,14131200
+1000,1.5,none,1,1497,255084,import openlineage,3,ok,35.184,14934016
 1000,1.5,signed,1,1497,1262565,read + write graph.json,1,ok,15.734,15532032
 1000,1.5,signed,1,1497,1262565,read + write graph.json,2,ok,19.326,17620992
 1000,1.5,signed,1,1497,1262565,read + write graph.json,3,ok,18.897,17534976
@@ -32,9 +32,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 1000,5,none,1,4985,555052,coverage,1,ok,21.967,16084992
 1000,5,none,1,4985,555052,coverage,2,ok,19.462,16887808
 1000,5,none,1,4985,555052,coverage,3,ok,18.518,15167488
-1000,5,none,1,4985,555052,import openlineage,1,ok,96.886,24629248
-1000,5,none,1,4985,555052,import openlineage,2,ok,93.694,24027136
-1000,5,none,1,4985,555052,import openlineage,3,ok,96.266,24911872
+1000,5,none,1,4985,555052,import openlineage,1,ok,55.313,26099712
+1000,5,none,1,4985,555052,import openlineage,2,ok,41.904,21680128
+1000,5,none,1,4985,555052,import openlineage,3,ok,42.304,21135360
 1000,5,signed,1,4985,3909957,read + write graph.json,1,ok,54.462,31719424
 1000,5,signed,1,4985,3909957,read + write graph.json,2,ok,46.731,36286464
 1000,5,signed,1,4985,3909957,read + write graph.json,3,ok,45.574,36872192
@@ -56,9 +56,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 10000,1.5,none,1,14988,2551110,coverage,1,ok,70.527,28307456
 10000,1.5,none,1,14988,2551110,coverage,2,ok,65.068,30351360
 10000,1.5,none,1,14988,2551110,coverage,3,ok,68.001,32739328
-10000,1.5,none,1,14988,2551110,import openlineage,1,ok,760.942,50982912
-10000,1.5,none,1,14988,2551110,import openlineage,2,ok,759.043,58376192
-10000,1.5,none,1,14988,2551110,import openlineage,3,ok,764.451,51970048
+10000,1.5,none,1,14988,2551110,import openlineage,1,ok,227.048,49209344
+10000,1.5,none,1,14988,2551110,import openlineage,2,ok,215.962,57581568
+10000,1.5,none,1,14988,2551110,import openlineage,3,ok,210.167,52486144
 10000,1.5,signed,1,14988,12638034,read + write graph.json,1,ok,150.335,76165120
 10000,1.5,signed,1,14988,12638034,read + write graph.json,2,ok,148.198,88653824
 10000,1.5,signed,1,14988,12638034,read + write graph.json,3,ok,137.822,98291712
@@ -80,9 +80,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 10000,5,none,1,49985,5560852,coverage,1,ok,146.492,66879488
 10000,5,none,1,49985,5560852,coverage,2,ok,152.559,68702208
 10000,5,none,1,49985,5560852,coverage,3,ok,158.436,66228224
-10000,5,none,1,49985,5560852,import openlineage,1,ok,7029.085,149565440
-10000,5,none,1,49985,5560852,import openlineage,2,ok,7209.295,147288064
-10000,5,none,1,49985,5560852,import openlineage,3,ok,7021.742,127033344
+10000,5,none,1,49985,5560852,import openlineage,1,ok,422.244,123465728
+10000,5,none,1,49985,5560852,import openlineage,2,ok,401.263,134524928
+10000,5,none,1,49985,5560852,import openlineage,3,ok,436.637,137859072
 10000,5,signed,1,49985,39200757,read + write graph.json,1,ok,453.937,320303104
 10000,5,signed,1,49985,39200757,read + write graph.json,2,ok,419.707,285925376
 10000,5,signed,1,49985,39200757,read + write graph.json,3,ok,414.035,319672320
@@ -104,9 +104,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 100000,1.5,none,1,150218,25538890,coverage,1,ok,753.874,252227584
 100000,1.5,none,1,150218,25538890,coverage,2,ok,818.436,252293120
 100000,1.5,none,1,150218,25538890,coverage,3,ok,741.828,285962240
-100000,1.5,none,1,150218,25538890,import openlineage,1,ok,88973.477,414056448
-100000,1.5,none,1,150218,25538890,import openlineage,2,ok,82797.830,390868992
-100000,1.5,none,1,150218,25538890,import openlineage,3,ok,81857.282,406720512
+100000,1.5,none,1,150218,25538890,import openlineage,1,ok,2724.471,450363392
+100000,1.5,none,1,150218,25538890,import openlineage,2,ok,2833.327,447434752
+100000,1.5,none,1,150218,25538890,import openlineage,3,ok,2671.244,400764928
 100000,1.5,signed,1,150218,126635604,read + write graph.json,1,ok,1612.440,1065050112
 100000,1.5,signed,1,150218,126635604,read + write graph.json,2,ok,1589.258,900317184
 100000,1.5,signed,1,150218,126635604,read + write graph.json,3,ok,1457.722,1064001536
@@ -126,7 +126,9 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 100000,5,none,1,499985,55618852,coverage,1,ok,1982.734,490651648
 100000,5,none,1,499985,55618852,coverage,2,ok,1908.377,491261952
 100000,5,none,1,499985,55618852,coverage,3,ok,2143.786,484208640
-100000,5,none,1,499985,55618852,import openlineage,1,timeout,600094.003,400789504
+100000,5,none,1,499985,55618852,import openlineage,1,ok,4937.259,1117667328
+100000,5,none,1,499985,55618852,import openlineage,2,ok,5132.765,1029492736
+100000,5,none,1,499985,55618852,import openlineage,3,ok,13369.919,1165090816
 100000,5,signed,1,499985,392108757,read + write graph.json,1,ok,6804.729,3033538560
 100000,5,signed,1,499985,392108757,read + write graph.json,2,ok,6694.242,2934894592
 100000,5,signed,1,499985,392108757,read + write graph.json,3,ok,58374.693,2892566528
@@ -140,7 +142,7 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 1000000,1.5,none,1,1499704,255174686,read + write graph.json,1,ok,20059.477,1680052224
 1000000,1.5,none,1,1499704,255174686,validate,1,ok,10796.199,2010824704
 1000000,1.5,none,1,1499704,255174686,coverage,1,ok,11408.642,2492891136
-1000000,1.5,none,1,1499704,255174686,import openlineage,1,timeout,600050.571,1933271040
+1000000,1.5,none,1,1499704,255174686,import openlineage,1,ok,69494.901,3700334592
 1000000,1.5,signed,1,1499704,1264475478,read + write graph.json,1,OOM,256164.675,3882496000
 1000000,1.5,signed,1,1499704,1264475478,validate,1,not run: read + write graph.json OOM at 1000000 nodes,0.000,-1
 1000000,1.5,signed,1,1499704,1264475478,coverage,1,not run: read + write graph.json OOM at 1000000 nodes,0.000,-1
@@ -148,7 +150,7 @@ nodes,density,evidence,seed,edges,graph_bytes,operation,run,status,time_ms,peak_
 1000000,5,none,1,4999985,556198852,read + write graph.json,1,ok,38415.658,3669454848
 1000000,5,none,1,4999985,556198852,validate,1,ok,43661.582,3790782464
 1000000,5,none,1,4999985,556198852,coverage,1,ok,47648.550,3883728896
-1000000,5,none,1,4999985,556198852,import openlineage,1,not run: timeout at 100000 nodes,0.000,-1
+1000000,5,none,1,4999985,556198852,import openlineage,1,OOM,458127.906,3876163584
 1000000,5,signed,1,4999985,3921188757,read + write graph.json,1,OOM,66029.404,3874516992
 1000000,5,signed,1,4999985,3921188757,validate,1,not run: read + write graph.json OOM at 1000000 nodes,0.000,-1
 1000000,5,signed,1,4999985,3921188757,coverage,1,not run: read + write graph.json OOM at 1000000 nodes,0.000,-1
