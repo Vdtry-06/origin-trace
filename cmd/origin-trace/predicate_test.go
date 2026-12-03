@@ -130,6 +130,13 @@ func TestFacetDigestErrors(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &m); err != nil || m["a"][facet.Name].SchemaURL != facet.SchemaURL {
 		t.Errorf("out %s: %v", out, err)
 	}
+	// A test binary is version "dev" and carries the build info of
+	// buildRevision, so _producer names that commit or, without VCS
+	// information, the repository.
+	want := facet.Producer(version, buildRevision())
+	if got := m["a"][facet.Name].Producer; got != want || !strings.HasPrefix(got, facet.Repository) {
+		t.Errorf("_producer %q, want %q", got, want)
+	}
 }
 
 func TestPredicateErrors(t *testing.T) {

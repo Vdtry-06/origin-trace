@@ -22,6 +22,11 @@ its facets, as `origin-trace facet digest` does:
 
     python origin_trace_facet.py data/train.parquet
 
+_producer is the origin-trace repository URL, without a tag or commit: this
+file cannot know which revision it is (`origin-trace facet digest` writes
+the release tag, or the commit a development build came from). Pass
+producer= to digest_facets to name your own producer instead.
+
 Schema: docs/facets/originTrace_digest/1-0-0.json in the origin-trace
 repository. OpenLineage BaseFacet requires _producer and _schemaURL
 (https://openlineage.io/spec/2-0-2/OpenLineage.json, checked 2026-12-03).
@@ -39,7 +44,11 @@ NAME = "originTrace_digest"
 # The same value as SchemaURL in pkg/facet/facet.go; a Go test compares them.
 SCHEMA_URL = "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest/1-0-0.json#/$defs/OriginTraceDigestDatasetFacet"
 
-PRODUCER = "https://github.com/Vdtry-06/origin-trace/tree/main/integrations/python"
+# _producer: the repository URL. Unlike `origin-trace facet digest`, which
+# names the release tag or the commit it was built from, this file does not
+# know which revision it is: pass producer= to name your own producer, as
+# OpenLineage intends (the code that emits the facet).
+PRODUCER = "https://github.com/Vdtry-06/origin-trace"
 
 _CHUNK = 1 << 20
 

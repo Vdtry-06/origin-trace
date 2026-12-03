@@ -46,6 +46,12 @@ class FacetTest(unittest.TestCase):
                 "sha256": hashlib.sha256(data).hexdigest(),
             }})
 
+    def test_producer_is_the_repository(self):
+        self.assertEqual(otf.PRODUCER, "https://github.com/Vdtry-06/origin-trace")
+        p = self.write("f", b"x")
+        mine = otf.digest_facets(p, producer="https://example.com/pipeline")
+        self.assertEqual(mine["originTrace_digest"]["_producer"], "https://example.com/pipeline")
+
     def test_empty_file(self):
         p = self.write("empty", b"")
         self.assertEqual(otf.sha256_file(p),

@@ -67,15 +67,22 @@ func TestPythonUsesTheSameURL(t *testing.T) {
 }
 
 func TestProducer(t *testing.T) {
-	for v, want := range map[string]string{
-		"v0.15.0": Repository + "/tree/v0.15.0",
-		"dev":     Repository,
-		"":        Repository,
-		"v":       Repository,
-		"vx":      Repository,
+	const rev = "3453373b4b4da583b6764722ad036a3272e6a6aa"
+	for _, c := range []struct{ version, revision, want string }{
+		{"v0.15.0", rev, Repository + "/tree/v0.15.0"}, // a release names its tag
+		{"v0.15.0", "", Repository + "/tree/v0.15.0"},
+		{"dev", rev, Repository + "/tree/" + rev}, // a dev build names its commit
+		{"dev", strings.Repeat("a", 64), Repository + "/tree/" + strings.Repeat("a", 64)},
+		{"dev", "", Repository},                   // no VCS information
+		{"dev", "3453373", Repository},            // not a full object ID
+		{"dev", strings.ToUpper(rev), Repository}, // not as git writes it
+		{"dev", "../../evil", Repository},
+		{"", "", Repository},
+		{"v", "", Repository},
+		{"vx", "", Repository},
 	} {
-		if got := Producer(v); got != want {
-			t.Errorf("Producer(%q) = %s, want %s", v, got, want)
+		if got := Producer(c.version, c.revision); got != c.want {
+			t.Errorf("Producer(%q, %q) = %s, want %s", c.version, c.revision, got, c.want)
 		}
 	}
 }
@@ -93,7 +100,7 @@ func TestForFiles(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := ForFiles([]string{a, empty}, Producer("v0.15.0"), filedigest.Options{})
+	out, err := ForFiles([]string{a, empty}, Producer("v0.15.0", ""), filedigest.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

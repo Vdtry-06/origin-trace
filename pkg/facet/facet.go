@@ -35,13 +35,31 @@ type Digest struct {
 	SHA256    string `json:"sha256"`
 }
 
-// Producer returns the _producer of origin-trace version v: the repository
-// at the release tag, or the repository itself for a development build.
-func Producer(v string) string {
-	if len(v) > 1 && v[0] == 'v' && v[1] >= '0' && v[1] <= '9' {
-		return Repository + "/tree/" + v
+// Producer returns the _producer of an origin-trace build: the repository at
+// the release tag for a release (version "v0.15.0"); otherwise at the commit
+// it was built from (revision, the vcs.revision of its build info), when that
+// is a git object ID; otherwise the repository itself.
+func Producer(version, revision string) string {
+	if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
+		return Repository + "/tree/" + version
+	}
+	if isObjectID(revision) {
+		return Repository + "/tree/" + revision
 	}
 	return Repository
+}
+
+// isObjectID reports a git object ID: 40 or 64 lowercase hex digits.
+func isObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ForFiles returns, for each path, the dataset facets {"originTrace_digest":

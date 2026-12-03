@@ -209,7 +209,7 @@ Two commands write the records the joins above read, so that nobody has to write
 - `-started-on` and `-finished-on` take RFC 3339 times and write them in UTC.
 - Dependencies keep the order given; a URI or file given twice is an error.
 
-**`origin-trace facet digest <file>...`** prints, for each file, the dataset facets to add to its OpenLineage dataset, as one JSON object keyed by the path as given (also for one file). `_producer` is the origin-trace release; `_schemaURL` is the versioned schema. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) writes the same facet from Python, standard library only; a Go test checks that both use the same `_schemaURL`, and CI compares their output.
+**`origin-trace facet digest <file>...`** prints, for each file, the dataset facets to add to its OpenLineage dataset, as one JSON object keyed by the path as given (also for one file). `_producer` is the origin-trace repository at the release tag; for a development build, at the commit it was built from (`vcs.revision` in its build info), or the bare repository URL when the build has no VCS information. `_schemaURL` is the versioned schema. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) writes the same facet from Python, standard library only (its `_producer` is the bare repository URL, since the file cannot know its revision; pass `producer=` to name your own); a Go test checks that both use the same `_schemaURL`, and CI compares their output.
 
 **How files are hashed** (both commands, and the Python helper):
 

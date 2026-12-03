@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/facet"
@@ -94,12 +95,28 @@ func cmdFacet(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	facets, err := facet.ForFiles(files, facet.Producer(version), filedigest.Options{FollowSymlinks: *follow})
+	facets, err := facet.ForFiles(files, facet.Producer(version, buildRevision()), filedigest.Options{FollowSymlinks: *follow})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	return writeJSON(facets, *out, stdout, stderr)
+}
+
+// buildRevision returns the vcs.revision recorded in the binary's build
+// info, or "" when the build has none (go run, go test, a build outside a
+// git checkout, or -buildvcs=false).
+func buildRevision() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, s := range bi.Settings {
+		if s.Key == "vcs.revision" {
+			return s.Value
+		}
+	}
+	return ""
 }
 
 // writeJSON writes v, indented, to path (atomically) or to stdout.
