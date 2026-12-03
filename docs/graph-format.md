@@ -76,7 +76,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root. |
 
-**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` does not list it as remaining support.
+**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
 
 **Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
 
@@ -105,7 +105,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `dataset_right_revoked` | dataset ID | Propagate the target's attached policies (default: a `use` policy). |
 | `derived_right_revoked` | artifact ID | Same as above. |
 | `artifact_revoked` | artifact ID | Built-in `use` policy: anything derived from the artifact is affected. |
-| `key_revoked` | key ID | Edges with evidence signed by the key → target `needs_review`. With `-trust`, each piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
+| `key_revoked` | key ID | Edges with evidence whose `signer` is the key → target `needs_review`. What counts depends on `verification`: `valid` and `revoked_key` count (the key verified the signature); `unverified` counts with a note that the signer is only claimed, and how to check it (`-trust <trust.json> -reverify`); `invalid_signature`, `unknown_key` and `unsigned` do not count, because their `signer` is only the key ID the record claims, and the report notes how many were left out. With `-trust`, each counted piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
 
 ## Edge verdicts and artifact statuses
 

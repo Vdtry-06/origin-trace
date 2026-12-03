@@ -438,6 +438,7 @@ Phải dừng và hỏi người dùng khi:
 | Partition lineage | Có pilot cần thu hồi ở mức partition |
 | Server / API đọc file, có job bất đồng bộ; UI xem graph và báo cáo | Sau v1.0, khi pilot yêu cầu |
 | X.509 chain ngoài Sigstore | Có pilot dùng PKI nội bộ |
+| Import OpenLineage theo luồng (không đọc toàn bộ event vào bộ nhớ) | Có pilot với file event cỡ này (1M node mật độ 5, khoảng 0.5 GB, OOM ở 3.8 GiB theo [performance.md](performance.md)) |
 
 ## Không làm
 
@@ -451,4 +452,5 @@ Phải dừng và hỏi người dùng khi:
 - Quyết định có thêm dependency hay không (Giai đoạn 18 với image Docker, Giai đoạn 19 với sigstore-go).
 - Tìm 2–3 đội pilot **ngay sau v0.16.0**; chuyển phản hồi thành issue; sắp xếp lại *Để sau* theo phản hồi.
 - Nhờ người ngoài làm thử getting-started cho v1.0.
+- Từ v0.16.0: lỗi khiến dữ liệu không tin cậy làm sai kết quả verify/coverage/audit đi qua GitHub private security advisory trước, công khai sau khi có bản sửa.
 - Mọi tuyên bố mang tính nghiên cứu trong báo cáo ORIGIN.

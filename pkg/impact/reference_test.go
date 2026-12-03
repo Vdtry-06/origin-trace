@@ -120,12 +120,14 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 }
 
 // keyRevocation marks every artifact with evidence signed by key as
-// needs_review. When the trust root gives the key's revoked_at, each piece of
+// needs_review. Updated for #33 (which evidence counts, and its note) with the
+// same rule as the new code, so that this comparison keeps checking what #35
+// changed: how paths are stored. When the trust root gives the key's revoked_at, each piece of
 // evidence is described as claimed before or after revocation by its
 // claimed_at; evidence without claimed_at is assumed to be after. claimed_at is
 // self-reported (a holder of the key can backdate it), so the status is
 // needs_review either way; only the note differs.
-func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolicyResult, string) {
+func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified bool) (refPolicyResult, string) {
 	res := refPolicyResult{Policy: lineage.Policy{ID: "builtin:key-revoked", Trigger: lineage.TriggerUse}}
 	var revokedAt time.Time
 	var hasTime bool
@@ -145,15 +147,19 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolic
 
 	seen := map[string]int{}
 	for _, e := range ix.Graph.Edges {
-		var dropped, kept, before, after, assumed []string
+		var dropped, claimedOnly, kept, before, after, assumed []string
 		for _, ev := range e.Evidence {
-			if ev.Signer != key {
+			if ev.Signer != key || keyClass(ev, root) == keyFailed {
 				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue
 			}
-			dropped = append(dropped, string(ev.Type))
+			if keyClass(ev, root) == keyClaimed {
+				claimedOnly = append(claimedOnly, string(ev.Type))
+			} else {
+				dropped = append(dropped, string(ev.Type))
+			}
 			if !hasTime {
 				continue
 			}
@@ -167,10 +173,17 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolic
 				after = append(after, string(ev.Type))
 			}
 		}
-		if len(dropped) == 0 {
+		if len(dropped)+len(claimedOnly) == 0 {
 			continue
 		}
-		note := fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key)
+		var sentences []string
+		if len(dropped) > 0 {
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key))
+		}
+		if len(claimedOnly) > 0 {
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (unverified)", strings.Join(uniq(claimedOnly), ","), key))
+		}
+		note := strings.Join(sentences, "; ")
 		if hasTime {
 			var parts []string
 			if len(before) > 0 {
@@ -185,6 +198,9 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolic
 			note += " (" + strings.Join(parts, "; ") + ")"
 		}
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
+		if len(claimedOnly) > 0 {
+			note += "; " + uncheckedHint(reverified)
+		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
 		if i, ok := seen[e.To]; ok {
 			res.Findings[i].Path = append(res.Findings[i].Path, hop)
