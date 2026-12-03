@@ -1,7 +1,7 @@
 BIN := bin/origin-trace
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test lint demo bench clean
+.PHONY: build test lint demo bench e2e clean
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(BIN) ./cmd/origin-trace
 test:
@@ -21,5 +21,9 @@ demo: build
 	cd examples/warehouse-join && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28"; test $$? -eq 3
 bench:
 	go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs
+# End-to-end test on real Airflow, dbt and Postgres; needs a Postgres server
+# and Python 3.12 (e2e/README.md). CI runs it in .github/workflows/e2e.yml.
+e2e:
+	bash e2e/all.sh
 clean:
-	rm -rf bin
+	rm -rf bin e2e-out .e2e

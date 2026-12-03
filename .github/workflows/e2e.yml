@@ -31,17 +31,12 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       OUT: ${{ github.workspace }}/e2e-out
-      OT: ${{ github.workspace }}/bin/origin-trace
-      SIGN: ${{ github.workspace }}/bin/e2e-sign
-      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/e2e/airflow/dags
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-      AIRFLOW__OPENLINEAGE__NAMESPACE: e2e_airflow
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
-      - name: paths
+      - name: paths and host name
         run: |
           # The runner context is not available in job-level env.
           {
@@ -49,58 +44,26 @@ jobs:
             echo "DBT_VENV=$RUNNER_TEMP/dbt-venv"
             echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow-home"
           } >> "$GITHUB_ENV"
-      - name: build origin-trace
-        run: |
-          go build -o "$OT" ./cmd/origin-trace
-          go build -o "$SIGN" e2e/sign.go
-          "$OT" version
-      - name: hosts and source data
-        run: |
           # db.e2e.internal: a name for the service, so namespaces carry a host
           # name. Host names are case-insensitive, so DB.E2E.Internal resolves too.
           echo "127.0.0.1 db.e2e.internal" | sudo tee -a /etc/hosts
-          mkdir -p "$OUT"
-          python3 --version
-          PGPASSWORD=e2e psql -h db.e2e.internal -U e2e -d shop -v ON_ERROR_STOP=1 -f e2e/sql/setup.sql
+      - name: build origin-trace
+        run: bash e2e/all.sh build
+      - name: source data
+        run: bash e2e/all.sh setup
       - name: install Airflow
-        run: |
-          python3 -m venv "$AIRFLOW_VENV"
-          "$AIRFLOW_VENV/bin/pip" install --quiet --require-hashes --only-binary :all: -r e2e/requirements-airflow.txt
-          "$AIRFLOW_VENV/bin/pip" freeze > "$OUT/pip-freeze-airflow.txt"
-          "$AIRFLOW_VENV/bin/airflow" version
-          "$AIRFLOW_VENV/bin/airflow" db migrate > "$OUT/airflow-db-migrate.log" 2>&1
+        run: bash e2e/all.sh airflow
       - name: install dbt
-        run: |
-          python3 -m venv "$DBT_VENV"
-          "$DBT_VENV/bin/pip" install --quiet --require-hashes --only-binary :all: -r e2e/requirements-dbt.txt
-          "$DBT_VENV/bin/pip" freeze > "$OUT/pip-freeze-dbt.txt"
-          "$DBT_VENV/bin/dbt" --version
+        run: bash e2e/all.sh dbt
       - name: chain with the canonical host
-        run: |
-          bash e2e/run.sh main db.e2e.internal 5432 db.e2e.internal 5432
-          python3 -I e2e/check.py chain "$OUT/main" --model affected
+        run: bash e2e/all.sh main
       - name: chain with an uppercase host
-        run: |
-          # Both configured as DB.E2E.Internal: Airflow's provider lowercases the
-          # host, dbt-ol copies it as written (#54).
-          bash e2e/run.sh upper-host DB.E2E.Internal 5432 DB.E2E.Internal 5432
-          python3 -I e2e/check.py chain "$OUT/upper-host" --model affected
+        run: bash e2e/all.sh upper
       - name: chain with Airflow on port 5432 and dbt on port 5433
-        run: |
-          # One server through two ports: origin-trace cannot know they are
-          # one, so the chain splits, and coverage and audit must say so.
-          bash e2e/run.sh two-ports db.e2e.internal 5432 db.e2e.internal 5433
-          python3 -I e2e/check.py chain "$OUT/two-ports" --model not-reached --same-name
+        run: bash e2e/all.sh ports
       - name: naming and negative cases
         if: always()
-        run: |
-          bash e2e/cases.sh
-          rc=0
-          for c in names tampered version duplicate; do
-            echo "== $c"
-            python3 -I e2e/check.py "$c" "$OUT/$c" || rc=1
-          done
-          exit $rc
+        run: bash e2e/all.sh cases
       - name: keep the output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
