@@ -30,8 +30,13 @@ LINKS = [
     ("raw.orders", "shop.raw.orders"),
     ("stg_orders", "shop.analytics.stg_orders"),
     ("features", "shop.analytics.features"),
-    ("features.csv", "/features.csv"),
+    ("features.csv", "features.csv"),
 ]
+
+
+def names_of(a):
+    """The names an artifact goes by: ID (or series), name and aliases."""
+    return [a.get("series") or a["id"], a.get("name", "")] + a.get("aliases", [])
 
 
 def read(d, name, default=""):
@@ -79,7 +84,7 @@ def chain(d, model_want, same_name):
     found = findings(load(d, "impact.json"))
     print("event:", read(d, "event.txt").strip())
     for label, suffix in LINKS:
-        hits = [a for a in arts if (a.get("series") or a["id"]).endswith(suffix) or a.get("name", "").endswith(suffix)]
+        hits = [a for a in arts if any(n.endswith(suffix) for n in names_of(a))]
         if not hits:
             print("  %-15s NOT IN GRAPH" % label)
             problems.append("%s is not in the graph" % label)
@@ -183,7 +188,7 @@ def version(d):
     found = findings(impact)
     arts = {a["id"]: a for a in load(d, "graph.json").get("artifacts", [])}
     model = [i for i, a in arts.items() if a.get("kind") == "model"]
-    csv = [i for i, a in arts.items() if i.endswith("/features.csv") or a.get("name", "").endswith("/features.csv")]
+    csv = [i for i, a in arts.items() if any(n.endswith("features.csv") for n in names_of(a))]
     print("event:", read(d, "event.txt").strip(), "exit impact", code(d, "impact"))
     for i, f in found.items():
         print("  %-12s %s" % (f["status"], i))
