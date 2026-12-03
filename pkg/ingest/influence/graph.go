@@ -18,21 +18,33 @@ import (
 // one. Evidence with the same method and ref on the same edge is replaced, so
 // importing again is idempotent; other measurements are kept.
 func ToGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
+	g, issues, _ := toGraph(reports, existing)
+	return g, issues
+}
+
+// toGraph is ToGraph; it also returns how many edges and artifacts the
+// import examined (merger.examined), for tests.
+func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue, int) {
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[string]string{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[string]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		if a.Digest != "" {
 			m.byDigest[strings.ToLower(a.Digest)] = i
 		}
 	}
+	for i, e := range g.Edges {
+		p := pair{e.From, e.To}
+		m.between[p] = append(m.between[p], i)
+	}
+	m.examined = len(g.Artifacts) + len(g.Edges)
 	for _, rep := range reports {
 		m.add(rep)
 	}
-	return g, m.issues
+	return g, m.issues, m.examined
 }
 
 type merger struct {
@@ -41,7 +53,18 @@ type merger struct {
 	byDigest map[string]int
 	seen     map[string]string // edge|method|ref -> where, to catch duplicates
 	issues   []lineage.Issue
+	// between holds the edges from one artifact to another, every relation,
+	// in graph order, so that a result does not scan every edge (#34). An
+	// import adds no edge, so it is built once.
+	between map[pair][]int
+	// examined counts the edges and artifacts this import looked at, in
+	// indexes and lookups, for the tests.
+	examined int
 }
+
+// pair is the two ends of an edge. Not part of Edge.Key(), whose text can
+// be the same for two different edges (#43).
+type pair struct{ from, to string }
 
 func (m *merger) issue(sev, where, f string, a ...any) {
 	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
@@ -149,12 +172,12 @@ func (m *merger) edge(from, to int, relation string) (*lineage.Edge, error) {
 	f, t := m.g.Artifacts[from].ID, m.g.Artifacts[to].ID
 	var found []int
 	var relations []string
-	for i, e := range m.g.Edges {
-		if e.From == f && e.To == t {
-			relations = append(relations, e.Relation)
-			if relation == "" || e.Relation == relation {
-				found = append(found, i)
-			}
+	for _, i := range m.between[pair{f, t}] {
+		m.examined++
+		e := m.g.Edges[i]
+		relations = append(relations, e.Relation)
+		if relation == "" || e.Relation == relation {
+			found = append(found, i)
 		}
 	}
 	switch {
