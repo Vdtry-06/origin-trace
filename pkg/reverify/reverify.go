@@ -14,6 +14,7 @@ package reverify
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -447,6 +448,35 @@ func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
 	return out
 }
 
+// namesTable reports whether a dependency without a digest names the
+// warehouse table artifact a stands for, as import intoto joins it: its
+// uri is the table (a's uri) and its originTrace_datasetVersion
+// annotation is a's version, or absent for the table itself.
+func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
+	if a.URI == "" || !lineage.IsWarehouseTable(a.URI) {
+		return false
+	}
+	for _, d := range deps {
+		if dgs, _ := lineage.AcceptedDigests(d.Digest); len(dgs) > 0 {
+			continue
+		}
+		table, err := lineage.WarehouseTable(d.URI)
+		if err != nil || table != a.URI {
+			continue
+		}
+		version := ""
+		if raw, ok := d.Annotations[intoto.DatasetVersionAnnotation]; ok {
+			if json.Unmarshal(raw, &version) != nil {
+				version = ""
+			}
+		}
+		if version == a.Version && (version == "" || a.Series == table) {
+			return true
+		}
+	}
+	return false
+}
+
 // checkIntoto lists how record s fails to produce evidence ev on edge e.
 func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Statement, actual lineage.Verification, signer string) []string {
 	prov, err := intoto.ParseProvenance(s)
@@ -456,7 +486,8 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	var m []string
 	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
-	if from.Digest == "" || to.Digest == "" || !deps[normDigest(from.Digest)] || !subj[normDigest(to.Digest)] {
+	fromOK := from.Digest != "" && deps[normDigest(from.Digest)] || from.Digest == "" && namesTable(prov.ResolvedDependencies, from)
+	if !fromOK || to.Digest == "" || !subj[normDigest(to.Digest)] {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn
