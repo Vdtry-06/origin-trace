@@ -9,12 +9,20 @@
 //	  {"keyid": "alice-2026", "algorithm": "ed25519", "public_key_pem": "...",
 //	   "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"}]}
 //
-// Only raw public keys are supported. X.509 certificate chains, Sigstore
-// (Fulcio/Rekor) and transparency-log timestamps are not checked.
+// A revoked key or identity may give a revocation_reason: compromised (the
+// default) or rotated. Only rotated lets a policy accept signatures a
+// verified timestamp places before revoked_at.
+//
+// identities lists the Sigstore certificate identities (keyless signing,
+// e.g. GitHub Actions) that are trusted; see identity.go. This package
+// checks raw public keys only: certificate chains, transparency logs and
+// timestamps are verified by origin-trace-keyless, which uses the
+// identities given here.
 package trust
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -52,10 +60,24 @@ type Key struct {
 	Status       Status    `json:"status"`
 	// RevokedAt (RFC 3339) is required when Status is revoked, forbidden otherwise.
 	RevokedAt string `json:"revoked_at,omitempty"`
+	// RevocationReason is compromised (default) or rotated; revoked keys only.
+	RevocationReason Reason `json:"revocation_reason,omitempty"`
 
 	pub       any // *ecdsa.PublicKey or ed25519.PublicKey
 	revokedAt time.Time
 }
+
+// Reason says why a key or identity was revoked.
+type Reason string
+
+const (
+	// Compromised: the key or identity may have signed things its owner did
+	// not; nothing it signed is accepted. The default.
+	Compromised Reason = "compromised"
+	// Rotated: retired in an orderly way. A policy may accept what it signed
+	// before revoked_at, when a verified timestamp shows that.
+	Rotated Reason = "rotated"
+)
 
 // RevocationTime returns when the key was revoked; ok is false for trusted keys.
 func (k *Key) RevocationTime() (t time.Time, ok bool) {
@@ -64,8 +86,60 @@ func (k *Key) RevocationTime() (t time.Time, ok bool) {
 
 // Root is a validated trust root.
 type Root struct {
-	Keys []Key `json:"keys"`
-	byID map[string]int
+	Keys       []Key      `json:"keys"`
+	Identities []Identity `json:"identities,omitempty"`
+	byID       map[string]int
+	identByID  map[string]int
+}
+
+// Revocation returns when and why the key or identity named signer was
+// revoked; ok is false when the root does not list signer as revoked. A
+// revoked entry without a reason is compromised.
+func (r *Root) Revocation(signer string) (at time.Time, reason Reason, ok bool) {
+	if k, found := r.Key(signer); found && k.Status == Revoked {
+		return k.revokedAt, k.reason(), true
+	}
+	if id, found := r.Identity(signer); found && id.Status == Revoked {
+		return id.revokedAt, id.reason(), true
+	}
+	return time.Time{}, "", false
+}
+
+func (k *Key) reason() Reason {
+	if k.RevocationReason == "" {
+		return Compromised
+	}
+	return k.RevocationReason
+}
+
+// checkStatus validates status, revoked_at and revocation_reason, shared by
+// keys and identities, and returns the revocation time.
+func checkStatus(noun string, status Status, revokedAt string, reason Reason) (time.Time, error) {
+	switch status {
+	case Trusted:
+		if revokedAt != "" {
+			return time.Time{}, fmt.Errorf("revoked_at set on a trusted %s", noun)
+		}
+		if reason != "" {
+			return time.Time{}, fmt.Errorf("revocation_reason set on a trusted %s", noun)
+		}
+		return time.Time{}, nil
+	case Revoked:
+		if revokedAt == "" {
+			return time.Time{}, fmt.Errorf("revoked %s needs revoked_at", noun)
+		}
+		t, err := time.Parse(time.RFC3339, revokedAt)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("revoked_at %q is not RFC 3339", revokedAt)
+		}
+		switch reason {
+		case "", Compromised, Rotated:
+		default:
+			return time.Time{}, fmt.Errorf("unknown revocation_reason %q (want %s or %s)", reason, Compromised, Rotated)
+		}
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("unknown status %q (want trusted or revoked)", status)
 }
 
 // Load reads and validates a trust root file.
@@ -89,8 +163,8 @@ func Parse(b []byte) (*Root, error) {
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("parse trust root: %w", err)
 	}
-	if len(r.Keys) == 0 {
-		return nil, fmt.Errorf("trust root has no keys")
+	if len(r.Keys) == 0 && len(r.Identities) == 0 {
+		return nil, fmt.Errorf("trust root has no keys and no identities")
 	}
 	r.byID = map[string]int{}
 	for i := range r.Keys {
@@ -106,28 +180,32 @@ func Parse(b []byte) (*Root, error) {
 			return nil, fmt.Errorf("key %q: %w", k.KeyID, err)
 		}
 	}
+	r.identByID = map[string]int{}
+	for i := range r.Identities {
+		id := &r.Identities[i]
+		if id.ID == "" {
+			return nil, fmt.Errorf("identities[%d]: empty id", i)
+		}
+		if _, dup := r.identByID[id.ID]; dup {
+			return nil, fmt.Errorf("identity %q: duplicate id", id.ID)
+		}
+		if _, dup := r.byID[id.ID]; dup {
+			return nil, fmt.Errorf("identity %q: id is also a keyid; signers are named by either, so they must differ", id.ID)
+		}
+		r.identByID[id.ID] = i
+		if err := id.init(); err != nil {
+			return nil, fmt.Errorf("identity %q: %w", id.ID, err)
+		}
+	}
 	return &r, nil
 }
 
 func (k *Key) init() error {
-	switch k.Status {
-	case Trusted:
-		if k.RevokedAt != "" {
-			return fmt.Errorf("revoked_at set on a trusted key")
-		}
-	case Revoked:
-		if k.RevokedAt == "" {
-			return fmt.Errorf("revoked key needs revoked_at")
-		}
-		t, err := time.Parse(time.RFC3339, k.RevokedAt)
-		if err != nil {
-			return fmt.Errorf("revoked_at %q is not RFC 3339", k.RevokedAt)
-		}
-		k.revokedAt = t
-	default:
-		return fmt.Errorf("unknown status %q (want trusted or revoked)", k.Status)
+	t, err := checkStatus("key", k.Status, k.RevokedAt, k.RevocationReason)
+	if err != nil {
+		return err
 	}
-
+	k.revokedAt = t
 	block, _ := pem.Decode([]byte(k.PublicKeyPEM))
 	if block == nil || block.Type != "PUBLIC KEY" {
 		return fmt.Errorf("public_key_pem is not a PEM \"PUBLIC KEY\" block")
@@ -166,3 +244,7 @@ func (r *Root) Key(id string) (*Key, bool) {
 	}
 	return &r.Keys[i], true
 }
+
+// PublicKey returns the key's parsed public key (*ecdsa.PublicKey or
+// ed25519.PublicKey), for verifiers outside this package.
+func (k *Key) PublicKey() crypto.PublicKey { return k.pub }
