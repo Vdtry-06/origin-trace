@@ -119,12 +119,47 @@ jobs:
           "../../bin/origin-trace${EXE}" validate graph.json
           expect() { want=$1; shift; rc=0; "../../bin/origin-trace${EXE}" "$@" >/dev/null || rc=$?; if [ "$rc" -ne "$want" ]; then echo "$*: expected exit $want, got $rc"; exit 1; fi; }
           expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders"
-          expect 0 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
+          # Nothing read @103, but the weekly report read the table without a version: needs_review, exit 3.
+          expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
           expect 1 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@999"
           for f in md html; do
             expect 3 audit -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -o "$f" -out "ci-audit.$f"
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
+          done
+        env:
+          SOURCE_DATE_EPOCH: "1796083200"
+      - name: example warehouse-join
+        shell: bash
+        working-directory: examples/warehouse-join
+        run: |
+          # A signed build names a Postgres table without a digest or version; OpenLineage records two versions.
+          expect() { want=$1; shift; rc=0; "../../bin/origin-trace${EXE}" "$@" > ci-out.txt || rc=$?; if [ "$rc" -ne "$want" ]; then cat ci-out.txt; echo "$*: expected exit $want, got $rc"; exit 1; fi; }
+          for order in ol-first intoto-first; do
+            rm -f ci-graph.json
+            ol=(import openlineage events.jsonl -into ci-graph.json)
+            it=(import intoto train.intoto.jsonl -into ci-graph.json -trust trust.json -subject-kind model)
+            if [ "$order" = ol-first ]; then expect 0 "${ol[@]}"; expect 0 "${it[@]}"; else expect 0 "${it[@]}"; expect 0 "${ol[@]}"; fi
+            expect 0 validate ci-graph.json
+            expect 3 impact -g ci-graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders"
+            grep -q "AFFECTED  sha256:e72a7bee38a9" ci-out.txt
+            expect 3 impact -g ci-graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28"
+            grep -q "NEEDS_REVIEW  sha256:e72a7bee38a9" ci-out.txt
+          done
+          # The committed graph is the OpenLineage-first import.
+          rm -f ci-graph.json
+          "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into ci-graph.json
+          "../../bin/origin-trace${EXE}" import intoto train.intoto.jsonl -into ci-graph.json -trust trust.json -subject-kind model
+          diff -u graph.json ci-graph.json
+          rm ci-graph.json ci-out.txt
+          "../../bin/origin-trace${EXE}" verify -g graph.json -trust trust.json
+          expect 1 impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-12-01"
+          rm ci-out.txt
+          for f in md html; do
+            expect 3 audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28" \
+              -trust trust.json -reverify -o "$f" -out "ci-audit.$f"
+            diff -u "audit.$f" "ci-audit.$f"
+            rm "ci-audit.$f" ci-out.txt
           done
         env:
           SOURCE_DATE_EPOCH: "1796083200"

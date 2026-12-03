@@ -1,0 +1,78 @@
+# Audit report: dataset\_right\_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28
+
+## Inputs
+
+| | |
+|---|---|
+| Graph | graph.json (sha256 5647b452e3d09f0203630fbf561c2eeb0c2b2f05d696d00469721eea59500a77) |
+| Trust root | trust.json (sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2) |
+| Event | dataset\_right\_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
+| Settings | mode evidence, reverify true |
+| Tool | origin-trace dev, report format origin-trace/audit-report/v0 |
+| Generated | 2026-12-01T00:00:00Z |
+
+## Conclusion
+
+- Under policy builtin:default-use (trigger use): 0 affected, 1 needs review, 0 cleared.
+- Verify re-read the source records of 6 evidence and found no discrepancy.
+- 4 coverage gaps lie on the paths of this event (see Coverage).
+- Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key (downgrade only; re-import to upgrade)
+- Note: postgres://db.example.com:5432/shop.public.orders is in the graph without a version; what was derived from it is marked needs\_review at least, since which version it used is not known
+- Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger
+
+## Findings
+
+### Policy builtin:default-use
+
+trigger use, source postgres://db.example.com:5432/shop.public.orders@2026-11-28. Affected 0, needs review 1, cleared 0.
+
+| Status | Artifact | Name | Kind | Version | Reason |
+|---|---|---|---|---|---|
+| **NEEDS_REVIEW** | sha256:e72a7bee38a9 | churn-gbm.onnx | model |  | postgres://db.example.com:5432/shop.public.orders has no version: which version was used is not known (the event is on postgres://db.example.com:5432/shop.public.orders@2026-11-28) |
+
+#### NEEDS_REVIEW: sha256:e72a7bee38a9 <a id="p1-f1"></a>
+
+Digest: sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f
+
+1. postgres://db.example.com:5432/shop.public.orders -\[built\_from\]-&gt; sha256:e72a7bee38a9 **\[needs_review\]**: postgres://db.example.com:5432/shop.public.orders has no version: which version was used is not known (the event is on postgres://db.example.com:5432/shop.public.orders@2026-11-28)
+   - execution; recorded verification: valid; verify ok; signer ml-runner-2026; source train.intoto.jsonl
+   - integrity; recorded verification: valid; verify ok; signer ml-runner-2026; source train.intoto.jsonl
+
+## Coverage
+
+Valid means: re-verified from source records.
+
+### On the paths of this event
+
+| Gap | Item |
+|---|---|
+| artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
+| artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders |
+| datasets\_without\_version | postgres://db.example.com:5432/shop.public.orders |
+| name\_joins\_without\_version | postgres://db.example.com:5432/shop.public.orders |
+
+### Whole graph
+
+7 artifacts (1 models, 5 datasets; not evaluated as model or dataset: artifact 1), 4 edges.
+
+| Gap | Count | Meaning |
+|---|---|---|
+| declared\_only\_edges | 0/4 (0.0%) | edges with only declared evidence, or none |
+| edges\_without\_valid\_signed\_evidence | 2/4 (50.0%) | edges with no evidence whose verification is valid |
+| artifacts\_without\_digest | 5/7 (71.4%) | artifacts with no digest |
+| datasets\_without\_version | 3/5 (60.0%) | datasets with neither a digest nor a recorded version |
+| models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
+| models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
+| artifacts\_joined\_by\_name | 0/7 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
+| name\_joins\_without\_version | 1/7 (14.3%) | warehouse tables an in-toto dependency names without a version (no digest, no originTrace\_datasetVersion): which version was used is not known |
+
+## Verify
+
+Re-read 6 evidence: ok 4, skipped 2. Discrepancies: 0.
+
+## Limitations
+
+- `cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.
+- Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
+- Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
+- Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs\_review when the event is on one version; neither affected nor cleared can be decided from the records.

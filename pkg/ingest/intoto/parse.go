@@ -16,6 +16,14 @@
 //	                            and application/vnd.dev.sigstore.bundle+json;version=0.1|0.2|0.3; content is
 //	                            dsseEnvelope or messageSignature; verificationMaterial is publicKey,
 //	                            x509CertificateChain or certificate)
+//	ResourceDescriptor annotations
+//	                            (checked 2026-12-03, attestation main at 50bf01716982): "may be any
+//	                            mapping from a field name to any JSON value"; names follow the
+//	                            extension-field rule of spec/v1/README.md ("SHOULD avoid special
+//	                            characters like . and $"). Only one is read:
+//	                            originTrace_datasetVersion, an origin-trace convention (not SLSA or
+//	                            in-toto), the version of a warehouse table a dependency names.
+//	                            SLSA Provenance v1.0 does not require a digest on resolvedDependencies.
 //	gh attestation download     writes one bundle per line (cli/cli v2.106.0,
 //	                            pkg/cmd/attestation/download/metadata.go); the GitHub REST API
 //	                            "list attestations" response holds them as attestations[].bundle
@@ -104,7 +112,14 @@ type ResourceDescriptor struct {
 	Name   string            `json:"name,omitempty"`
 	URI    string            `json:"uri,omitempty"`
 	Digest map[string]string `json:"digest,omitempty"`
+	// Annotations are kept raw; only DatasetVersionAnnotation is read.
+	Annotations map[string]json.RawMessage `json:"annotations,omitempty"`
 }
+
+// DatasetVersionAnnotation is the annotation key that gives the version of
+// the warehouse table a digest-less dependency names. It is an origin-trace
+// convention, not part of SLSA or in-toto.
+const DatasetVersionAnnotation = "originTrace_datasetVersion"
 
 // Envelope keeps what signature verification needs. Payload holds the exact
 // decoded bytes the Statement was parsed from (DSSE: the verified body must be

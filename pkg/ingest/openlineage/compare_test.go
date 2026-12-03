@@ -115,6 +115,20 @@ func genEvents(rng *rand.Rand, runs int) []Event {
 	return evs
 }
 
+// withoutTableWarnings drops the warning about tables not named as
+// OpenLineage names them (Phase 14), which the reference predates. The
+// generated events name no table an in-toto dependency created, so the
+// graphs stay the same.
+func withoutTableWarnings(issues []lineage.Issue) []lineage.Issue {
+	var out []lineage.Issue
+	for _, is := range issues {
+		if !strings.Contains(is.Message, "not a table named as OpenLineage names it") {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
 func graphJSON(t *testing.T, g *lineage.Graph) []byte {
 	t.Helper()
 	b, err := json.MarshalIndent(g, "", "  ")
@@ -137,6 +151,7 @@ func TestMatchesReference(t *testing.T) {
 			events := genEvents(rng, 1+rng.Intn(10))
 			g, issues, st := ToGraphWith(events, existing, opt)
 			rg, rissues, rst, _ := refToGraphWith(events, existing, opt)
+			issues = withoutTableWarnings(issues)
 			if !bytes.Equal(graphJSON(t, g), graphJSON(t, rg)) {
 				t.Fatalf("seed %d round %d: graph differs from the reference:\n%s\nwant:\n%s", seed, round, graphJSON(t, g), graphJSON(t, rg))
 			}

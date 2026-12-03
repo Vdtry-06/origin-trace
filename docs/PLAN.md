@@ -294,11 +294,11 @@ Phải dừng và hỏi người dùng khi:
 - Sự kiện trên bảng mở rộng tới **mọi artifact cùng series**, gồm artifact cấp bảng (nếu có) và mọi `@version`.
 - Sự kiện trên `@version` chạm tới version đó và **các hậu duệ nối rõ ràng với nó**. Ngoài ra, **mọi hậu duệ của artifact cấp bảng cùng series** (dependency không mang version) nhận `needs_review`, lý do "version không xác định": không được im lặng, cũng không được `cleared`. Không có đường đi từ `@v1` **không** phải là bằng chứng rằng model không dùng `v1`.
 - Việc mở rộng phạm vi **không tạo cạnh lineage**. Resolver xử lý việc này độc lập với duyệt graph. Kiểm lại xem logic series ở Giai đoạn 11 (`policiesFor`, `unknownTarget`, chỗ mở rộng sự kiện) đã bao gồm artifact cấp bảng hay chưa.
-- Dependency in-toto mang version bằng `annotations["origin-trace.dataset_version"]`. Đây là **quy ước riêng của origin-trace**, không phải field chuẩn của SLSA; ghi rõ như vậy trong `docs/importing.md`. Có annotation thì nối với `namespace/name@version`. Không có annotation thì nối với artifact cấp bảng, và coverage báo `name_joins_without_version`.
+- Dependency in-toto mang version bằng `annotations["originTrace_datasetVersion"]` (không dùng `origin-trace.dataset_version` như bản kế hoạch đầu: in-toto khuyến nghị tên field mở rộng tránh ký tự `.` và `$`, và khóa này cùng kiểu với facet `originTrace_digest`; chốt khi duyệt thiết kế 2026-12-03). Đây là **quy ước riêng của origin-trace**, không phải field chuẩn của SLSA; ghi rõ như vậy trong `docs/importing.md`. Có annotation thì nối với `namespace/name@version`. Không có annotation thì nối với artifact cấp bảng, và coverage báo `name_joins_without_version`.
 - URI của SLSA và `namespace/name` của OpenLineage chỉ được coi là cùng một dataset khi URI tuân **đúng** quy tắc đặt tên OpenLineage cho scheme đó. Nối kiểu này vẫn là nối theo tên, và vẫn được đánh dấu như Giai đoạn 12.
 
 **Phạm vi theo từng connector:**
-- **Postgres: bắt buộc**, có fixture từ event thật (xem bên dưới).
+- **Postgres: bắt buộc**, có fixture từ event thật (xem bên dưới). *Khi duyệt thiết kế (2026-12-03):* repo OpenLineage chỉ có **template test** cho Postgres (run ID là matcher `{{ any(result) }}`), không có event từ lần chạy thật. Fixture của giai đoạn này là template dbt + Postgres đó, chỉ thay placeholder run ID (`pkg/ingest/openlineage/testdata/dbt-postgres/README.md`). Giai đoạn 18 thay bằng event thật.
 - MySQL, Snowflake, BigQuery, Redshift: chỉ coi là hỗ trợ khi naming convention đã được xác minh trong tài liệu chính thức **và** có fixture event thật (từ test data của repo OpenLineage, ghi nguồn, commit và license vào `testdata/README.md`). Thiếu một trong hai thì không bật connector đó và ghi vào PR.
 - Iceberg, Delta: **không** làm ở giai đoạn này. Ghi vào *Để sau*, kèm điều kiện là có event thật từ integration tương ứng.
 - Không viết một bộ chuẩn hóa chung cho mọi scheme rồi kết luận là hỗ trợ tất cả. Mỗi connector có hàm chuẩn hóa và bảng test riêng; chỉ hạ chữ thường những phần đặc tả cho phép.
@@ -384,7 +384,7 @@ Phải dừng và hỏi người dùng khi:
 - Event OpenLineage thật thu được được commit vào `pkg/ingest/openlineage/testdata/real/` (ghi phiên bản Airflow, dbt và provider), để test thường dùng làm fixture.
 - Workflow riêng `.github/workflows/e2e.yml`: chạy tay và hằng tuần, **không** nằm trong CI chính. Image Docker và package Python của e2e không thuộc dependency của module Go, nhưng vẫn phải liệt kê trong thiết kế để người dùng duyệt.
 
-**Tiêu chí hoàn thành:** `make e2e` chạy từ đầu đến cuối dưới 15 phút trên laptop; workflow e2e xanh; có fixture thật được commit; `docs/getting-started.md` trỏ tới e2e như ví dụ đầy đủ.
+**Tiêu chí hoàn thành:** `make e2e` chạy từ đầu đến cuối dưới 15 phút trên laptop; workflow e2e xanh; có fixture thật được commit; fixture Postgres của Giai đoạn 14 (template test của OpenLineage, `pkg/ingest/openlineage/testdata/dbt-postgres/`) được thay bằng event thật từ e2e, và tài liệu không còn ghi Postgres dựa trên template; `docs/getting-started.md` trỏ tới e2e như ví dụ đầy đủ.
 
 ---
 
@@ -429,6 +429,7 @@ Phải dừng và hỏi người dùng khi:
 | Sigstore model signing (repo `sigstore/model-transparency`), field `attestations` trên artifact | Sau keyless, và có pilot ký model; thiết kế schema phải được duyệt trước |
 | CycloneDX ML-BOM (1.6 / 1.7, ưu tiên 1.7 cho fixture; không giả định mọi quan hệ nằm trong `modelCard`) | Có pilot đã sinh ML-BOM |
 | Iceberg / Delta | Có event thật từ integration tương ứng |
+| Nối bảng MySQL, Snowflake, BigQuery, Redshift (Giai đoạn 14 chỉ bật Postgres) | Naming đã xác minh (đã đọc 2026-12-03, bản docs 1.55.0) **và** có fixture event từ test data của repo OpenLineage hoặc từ lần chạy thật; mỗi connector một hàm chuẩn hóa và bảng test |
 | OpenLineage đầy đủ: `columnLineage` (ghi chú DIRECT/INDIRECT, không xóa cạnh), `JobEvent` → `declared`, `symlinks`, job STREAMING/SERVICE; `import intoto -kind '<glob>=<kind>'` | Gặp trong event thật của pilot hoặc e2e |
 | Influence nguồn → đích (influence report v1 `kind: source`, theo RFC 0001 §4; chỉ ghi nhận số đo người dùng cung cấp, không phải phương pháp đo mới); quy tắc tỉ lệ dòng không được dùng để clear | Có người dùng có số đo nguồn → đích thật |
 | ODRL: import một tập con ODRL 2.2 ở dạng JSON-LD compact (`permission`, `prohibition`, `duty`, `action`, `constraint` đơn giản), ánh xạ sang `lineage.Policy`; lệnh `origin-trace policies -g graph.json -a <artifact>` liệt kê policy kế thừa và đánh dấu xung đột (ví dụ một policy cho phép `commercial-use`, policy khác cấm). **Chỉ báo xung đột, không tự giải** và không mặc định chọn policy chặt nhất | Có pilot cần biểu diễn policy bằng ODRL |

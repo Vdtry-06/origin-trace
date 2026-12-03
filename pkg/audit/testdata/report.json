@@ -618,6 +618,13 @@
           "n": 0,
           "total": 0,
           "items": []
+        },
+        {
+          "name": "name_joins_without_version",
+          "description": "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known",
+          "n": 0,
+          "total": 8,
+          "items": []
         }
       ],
       "provenance_conflicts": [],

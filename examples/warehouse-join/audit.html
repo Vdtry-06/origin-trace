@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit report: dataset_right_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; overflow-wrap: anywhere; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f3f3f3; }
+  code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+  .status { font-weight: 700; white-space: nowrap; }
+  .affected { color: #9b1c1c; }
+  .needs_review { color: #8a5a00; }
+  .cleared { color: #1d5e2e; }
+  .discrepancy { font-weight: 700; color: #9b1c1c; }
+  .finding { border: 1px solid #ddd; padding: .5rem .75rem; margin: .75rem 0; break-inside: avoid; }
+  ol.path > li { margin: .25rem 0; }
+  ul.evidence { margin: .15rem 0 .35rem; color: #333; }
+  .muted { color: #555; }
+  .caveat { font-weight: 600; }
+  @media print {
+    body { margin: 0; max-width: none; font-size: 11pt; }
+    h2 { break-after: avoid; }
+    table, .finding { break-inside: avoid; }
+    th { background: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Audit report: <span class="id">dataset_right_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28</span></h1>
+
+<h2>Inputs</h2>
+<table>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 5647b452e3d09f0203630fbf561c2eeb0c2b2f05d696d00469721eea59500a77)</span></td></tr>
+<tr><th>Trust root</th><td><span class="id">trust.json</span> <span class="muted">(sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2)</span></td></tr>
+<tr><th>Event</th><td><span class="id">dataset_right_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28</span></td></tr>
+
+<tr><th>Settings</th><td>mode evidence, reverify true</td></tr>
+<tr><th>Tool</th><td>origin-trace dev, report format origin-trace/audit-report/v0</td></tr>
+<tr><th>Generated</th><td>2026-12-01T00:00:00Z</td></tr>
+</table>
+
+<h2>Conclusion</h2>
+<ul>
+<li>Under policy builtin:default-use (trigger use): 0 affected, 1 needs review, 0 cleared.</li>
+<li>Verify re-read the source records of 6 evidence and found no discrepancy.</li>
+<li>4 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>Note: trust root applied: valid evidence signed by a key now revoked counts as revoked_key (downgrade only; re-import to upgrade)</li>
+<li>Note: postgres://db.example.com:5432/shop.public.orders is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known</li>
+<li>Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger</li>
+</ul>
+
+<h2>Findings</h2>
+
+<h3>Policy <span class="id">builtin:default-use</span></h3>
+<p>trigger use, source postgres://db.example.com:5432/shop.public.orders@2026-11-28. Affected 0, needs review 1, cleared 0.</p>
+
+<table>
+<tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">sha256:e72a7bee38a9</td><td>churn-gbm.onnx</td><td>model</td><td class="id"></td><td>postgres://db.example.com:5432/shop.public.orders has no version: which version was used is not known (the event is on postgres://db.example.com:5432/shop.public.orders@2026-11-28)</td></tr>
+</table>
+
+<div class="finding" id="p1-f1">
+<p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">sha256:e72a7bee38a9</span></p>
+<p class="muted">Digest: <span class="id">sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f</span></p>
+
+<ol class="path">
+<li><span class="id">postgres://db.example.com:5432/shop.public.orders -[built_from]-&gt; sha256:e72a7bee38a9</span> <span class="status needs_review">[needs_review]</span>: postgres://db.example.com:5432/shop.public.orders has no version: which version was used is not known (the event is on postgres://db.example.com:5432/shop.public.orders@2026-11-28)
+<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ml-runner-2026; source train.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ml-runner-2026; source train.intoto.jsonl</li></ul></li>
+</ol>
+</div>
+
+
+
+
+<h2>Coverage</h2>
+<p>Valid means: re-verified from source records.</p>
+<h3>On the paths of this event</h3>
+<table>
+<tr><th>Gap</th><th>Item</th></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders@2026-11-28</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
+<tr><td><code>name_joins_without_version</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
+</table>
+<h3>Whole graph</h3>
+<p>7 artifacts (1 models, 5 datasets; not evaluated as model or dataset: artifact 1), 4 edges.</p>
+<table>
+<tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
+<tr><td><code>declared_only_edges</code></td><td>0/4 (0.0%)</td><td>edges with only declared evidence, or none</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td>2/4 (50.0%)</td><td>edges with no evidence whose verification is valid</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td>5/7 (71.4%)</td><td>artifacts with no digest</td></tr>
+<tr><td><code>datasets_without_version</code></td><td>3/5 (60.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
+<tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
+<tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>0/7 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+<tr><td><code>name_joins_without_version</code></td><td>1/7 (14.3%)</td><td>warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known</td></tr>
+</table>
+
+<h2>Verify</h2>
+<p>Re-read 6 evidence: ok 4, skipped 2. Discrepancies: 0.</p>
+
+
+
+<h2>Limitations</h2>
+<ul>
+<li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
+<li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
+<li>Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs_review when the event is on one version; neither affected nor cleared can be decided from the records.</li>
+</ul>
+</body>
+</html>

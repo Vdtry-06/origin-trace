@@ -34,7 +34,8 @@ func TestCoverageCommand(t *testing.T) {
 			Items []string `json:"items"`
 		} `json:"metrics"`
 	}
-	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 9 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" {
+	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 10 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" ||
+		rep.Metrics[9].Name != "name_joins_without_version" || rep.Metrics[9].N != 0 {
 		t.Fatalf("json: %v %+v", err, rep)
 	}
 	if m := rep.Metrics[4]; m.Name != "models_without_inputs" || m.N != 1 || m.Items[0] != "base" {

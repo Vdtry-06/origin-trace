@@ -2,3 +2,8 @@ origin-trace
 Copyright 2026 Vương Đức Trọng
 
 This product includes software from the Go project, licensed under BSD-3-Clause, https://go.dev/LICENSE
+
+pkg/ingest/openlineage/testdata/dbt-postgres/ contains test events from the
+OpenLineage project, https://github.com/OpenLineage/OpenLineage,
+Copyright 2018-2024 contributors to the OpenLineage project, licensed under
+Apache-2.0. See the README.md in that directory for the source and changes.

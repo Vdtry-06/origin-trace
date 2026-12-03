@@ -171,6 +171,7 @@ const (
 	JoinedByName             = "artifacts_joined_by_name"
 	ProvenanceConflicts      = "provenance_conflicts"
 	ProvenanceUnchecked      = "provenance_unchecked_name_joins"
+	NameJoinsWithoutVersion  = "name_joins_without_version"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -183,6 +184,7 @@ const (
 	descJoinedByName         = "artifacts joined to an OpenLineage dataset by URI (name), not digest"
 	descConflicts            = "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)"
 	descUnchecked            = "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared"
+	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"
 )
 
 // Options control Compute.
@@ -242,10 +244,16 @@ func Compute(ix *lineage.Index, opt Options) Report {
 	}
 	noProv := Metric{Name: ModelsWithoutSignedProv, Description: descModelsNoSignedOrigin, Items: []string{}}
 	byName := Metric{Name: JoinedByName, Description: descJoinedByName, Total: len(g.Artifacts), Items: []string{}}
+	tableNoVersion := Metric{Name: NameJoinsWithoutVersion, Description: descNameJoinsNoVersion, Total: len(g.Artifacts), Items: []string{}}
 	other := map[string]int{}
 	for _, a := range g.Artifacts {
 		if len(a.NameJoins) > 0 {
 			byName.Items = append(byName.Items, a.ID)
+		}
+		// Only a dependency joined by table name gives a table artifact
+		// its uri (import intoto): OpenLineage records none for a table.
+		if a.Digest == "" && a.Version == "" && lineage.IsWarehouseTable(a.URI) {
+			tableNoVersion.Items = append(tableNoVersion.Items, a.ID)
 		}
 		if a.Digest == "" {
 			noDigest.Items = append(noDigest.Items, a.ID)
@@ -301,7 +309,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		unchecked.edges = append(unchecked.edges, c.edge)
 	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked} {
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
@@ -392,12 +400,12 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 }
 
 // Shown returns the metrics a text report prints: every metric, except
-// provenance_conflicts and provenance_unchecked_name_joins when they are
-// empty (JSON always has them).
+// provenance_conflicts, provenance_unchecked_name_joins and
+// name_joins_without_version when they are empty (JSON always has them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked) && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)
