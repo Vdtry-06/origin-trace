@@ -340,3 +340,23 @@ func TestMatchIdentityPrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestWarnings(t *testing.T) {
+	r, err := identityRoot(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := r.Warnings(); len(w) != 0 {
+		t.Fatalf("pinned identity: %q", w)
+	}
+	if r, err = identityRoot(t, map[string]any{"source_repository_id": nil}); err != nil {
+		t.Fatal(err)
+	}
+	w := r.Warnings()
+	if len(w) != 1 || !strings.Contains(w[0], "origin-trace-release") || !strings.Contains(w[0], "no source_repository_id") {
+		t.Fatalf("got %q", w)
+	}
+	if w := (*Root)(nil).Warnings(); len(w) != 0 {
+		t.Fatalf("nil root: %q", w)
+	}
+}

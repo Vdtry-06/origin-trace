@@ -94,6 +94,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	for _, w := range tr.Warnings() {
+		fmt.Fprintln(stderr, "warning: trust root:", w)
+	}
 	var roots []root.TrustedMaterial
 	if *useTUF {
 		r, err := fetchPublicGood(*tufCache)

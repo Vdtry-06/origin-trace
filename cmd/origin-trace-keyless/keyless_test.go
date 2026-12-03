@@ -368,3 +368,22 @@ func TestWriteDropsUnbackedSigningClaims(t *testing.T) {
 		t.Fatalf("got %+v", ev)
 	}
 }
+
+func TestWarnsWithoutRepositoryID(t *testing.T) {
+	for _, c := range []struct {
+		change map[string]any
+		warn   bool
+	}{{nil, false}, {map[string]any{"source_repository_id": nil}, true}} {
+		dir := setup(t, identity(c.change), nil)
+		var out, errb bytes.Buffer
+		code := run([]string{"verify", "-g", filepath.Join(dir, "graph.json"), "-trust", filepath.Join(dir, "trust.json"),
+			"-trusted-root", filepath.Join(dir, "trusted_root.json")}, &out, &errb)
+		if code != 0 {
+			t.Fatalf("exit %d\n%s%s", code, out.String(), errb.String())
+		}
+		got := strings.Contains(errb.String(), "warning: trust root: identity origin-trace-release: no source_repository_id")
+		if got != c.warn {
+			t.Fatalf("%v: stderr %q", c.change, errb.String())
+		}
+	}
+}

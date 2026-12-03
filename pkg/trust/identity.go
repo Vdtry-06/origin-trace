@@ -169,6 +169,23 @@ func (r *Root) Identity(id string) (*Identity, bool) {
 	return &r.Identities[i], true
 }
 
+// Warnings lists what the trust root allows but should not: identities
+// that do not pin source_repository_id, so a repository created later under
+// the same name (after a rename or deletion) would match them.
+func (r *Root) Warnings() []string {
+	if r == nil {
+		return nil
+	}
+	var w []string
+	for _, id := range r.Identities {
+		if id.SourceRepositoryID == "" {
+			w = append(w, fmt.Sprintf("identity %s: no source_repository_id: a repository created later as %s would match; pin its numeric ID (gh api repos/<owner>/<repo> -q .id)",
+				id.ID, id.SourceRepository))
+		}
+	}
+	return w
+}
+
 // mismatch returns why c is not this identity, or "" if it is.
 func (id *Identity) mismatch(c CertIdentity) string {
 	switch {
