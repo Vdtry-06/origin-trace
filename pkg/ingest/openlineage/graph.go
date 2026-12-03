@@ -74,13 +74,20 @@ type Options struct {
 
 // ToGraphWith is ToGraph with Options.
 func ToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue, Stats) {
+	g, issues, st, _ := toGraph(events, existing, opt)
+	return g, issues, st
+}
+
+// toGraph is ToGraphWith; it also returns how many edges and artifacts the
+// import examined (merger.examined), for tests.
+func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue, Stats, int) {
 	var st Stats
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st, 0
 	}
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{},
-		joinByURI: opt.JoinByURI}
+		edges: map[edgeKey]int{}, joined: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		for _, al := range a.Aliases {
@@ -89,7 +96,19 @@ func ToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*lineage
 		if a.Digest != "" {
 			m.byDigest[a.Digest] = i
 		}
+		for _, j := range a.NameJoins {
+			if _, seen := m.joined[j.Dataset]; !seen && j.Source == "openlineage" {
+				m.joined[j.Dataset] = i
+			}
+		}
 	}
+	for i, e := range g.Edges {
+		k := edgeKey{e.From, e.To, e.Relation}
+		if _, seen := m.edges[k]; !seen {
+			m.edges[k] = i // the first, as a scan of the edges finds
+		}
+	}
+	m.examined = len(g.Artifacts) + len(g.Edges)
 
 	runs := m.group(events, &st)
 	imported := map[string]bool{}
@@ -101,7 +120,7 @@ func ToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*lineage
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
-	return g, m.issues, st
+	return g, m.issues, st, m.examined
 }
 
 type merger struct {
@@ -113,7 +132,23 @@ type merger struct {
 	issues   []lineage.Issue
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
+
+	// Indexes, so that an import does not scan the graph for each dataset
+	// or edge (#34). Each gives what the scan it replaces found first.
+	edges  map[edgeKey]int // edge -> index in g.Edges
+	joined map[string]int  // dataset ID -> artifact it was joined to by URI
+	// byURI holds, for each URI, the artifacts that have had it, in no
+	// particular order; candidates are checked again when looked up. Built
+	// the first time a URI join is tried.
+	byURI map[string][]int
+	// examined counts the edges and artifacts this import looked at, in
+	// indexes and lookups, for the tests.
+	examined int
 }
+
+// edgeKey identifies an edge. It is not Edge.Key(), whose text can be the
+// same for two different edges (#43).
+type edgeKey struct{ from, to, relation string }
 
 // identity is what makes a dataset distinct: namespace, name and, when the
 // version facet is present, its version.
@@ -421,6 +456,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	if i, ok := m.byID[id]; ok {
 		if m.g.Artifacts[i].URI == "" {
 			m.g.Artifacts[i].URI = uri
+			m.addURI(i)
 		}
 		a := m.g.Artifacts[i]
 		if a.Series != wantSeries || a.Version != wantVersion {
@@ -448,7 +484,15 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	if a.Digest != "" {
 		m.byDigest[a.Digest] = i
 	}
+	m.addURI(i)
 	return i, nil
+}
+
+// addURI records artifact i under its URI once byURI is built.
+func (m *merger) addURI(i int) {
+	if u := m.g.Artifacts[i].URI; m.byURI != nil && u != "" {
+		m.byURI[u] = append(m.byURI[u], i)
+	}
 }
 
 // joinedByURI returns the artifact this dataset is joined to by URI: one
@@ -459,12 +503,9 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	if uri == "" {
 		return 0, false
 	}
-	for i, a := range m.g.Artifacts {
-		for _, j := range a.NameJoins {
-			if j.Source == "openlineage" && j.Dataset == id {
-				return i, true
-			}
-		}
+	m.examined++
+	if i, ok := m.joined[id]; ok {
+		return i, true
 	}
 	if !m.joinByURI || hasDigest {
 		return 0, false
@@ -472,12 +513,21 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	if _, exists := m.byID[id]; exists {
 		return 0, false
 	}
+	if m.byURI == nil {
+		m.byURI = map[string][]int{}
+		for i := range m.g.Artifacts {
+			m.addURI(i)
+		}
+		m.examined += len(m.g.Artifacts)
+	}
 	var cands []int
-	for i, a := range m.g.Artifacts {
-		if a.URI == uri && a.Version == "" {
+	for _, i := range m.byURI[uri] {
+		m.examined++
+		if a := m.g.Artifacts[i]; a.URI == uri && a.Version == "" {
 			cands = append(cands, i)
 		}
 	}
+	sort.Ints(cands) // graph order, as the warning lists them
 	if len(cands) != 1 {
 		if len(cands) > 1 {
 			var ids []string
@@ -491,6 +541,7 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	i := cands[0]
 	a := &m.g.Artifacts[i]
 	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
+	m.joined[id] = i
 	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
 }
@@ -523,16 +574,13 @@ func (m *merger) alias(i int, name string, ident identity) error {
 // needed. Evidence for the same run (type and ref) is updated in place.
 func (m *merger) attach(from, to int, relation string, ev lineage.Evidence) {
 	f, t := m.g.Artifacts[from].ID, m.g.Artifacts[to].ID
-	idx := -1
-	for i, e := range m.g.Edges {
-		if e.From == f && e.To == t && e.Relation == relation {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
+	m.examined++
+	k := edgeKey{f, t, relation}
+	idx, ok := m.edges[k]
+	if !ok {
 		m.g.Edges = append(m.g.Edges, lineage.Edge{From: f, To: t, Relation: relation})
 		idx = len(m.g.Edges) - 1
+		m.edges[k] = idx
 	}
 	e := &m.g.Edges[idx]
 	for i, x := range e.Evidence {

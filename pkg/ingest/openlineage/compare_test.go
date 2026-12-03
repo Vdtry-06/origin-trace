@@ -67,7 +67,7 @@ func genExisting(rng *rand.Rand) *lineage.Graph {
 // information, with or without version and digest facets.
 func genDataset(rng *rand.Rand) Dataset {
 	d := Dataset{Namespace: olPick(rng, "s3://b", "s3://b", "s3://tok@b", "postgres://h", "file"),
-		Name: olPick(rng, "d", "e", "f", "/p/q", "t")}
+		Name: olPick(rng, "d", "e", "f", "/d", "/p/q", "t")}
 	facets := map[string]json.RawMessage{}
 	switch rng.Intn(6) {
 	case 0:
