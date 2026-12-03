@@ -18,15 +18,18 @@ const Relation = "built_from"
 const idHexLen = 12
 
 // DefaultKind is the kind given to imported artifacts unless Options say otherwise.
-const DefaultKind = "artifact"
+const DefaultKind = lineage.KindArtifact
 
 // Options control how statements become artifacts.
 type Options struct {
 	// SubjectKind and DependencyKind are the kinds of artifacts that appear as
 	// a subject or as a resolvedDependencies entry. Empty means DefaultKind.
-	// A kind other than DefaultKind also upgrades an existing artifact whose
-	// kind is empty or DefaultKind; it never overwrites another kind (that is
-	// reported as a warning and the existing kind is kept).
+	// A kind other than DefaultKind is declared: it also replaces an
+	// existing artifact's kind when that is empty, DefaultKind, or a kind
+	// another import assumed (import openlineage's "dataset"), with a
+	// warning in the last case; it never overwrites another declared kind
+	// (that is reported as a warning and the existing kind is kept). See
+	// lineage.ApplyKind.
 	SubjectKind, DependencyKind string
 	// JoinByURI joins a descriptor that matches no digest to an artifact
 	// that has no digest and no version but the same normalized uri (for
@@ -129,6 +132,23 @@ type merger struct {
 // edgeKey identifies an edge. It is not Edge.Key(), whose text can be the
 // same for two different edges (#43).
 type edgeKey struct{ from, to, relation string }
+
+// applyKind gives a the kind of this import, if one was declared (see
+// lineage.ApplyKind), and warns when that replaces an assumed kind or
+// conflicts with a declared one.
+func (m *merger) applyKind(a *lineage.Artifact, kind string, st Statement) {
+	old := a.Kind
+	switch lineage.ApplyKind(a, kind, kind != DefaultKind) {
+	case lineage.KindReplaced:
+		m.issue("warning", st, "artifact %s: kind %q, assumed on import, changed to declared kind %q", a.ID, old, kind)
+	case lineage.KindConflict:
+		hint := ""
+		if old == lineage.KindDataset {
+			hint = "; a graph written before kind_assumed existed does not say whether this kind was assumed by import openlineage: rebuild it so a declared kind can apply"
+		}
+		m.issue("warning", st, "artifact %s is already of declared kind %q; kept, not changed to %q%s", a.ID, old, kind, hint)
+	}
+}
 
 // addURI records artifact i under its URI once byURI is built.
 func (m *merger) addURI(i int) {
@@ -336,7 +356,9 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 			return 0, fmt.Errorf("ID %s is already an artifact that is not this table (digest %q, series %q, version %q, uri %q); not joined by name",
 				id, a.Digest, a.Series, a.Version, a.URI)
 		}
-		a := lineage.Artifact{ID: id, Kind: "dataset", URI: table}
+		// A table is a dataset, whatever -dependency-kind says; the kind is
+		// declared only when -dependency-kind says dataset.
+		a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: m.dependencyKind != lineage.KindDataset, URI: table}
 		if version != "" {
 			a.Series, a.Version = table, version
 		}
@@ -352,6 +374,9 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 	}
 	j := cands[0]
 	a := &m.g.Artifacts[j]
+	if m.dependencyKind == lineage.KindDataset {
+		m.applyKind(a, lineage.KindDataset, st)
+	}
 	if a.URI == "" { // an OpenLineage dataset: record the join
 		a.URI = table
 		m.addURI(j)
@@ -385,13 +410,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 				a.URI = uri
 				m.addURI(i)
 			}
-			switch {
-			case kind == DefaultKind || a.Kind == kind:
-			case a.Kind == "" || a.Kind == DefaultKind:
-				a.Kind = kind
-			default:
-				m.issue("warning", st, "artifact %s is already of kind %q; kept, not changed to %q", a.ID, a.Kind, kind)
-			}
+			m.applyKind(a, kind, st)
 			return i, nil
 		}
 	}
@@ -456,9 +475,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	i := cands[0]
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
-	if kind != DefaultKind && (a.Kind == "" || a.Kind == DefaultKind) {
-		a.Kind = kind
-	}
+	m.applyKind(a, kind, st)
 	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
 	m.byDigest[digest] = i
 	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)

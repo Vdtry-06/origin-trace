@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 128f132c10762cd7bdf331ce0ce600f5b74c0436421c0deab27b4a783d43b615) |
+| Graph | graph.json (sha256 f2ee078db9b17b5120ff8afb052fd5f720901b90d19677ccf521d9c36ce6673c) |
 | Trust root | ../slsa-build/trust.json (sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/app.public.photo\_uploads |
 | Settings | mode evidence, reverify true, base .. |
@@ -28,7 +28,7 @@ trigger use, source postgres://db.example.com:5432/app.public.photo\_uploads. Af
 | Status | Artifact | Name | Kind | Version | Reason |
 |---|---|---|---|---|---|
 | **AFFECTED** | sha256:2329964a2db7 | photos-clean-v1.tar | dataset |  | use trigger; backed by \[execution,integrity\] |
-| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | artifact |  | use trigger; backed by \[execution\] |
+| **AFFECTED** | sha256:840bef319f51 | s3://example-raw/photos-2026-10/ | dataset |  | use trigger; backed by \[execution\] |
 | **AFFECTED** | sha256:a3bc7702f692 | vit-ft-photos.safetensors | model |  | use trigger; backed by \[execution,integrity\] |
 
 #### AFFECTED: sha256:2329964a2db7 <a id="p1-f1"></a>
@@ -75,14 +75,14 @@ Valid means: re-verified from source records.
 
 ### Whole graph
 
-8 artifacts (1 models, 3 datasets; not evaluated as model or dataset: artifact 4), 7 edges.
+8 artifacts (1 models, 4 datasets; not evaluated as model or dataset: artifact 3), 7 edges.
 
 | Gap | Count | Meaning |
 |---|---|---|
 | declared\_only\_edges | 0/7 (0.0%) | edges with only declared evidence, or none |
 | edges\_without\_valid\_signed\_evidence | 2/7 (28.6%) | edges with no evidence whose verification is valid |
 | artifacts\_without\_digest | 2/8 (25.0%) | artifacts with no digest |
-| datasets\_without\_version | 2/3 (66.7%) | datasets with neither a digest nor a recorded version |
+| datasets\_without\_version | 2/4 (50.0%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 1/8 (12.5%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |

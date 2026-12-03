@@ -9,7 +9,8 @@
     },
     {
       "id": "sha256:840bef319f51",
-      "kind": "artifact",
+      "kind": "dataset",
+      "kind_assumed": true,
       "name": "s3://example-raw/photos-2026-10/",
       "digest": "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
       "uri": "s3://example-raw/photos-2026-10"
@@ -42,11 +43,13 @@
     },
     {
       "id": "postgres://db.example.com:5432/app.public.photo_uploads",
-      "kind": "dataset"
+      "kind": "dataset",
+      "kind_assumed": true
     },
     {
       "id": "postgres://db.example.com:5432/app.public.consents",
-      "kind": "dataset"
+      "kind": "dataset",
+      "kind_assumed": true
     }
   ],
   "edges": [

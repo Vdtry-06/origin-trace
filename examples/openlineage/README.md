@@ -39,7 +39,7 @@ It shows what an auditor needs in one place:
 - **Conclusion:** three artifacts affected (the S3 export, the cleaned dataset, the model); verify re-read the 10 signed records with no discrepancy.
 - **Each path, hop by hop:** the Postgres → S3 edge rests only on an `unsigned` OpenLineage event, while the two in-toto edges are signed and re-verified.
 - **Coverage gaps on these paths:** that unsigned edge, and the Postgres table has no digest, so no version identifies the data that was withdrawn.
-- **What coverage cannot judge:** the whole-graph line counts 4 artifacts of kind `artifact`, among them the S3 export (an in-toto dependency), which coverage therefore does not evaluate as a dataset.
+- **What coverage cannot judge:** the whole-graph line counts 3 artifacts of kind `artifact` (code and other in-toto dependencies). The S3 export is an in-toto dependency too, but OpenLineage records it, so it is an assumed `dataset` and coverage evaluates it.
 
 `SOURCE_DATE_EPOCH` fixes the report's time so that CI can regenerate both files and compare. `-base ..` lets verify read `../slsa-build`.
 

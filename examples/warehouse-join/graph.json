@@ -4,22 +4,26 @@
     {
       "id": "s3://raw-orders/exports/2026-11-28",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://raw-orders/exports/2026-11-28"
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
       "kind": "dataset",
+      "kind_assumed": true,
       "version": "2026-11-28",
       "series": "postgres://db.example.com:5432/shop.public.orders"
     },
     {
       "id": "s3://raw-orders/exports/2026-11-29",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://raw-orders/exports/2026-11-29"
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-29",
       "kind": "dataset",
+      "kind_assumed": true,
       "version": "2026-11-29",
       "series": "postgres://db.example.com:5432/shop.public.orders"
     },
@@ -32,6 +36,7 @@
     {
       "id": "postgres://db.example.com:5432/shop.public.orders",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "postgres://db.example.com:5432/shop.public.orders"
     },
     {

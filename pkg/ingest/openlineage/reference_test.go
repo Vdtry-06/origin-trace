@@ -255,6 +255,7 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			// version of another series is a different table with the same
 			// content, and only warned about.
 			a := &m.g.Artifacts[i]
+			lineage.ApplyKind(a, lineage.KindDataset, false)
 			switch {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
@@ -314,7 +315,7 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 		}
 		return i, nil
 	}
-	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries, URI: uri}
+	a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: true, Version: wantVersion, Series: wantSeries, URI: uri}
 	if len(digests) > 0 {
 		a.Digest = digests[0]
 	}
@@ -369,6 +370,7 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 	i := cands[0]
 	a := &m.g.Artifacts[i]
 	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
+	lineage.ApplyKind(a, lineage.KindDataset, false)
 	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
 }

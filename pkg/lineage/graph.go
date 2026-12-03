@@ -429,7 +429,58 @@ func (ix *Index) topo() string {
 const (
 	KindModel   = "model"
 	KindDataset = "dataset"
+	// KindArtifact is the kind import intoto gives when none is declared.
+	// It says nothing about what the artifact is, and any other kind
+	// replaces it.
+	KindArtifact = "artifact"
 )
+
+// KindChange is what ApplyKind did.
+type KindChange int
+
+const (
+	// KindUnchanged: the artifact keeps its kind.
+	KindUnchanged KindChange = iota
+	// KindSet: the artifact had no kind or KindArtifact and now has kind,
+	// or its assumed kind was declared as is.
+	KindSet
+	// KindReplaced: a declared kind replaced an assumed one.
+	KindReplaced
+	// KindConflict: a declared kind differs from the artifact's declared
+	// kind; the artifact keeps its kind.
+	KindConflict
+)
+
+// ApplyKind gives a the kind an import found for it, declared (given by the
+// user, e.g. -subject-kind) or assumed (an importer's default). The result
+// does not depend on the order of imports:
+//
+//   - "" and KindArtifact say nothing, and are replaced by any kind;
+//   - a declared kind replaces an assumed one (KindReplaced);
+//   - an assumed kind never replaces another kind, assumed or declared;
+//   - two declared kinds that differ: the first is kept (KindConflict).
+func ApplyKind(a *Artifact, kind string, declared bool) KindChange {
+	if kind == "" || kind == KindArtifact {
+		return KindUnchanged
+	}
+	switch {
+	case a.Kind == "" || a.Kind == KindArtifact:
+		a.Kind, a.KindAssumed = kind, !declared
+		return KindSet
+	case !declared:
+		return KindUnchanged
+	case !a.KindAssumed && a.Kind == kind:
+		return KindUnchanged
+	case !a.KindAssumed:
+		return KindConflict
+	case a.Kind == kind:
+		a.KindAssumed = false
+		return KindSet
+	default:
+		a.Kind, a.KindAssumed = kind, false
+		return KindReplaced
+	}
+}
 
 // DeclaredOnly reports whether the edge has no evidence, or only declared
 // evidence: nothing beyond someone's statement backs it.
