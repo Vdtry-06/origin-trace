@@ -85,7 +85,7 @@ func TestProvenanceConflicts(t *testing.T) {
 			t.Errorf("line lacks %q: %s", s, line)
 		}
 	}
-	if len(r.Shown()) != len(r.Metrics)-1 {
+	if len(r.Shown()) != len(r.Metrics)-2 {
 		t.Error("a metric with conflicts is hidden from text, or the empty unchecked metric shown")
 	}
 }
@@ -101,7 +101,7 @@ func TestProvenanceConflictsNeedValidSignedRecord(t *testing.T) {
 		if len(r.ProvenanceConflicts) != 0 || metricNamed(r, ProvenanceConflicts).Total != 0 {
 			t.Errorf("verification %q: %+v", v, r.ProvenanceConflicts)
 		}
-		if len(r.Shown()) != len(r.Metrics)-2 {
+		if len(r.Shown()) != len(r.Metrics)-3 {
 			t.Errorf("verification %q: an empty provenance metric shown in text", v)
 		}
 	}
@@ -159,7 +159,7 @@ func TestProvenanceNameJoinOnlyIsUnchecked(t *testing.T) {
 	if ol.Inferred != SourceOpenLineage || ol.ByDigest || !strings.Contains(r.ProvenanceUnchecked[0].Line(), "(openlineage, by name only)") {
 		t.Errorf("%+v: %s", ol, r.ProvenanceUnchecked[0].Line())
 	}
-	if len(r.Shown()) != len(r.Metrics)-1 {
+	if len(r.Shown()) != len(r.Metrics)-2 {
 		t.Error("text shows the empty provenance_conflicts, or hides provenance_unchecked_name_joins")
 	}
 
@@ -170,7 +170,7 @@ func TestProvenanceNameJoinOnlyIsUnchecked(t *testing.T) {
 			t.Errorf("JSON lacks %s: %s", f, b)
 		}
 	}
-	if len(empty.Shown()) != len(empty.Metrics)-2 {
+	if len(empty.Shown()) != len(empty.Metrics)-3 {
 		t.Error("text shows an empty provenance metric")
 	}
 }
