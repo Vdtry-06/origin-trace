@@ -186,7 +186,9 @@ func (r *Root) CompromisedIdentities() []string {
 
 // Warnings lists what the trust root allows but should not: identities
 // that do not pin source_repository_id, so a repository created later under
-// the same name (after a rename or deletion) would match them.
+// the same name (after a rename or deletion) would match them; and
+// compromised identities limited to some refs, so a certificate for another
+// ref escapes them.
 func (r *Root) Warnings() []string {
 	if r == nil {
 		return nil
@@ -196,6 +198,10 @@ func (r *Root) Warnings() []string {
 		if id.SourceRepositoryID == "" {
 			w = append(w, fmt.Sprintf("identity %s: no source_repository_id: a repository created later as %s would match; pin its numeric ID (gh api repos/<owner>/<repo> -q .id)",
 				id.ID, id.SourceRepository))
+		}
+		if id.Status == Revoked && id.reason() == Compromised && id.Ref != ".*" {
+			w = append(w, fmt.Sprintf("identity %s: compromised with ref %q: a certificate for another ref is not matched by it, and may match a trusted identity instead; use \".*\" unless only those refs were compromised",
+				id.ID, id.Ref))
 		}
 	}
 	return w
@@ -216,7 +222,10 @@ func (id *Identity) mismatch(c CertIdentity) string {
 		return fmt.Sprintf("ref %q does not match %q", c.SourceRepositoryRef, id.Ref)
 	case !id.san.MatchString(c.SAN):
 		return fmt.Sprintf("signer %q is not the workflow %s", c.SAN, id.wantSigner())
-	case id.DenySelfHostedRunners && c.RunnerEnvironment != GitHubHosted:
+	// deny_self_hosted_runners narrows what is trusted, never what is
+	// revoked: an entry revoked as a copy of a trusted one must still match
+	// a certificate from a self-hosted runner.
+	case id.DenySelfHostedRunners && id.Status == Trusted && c.RunnerEnvironment != GitHubHosted:
 		return fmt.Sprintf("runner environment %q, want %s", c.RunnerEnvironment, GitHubHosted)
 	}
 	return ""

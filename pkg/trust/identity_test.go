@@ -360,3 +360,47 @@ func TestWarnings(t *testing.T) {
 		t.Fatalf("nil root: %q", w)
 	}
 }
+
+// A revoked identity matches whatever runner signed: deny_self_hosted_runners
+// narrows what is trusted, never what is revoked.
+func TestRevokedIgnoresRunner(t *testing.T) {
+	r, err := identityRoot(t, map[string]any{"status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := release
+	cert.RunnerEnvironment = "self-hosted"
+	if id, why := r.MatchIdentity(cert); id == nil || id.ID != "origin-trace-release" {
+		t.Fatalf("revoked identity not matched on a self-hosted runner: %v", why)
+	}
+	if r, err = identityRoot(t, nil); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := r.MatchIdentity(cert); id != nil {
+		t.Fatalf("trusted identity matched a self-hosted runner")
+	}
+}
+
+// A compromised identity whose ref is narrower than ".*" does not match a
+// certificate for another ref, which may then match a trusted identity.
+func TestWarnsNarrowCompromisedRef(t *testing.T) {
+	for _, c := range []struct {
+		change map[string]any
+		warn   bool
+	}{
+		{map[string]any{"status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"}, true},
+		{map[string]any{"status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "ref": ".*"}, false},
+		{map[string]any{"status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "ref": "^.*$"}, false},
+		{map[string]any{"status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "revocation_reason": "rotated"}, false},
+		{nil, false},
+	} {
+		r, err := identityRoot(t, c.change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Contains(strings.Join(r.Warnings(), "\n"), `compromised with ref "refs/tags/v.*"`)
+		if got != c.warn {
+			t.Errorf("%v: warnings %q", c.change, r.Warnings())
+		}
+	}
+}

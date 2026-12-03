@@ -95,7 +95,7 @@ The trust root lists the identities you accept, next to (or instead of) keys:
 | `source_repository_id`, `source_repository_owner_id` | optional: the numeric IDs (…1.15, …1.17), exactly. **Recommended**: a repository or owner name can be taken over by whoever registers it after a rename or deletion, and the certificate would carry the same name; the IDs never repeat. `gh api repos/<owner>/<repo> -q '.id, .owner.id'` prints them. `origin-trace-keyless verify` warns about every identity without `source_repository_id` |
 | `signer_workflow` | optional: the workflow file that signed, `<owner>/<repo>/.github/workflows/<file>`, matched against the certificate's Subject Alternative Name. Empty means any workflow of `source_repository` |
 | `ref` | a regular expression the source ref (…1.14) must match **whole**: it is anchored at both ends, so `refs/tags/v0` does not admit `refs/tags/v0.12.0`. It must be a valid expression on its own: `refs/heads/main)|(.*`, which would close the anchoring group, is refused. When the signer workflow is in the source repository, the SAN's ref must match too |
-| `deny_self_hosted_runners` | optional: reject certificates whose runner environment (…1.11) is not `github-hosted` |
+| `deny_self_hosted_runners` | optional: reject certificates whose runner environment (…1.11) is not `github-hosted`. It applies to trusted identities only: a revoked identity matches a certificate from any runner, so an entry revoked as a copy of a trusted one still catches a self-hosted runner |
 | `status`, `revoked_at`, `revocation_reason` | as for keys (see [revocation](#revoked-after-signing)) |
 
 **When several identities match one certificate, rejection wins.** A broad identity (any workflow of a repository) and a narrower one (one workflow) can both match:
@@ -105,6 +105,8 @@ The trust root lists the identities you accept, next to (or instead of) keys:
 3. otherwise a revoked (`rotated`) identity.
 
 Among revoked identities, `compromised` comes before `rotated`, and for the same reason the earliest `revoked_at` wins. The order of identities in `trust.json` never matters.
+
+A compromised identity matches only the refs its `ref` admits. Revoke with `"ref": ".*"` unless you know which refs were compromised: a certificate for another ref escapes a narrower entry, and may match a broader trusted identity instead. `origin-trace-keyless verify` warns about every compromised identity whose `ref` is not `.*`.
 
 The workflow and ref are matched whole on purpose. [`gh attestation verify`](https://github.com/cli/cli/blob/v2.106.0/pkg/cmd/attestation/verify/policy.go) had to anchor its own pattern after an unanchored one admitted `release.yml.attacker.yml`, and a branch named `main@refs/heads/x`.
 
