@@ -66,7 +66,8 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 |---|---|---|
 | Import in-toto / SLSA | Builds the graph from SLSA Provenance v1, bare, in DSSE envelopes, `.intoto.jsonl` bundles or Sigstore bundles (`gh attestation download`); artifact kinds per import | [importing](docs/importing.md#importing-in-toto--slsa-provenance) |
 | Import OpenLineage | Adds data-pipeline lineage from RunEvents (Airflow, Spark, dbt…), merged per run, joined to in-toto by digest, or by URI (a weaker join by name, marked in coverage and audit) | [importing](docs/importing.md#importing-openlineage) |
-| Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version only ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions) |
+| Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version, and marks what derives from the table without a version needs review ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions), [propagation](docs/propagation.md#events-on-one-version-of-a-table) |
+| Warehouse tables | A signed build that names a Postgres table by URI, without a digest, is joined by name to the table's OpenLineage dataset: to one version with the `originTrace_datasetVersion` annotation, else to the table. Postgres only, tested on OpenLineage's test templates, not yet on recorded events ([example](examples/warehouse-join/README.md)) | [importing](docs/importing.md#joining-warehouse-tables) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
 | `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs, and inputs another source records that a signed build record does not mention (reported, not resolved) | [coverage](docs/coverage.md) |
@@ -134,6 +135,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [x] Artifact kinds on in-toto import (`-subject-kind`, `-dependency-kind`)
 - [x] Versioned OpenLineage dataset IDs (`namespace/name@version`) from DatasetVersionDatasetFacet; events on a table or on one version
 - [x] Join OpenLineage to SLSA by URI when no digest does; read Sigstore bundles directly ([importing](docs/importing.md#joining-by-uri))
+- [x] Join Postgres tables named by a signed build to OpenLineage, by version or by table; an event on one version marks what used the table without a version needs review ([importing](docs/importing.md#joining-warehouse-tables))
 - [x] Case study on a real (small) ML pipeline with retraining as ground truth ([docs/case-study.md](docs/case-study.md))
 
 Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehouse table to a model, run an audit for a dataset withdrawal and understand the result, without help from the tool's author. The plan is in [docs/PLAN.md](docs/PLAN.md).

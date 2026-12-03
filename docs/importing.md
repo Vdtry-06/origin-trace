@@ -124,7 +124,7 @@ The import follows these rules:
 
 When no digest joins an OpenLineage dataset to an attested artifact, the two can be joined by the location they both name. This happens by default with `import openlineage` and `import intoto`; `-join-by-uri=false` turns it off.
 
-- **Which datasets.** Only datasets in file or object stores have a URI. Per the [naming conventions](https://openlineage.io/docs/spec/naming), their `namespace` plus `name` is a path: `s3://{bucket}`, `gs://{bucket}`, `hdfs://{host}:{port}`, `wasbs://{container}@{account}…`, `file://{host}`, and `file` with an absolute path. Warehouses (`postgres://`, Snowflake, BigQuery, …) name tables, not paths, and are never joined this way.
+- **Which datasets.** Only datasets in file or object stores have a URI. Per the [naming conventions](https://openlineage.io/docs/spec/naming), their `namespace` plus `name` is a path: `s3://{bucket}`, `gs://{bucket}`, `hdfs://{host}:{port}`, `wasbs://{container}@{account}…`, `file://{host}`, and `file` with an absolute path. Warehouses (`postgres://`, Snowflake, BigQuery, …) name tables, not paths, and are never joined this way; Postgres tables are joined by name as described in [Joining warehouse tables](#joining-warehouse-tables).
 - **Which artifacts.** In-toto artifacts record the `uri` of their `subject` or `resolvedDependencies` descriptor.
 - **Normalization.** Both sides are normalized before they are compared, following [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) §6.2.2–6.2.3:
   - scheme and host in lowercase (in-toto already requires this of `ResourceURI`);
@@ -146,6 +146,41 @@ When no digest joins an OpenLineage dataset to an attested artifact, the two can
 - **A join by name is weaker than a join by digest.** Two records naming one location do not prove they describe the same content. [Coverage](coverage.md) lists such artifacts under `artifacts_joined_by_name`, and the [audit report](audit.md) marks each one *Joined by URI (name), not digest*. Emit `originTrace_digest` to join by content instead.
 
 [`examples/uri-join`](../examples/uri-join/README.md) joins the OpenLineage example to the signed SLSA build this way.
+
+### Joining warehouse tables
+
+A table in a warehouse has no file to hash, so a build that reads one often names it only by URI, with no digest. Before v0.14.0, `import intoto` skipped such a dependency (`no digest with an accepted algorithm`), and an event on the table never reached the model. Now, when `-join-by-uri` is on (the default), a `resolvedDependencies` entry with no digest whose `uri` names a **Postgres** table is joined to that table by name.
+
+- **Which tables.** The URI must name the table exactly as the OpenLineage [naming conventions](https://openlineage.io/docs/spec/naming) do (read 2026-12-03, docs version 1.55.0): namespace `postgres://{host}:{port}` plus `/` plus name `{database}.{schema}.{table}`. So:
+  - the port is required and kept, even 5432: the conventions write `{port}`, and OpenLineage's integrations emit it;
+  - the name has exactly three non-empty parts of letters, digits, `_`, `$` and `-`. A quoted Postgres identifier can hold a `.` or any other character; such tables are not joined, since the three parts would be ambiguous and an escaped character may be written differently on each side;
+  - no user information, query or fragment;
+  - only the scheme and host are lowercased, as RFC 3986 and in-toto's `ResourceURI` require. The database, schema and table keep their case: a quoted Postgres identifier is case-sensitive, and the conventions say nothing about case.
+
+  Any other URI without a digest is skipped as before, with the reason in the warning. An OpenLineage dataset whose `postgres://` namespace and name do not follow the convention gets a warning when imported, since a dependency cannot be joined to it.
+- **Which version.** The table is a scope: an OpenLineage dataset with a [version facet](#dataset-versions) is the artifact `namespace/name@version`, and the table without a version is the artifact `namespace/name`.
+  - A dependency with the annotation `originTrace_datasetVersion` is joined to that version:
+
+    ```json
+    {"uri": "postgres://db.example.com:5432/shop.public.orders",
+     "annotations": {"originTrace_datasetVersion": "2026-11-29"}}
+    ```
+
+    This annotation is an **origin-trace convention**, not part of SLSA or in-toto. A `ResourceDescriptor`'s `annotations` may hold any field ([in-toto spec](https://github.com/in-toto/attestation/blob/main/spec/v1/resource_descriptor.md)); producer and consumer have to agree on its meaning, and this is the meaning origin-trace reads. A value that is not a non-empty string is warned about and ignored.
+  - A dependency without it is joined to the table-level artifact. Which version the build read is then not known. An event on one version marks what derives from the table **needs review** (see [propagation](propagation.md#events-on-one-version-of-a-table)), and `coverage` lists the table under `name_joins_without_version`.
+
+  Leaving the annotation out never makes a result less cautious: the fallback is the table, which every version's event reaches.
+- **The join.** If the graph already has the artifact (from OpenLineage, either order of import), the dependency becomes its edge. Otherwise the artifact is created with that ID, kind `dataset` and the table as its `uri`, and an OpenLineage import later finds it by the same ID. Either way, when an OpenLineage dataset and a dependency meet, the artifact's `name_joins` records it, as for [URI joins](#joining-by-uri). The import order gives the same artifacts and results; only their order in `graph.json` differs.
+  - The integrity evidence of such an edge binds only the model's digest (`to_digest`); the dependency has none. `verify` checks that the signed record names the table, and the version when there is one.
+- **When it does not join:**
+  - the artifact with that ID has a digest, or is another kind of record: a dependency without a digest is never joined to content, and the entry is skipped;
+  - the version is an alias of another version (same content);
+  - several artifacts are candidates;
+  - `-join-by-uri=false`: the entry is skipped, as before v0.14.0.
+- **Other warehouses.** MySQL, Snowflake, BigQuery and Redshift have naming conventions, but no test events to check them against yet. They are not joined. Iceberg and Delta are not either.
+- **Test data.** Postgres support is tested on OpenLineage's own dbt + Postgres **test templates** (from the OpenLineage repository, commit `4e633c8`, Apache-2.0), with only their placeholder run IDs replaced: [`pkg/ingest/openlineage/testdata/dbt-postgres`](../pkg/ingest/openlineage/testdata/dbt-postgres/README.md). These are not events recorded from a real run. A later release replaces them with recorded events.
+
+[`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.
 
 ## Importing influence measurements
 
