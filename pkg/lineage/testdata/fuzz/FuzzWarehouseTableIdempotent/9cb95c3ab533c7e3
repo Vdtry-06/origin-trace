@@ -1,0 +1,2 @@
+go test fuzz v1
+string("POSTGRES://\x99:1/0.0.0")
