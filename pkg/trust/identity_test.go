@@ -74,6 +74,18 @@ func TestMatchIdentity(t *testing.T) {
 		{name: "ref smuggled in a branch name", cert: func(c *CertIdentity) {
 			c.SAN = "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/heads/x@refs/tags/v0.12.0"
 		}, want: "signer"},
+		{name: "workflow release.yml.x.yml", cert: func(c *CertIdentity) {
+			c.SAN = "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml.x.yml@refs/tags/v0.12.0"
+		}, want: "signer"},
+		// A branch named "main@refs/heads/x", with the identity pinned to main.
+		{name: "branch main@refs/heads/x", change: map[string]any{"ref": "refs/heads/main"}, cert: func(c *CertIdentity) {
+			c.SourceRepositoryRef = "refs/heads/main@refs/heads/x"
+			c.SAN = "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/heads/main@refs/heads/x"
+		}, want: "ref"},
+		{name: "branch main@refs/heads/x in the SAN only", change: map[string]any{"ref": "refs/heads/main"}, cert: func(c *CertIdentity) {
+			c.SourceRepositoryRef = "refs/heads/main"
+			c.SAN = "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/heads/main@refs/heads/x"
+		}, want: "signer"},
 		{name: "SAN ref differs", cert: func(c *CertIdentity) {
 			c.SAN = "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/heads/main"
 		}, want: "signer"},
@@ -225,9 +237,19 @@ func TestKeyRevocationReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := doc["keys"].([]any)[0].(map[string]any)
-	k["status"], k["revoked_at"], k["revocation_reason"] = "revoked", "2026-11-01T00:00:00Z", "rotated"
+	// No revocation_reason: compromised.
+	k["status"], k["revoked_at"] = "revoked", "2026-11-01T00:00:00Z"
 	b, _ = json.Marshal(doc)
 	r, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reason, ok := r.Revocation(k["keyid"].(string)); !ok || reason != Compromised {
+		t.Fatalf("default: got %v %v", reason, ok)
+	}
+	k["revocation_reason"] = "rotated"
+	b, _ = json.Marshal(doc)
+	r, err = Parse(b)
 	if err != nil {
 		t.Fatal(err)
 	}

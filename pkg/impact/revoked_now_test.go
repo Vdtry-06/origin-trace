@@ -59,6 +59,7 @@ func TestSignedBeforeRevocation(t *testing.T) {
 		{"rotated, accepted", before, "rotated", true, Affected},
 		{"rotated, policy does not accept", before, "rotated", false, NeedsReview},
 		{"compromised, accepted", before, "compromised", true, NeedsReview},
+		{"compromised, policy does not accept", before, "compromised", false, NeedsReview},
 		{"no reason means compromised", before, "", true, NeedsReview},
 		{"signed after revocation", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.SignatureValid,
 			Checks: checked, SignedAt: "2026-11-02T00:00:00Z"}, "rotated", true, NeedsReview},
