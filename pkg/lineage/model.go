@@ -104,10 +104,17 @@ func (v Verification) Known() bool {
 
 // Artifact is any digital object in the lineage: dataset, model, code, output.
 type Artifact struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name,omitempty"`
-	Digest string `json:"digest,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	// KindAssumed is true when Kind is a default an importer gave, not a
+	// kind someone declared: import openlineage makes every dataset a
+	// "dataset", since OpenLineage has no notion of a model. A declared
+	// kind replaces an assumed one, with a warning (see ApplyKind). Graphs
+	// written before this field existed do not have it: their kinds count
+	// as declared.
+	KindAssumed bool   `json:"kind_assumed,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Digest      string `json:"digest,omitempty"`
 	// Version is one version of a dataset that changes over time (e.g. an
 	// OpenLineage datasetVersion: a table snapshot). It is self-reported:
 	// only Digest binds content.

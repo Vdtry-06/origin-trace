@@ -266,7 +266,7 @@ Phải dừng và hỏi người dùng khi:
 1. **Phiên bản định dạng.** Graph đã có `version: "origin-trace/v0"`. Cần ghi rõ quy tắc: tool đọc mọi `origin-trace/v0`, và từ chối (exit 1, thông báo rõ) phiên bản major lạ thay vì đọc sai. Field mới luôn `omitempty`. Thêm test đọc graph của **mọi ví dụ trong lịch sử** (lấy bằng `git show <tag>:examples/...` khi viết test, rồi commit vào `testdata/compat/`): graph cũ vẫn validate được và kết quả impact không đổi. Không thêm field `schema_version` thứ hai.
 2. **Tất định và idempotent**, tách thành ba mức, mỗi mức ghi rõ đã kiểm hay chưa:
    - *Tính tất định về ngữ nghĩa* (kiểm ở Giai đoạn 13): import hai lần thì `graph.json` giống từng byte; `audit` cùng đầu vào và cùng `SOURCE_DATE_EPOCH` thì ra cùng output ở cả 3 định dạng. Kiểm thứ tự duyệt map ở mọi nơi ghi output.
-   - *Không phụ thuộc thứ tự import* (kiểm ở Giai đoạn 13, **so sau khi sắp xếp chuẩn**): import cùng tập file theo thứ tự khác nhau, trong cùng một importer, thì graph giống nhau sau khi sắp xếp artifact, cạnh và evidence; thứ tự byte có thể khác. Giữa các importer khác nhau, thứ tự có thể đổi ID của artifact nối theo URI; ghi vào tài liệu.
+   - *Không phụ thuộc thứ tự import* (kiểm ở Giai đoạn 13, **so sau khi sắp xếp chuẩn**): import cùng tập file theo thứ tự khác nhau, trong cùng một importer, thì graph giống nhau sau khi sắp xếp artifact, cạnh và evidence; thứ tự byte có thể khác. Giữa các importer khác nhau, thứ tự có thể đổi ID của artifact nối theo URI hoặc theo digest (ID đầu tiên được giữ); ghi vào tài liệu. Kind thì không được đổi theo thứ tự (#56, `kind_assumed`).
    - *Tuần tự hóa chuẩn* (canonical serialization, **chưa làm**, để v1.0): lưu `graph.json` theo thứ tự chuẩn để hai graph bằng nhau thì giống từng byte.
 3. **Property test cho impact** (`testing.F` hoặc generator có seed, không thêm dependency), trên graph ngẫu nhiên:
    - thêm evidence không bao giờ đổi một node từ `affected` sang `cleared`, trừ khi policy có trigger `influence` cho phép clear và evidence đó đủ điều kiện clear;
@@ -441,6 +441,7 @@ Phải dừng và hỏi người dùng khi:
 - `docs/compatibility.md`: cam kết semver cho định dạng `graph.json` (`origin-trace/v0` → `v1`, có hàm migrate nếu cần), cho tên lệnh và flag của CLI, cho ý nghĩa exit code, cho schema JSON output của `audit`, `coverage`, `verify` và `stats`. Ghi rõ những gì **không** được cam kết (ví dụ văn bản Markdown / HTML).
 - Đổi `version` của graph thành `origin-trace/v1` chỉ khi có thay đổi phải chốt; nếu không thì ghi rõ rằng v0 chính là định dạng của bản 1.0.
 - **Tuần tự hóa chuẩn (canonical serialization).** Giai đoạn 13 kiểm tính tất định về ngữ nghĩa và việc không phụ thuộc thứ tự import (sau khi sắp xếp chuẩn), nhưng chưa làm mức này. **Câu hỏi phải trả lời trước v1.0: có lưu graph theo thứ tự chuẩn không** (artifact, cạnh và evidence được sắp xếp)? Hiện thứ tự byte theo thứ tự đầu vào, nên import cùng tập file theo thứ tự khác nhau chỉ cho graph giống nhau sau khi sắp xếp. Đổi sang thứ tự chuẩn sẽ làm mọi graph ví dụ đổi byte.
+- **ID không phụ thuộc thứ tự import?** Khi một dataset OpenLineage nối với artifact in-toto (theo digest hoặc URI), artifact giữ ID nó có trước: `namespace/name` hay `sha256:…` tùy thứ tự import. Lineage và kind như nhau (#56), ID thì khác. **Câu hỏi phải trả lời trước v1.0: có thống nhất ID không phụ thuộc thứ tự import không** (ví dụ luôn ưu tiên ID theo digest), và nếu có thì migrate graph cũ thế nào?
 - Cân nhắc field `importer` (omitempty) trên evidence để không phải suy ra loại nguồn (dùng cho `provenance_conflicts`); graph cũ vẫn dùng quy tắc suy luận của Giai đoạn 13.
 - **Người dùng** nhờ ít nhất một người ngoài dự án làm theo `docs/getting-started.md` từ đầu, ghi lại chỗ vướng; Claude sửa tài liệu theo phản hồi đó.
 
@@ -468,6 +469,7 @@ Phải dừng và hỏi người dùng khi:
 | Partition lineage | Có pilot cần thu hồi ở mức partition |
 | Server / API đọc file, có job bất đồng bộ; UI xem graph và báo cáo | Sau v1.0, khi pilot yêu cầu |
 | X.509 chain ngoài Sigstore | Có pilot dùng PKI nội bộ |
+| Metric coverage cho xung đột kind (hai kind khai rõ khác nhau trên một artifact; hiện chỉ là cảnh báo lúc import, giữ kind cũ, exit 0) | Pilot gặp xung đột kind |
 | Import OpenLineage theo luồng (không đọc toàn bộ event vào bộ nhớ) | Có pilot với file event cỡ này (1M node mật độ 5, khoảng 0.5 GB, OOM ở 3.8 GiB theo [performance.md](performance.md)) |
 
 ## Không làm

@@ -4,48 +4,57 @@
     {
       "id": "s3://raw-orders/exports/2026-11-28",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://raw-orders/exports/2026-11-28"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@101",
       "kind": "dataset",
+      "kind_assumed": true,
       "version": "101",
       "series": "iceberg://lake.example.com/sales.orders"
     },
     {
       "id": "s3://raw-orders/exports/2026-11-29",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://raw-orders/exports/2026-11-29"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@102",
       "kind": "dataset",
+      "kind_assumed": true,
       "version": "102",
       "series": "iceberg://lake.example.com/sales.orders"
     },
     {
       "id": "s3://raw-orders/exports/2026-11-30",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://raw-orders/exports/2026-11-30"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@103",
       "kind": "dataset",
+      "kind_assumed": true,
       "version": "103",
       "series": "iceberg://lake.example.com/sales.orders"
     },
     {
       "id": "s3://models/churn/v7",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://models/churn/v7"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders",
-      "kind": "dataset"
+      "kind": "dataset",
+      "kind_assumed": true
     },
     {
       "id": "s3://reports/weekly/2026-w48.parquet",
       "kind": "dataset",
+      "kind_assumed": true,
       "uri": "s3://reports/weekly/2026-w48.parquet"
     }
   ],

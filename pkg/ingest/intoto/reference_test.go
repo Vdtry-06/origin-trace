@@ -5,7 +5,8 @@ package intoto
 // exactly (the same graph, byte for byte, and the same issues). The only
 // addition is m.examined: each lookup counts the edges and artifacts it looks
 // at, as the new code does, so a test can show that the old lookups grow
-// with the square of the input.
+// with the square of the input. Since #56, kinds follow lineage.ApplyKind in
+// both, through the same applyKind.
 
 import (
 	"errors"
@@ -121,13 +122,7 @@ func (m *refMerger) resolve(d ResourceDescriptor, kind string, st Statement) (in
 			if a.URI == "" && uri != "" {
 				a.URI = uri
 			}
-			switch {
-			case kind == DefaultKind || a.Kind == kind:
-			case a.Kind == "" || a.Kind == DefaultKind:
-				a.Kind = kind
-			default:
-				m.issue("warning", st, "artifact %s is already of kind %q; kept, not changed to %q", a.ID, a.Kind, kind)
-			}
+			m.applyKind(a, kind, st)
 			return i, nil
 		}
 	}
@@ -181,9 +176,7 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	i := cands[0]
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
-	if kind != DefaultKind && (a.Kind == "" || a.Kind == DefaultKind) {
-		a.Kind = kind
-	}
+	m.applyKind(a, kind, st)
 	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
 	m.byDigest[digest] = i
 	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
@@ -228,4 +221,10 @@ func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string
 			e.Evidence[i] = ev
 		}
 	}
+}
+
+func (m *refMerger) applyKind(a *lineage.Artifact, kind string, st Statement) {
+	mm := merger{}
+	mm.applyKind(a, kind, st)
+	m.issues = append(m.issues, mm.issues...)
 }

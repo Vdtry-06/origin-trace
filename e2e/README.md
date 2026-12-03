@@ -23,9 +23,9 @@ landing.orders -[Airflow]-> raw.orders -[dbt]-> analytics.stg_orders -[dbt]-> an
    - `origin-trace predicate slsa` writes the predicate: the CSV by digest (`-dep-file`) and `analytics.features` by name (`-dep`).
    - `e2e/sign.go` signs it with an Ed25519 test key generated in memory, never written anywhere. A key origin-trace can check is what makes `verify` and the tampered case meaningful; `actions/attest` signs keyless, which origin-trace records as unverified.
    - `e2e/events.py` also reports the train step. It reads `stg_orders` for a sanity check that the predicate does not list.
-6. `e2e/analyse.sh` imports everything into one graph, attestation first, then runs `verify`, `coverage`, `impact` and `audit` for `dataset_right_revoked` on `landing.orders`. `e2e/check.py` checks the results.
+6. `e2e/analyse.sh` imports everything into one graph, OpenLineage first, then runs `verify`, `coverage`, `impact` and `audit` for `dataset_right_revoked` on `landing.orders`. It builds a second graph with the attestation imported first (`intoto-first/`). `e2e/check.py` checks the results.
 
-**Import order.** The attestation is imported first. The train step's OpenLineage event names `model.bin` by digest. If it were imported first, the file would become a dataset, and `import intoto -subject-kind model` would not change that kind ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
+**Import order.** Both orders are checked. The train step's OpenLineage event names `model.bin` by digest, so `import openlineage` records it as a dataset, by assumption; `import intoto -subject-kind model` then makes it a model, with a warning. With the attestation first, the model stays a model. The checks require the same kinds, coverage counts, impact results and exit codes either way. Only IDs differ: a joined artifact keeps the ID it had first. Before v0.16.0, importing OpenLineage first left the model a dataset, and the model metrics counted no model ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
 
 ## What is checked
 
@@ -37,7 +37,10 @@ The chain runs three times. Each run has its own output directory and graph.
 | `upper-host` | both configured as `DB.E2E.Internal:5432` | the same. Airflow's provider lowercases the host, dbt-ol copies it as written. origin-trace lowercases scheme and host ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)) |
 | `two-ports` | Airflow on 5432, dbt on 5433, one server | the chain splits at `raw.orders`: origin-trace cannot know that two ports reach one server, and never merges them. The model is not reached; `datasets_same_name_different_namespace` lists `raw.orders` and is among the audit's gaps on the event's path, with its limitation |
 
-Every chain also checks one more thing. The train step's unlisted input (`stg_orders -> model`) must be a **provenance conflict** in coverage. This is the case where a signed record omits an input that OpenLineage saw.
+Every chain also checks two more things:
+
+- The train step's unlisted input (`stg_orders -> model`) must be a **provenance conflict** in coverage. This is the case where a signed record omits an input that OpenLineage saw.
+- The graph built with the attestation imported first gives the same kinds, coverage counts, impact results and exit codes. The `version` case checks this too.
 
 `e2e/cases.sh` adds the naming and negative cases:
 
@@ -54,7 +57,7 @@ Every chain also checks one more thing. The train step's unlisted input (`stg_or
 
 - **dbt-ol copies the host from the profile, case included.** Airflow's provider lowercases it. Before v0.15.1 this split one table into two artifacts, and the audit missed the model silently ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)).
 - **Two ports to one server are two namespaces.** origin-trace reports it and does not merge them.
-- **Airflow's SQL parser reports no output table for two of the special names:** `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). The run has an input and no output, and import warns that it gives no edges. Lineage through such a table is missing at the source; origin-trace can only report the empty run.
+- **Airflow's OpenLineage provider reports no output table for two of the special names:** `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). The SQL parser finds both; the provider's `information_schema` lookup lowercases the schema but not the table name, finds no row, and drops the output. The run has an input and no output, and import warns that it gives no edges. Lineage through such a table is missing at the source; origin-trace can only report the empty run. Reported upstream as [apache/airflow#78025](https://github.com/apache/airflow/issues/78025), with a reproduction that needs only Airflow and Postgres.
 - **The other special names are reported as written:** `order-items`, `price$`, `orders.v2`, `with space`, `Ünïcode`. origin-trace joins the first two by name and warns about the rest.
 - **The `postgresql://` scheme is not a warehouse origin-trace knows**, so it gets no table warning. Nothing joins it by name.
 

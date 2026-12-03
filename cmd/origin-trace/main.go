@@ -54,8 +54,9 @@ valid | invalid_signature | unknown_key | revoked_key, or unsigned for bare
 statements; without it, evidence is recorded as unverified. Importing again
 replaces the recorded result. -subject-kind and -dependency-kind set the kind
 of the artifacts a statement names as subject or dependency (default
-"artifact"); an explicit kind also upgrades an existing "artifact", and never
-overwrites another kind. Import files with different kinds separately.
+"artifact"); an explicit kind also replaces an existing "artifact" or a
+kind another import assumed (OpenLineage's "dataset"), and never overwrites
+another explicit kind. Import files with different kinds separately.
 Sigstore bundles (gh attestation download, or the GitHub API response) are
 read directly; a bundle signed keyless, with a Fulcio certificate, is
 recorded as unverified: origin-trace does not verify certificates.

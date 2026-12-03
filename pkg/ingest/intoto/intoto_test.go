@@ -305,7 +305,7 @@ func TestToGraphKindUpgradeAndConflict(t *testing.T) {
 	}
 	warned := false
 	for _, i := range issues {
-		warned = warned || (i.Severity == "warning" && strings.Contains(i.Message, `already of kind "model"`))
+		warned = warned || (i.Severity == "warning" && strings.Contains(i.Message, `already of declared kind "model"`))
 	}
 	if !warned {
 		t.Errorf("no warning for the kind conflict: %v", issues)

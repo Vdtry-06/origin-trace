@@ -16,6 +16,12 @@ input (stg_orders -> model) is a provenance conflict. --same-name also
 wants datasets_same_name_different_namespace among the audit's gaps on the
 event's paths, with its limitation.
 
+chain and version also compare <dir> (OpenLineage imported first) with
+<dir>/intoto-first (the attestation first): the same kinds, the same
+coverage counts, the same impact result for each artifact and the same exit
+codes (#56). IDs may differ: a joined artifact keeps the ID it had first, so
+artifacts are matched by digest, else by ID.
+
 The other commands check one case each; see e2e/cases.sh. Every command
 prints what it saw, and exits 1 on a problem (unless --report-only).
 Standard library only.
@@ -78,6 +84,37 @@ def metric(cov, name):
     return None
 
 
+def key_of(a):
+    return a.get("digest") or a["id"]
+
+
+def outcome(d):
+    """What one order of import gave, keyed so the two orders compare."""
+    arts = load(d, "graph.json").get("artifacts", [])
+    keys = {a["id"]: key_of(a) for a in arts}
+    kinds = sorted("%s %s%s" % (key_of(a), a.get("kind"), " (assumed)" if a.get("kind_assumed") else "") for a in arts)
+    cov = load(d, "coverage.json")
+    counts = ["models %s datasets %s" % (cov.get("models"), cov.get("datasets"))]
+    counts += ["%s %s/%s" % (m["name"], m["n"], m["total"]) for m in cov.get("metrics", [])]
+    status = sorted("%s %s" % (keys.get(i, i), f["status"]) for i, f in findings(load(d, "impact.json")).items())
+    exits = ["%s %s" % (s, code(d, s)) for s in ("import-openlineage", "import-intoto", "verify", "coverage", "impact")]
+    return {"kinds": kinds, "coverage": counts, "impact": status, "exit codes": exits}
+
+
+def orders(d):
+    """The two orders of import give the same result (#56)."""
+    problems = []
+    a, b = outcome(d), outcome(os.path.join(d, "intoto-first"))
+    for what in a:
+        if a[what] == b[what]:
+            print("same in both orders of import: %s" % what)
+            continue
+        problems.append("%s differ between the orders of import" % what)
+        print("DIFFERENT %s:\n  OpenLineage first: %s\n  in-toto first:     %s" % (what, a[what], b[what]))
+    print("kinds:", "; ".join(a["kinds"]))
+    return problems
+
+
 def chain(d, model_want, same_name):
     problems = []
     arts = load(d, "graph.json").get("artifacts", [])
@@ -127,7 +164,7 @@ def chain(d, model_want, same_name):
     if not same_name and m.get("n", 0) != 0:
         problems.append("unexpected datasets_same_name_different_namespace: %s" % m.get("items"))
     show_errs(d, "predicate.err", "import-openlineage.err", "import-intoto.err", "impact.err", "audit.err")
-    return problems
+    return problems + orders(d)
 
 
 def names(d):
@@ -201,7 +238,7 @@ def version(d):
     elif "no version" not in json.dumps(found[csv[0]]):
         problems.append("the needs_review of features.csv does not say the table has no version")
     show_errs(d, "predicate.err", "import-intoto.err", "impact.err")
-    return problems
+    return problems + orders(d)
 
 
 def duplicate(d):

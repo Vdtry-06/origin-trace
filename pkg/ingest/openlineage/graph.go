@@ -476,6 +476,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			// version of another series is a different table with the same
 			// content, and only warned about.
 			a := &m.g.Artifacts[i]
+			lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
 			switch {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
@@ -538,7 +539,9 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		return i, nil
 	}
 	m.checkTable(series, where)
-	a := lineage.Artifact{ID: id, Kind: "dataset", Version: wantVersion, Series: wantSeries, URI: uri}
+	// OpenLineage has no notion of a model: "dataset" is assumed, and a kind
+	// declared by import intoto replaces it.
+	a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: true, Version: wantVersion, Series: wantSeries, URI: uri}
 	if len(digests) > 0 {
 		a.Digest = digests[0]
 	}
@@ -605,6 +608,7 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	i := cands[0]
 	a := &m.g.Artifacts[i]
 	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
+	lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
 	m.joined[id] = i
 	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
