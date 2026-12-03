@@ -95,6 +95,15 @@ func compareWithReference(t *testing.T, ix *lineage.Index, rep *Report, opt Opti
 			if len(path) == 0 {
 				path = nil
 			}
+			// The edge index (#43) is not in the reference: check that it
+			// names the hop's edge, then leave it out of the comparison.
+			for h := range path {
+				j, ok := path[h].EdgeIndex()
+				if !ok || j >= len(ix.Graph.Edges) || ix.Graph.Edges[j].Key() != path[h].Edge {
+					return fmt.Sprintf("%s hop %d: edge index %d (%v) does not name %s", f.Artifact, h, j, ok, path[h].Edge)
+				}
+				path[h].edge = 0
+			}
 			if f.Artifact != w.Artifact || f.Status != w.Status || !reflect.DeepEqual(path, w.Path) {
 				return fmt.Sprintf("finding %d: %s %s %+v\nreference %s %s %+v", i, f.Artifact, f.Status, path, w.Artifact, w.Status, w.Path)
 			}

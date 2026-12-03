@@ -1,0 +1,24 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {"id": "S", "kind": "dataset"},
+    {"id": "x", "kind": "model"},
+    {"id": "y -[r]-> z", "kind": "model"},
+    {"id": "x -[r]-> y", "kind": "model"},
+    {"id": "z", "kind": "model"},
+    {"id": "A", "kind": "dataset"},
+    {"id": "B", "kind": "model"},
+    {"id": "A -[r]-> B", "kind": "model"},
+    {"id": "D", "kind": "model"}
+  ],
+  "edges": [
+    {"from": "S", "to": "x", "relation": "r", "evidence": [{"type": "execution", "ref": "run-1"}]},
+    {"from": "S", "to": "x -[r]-> y", "relation": "r"},
+    {"from": "x", "to": "y -[r]-> z", "relation": "r", "evidence": [{"type": "execution", "ref": "run-A"}]},
+    {"from": "x -[r]-> y", "to": "z", "relation": "r"},
+    {"from": "A", "to": "B", "relation": "r", "evidence": [{"type": "declared"}]},
+    {"from": "S", "to": "A -[r]-> B", "relation": "r", "evidence": [{"type": "execution", "ref": "run-2"}]},
+    {"from": "S", "to": "D", "relation": "r", "evidence": [{"type": "execution", "ref": "run-D1"}]},
+    {"from": "S", "to": "D", "relation": "r", "evidence": [{"type": "execution", "ref": "run-D2"}]}
+  ]
+}

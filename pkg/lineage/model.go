@@ -2,7 +2,10 @@
 // edges that carry typed evidence, usage policies and revocation events.
 package lineage
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // EvidenceType classifies what a piece of evidence can support about an edge.
 // The four types are independent; one does not imply another.
@@ -146,8 +149,22 @@ type Edge struct {
 	Evidence []Evidence `json:"evidence"`
 }
 
-// Key returns a stable identifier for the edge.
-func (e Edge) Key() string { return fmt.Sprintf("%s -[%s]-> %s", e.From, e.Relation, e.To) }
+// Key returns a stable text identifier for the edge: "from -[relation]-> to".
+// When a part holds a separator (" -[", "]-> ") or a double quote, all three
+// parts are Go-quoted instead, as in `"x -[r]-> y" -["r"]-> "z"`. A plain key
+// never starts with a quote, so the two forms cannot be confused, and each key
+// splits back into exactly one (from, relation, to) (#43). Edges with the same
+// three parts still share a key.
+func (e Edge) Key() string {
+	if needsQuote(e.From) || needsQuote(e.Relation) || needsQuote(e.To) {
+		return fmt.Sprintf("%q -[%q]-> %q", e.From, e.Relation, e.To)
+	}
+	return e.From + " -[" + e.Relation + "]-> " + e.To
+}
+
+func needsQuote(s string) bool {
+	return strings.Contains(s, " -[") || strings.Contains(s, "]-> ") || strings.Contains(s, `"`)
+}
 
 // Trigger decides which descendants a policy reaches.
 type Trigger string
