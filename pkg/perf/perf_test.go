@@ -363,6 +363,56 @@ func TestFewerRuns(t *testing.T) {
 	}
 }
 
+// TestNotRunKeepsSize (#42): a "not run" row written on a resume that does
+// not generate the graph keeps the shape's edge count and graph size from
+// the runs already recorded, instead of 0.
+func TestNotRunKeepsSize(t *testing.T) {
+	f := fakeRuns{status: map[string]string{"40|" + OpRoundtrip: StatusOOM}}
+	f.install(t)
+	o := fakeOptions(t, 40)
+	o.SingleRunFrom = 40
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	// Drop the impact rows, as when re-measuring one operation, and resume.
+	b, _ := os.ReadFile(o.Runs)
+	var kept []string
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if !strings.Contains(l, ",impact,") {
+			kept = append(kept, l)
+		}
+	}
+	os.WriteFile(o.Runs, []byte(strings.Join(kept, "")), 0o644)
+	f.calls = nil
+	recs, err := Run(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("resume ran %v", f.calls)
+	}
+	size := map[bool]RunRecord{}
+	for _, r := range recs {
+		if r.Op == OpRoundtrip {
+			size[r.Shape.Evidence] = r
+		}
+	}
+	n := 0
+	for _, r := range recs {
+		if r.Op != "impact" {
+			continue
+		}
+		n++
+		want := size[r.Shape.Evidence]
+		if !strings.HasPrefix(r.Status, notRunPrefix) || want.Edges == 0 || r.Edges != want.Edges || r.GraphBytes != want.GraphBytes {
+			t.Errorf("%s impact %q: %d edges, %d bytes; want %d, %d", r.Shape, r.Status, r.Edges, r.GraphBytes, want.Edges, want.GraphBytes)
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d impact rows after the resume, want 2", n)
+	}
+}
+
 // TestHelperPerf is not a test: TestRunEndToEnd runs the test binary as
 // origin-perf -roundtrip.
 func TestHelperPerf(t *testing.T) {
