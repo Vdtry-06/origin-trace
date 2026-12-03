@@ -213,7 +213,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		if ev.Verification != lineage.SignatureValid {
 			return false // invalid_signature and everything else never count
 		}
-		if k, ok := opt.Trust.Key(ev.Signer); ok && k.Status == trust.Revoked {
+		if _, _, revoked := opt.Trust.Revocation(ev.Signer); revoked {
 			return false
 		}
 		return true

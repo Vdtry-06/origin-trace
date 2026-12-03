@@ -457,19 +457,49 @@ func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
 }
 
 // verification returns the status of ev for analysis: the stored result,
-// downgraded from valid to revoked_key when the trust root now lists the
-// signer as revoked. Evidence with no recorded result counts as unverified.
+// re-evaluated when the trust root now lists the signer as revoked. Such
+// evidence is valid_at_signing_revoked_now when its verified signed_at is
+// before revoked_at, else revoked_key; evidence without signed_at is always
+// revoked_key, and claimed_at never counts. Evidence with no recorded
+// result counts as unverified.
 func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 	v := ev.Verification
 	if v == "" {
 		return lineage.Unverified
 	}
-	if v == lineage.SignatureValid {
-		if k, ok := root.Key(ev.Signer); ok && k.Status == trust.Revoked {
-			return lineage.RevokedKey
+	switch v {
+	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
+		at, _, revoked := root.Revocation(ev.Signer)
+		if !revoked {
+			return v
 		}
+		if signedBefore(ev.SignedAt, at) {
+			return lineage.ValidAtSigningRevokedNow
+		}
+		return lineage.RevokedKey
 	}
 	return v
+}
+
+// signedBefore reports whether a verified signing time is strictly before t.
+func signedBefore(signedAt string, t time.Time) bool {
+	st, err := time.Parse(time.RFC3339, signedAt)
+	return err == nil && st.Before(t)
+}
+
+// effective is the status that counts under policy p: verification, with
+// valid_at_signing_revoked_now counted as valid only when p sets
+// accept_signed_before_revocation and the trust root gives the revocation
+// reason rotated, and as revoked_key otherwise.
+func effective(ev lineage.Evidence, root *trust.Root, p lineage.Policy) lineage.Verification {
+	v := verification(ev, root)
+	if v != lineage.ValidAtSigningRevokedNow {
+		return v
+	}
+	if _, reason, ok := root.Revocation(ev.Signer); ok && reason == trust.Rotated && p.AcceptSignedBeforeRevocation {
+		return lineage.SignatureValid
+	}
+	return lineage.RevokedKey
 }
 
 // verdict decides how policy p crosses edge e.
@@ -530,14 +560,14 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 			continue
 		}
 		if p.RequireVerified {
-			if v := verification(ev, opt.Trust); v != lineage.SignatureValid {
+			if v := effective(ev, opt.Trust, p); v != lineage.SignatureValid {
 				notVerified = append(notVerified, fmt.Sprintf("%s:%s", ev.Type, v))
 				continue
 			}
 		}
 		accepted = append(accepted, string(ev.Type))
 		if ev.Type == lineage.Influence && ev.Score != nil {
-			valid := verification(ev, opt.Trust) == lineage.SignatureValid
+			valid := effective(ev, opt.Trust, p) == lineage.SignatureValid
 			// Highest score decides; on a tie, a valid measurement is preferred.
 			if best == nil || *ev.Score > *best || (*ev.Score == *best && valid && !bestVerified) {
 				s := *ev.Score
@@ -920,7 +950,7 @@ func uncheckedHint(reverified bool) string {
 // keyClass classifies evidence whose signer is the revoked key.
 func keyClass(ev lineage.Evidence, root *trust.Root) int {
 	switch verification(ev, root) {
-	case lineage.SignatureValid, lineage.RevokedKey:
+	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
 		return keyVerified
 	case lineage.Unverified:
 		return keyClaimed
@@ -943,10 +973,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 	var hasTime bool
 	var notes []string
 	if root != nil {
-		k, ok := root.Key(key)
-		if ok {
-			revokedAt, hasTime = k.RevocationTime()
-		}
+		revokedAt, _, hasTime = root.Revocation(key)
 		if hasTime {
 			notes = append(notes, fmt.Sprintf("trust root: %s revoked_at %s; claimed_at is self-reported and unverified, missing claimed_at is assumed after revocation",
 				key, revokedAt.Format(time.RFC3339)))
@@ -959,7 +986,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 	failed := map[lineage.Verification]int{}
 	failedEdges := 0
 	for j, e := range ix.Graph.Edges {
-		var dropped, claimedOnly, kept, before, after, assumed []string
+		var dropped, claimedOnly, kept, before, after, assumed, signedBeforeRev, signedAfterRev []string
 		edgeFailed := false
 		for _, ev := range e.Evidence {
 			class := keyFailed
@@ -986,6 +1013,10 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			}
 			claimed, err := time.Parse(time.RFC3339, ev.ClaimedAt)
 			switch {
+			case ev.SignedAt != "" && signedBefore(ev.SignedAt, revokedAt):
+				signedBeforeRev = append(signedBeforeRev, string(ev.Type))
+			case ev.SignedAt != "":
+				signedAfterRev = append(signedAfterRev, string(ev.Type))
 			case ev.ClaimedAt == "" || err != nil:
 				assumed = append(assumed, string(ev.Type))
 			case claimed.Before(revokedAt):
@@ -1010,6 +1041,12 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 		note := strings.Join(sentences, "; ")
 		if hasTime {
 			var parts []string
+			if len(signedBeforeRev) > 0 {
+				parts = append(parts, fmt.Sprintf("[%s] signed before revocation (verified timestamp)", strings.Join(uniq(signedBeforeRev), ",")))
+			}
+			if len(signedAfterRev) > 0 {
+				parts = append(parts, fmt.Sprintf("[%s] signed at or after revocation (verified timestamp)", strings.Join(uniq(signedAfterRev), ",")))
+			}
 			if len(before) > 0 {
 				parts = append(parts, fmt.Sprintf("[%s] claimed before revocation", strings.Join(uniq(before), ",")))
 			}

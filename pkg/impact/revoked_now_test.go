@@ -1,0 +1,129 @@
+package impact
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"strings"
+	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
+)
+
+// revokedRoot has key "ci" revoked at 2026-11-01 for reason ("" for none),
+// or trusted when reason is "trusted".
+func revokedRoot(t *testing.T, reason string) *trust.Root {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	k := map[string]string{"keyid": "ci", "algorithm": "ed25519",
+		"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+	if reason == "trusted" {
+		k["status"] = "trusted"
+	} else {
+		k["status"], k["revoked_at"] = "revoked", "2026-11-01T00:00:00Z"
+		if reason != "" {
+			k["revocation_reason"] = reason
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"keys": []map[string]string{k}})
+	r, err := trust.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestSignedBeforeRevocation: valid_at_signing_revoked_now counts as valid
+// only when the policy accepts it AND the key was rotated, never when the
+// signing time is unverified (claimed_at) or missing.
+func TestSignedBeforeRevocation(t *testing.T) {
+	checked := &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckTrusted}
+	revokedChecks := &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}
+	before := lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.SignatureValid,
+		Checks: checked, SignedAt: "2026-10-15T00:00:00Z"}
+	for _, c := range []struct {
+		name   string
+		ev     lineage.Evidence
+		root   string // revocation reason, "trusted", or "none" for no trust root
+		accept bool
+		want   Status
+	}{
+		{"trusted key", before, "trusted", false, Affected},
+		{"rotated, accepted", before, "rotated", true, Affected},
+		{"rotated, policy does not accept", before, "rotated", false, NeedsReview},
+		{"compromised, accepted", before, "compromised", true, NeedsReview},
+		{"no reason means compromised", before, "", true, NeedsReview},
+		{"signed after revocation", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.SignatureValid,
+			Checks: checked, SignedAt: "2026-11-02T00:00:00Z"}, "rotated", true, NeedsReview},
+		{"signed exactly at revocation", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.SignatureValid,
+			Checks: checked, SignedAt: "2026-11-01T00:00:00Z"}, "rotated", true, NeedsReview},
+		{"no verified time, claimed before", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.SignatureValid,
+			ClaimedAt: "2026-10-15T00:00:00Z"}, "rotated", true, NeedsReview},
+		{"stored revoked now, no trust root", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.ValidAtSigningRevokedNow,
+			Checks: revokedChecks, SignedAt: "2026-10-15T00:00:00Z"}, "none", true, NeedsReview},
+		{"stored revoked now, rotated", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.ValidAtSigningRevokedNow,
+			Checks: revokedChecks, SignedAt: "2026-10-15T00:00:00Z"}, "rotated", true, Affected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := &lineage.Graph{
+				Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}},
+				Edges:     []lineage.Edge{{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{c.ev}}},
+				Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerUse,
+					RequireVerified: true, AcceptSignedBeforeRevocation: c.accept}},
+			}
+			ix, issues := lineage.Build(g)
+			if lineage.HasErrors(issues) {
+				t.Fatal(issues)
+			}
+			var root *trust.Root
+			if c.root != "none" {
+				root = revokedRoot(t, c.root)
+			}
+			rep := analyze(t, ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, root)
+			got := statuses(rep.Results[0])["A"]
+			if got != c.want {
+				t.Fatalf("A is %s, want %s (%s)", got, c.want, reason(rep.Results[0], "A"))
+			}
+			if got == NeedsReview && !strings.Contains(reason(rep.Results[0], "A"), "revoked_key") {
+				t.Fatalf("reason %q should name revoked_key", reason(rep.Results[0], "A"))
+			}
+		})
+	}
+}
+
+// A key revocation event describes evidence by its verified signing time
+// when it has one, and by claimed_at otherwise.
+func TestKeyRevokedNotesSignedAt(t *testing.T) {
+	g := &lineage.Graph{
+		Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}, {ID: "B"}},
+		Edges: []lineage.Edge{
+			{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Signer: "ci",
+				Verification: lineage.SignatureValid, Checks: &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckTrusted},
+				SignedAt: "2026-10-15T00:00:00Z", ClaimedAt: "2026-12-01T00:00:00Z"}}},
+			{From: "S", To: "B", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Signer: "ci",
+				Verification: lineage.SignatureValid, ClaimedAt: "2026-10-15T00:00:00Z"}}},
+		},
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep := analyze(t, ix, lineage.Event{Type: lineage.KeyRevoked, Target: "ci"}, revokedRoot(t, "rotated"))
+	r := rep.Results[0]
+	if got := reason(r, "A"); !strings.Contains(got, "signed before revocation (verified timestamp)") {
+		t.Errorf("A: %q", got)
+	}
+	if got := reason(r, "B"); !strings.Contains(got, "claimed before revocation") {
+		t.Errorf("B: %q", got)
+	}
+	if s := statuses(r); s["A"] != NeedsReview || s["B"] != NeedsReview {
+		t.Errorf("statuses %v: a key revocation leaves both needs_review", s)
+	}
+}
