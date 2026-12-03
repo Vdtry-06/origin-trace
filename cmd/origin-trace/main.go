@@ -59,7 +59,8 @@ kind another import assumed (OpenLineage's "dataset"), and never overwrites
 another explicit kind. Import files with different kinds separately.
 Sigstore bundles (gh attestation download, or the GitHub API response) are
 read directly; a bundle signed keyless, with a Fulcio certificate, is
-recorded as unverified: origin-trace does not verify certificates.
+recorded as unverified: origin-trace does not verify certificates. Check
+such bundles with origin-trace-keyless verify -write, a separate binary.
 
 -join-by-uri (default true, for import intoto and import openlineage) joins
 an OpenLineage dataset in a file or object store (s3, gs, hdfs, file, wasbs)
@@ -480,7 +481,25 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 		counts[st.Verification]++
 	}
 	fmt.Fprintf(stdout, "verification: %s\n", verificationSummary(counts))
+	keyless := 0
+	for _, st := range stmts {
+		if st.Keyless {
+			keyless++
+		}
+	}
+	if keyless > 0 {
+		fmt.Fprintf(stdout, "note: %d statement(s) from Sigstore bundles signed keyless, recorded as unverified; check them with origin-trace-keyless verify -g %s -trust <trust.json> -write\n",
+			keyless, dest)
+	}
 	return 0
+}
+
+// keylessNote says how many evidence -reverify counts as unverified because
+// only origin-trace-keyless can check them.
+func keylessNote(vr *reverify.Report, w io.Writer) {
+	if n := vr.N(reverify.NeedsKeyless); n > 0 {
+		fmt.Fprintf(w, "note: re-verify: %d evidence from Sigstore records count as unverified; %s\n", n, reverify.KeylessHint)
+	}
 }
 
 func importInfluence(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
@@ -632,23 +651,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	var counts []string
-	for _, c := range rep.Counts {
-		counts = append(counts, fmt.Sprintf("%s=%d", c.Result, c.N))
-	}
-	fmt.Fprintf(stdout, "verified %d evidence: %s\n", rep.Evidence, strings.Join(counts, " "))
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	for _, f := range rep.Findings {
-		if f.Result == reverify.OK || f.Result == reverify.Skipped {
-			continue
-		}
-		mark := ""
-		if f.Discrepancy {
-			mark = "DISCREPANCY"
-		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s [%s]\t%s\n", mark, strings.ToUpper(string(f.Result)), f.Edge, f.Type, f.Reason)
-	}
-	tw.Flush()
+	reverify.WriteText(stdout, rep)
 	if *out != "" {
 		b, err := json.MarshalIndent(rep, "", "  ")
 		if err == nil {
@@ -774,6 +777,7 @@ func reverifiedIndex(ix *lineage.Index, graphPath, base string, root *trust.Root
 			fmt.Fprintf(stderr, "warning: re-verify: %s [%s]: %s: %s\n", f.Edge, f.Type, strings.ToUpper(string(f.Result)), f.Reason)
 		}
 	}
+	keylessNote(vr, stderr)
 	g, err := reverify.Apply(ix.Graph, vr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)

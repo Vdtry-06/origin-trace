@@ -115,6 +115,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if *reverifyFlag {
+			keylessNote(vr, stderr)
 			g, err := reverify.Apply(ix.Graph, vr)
 			if err != nil {
 				fmt.Fprintln(stderr, "error:", err)
