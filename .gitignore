@@ -18,3 +18,7 @@ __pycache__/
 
 # Release builds (local; CI builds outside the checkout).
 dist/
+
+# End-to-end test output and virtualenvs (make e2e).
+e2e-out/
+.e2e/

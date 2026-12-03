@@ -1,0 +1,73 @@
+name: e2e
+# End-to-end test on real tools (Airflow, dbt, Postgres). Not part of the main
+# CI: it runs by hand, weekly, and on pull requests that change it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  pull_request:
+    paths:
+      - "e2e/**"
+      - ".github/workflows/e2e.yml"
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        # postgres:18.7, pinned by the digest of its multi-architecture index.
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e # a throwaway database on the runner; not a secret
+          POSTGRES_DB: shop
+        ports:
+          - 5432:5432
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d shop"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      OUT: ${{ github.workspace }}/e2e-out
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: paths and host name
+        run: |
+          # The runner context is not available in job-level env.
+          {
+            echo "AIRFLOW_VENV=$RUNNER_TEMP/airflow-venv"
+            echo "DBT_VENV=$RUNNER_TEMP/dbt-venv"
+            echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow-home"
+          } >> "$GITHUB_ENV"
+          # db.e2e.internal: a name for the service, so namespaces carry a host
+          # name. Host names are case-insensitive, so DB.E2E.Internal resolves too.
+          echo "127.0.0.1 db.e2e.internal" | sudo tee -a /etc/hosts
+      - name: build origin-trace
+        run: bash e2e/all.sh build
+      - name: source data
+        run: bash e2e/all.sh setup
+      - name: install Airflow
+        run: bash e2e/all.sh airflow
+      - name: install dbt
+        run: bash e2e/all.sh dbt
+      - name: chain with the canonical host
+        run: bash e2e/all.sh main
+      - name: chain with an uppercase host
+        run: bash e2e/all.sh upper
+      - name: chain with Airflow on port 5432 and dbt on port 5433
+        run: bash e2e/all.sh ports
+      - name: naming and negative cases
+        if: always()
+        run: bash e2e/all.sh cases
+      - name: keep the output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-out
+          path: e2e-out
+          retention-days: 30
