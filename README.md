@@ -117,6 +117,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
+- [Identity and joins](docs/identity.md): when two records name one artifact, what is normalized, what is never merged, how import order affects IDs, and what real Airflow and dbt runs showed
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
@@ -147,7 +148,7 @@ Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehous
 - [x] v0.13 Core hardening: graph format versioning and compatibility tests, deterministic imports and reports, property and adversarial tests for impact, a lock against concurrent writes, provenance conflicts in coverage and audit, measured performance
 - [x] v0.14 Join warehouse tables (Postgres first) to attestations; event semantics for a table and its versions
 - [x] v0.15 Generate SLSA provenance predicates and the digest facet, with safe file hashing
-- [ ] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres on GitHub Actions), replacing the Postgres test templates with recorded events
+- [x] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres on GitHub Actions), replacing the Postgres test templates with recorded events
 - [ ] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
 - [ ] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
 - [ ] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
