@@ -159,9 +159,8 @@ func (f Finding) ParentAnchor() string { return f.parent }
 // evidenceRows builds the evidence rows of a hop from the recorded graph
 // and verify's results.
 type evidenceRows struct {
-	recorded  *lineage.Graph
-	edgeIndex map[string]int
-	verified  map[[2]int]reverify.Finding
+	recorded *lineage.Graph
+	verified map[[2]int]reverify.Finding
 }
 
 func (r *evidenceRows) hop(h impact.Hop) Hop {
@@ -169,7 +168,10 @@ func (r *evidenceRows) hop(h impact.Hop) Hop {
 	if r == nil {
 		return hop
 	}
-	if ei, ok := r.edgeIndex[h.Edge]; ok {
+	// The hop's edge by index, not by its key: two edges can share a key
+	// (#43). The re-verified copy impact ran on has the edges in the same
+	// order as Recorded; the key check guards against any other graph.
+	if ei, ok := h.EdgeIndex(); ok && ei < len(r.recorded.Edges) && r.recorded.Edges[ei].Key() == h.Edge {
 		for vi, ev := range r.recorded.Edges[ei].Evidence {
 			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Signer: ev.Signer,
 				Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
@@ -271,10 +273,7 @@ func Build(in Input) *Report {
 	for _, a := range in.Recorded.Artifacts {
 		artifacts[a.ID] = a
 	}
-	rows := &evidenceRows{recorded: in.Recorded, edgeIndex: map[string]int{}, verified: map[[2]int]reverify.Finding{}}
-	for i, e := range in.Recorded.Edges {
-		rows.edgeIndex[e.Key()] = i
-	}
+	rows := &evidenceRows{recorded: in.Recorded, verified: map[[2]int]reverify.Finding{}}
 	if in.Verify != nil {
 		for _, f := range in.Verify.Findings {
 			rows.verified[[2]int{f.EdgeIndex, f.EvidenceIndex}] = f
@@ -334,17 +333,18 @@ func Build(in Input) *Report {
 
 // onPaths keeps the coverage gaps that concern the event: edges leaving the
 // target or a reached artifact, and reached artifacts themselves.
+//
+// Edge items are matched by their edge's index and artifact items by ID, so
+// an artifact whose ID reads like an edge key is not taken for one (#43).
 func onPaths(c coverage.Report, g *lineage.Graph, reached map[string]bool) []Gap {
-	edges := map[string]bool{}
-	for _, e := range g.Edges {
-		if reached[e.From] && reached[e.To] {
-			edges[e.Key()] = true
-		}
-	}
 	gaps := []Gap{}
 	for _, m := range c.Metrics {
-		for _, it := range m.Items {
-			if edges[it] || reached[it] {
+		for i, it := range m.Items {
+			on := reached[it]
+			if j, isEdge := m.ItemEdge(i); isEdge {
+				on = j < len(g.Edges) && reached[g.Edges[j].From] && reached[g.Edges[j].To]
+			}
+			if on {
 				gaps = append(gaps, Gap{Metric: m.Name, Item: it})
 			}
 		}

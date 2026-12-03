@@ -80,7 +80,15 @@ type Hop struct {
 	Edge    string `json:"edge"`
 	Verdict Status `json:"verdict"`
 	Note    string `json:"note"`
+	// edge is 1 + the index of the edge in Graph.Edges (0: not set). It is
+	// not in the JSON: an index is not stable across imports (#43).
+	edge int
 }
+
+// EdgeIndex returns the index in the analyzed graph's Edges of the hop's
+// edge. Edge, the key, is text for people; two edges with the same from,
+// relation and to share it.
+func (h Hop) EdgeIndex() (int, bool) { return h.edge - 1, h.edge > 0 }
 
 // Finding is the outcome for one artifact.
 //
@@ -596,7 +604,8 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 		best := unreached
 		var via *lineage.Edge
 		var hop Hop
-		for e := range ix.InEdges(id) {
+		for _, j := range ix.InEdgeIndices(id) {
+			e := &ix.Graph.Edges[j]
 			ps, ok := status[e.From]
 			if !ok {
 				continue
@@ -605,7 +614,7 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 			s := min(ps, v)
 			if s > best {
 				best, via = s, e
-				hop = Hop{Edge: e.Key(), Verdict: v, Note: note}
+				hop = Hop{Edge: e.Key(), Verdict: v, Note: note, edge: j + 1}
 			}
 		}
 		if best != unreached {
@@ -818,7 +827,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 	}
 
 	seen := map[string]int{}
-	for _, e := range ix.Graph.Edges {
+	for j, e := range ix.Graph.Edges {
 		var dropped, kept, before, after, assumed []string
 		for _, ev := range e.Evidence {
 			if ev.Signer != key {
@@ -859,7 +868,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 			note += " (" + strings.Join(parts, "; ") + ")"
 		}
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
-		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
+		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: j + 1}
 		if i, ok := seen[e.To]; ok {
 			res.Findings[i].last = newNode(hop, e.From, e.To, res.Findings[i].last)
 			continue

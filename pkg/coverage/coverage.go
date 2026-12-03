@@ -25,6 +25,20 @@ type Metric struct {
 	N           int      `json:"n"`
 	Total       int      `json:"total"`
 	Items       []string `json:"items"`
+	// edges holds, for a metric whose items are edges, the index in
+	// Graph.Edges of each item. Not in the JSON: an index is not stable
+	// across imports (#43).
+	edges []int
+}
+
+// ItemEdge returns the index in the graph's Edges of item i, for metrics
+// whose items are edges. Items are edge keys, text for people; two edges
+// with the same from, relation and to share one.
+func (m Metric) ItemEdge(i int) (int, bool) {
+	if m.edges == nil || i < 0 || i >= len(m.edges) {
+		return 0, false
+	}
+	return m.edges[i], true
 }
 
 // KindCount counts artifacts of a kind coverage does not evaluate.
@@ -81,6 +95,7 @@ type ProvenanceConflict struct {
 	Output         string           `json:"output"`
 	SupportedBy    []EvidenceSource `json:"supported_by"`
 	NotMentionedBy []SignedRecord   `json:"not_mentioned_by"`
+	edge           int              // index in Graph.Edges; not in the JSON (#43)
 }
 
 // EvidenceSource is one piece of evidence that records an input.
@@ -199,11 +214,12 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		return true
 	}
 
-	declared := Metric{Name: DeclaredOnlyEdges, Description: descDeclaredOnly, Total: len(g.Edges), Items: []string{}}
-	unsigned := Metric{Name: EdgesWithoutValid, Description: descWithoutValid, Total: len(g.Edges), Items: []string{}}
-	for _, e := range g.Edges {
+	declared := Metric{Name: DeclaredOnlyEdges, Description: descDeclaredOnly, Total: len(g.Edges), Items: []string{}, edges: []int{}}
+	unsigned := Metric{Name: EdgesWithoutValid, Description: descWithoutValid, Total: len(g.Edges), Items: []string{}, edges: []int{}}
+	for j, e := range g.Edges {
 		if e.DeclaredOnly() {
 			declared.Items = append(declared.Items, e.Key())
+			declared.edges = append(declared.edges, j)
 		}
 		ok := false
 		for _, ev := range e.Evidence {
@@ -214,6 +230,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		}
 		if !ok {
 			unsigned.Items = append(unsigned.Items, e.Key())
+			unsigned.edges = append(unsigned.edges, j)
 		}
 	}
 
@@ -271,15 +288,17 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		r.OtherKinds = append(r.OtherKinds, KindCount{Kind: k, N: other[k]})
 	}
 
-	conflicts := Metric{Name: ProvenanceConflicts, Description: descConflicts, Items: []string{}}
-	unchecked := Metric{Name: ProvenanceUnchecked, Description: descUnchecked, Items: []string{}}
+	conflicts := Metric{Name: ProvenanceConflicts, Description: descConflicts, Items: []string{}, edges: []int{}}
+	unchecked := Metric{Name: ProvenanceUnchecked, Description: descUnchecked, Items: []string{}, edges: []int{}}
 	r.ProvenanceConflicts, r.ProvenanceUnchecked, conflicts.Total = provenanceConflicts(ix, valid)
 	unchecked.Total = conflicts.Total
 	for _, c := range r.ProvenanceConflicts {
 		conflicts.Items = append(conflicts.Items, c.Edge)
+		conflicts.edges = append(conflicts.edges, c.edge)
 	}
 	for _, c := range r.ProvenanceUnchecked {
 		unchecked.Items = append(unchecked.Items, c.Edge)
+		unchecked.edges = append(unchecked.edges, c.edge)
 	}
 
 	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked} {
@@ -304,7 +323,7 @@ func recordKey(ev lineage.Evidence) string {
 func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (conflicts, unchecked []ProvenanceConflict, total int) {
 	conflicts, unchecked = []ProvenanceConflict{}, []ProvenanceConflict{}
 	for _, a := range ix.Graph.Artifacts {
-		in := ix.In(a.ID)
+		in, idx := ix.In(a.ID), ix.InEdgeIndices(a.ID) // same order
 		var signed []SignedRecord
 		var keys []string
 		seen := map[string]bool{}
@@ -337,7 +356,7 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 				}
 			}
 		}
-		for _, e := range in {
+		for n, e := range in {
 			var notBy []SignedRecord
 			for i, k := range keys {
 				if !mentions[k][e.From] {
@@ -361,7 +380,7 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 			if len(support) == 0 {
 				continue // no source records this input (declared_only_edges lists it)
 			}
-			c := ProvenanceConflict{Edge: e.Key(), Input: e.From, Output: a.ID, SupportedBy: support, NotMentionedBy: notBy}
+			c := ProvenanceConflict{Edge: e.Key(), Input: e.From, Output: a.ID, SupportedBy: support, NotMentionedBy: notBy, edge: idx[n]}
 			if byDigest {
 				conflicts = append(conflicts, c)
 			} else {
