@@ -34,9 +34,9 @@ The tool has no direct source measurements yet. Verdicts are computed in Python 
 | Strategy | Recall | false_clear | Precision [95% Wilson] | Flagged | Review | Cost (share of ground truth) |
 |---|---|---|---|---|---|---|
 | ancestry | 1.000 | 0 | 0.407 [0.25, 0.59] | 27 | 0 | 0 |
-| per-edge evidence (case study) | 0.909 | 0 | 0.455 [0.27, 0.65] | 22 | 4 | 8 s (2%) |
-| (d) step 1 alone | 0.909 | 0 | 0.769 [0.50, 0.92] | 13 | 14 | 34 s (10%) + per-edge |
-| (d) full | 0.909 | 1 | 0.526 [0.32, 0.73] | 19 | 5 | 34 s (10%) + per-edge |
+| per-edge evidence (case study) | 0.909 | 0 | 0.455 [0.27, 0.65] | 22 | 4 | 7 s (2%) |
+| (d) step 1 alone | 0.909 | 0 | 0.769 [0.50, 0.92] | 13 | 14 | 34 s (11%) + per-edge |
+| (d) full | 0.909 | 1 | 0.526 [0.32, 0.73] | 19 | 5 | 34 s (11%) + per-edge |
 | (a) budgeted ground truth, k_a = 3, 5 sources | 0.932 [0.818] | max 1 | 0.977 [min 0.900] | – | 4.25 | 18 re-runs (32%) |
 
 The same in `conservative` mode (needs_review counted as flagged):
@@ -191,8 +191,8 @@ Windows with a false clearance at k_a = 3: window 3 (heldout), window 7 (officia
 
 ## Cost
 
-- **(d):** 33.8 s in all: 17.8 s for the baselines R0, R1, R2 and 15.2 s for the local re-runs at 2 seeds. That is 10% of the ground truth's 326 s, on top of the per-edge evidence (8 s). R0 exists already in practice; R1 and R2 are needed for the noise.
-- **(a), k_a = 3, 5 sources:** 18 whole-pipeline re-runs, 32% of the ground truth's 56 re-runs (about 105 s here). It is simulated from `gt.json`, so no ML ran for it.
+- **(d):** 33.8 s in all: 17.8 s for the baselines R0, R1, R2 and 15.2 s for the local re-runs at 2 seeds. That is 11% of the ground truth's 306 s, on top of the per-edge evidence (7 s). R0 exists already in practice; R1 and R2 are needed for the noise.
+- **(a), k_a = 3, 5 sources:** 18 whole-pipeline re-runs, 32% of the ground truth's 56 re-runs (about 98 s here). It is simulated from `gt.json`, so no ML ran for it.
 
 ## Limitations
 
