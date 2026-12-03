@@ -194,6 +194,8 @@ Windows with a false clearance at k_a = 3: window 3 (heldout), window 7 (officia
 - **(d):** 33.8 s in all: 17.8 s for the baselines R0, R1, R2 and 15.2 s for the local re-runs at 2 seeds. That is 11% of the ground truth's 306 s, on top of the per-edge evidence (7 s). R0 exists already in practice; R1 and R2 are needed for the noise.
 - **(a), k_a = 3, 5 sources:** 18 whole-pipeline re-runs, 32% of the ground truth's 56 re-runs (about 98 s here). It is simulated from `gt.json`, so no ML ran for it.
 
+Timings re-measured on 2026-12-03 with torch 2.13.0 (PR #50). All results are byte-identical to the original run; only wall-clock times changed.
+
 ## Limitations
 
 - The development set is the set the candidates were designed on, and it is small (27 pairs, 12 errors). The results guide the next step; they are not evidence that a candidate works.

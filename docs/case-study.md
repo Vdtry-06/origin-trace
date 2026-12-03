@@ -151,6 +151,8 @@ A `clear_margin` at or above τ makes clearing impossible, because score + margi
 
 The cheap evidence cost 2.2% of the ground truth. Machine: AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD, 16 logical CPUs, torch 2.13.0+cpu with 4 threads, Python 3.11.4.
 
+Timings re-measured on 2026-12-03 with torch 2.13.0 (PR #50). All results are byte-identical to the original run; only wall-clock times changed.
+
 ## Predictions vs results
 
 [`PREDICTIONS.md`](../case-study/PREDICTIONS.md) was committed as `11e4202` at 2026-12-01T15:23:16+07:00. The run that produced these results finished at 2026-12-01T15:32:50+07:00, and the predictions commit was pushed to GitHub at 2026-12-01T15:34:14+07:00. Commit times are recorded by the local machine. The predictions commit was pushed to GitHub only after the run had finished, so GitHub alone does not prove the order. PREDICTIONS.md has not been changed since that commit.
