@@ -1,0 +1,15 @@
+{
+  "identities": [
+    {
+      "id": "origin-trace-release",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "source_repository": "https://github.com/Vdtry-06/origin-trace",
+      "source_repository_id": "1478024791",
+      "source_repository_owner_id": "181982701",
+      "signer_workflow": "Vdtry-06/origin-trace/.github/workflows/release.yml",
+      "ref": "refs/tags/v.*",
+      "deny_self_hosted_runners": true,
+      "status": "trusted"
+    }
+  ]
+}
