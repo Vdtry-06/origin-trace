@@ -269,6 +269,11 @@ func Build(in Input) *Report {
 		Graph: in.Graph, Trust: in.Trust, Settings: in.Settings, Event: in.Event,
 		Sources: in.Impact.Sources, Notes: in.Impact.Notes,
 	}
+	// impact may have normalized the target (a Postgres host typed in
+	// uppercase, #54); the report names what the analysis used.
+	if t := in.Impact.Event.Target; t != "" {
+		r.Event.Target = t
+	}
 	artifacts := map[string]lineage.Artifact{}
 	for _, a := range in.Recorded.Artifacts {
 		artifacts[a.ID] = a
@@ -280,7 +285,7 @@ func Build(in Input) *Report {
 		}
 	}
 
-	reached := map[string]bool{in.Event.Target: true}
+	reached := map[string]bool{r.Event.Target: true}
 	for _, s := range in.Impact.Sources {
 		reached[s] = true
 	}
@@ -428,6 +433,12 @@ func limitations(r *Report) []string {
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.JoinedByName {
 			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")
+			break
+		}
+	}
+	for _, g := range r.Coverage.OnPaths {
+		if g.Metric == coverage.SameNameOtherNamespace {
+			out = append(out, "Some paths cross a Postgres table that the graph also holds under another namespace (another host or port). If both namespaces name the same server, lineage recorded under the other one is not followed from here; origin-trace does not merge them, since a different port or host may be a different server.")
 			break
 		}
 	}

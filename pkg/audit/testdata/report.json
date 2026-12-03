@@ -625,6 +625,13 @@
           "n": 0,
           "total": 8,
           "items": []
+        },
+        {
+          "name": "datasets_same_name_different_namespace",
+          "description": "Postgres datasets whose {database}.{schema}.{table} the graph also holds under another namespace (host or port): if both name one server, lineage recorded under the other is not followed (reported only, never merged)",
+          "n": 0,
+          "total": 0,
+          "items": []
         }
       ],
       "provenance_conflicts": [],

@@ -38,6 +38,7 @@ Markdown and HTML follow this order; JSON has the same content.
    - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
    - when a path crosses an artifact joined to an OpenLineage dataset by URI only, that two records naming one location do not prove the same content (the finding itself says *Joined by URI (name), not digest*);
    - when a path crosses a warehouse table that a build names without a version, that it may have used any version, so such artifacts are needs review for an event on one version;
+   - when a path crosses a Postgres table that the graph also holds under another namespace (`datasets_same_name_different_namespace`), that lineage recorded under the other namespace is not followed if both name one server;
    - when the graph has provenance conflicts, that not mentioned is not denied and origin-trace does not decide which record is right;
    - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;
    - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;
