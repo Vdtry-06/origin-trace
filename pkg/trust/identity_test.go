@@ -189,6 +189,10 @@ func TestIdentityParseErrors(t *testing.T) {
 		{map[string]any{"source_repository_owner_id": "-1"}, "not a number"},
 		{map[string]any{"ref": ""}, "empty ref"},
 		{map[string]any{"ref": "refs/tags/("}, "ref"},
+		// Closes the group the anchors wrap it in: ^(?:refs/heads/main)|(.*)$
+		// would admit any ref, and any SAN.
+		{map[string]any{"ref": "refs/heads/main)|(.*"}, "ref"},
+		{map[string]any{"ref": "refs/heads/main)|(?:.*"}, "ref"},
 		{map[string]any{"signer_workflow": "Vdtry-06/origin-trace/.github/workflows/release.yml@refs/heads/main"}, "signer_workflow"},
 		{map[string]any{"signer_workflow": "Vdtry-06/origin-trace/release.yml"}, "signer_workflow"},
 		{map[string]any{"signer_workflow": "Vdtry-06/origin-trace/.github/workflows/release.sh"}, "signer_workflow"},

@@ -94,7 +94,7 @@ The trust root lists the identities you accept, next to (or instead of) keys:
 | `source_repository` | the repository the workflow ran for (…1.12), ignoring case |
 | `source_repository_id`, `source_repository_owner_id` | optional: the numeric IDs (…1.15, …1.17), exactly. **Recommended**: a repository or owner name can be taken over by whoever registers it after a rename or deletion, and the certificate would carry the same name; the IDs never repeat. `gh api repos/<owner>/<repo> -q '.id, .owner.id'` prints them |
 | `signer_workflow` | optional: the workflow file that signed, `<owner>/<repo>/.github/workflows/<file>`, matched against the certificate's Subject Alternative Name. Empty means any workflow of `source_repository` |
-| `ref` | a regular expression the source ref (…1.14) must match **whole**: it is anchored at both ends, so `refs/tags/v0` does not admit `refs/tags/v0.12.0`. When the signer workflow is in the source repository, the SAN's ref must match too |
+| `ref` | a regular expression the source ref (…1.14) must match **whole**: it is anchored at both ends, so `refs/tags/v0` does not admit `refs/tags/v0.12.0`. It must be a valid expression on its own: `refs/heads/main)|(.*`, which would close the anchoring group, is refused. When the signer workflow is in the source repository, the SAN's ref must match too |
 | `deny_self_hosted_runners` | optional: reject certificates whose runner environment (…1.11) is not `github-hosted` |
 | `status`, `revoked_at`, `revocation_reason` | as for keys (see [revocation](#revoked-after-signing)) |
 

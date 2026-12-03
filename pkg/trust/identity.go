@@ -125,6 +125,11 @@ func (id *Identity) init() error {
 	if id.Ref == "" {
 		return fmt.Errorf("empty ref: give the refs to trust, e.g. refs/tags/v.* or refs/heads/main")
 	}
+	// Compiled alone first: a ref that is not a whole expression, such as
+	// "main)|(.*", would close the group below and escape the anchors.
+	if _, err = regexp.Compile(id.Ref); err != nil {
+		return fmt.Errorf("ref: %w", err)
+	}
 	if id.ref, err = regexp.Compile("^(?:" + id.Ref + ")$"); err != nil {
 		return fmt.Errorf("ref: %w", err)
 	}
