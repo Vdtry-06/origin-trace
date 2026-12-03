@@ -7,14 +7,17 @@ permissions:
   contents: read
 jobs:
   added-files:
-    # No build output in the repository: a pull request may not add a binary
-    # file, or a file over 1 MiB, outside a testdata/ directory.
+    # No build output in the repository: a pull request may not add or change
+    # a binary file, or a file over 1 MiB, outside testdata/ (5 MiB inside it),
+    # nor add a symlink, a submodule or a Git LFS rule.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+      - name: the check catches each way around it
+        run: sh .github/scripts/check-added-files_test.sh
       - name: no binary or large files added
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
