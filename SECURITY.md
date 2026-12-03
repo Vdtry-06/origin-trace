@@ -14,5 +14,5 @@ Include what you found, how to reproduce it, and the version (`origin-trace vers
 
 A bug that lets untrusted input (a graph, an attestation, an event or a report) mislead `verify`, `coverage`, `audit` or `impact` is handled as a security problem.
 
-- **Before v0.18.0** (the release pilots start with): maintainers track such bugs in public issues labeled `security` (for example #33 and #43), and fix them in the open. Reports from others still go through private vulnerability reporting.
-- **From v0.18.0:** such bugs are handled in a private security advisory first, and made public once a fixed release is out.
+- **Until the first release meant for external pilots** (planned with the GitHub Action release): maintainers track such bugs in public issues labeled `security` (for example #33 and #43), and fix them in the open. Reports from others still go through private vulnerability reporting.
+- **From the first release meant for external pilots:** such bugs are handled in a private security advisory first, and made public once a fixed release is out.

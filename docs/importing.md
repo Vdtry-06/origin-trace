@@ -184,7 +184,11 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   - several artifacts are candidates;
   - `-join-by-uri=false`: the entry is skipped, as before v0.14.0.
 - **Other warehouses.** MySQL, Snowflake, BigQuery and Redshift have naming conventions, but no test events to check them against yet. They are not joined. Iceberg and Delta are not either.
-- **Test data.** Postgres support is tested on OpenLineage's own dbt + Postgres **test templates** (from the OpenLineage repository, commit `4e633c8`, Apache-2.0), with only their placeholder run IDs replaced: [`pkg/ingest/openlineage/testdata/dbt-postgres`](../pkg/ingest/openlineage/testdata/dbt-postgres/README.md). These are not events recorded from a real run. A later release replaces them with recorded events.
+- **Test data.** Postgres support is tested on events recorded from real Airflow and dbt runs (Airflow 3.4.0 with apache-airflow-providers-openlineage 2.21.0, dbt-core 1.12.8 with openlineage-dbt 1.55.0, Postgres 18.7), kept byte for byte: [`pkg/ingest/openlineage/testdata/real`](../pkg/ingest/openlineage/testdata/real/README.md). The [end-to-end test](../e2e/README.md) records them and runs the whole pipeline weekly. Findings from those runs:
+  - Airflow's provider lowercases the host and dbt-ol keeps its case (see host case above).
+  - Two ports to one server are two namespaces; `coverage` lists the table under `datasets_same_name_different_namespace`.
+  - Airflow's SQL parser reported **no output** for `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). Import warns that such a run gives no edges; the lineage is missing at the source.
+  - Names with `.`, a space or non-ASCII letters are reported as written and not joined by name, with a warning saying why.
 
 [`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.
 

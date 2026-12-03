@@ -222,23 +222,29 @@ func TestWarehouseJoinOff(t *testing.T) {
 	}
 }
 
-// TestWarehouseJoinDBT: the dbt test events of OpenLineage (Postgres), and
-// an attestation that trains on one of their tables without a digest.
-func TestWarehouseJoinDBT(t *testing.T) {
+// TestWarehouseJoinRealEvents: events recorded from real Airflow and dbt
+// runs with the host configured as DB.E2E.Internal (dbt-ol keeps the case,
+// #54), and an attestation that trains on the last table without a digest:
+// an event on the source table reaches the model.
+func TestWarehouseJoinRealEvents(t *testing.T) {
+	const real = "../../pkg/ingest/openlineage/testdata/real/"
 	dir := t.TempDir()
-	att, root := signedTrain(t, dir, `{"uri":"postgres://postgres:5432/postgres.public.customers"}`)
+	att, root := signedTrain(t, dir, `{"uri":"postgres://db.e2e.internal:5432/shop.analytics.features"}`)
 	g := filepath.Join(dir, "graph.json")
-	runOK(t, 0, "import", "openlineage", "../../pkg/ingest/openlineage/testdata/dbt-postgres/resolved.json", "-into", g)
+	runOK(t, 0, "import", "openlineage", real+"airflow-load-orders-upper-host.jsonl", real+"dbt-run-upper-host.jsonl", "-into", g)
 	runOK(t, 0, "import", "intoto", att, "-into", g, "-trust", root, "-subject-kind", "model")
-	out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:postgres://postgres:5432/postgres.public.raw_customers")
+	out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:postgres://DB.E2E.Internal:5432/shop.landing.orders")
 	if !strings.Contains(out, "AFFECTED  "+whModel) {
-		t.Errorf("raw_customers does not reach the model through customers:\n%s", out)
+		t.Errorf("landing.orders does not reach the model through raw, stg_orders and features:\n%s", out)
 	}
 	b, err := os.ReadFile(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"dataset": "postgres://postgres:5432/postgres.public.customers"`) {
+	if !strings.Contains(string(b), `"dataset": "postgres://db.e2e.internal:5432/shop.analytics.features"`) {
 		t.Error("the join is not recorded in name_joins")
+	}
+	if strings.Contains(string(b), "DB.E2E.Internal") {
+		t.Error("the uppercase host reached graph.json")
 	}
 }
