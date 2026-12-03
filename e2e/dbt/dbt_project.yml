@@ -1,0 +1,10 @@
+# dbt project for the end-to-end test: raw.orders -> stg_orders -> features,
+# both in schema analytics. dbt-ol reports one OpenLineage job per model.
+name: e2e
+version: "1.0"
+config-version: 2
+profile: e2e
+model-paths: ["models"]
+models:
+  e2e:
+    +materialized: table

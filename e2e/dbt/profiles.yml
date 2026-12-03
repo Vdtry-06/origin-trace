@@ -1,0 +1,15 @@
+# Connection for the e2e Postgres service. E2E_PG_HOST and E2E_PG_PORT pick
+# the spelling of the host and the port, which dbt-ol copies into the
+# OpenLineage namespace (postgres://{host}:{port}).
+e2e:
+  target: main
+  outputs:
+    main:
+      type: postgres
+      host: "{{ env_var('E2E_PG_HOST') }}"
+      port: "{{ env_var('E2E_PG_PORT', '5432') | int }}"
+      user: e2e
+      password: e2e # a throwaway database on the runner; not a secret
+      dbname: shop
+      schema: analytics
+      threads: 1

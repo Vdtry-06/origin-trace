@@ -30,44 +30,54 @@ jobs:
           --health-cmd "pg_isready -U e2e -d shop"
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
-      AIRFLOW_VERSION: 3.4.0
       OUT: ${{ github.workspace }}/e2e-out
+      AIRFLOW_VENV: ${{ runner.temp }}/airflow-venv
+      DBT_VENV: ${{ runner.temp }}/dbt-venv
+      OT: ${{ github.workspace }}/bin/origin-trace
+      SIGN: ${{ github.workspace }}/bin/e2e-sign
+      AIRFLOW_HOME: ${{ runner.temp }}/airflow-home
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/e2e/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__OPENLINEAGE__NAMESPACE: e2e_airflow
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: build origin-trace
+        run: |
+          go build -o "$OT" ./cmd/origin-trace
+          go build -o "$SIGN" e2e/sign.go
+          "$OT" version
       - name: hosts and source data
         run: |
-          # db.e2e.internal: a name for the service, so namespaces carry a host name.
+          # db.e2e.internal: a name for the service, so namespaces carry a host
+          # name. Host names are case-insensitive, so DB.E2E.Internal resolves too.
           echo "127.0.0.1 db.e2e.internal" | sudo tee -a /etc/hosts
           mkdir -p "$OUT"
           python3 --version
           PGPASSWORD=e2e psql -h db.e2e.internal -U e2e -d shop -v ON_ERROR_STOP=1 -f e2e/sql/setup.sql
       - name: install Airflow
         run: |
-          python3 -m venv "$RUNNER_TEMP/airflow-venv"
-          "$RUNNER_TEMP/airflow-venv/bin/pip" install --quiet --upgrade pip
-          # Versions come from Airflow's constraints file for this release and Python 3.12.
-          "$RUNNER_TEMP/airflow-venv/bin/pip" install --quiet \
-            --report "$OUT/pip-report-airflow.json" \
-            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.12.txt" \
-            "apache-airflow==${AIRFLOW_VERSION}" apache-airflow-providers-postgres apache-airflow-providers-openlineage
-          "$RUNNER_TEMP/airflow-venv/bin/pip" freeze > "$OUT/pip-freeze-airflow.txt"
-      - name: airflow dags test (does it emit OpenLineage events?)
-        env:
-          AIRFLOW_HOME: ${{ runner.temp }}/airflow-home
-          AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/e2e/airflow/dags
-          AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-          AIRFLOW_CONN_PG_MAIN: postgres://e2e:e2e@db.e2e.internal:5432/shop
-          AIRFLOW__OPENLINEAGE__NAMESPACE: e2e_airflow
-          AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "file", "log_file_path": "${{ github.workspace }}/e2e-out/events-airflow.jsonl", "append": true}'
+          python3 -m venv "$AIRFLOW_VENV"
+          "$AIRFLOW_VENV/bin/pip" install --quiet --require-hashes --only-binary :all: -r e2e/requirements-airflow.txt
+          "$AIRFLOW_VENV/bin/pip" freeze > "$OUT/pip-freeze-airflow.txt"
+          "$AIRFLOW_VENV/bin/airflow" version
+          "$AIRFLOW_VENV/bin/airflow" db migrate > "$OUT/airflow-db-migrate.log" 2>&1
+      - name: install dbt
         run: |
-          . "$RUNNER_TEMP/airflow-venv/bin/activate"
-          airflow version
-          airflow db migrate > "$OUT/airflow-db-migrate.log" 2>&1
-          airflow dags test load_orders 2>&1 | tee "$OUT/airflow-dags-test.log"
-          PGPASSWORD=e2e psql -h db.e2e.internal -U e2e -d shop -tAc "SELECT count(*) FROM raw.orders"
-          ls -la "$OUT"
-          test -s "$OUT/events-airflow.jsonl" || { echo "airflow dags test wrote no OpenLineage events"; exit 1; }
-          python3 -I e2e/check_events.py "$OUT/events-airflow.jsonl" --require-postgres
+          python3 -m venv "$DBT_VENV"
+          "$DBT_VENV/bin/pip" install --quiet --report "$OUT/pip-report-dbt.json"             dbt-core==1.12.8 dbt-postgres==1.11.0 openlineage-dbt==1.55.0
+          "$DBT_VENV/bin/pip" freeze > "$OUT/pip-freeze-dbt.txt"
+          "$DBT_VENV/bin/dbt" --version
+      - name: chain with the canonical host
+        run: |
+          bash e2e/run.sh main db.e2e.internal 5432
+          python3 -I e2e/check.py "$OUT/main"
+      - name: chain with an uppercase host (report only)
+        run: |
+          bash e2e/run.sh upper-host DB.E2E.Internal 5432
+          python3 -I e2e/check.py "$OUT/upper-host" --report-only
       - name: keep the output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
