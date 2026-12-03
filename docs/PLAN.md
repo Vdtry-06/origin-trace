@@ -391,6 +391,8 @@ Phải dừng và hỏi người dùng khi:
 
 **Tiêu chí hoàn thành:** attestation thật của v0.11.1 hoặc v0.12.0 ra `valid` với policy đúng; từ chối khi sai repo, sai workflow, sai ref hoặc file bị sửa; test offline với `trusted_root.json` đã commit; có test cho khóa bị thu hồi trước / sau thời điểm ký, và cho trường hợp không có timestamp.
 
+*Khi duyệt thiết kế (2026-12-03):* ba câu hỏi ghi riêng trên evidence (`checks.signature`, `checks.identity`, `signed_at` chỉ từ timestamp Rekor/TSA đã kiểm; `claimed_at` không bao giờ tính); trạng thái mới `identity_mismatch` và `valid_at_signing_revoked_now`. Bổ sung: identity có thể ghim `source_repository_id` và `source_repository_owner_id` (so khớp chính xác, docs khuyên dùng để chống chiếm tên repo); keyless không có timestamp là `invalid_signature` với `checks.signature: unverifiable_no_timestamp`. Trả lời câu hỏi mở: bản v0.16.0 trở về trước từ chối graph có field/trạng thái mới (ghi release notes); core `verify` ghi `needs_keyless`, exit 0, còn `impact`/`audit -reverify` tính là `unverified` kèm ghi chú; `-tuf` chỉ lấy instance public-good, instance của GitHub dùng `-trusted-root`; chỉ phát hành binary, không hỗ trợ `go install`; `revocation_reason: compromised | rotated` (mặc định compromised), ngoại lệ chỉ khi policy `accept_signed_before_revocation` **và** reason là rotated; CI không có osv-scanner nên thêm govulncheck ghim phiên bản cho cả hai module. Đo lại khi xong: binary keyless liên kết 69 module, khoảng 28,5 MB; CI so danh sách module (`modules.txt`) và kiểm binary chính không liên kết module nào.
+
 
 ---
 
@@ -469,6 +471,7 @@ Phải dừng và hỏi người dùng khi:
 | Partition lineage | Có pilot cần thu hồi ở mức partition |
 | Server / API đọc file, có job bất đồng bộ; UI xem graph và báo cáo | Sau v1.0, khi pilot yêu cầu |
 | X.509 chain ngoài Sigstore | Có pilot dùng PKI nội bộ |
+| Tag riêng cho module `cmd/origin-trace-keyless` (để `go install` được) | Có người dùng cần cài bằng `go install` thay vì binary phát hành |
 | Metric coverage cho xung đột kind (hai kind khai rõ khác nhau trên một artifact; hiện chỉ là cảnh báo lúc import, giữ kind cũ, exit 0) | Pilot gặp xung đột kind |
 | Import OpenLineage theo luồng (không đọc toàn bộ event vào bộ nhớ) | Có pilot với file event cỡ này (1M node mật độ 5, khoảng 0.5 GB, OOM ở 3.8 GiB theo [performance.md](performance.md)) |
 

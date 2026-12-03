@@ -46,10 +46,12 @@ An edge states that `to` was derived, at least in part, from `from`.
 |---|---|---|---|
 | `type` | enum | all | `declared`, `integrity`, `execution` or `influence`. See below. |
 | `ref` | string | all | Pointer to the underlying record (attestation file, report URL, OpenLineage `runId`). |
-| `signer` | string | all | Key ID behind the record. When `verification` is `valid` or `revoked_key`, it is the trust-root key that verified the signature. Otherwise it is the key ID the record claims. |
+| `signer` | string | all | Key ID behind the record. When `verification` is `valid`, `revoked_key` or `valid_at_signing_revoked_now`, it is the trust-root key or identity (`id`) that verified the signature. Otherwise it is the key ID the record claims. |
 | `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
+| `checks` | object | Sigstore bundles | Written by `origin-trace-keyless verify -write` only: the separate answers behind `verification`. `signature`: `valid`, `invalid` or `unverifiable_no_timestamp` (a keyless signature with no verified time, so its certificate cannot be checked). `identity`: `trusted`, `revoked` or `untrusted`; present exactly when `signature` is `valid`. See [keyless signatures](verification.md#three-separate-answers). |
+| `signed_at` | string (RFC 3339) | Sigstore bundles | When the signature was made, as a transparency log or RFC 3161 timestamp authority **verified** it (the latest such time, rounded up to the second). Unlike `claimed_at`, the signer cannot choose it. Written by `origin-trace-keyless verify -write` only. |
 | `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
 | `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. **Its meaning depends on `method`**: scores from different methods are not comparable. |
 | `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`, `tracin`. Policies select methods with `influence_methods`. |
@@ -77,13 +79,17 @@ The types are independent. Execution (the input was read) does not imply influen
 | `invalid_signature` | The envelope names a key in the trust root, but no key verifies the signature (for example, the payload was altered). |
 | `unknown_key` | No key in the trust root verifies the signature. |
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
-| `unverified` | Imported without a trust root. |
+| `unverified` | Imported without a trust root, or a keyless Sigstore bundle not yet checked by `origin-trace-keyless`. |
+| `identity_mismatch` | The signature verifies, with a certificate whose identity matches no trusted identity in the trust root. Needs `checks`. |
+| `valid_at_signing_revoked_now` | The signature verifies, its signer is revoked now, and `signed_at` is before `revoked_at`. Needs `checks` and `signed_at`. **Counts as `revoked_key`** unless the policy sets `accept_signed_before_revocation` and the trust root's `revocation_reason` is `rotated`. |
+
+`checks`, `signed_at` and the last two statuses were added in v0.17.0. Releases before it refuse a graph that has any of them, as they refuse any field or status they do not know.
 
 **Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
 
 **Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
 
-`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
+`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
 
 ## Policy
 
@@ -95,6 +101,7 @@ The types are independent. Execution (the input was read) does not imply influen
 | `threshold` | number in (0,1] | for `influence` | Minimum influence score. |
 | `accept_evidence` | EvidenceType[] | no | Evidence types that count. Empty means all. An `influence` trigger must accept `influence`. |
 | `require_verified` | bool | no | Count only evidence whose `verification` is `valid`. |
+| `accept_signed_before_revocation` | bool | no | Also count `valid_at_signing_revoked_now` evidence as `valid`, but only when the trust root gives its signer `"revocation_reason": "rotated"`. A `compromised` signer (the default) never counts. Without this field, such evidence counts as `revoked_key`. |
 | `influence_methods` | string[] | no | Influence trigger only. Count only influence evidence whose `method` is listed; empty means every method. **Recommended**, because a threshold chosen for one method says nothing about scores from another. |
 | `clear_margin` | number in [0,1] | no | Influence trigger only. A measurement clears an edge only when score + max(`clear_margin`, 2 × `stderr`) < `threshold`; closer scores leave it `needs_review`. Default 0, which gives a warning on influence-trigger policies: in the [benchmark](benchmark.md), noisy measurements near the threshold cleared truly affected artifacts when there was no margin. |
 | `obligations`, `restrictions`, `permissions` | string[] | no | Free text carried into reports. |
@@ -129,7 +136,8 @@ An artifact's status is the best path from the source, where each path is as str
 | Artifact `id` empty or duplicate | error |
 | Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
 | Cycle anywhere in the graph | error |
-| Unknown evidence `type` or `verification`; `claimed_at` not RFC 3339 | error |
+| Unknown evidence `type` or `verification`; `claimed_at` or `signed_at` not RFC 3339 | error |
+| `checks.signature` not one of its values; `checks.identity` missing when the signature is `valid`, or set when it is not; `identity_mismatch` or `valid_at_signing_revoked_now` without `checks`; `valid_at_signing_revoked_now` without `signed_at` | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
 | `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
 | `version` set to anything other than `origin-trace/v0` | error |

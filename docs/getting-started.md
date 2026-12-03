@@ -144,7 +144,7 @@ origin-trace import intoto sha256:*.jsonl -into graph.json -subject-kind model -
 
 Limits that apply here:
 
-- **origin-trace cannot verify these signatures yet.** `actions/attest` signs keyless, with short-lived Sigstore certificates, and origin-trace verifies raw public keys only. The evidence is recorded as `unverified`; check the signature with `gh attestation verify` (step 1). Keyless verification is planned (see the [Roadmap](../README.md#roadmap)).
+- **`origin-trace` alone cannot verify these signatures.** `actions/attest` signs keyless, with short-lived Sigstore certificates, and `origin-trace` verifies raw public keys only. The evidence is recorded as `unverified`. The separate `origin-trace-keyless` binary checks it and records the result: `origin-trace-keyless verify -g graph.json -trust trust.json -tuf -write`, with your workflow as a trusted identity in `trust.json` ([keyless signatures](verification.md#keyless-signatures), [example](../examples/keyless/README.md)). For a private repository, use `-trusted-root` with the output of `gh attestation trusted-root` instead of `-tuf`.
 - According to the action's README, artifact attestations are available for public repositories on all current GitHub plans, and for private or internal ones only on GitHub Enterprise Cloud. See also [Using artifact attestations](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds).
 
 ### 7. Join, check and audit
