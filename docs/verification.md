@@ -143,6 +143,8 @@ A bundle signed with a key and logged in Rekor or timestamped by a TSA is checke
 A key or identity revoked today may have signed honestly before. `revocation_reason` says which case applies:
 
 - `compromised` (the default): the key may have signed anything, at any time. Nothing it signed counts.
+
+**A compromised identity added later needs a new match.** Evidence that `origin-trace-keyless` checked records, as `signer`, the identity its certificate matched at that time. If you later revoke **that** identity, `impact`, `coverage` and `audit` with `-trust` apply it at once. If you instead add a **new** compromised entry (for example a narrower one for one workflow, under another `id`), it takes effect only with `-reverify` (which counts keyless evidence as `unverified`) or after `origin-trace-keyless verify -write`, which matches each certificate again. Until then, `impact` and `audit` with `-trust` print a note naming the compromised identities and how much keyless evidence they could not check.
 - `rotated`: it was retired in an orderly way.
 
 Evidence that is `valid_at_signing_revoked_now` counts as **`revoked_key` by default**. It counts as `valid` only when **both** hold:

@@ -154,3 +154,33 @@ func TestUnbackedSignedAtNeverCounts(t *testing.T) {
 		}
 	}
 }
+
+// impact and audit with -trust say when a compromised identity cannot yet
+// apply to evidence origin-trace-keyless checked.
+func TestCompromisedIdentityNoteCLI(t *testing.T) {
+	dir, src := keylessGraph(t, nil)
+	var tr map[string]any
+	b, _ := os.ReadFile(filepath.Join(dir, "trust.json"))
+	if err := json.Unmarshal(b, &tr); err != nil {
+		t.Fatal(err)
+	}
+	tr["identities"] = append(tr["identities"].([]any), map[string]any{"id": "release-compromised",
+		"issuer": "https://token.actions.githubusercontent.com", "source_repository": "https://github.com/Vdtry-06/origin-trace",
+		"source_repository_id": "1478024791", "ref": ".*", "status": "revoked", "revoked_at": "2026-12-01T00:00:00Z"})
+	b, _ = json.Marshal(tr)
+	write(t, filepath.Join(dir, "trust.json"), b)
+	ev := "dataset_right_revoked:" + src
+	const note = "trust root has compromised identities"
+	_, out, _ := runIn(t, dir, "impact", "-g", "graph.json", "-e", ev, "-trust", "trust.json")
+	if !strings.Contains(out, note+" [release-compromised]; 24 evidence checked by origin-trace-keyless") {
+		t.Fatalf("impact -trust:\n%s", out)
+	}
+	_, out, _ = runIn(t, dir, "audit", "-g", "graph.json", "-e", ev, "-trust", "trust.json", "-o", "md")
+	if !strings.Contains(out, note) {
+		t.Fatalf("audit -trust:\n%s", out)
+	}
+	_, out, _ = runIn(t, dir, "impact", "-g", "graph.json", "-e", ev, "-trust", "trust.json", "-reverify")
+	if strings.Contains(out, note) {
+		t.Fatalf("impact -reverify:\n%s", out)
+	}
+}

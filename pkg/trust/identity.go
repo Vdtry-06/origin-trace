@@ -169,6 +169,21 @@ func (r *Root) Identity(id string) (*Identity, bool) {
 	return &r.Identities[i], true
 }
 
+// CompromisedIdentities returns the IDs of the identities revoked as
+// compromised, in trust-root order.
+func (r *Root) CompromisedIdentities() []string {
+	if r == nil {
+		return nil
+	}
+	var ids []string
+	for i := range r.Identities {
+		if id := &r.Identities[i]; id.Status == Revoked && id.reason() == Compromised {
+			ids = append(ids, id.ID)
+		}
+	}
+	return ids
+}
+
 // Warnings lists what the trust root allows but should not: identities
 // that do not pin source_repository_id, so a repository created later under
 // the same name (after a rename or deletion) would match them.

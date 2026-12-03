@@ -331,6 +331,9 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%d %s no recorded inputs and cannot be evaluated: %s",
 			len(orphans), verb, shortList(orphans, 5)))
 	}
+	if note := compromisedNote(ix, opt); note != "" {
+		rep.Notes = append(rep.Notes, note)
+	}
 	if opt.Trust != nil {
 		rep.Notes = append(rep.Notes,
 			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)")
@@ -481,6 +484,41 @@ func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 		return lineage.RevokedKey
 	}
 	return v
+}
+
+// compromisedNote: evidence that origin-trace-keyless checked records the
+// identity the certificate matched then. An identity revoked as compromised
+// under another ID (added to the trust root later, say) changes nothing
+// until the certificate is matched again, by origin-trace-keyless verify, or
+// until -reverify counts the evidence as unverified.
+func compromisedNote(ix *lineage.Index, opt Options) string {
+	if opt.Trust == nil || opt.Reverified {
+		return ""
+	}
+	ids := opt.Trust.CompromisedIdentities()
+	if len(ids) == 0 {
+		return ""
+	}
+	compromised := map[string]bool{}
+	for _, id := range ids {
+		compromised[id] = true
+	}
+	n := 0
+	for _, e := range ix.Graph.Edges {
+		for _, ev := range e.Evidence {
+			switch ev.Verification {
+			case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
+				if ev.Checks != nil && !compromised[ev.Signer] {
+					n++
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("trust root has compromised identities [%s]; %d evidence checked by origin-trace-keyless keeps the identity its certificate matched then, so a compromised identity applies to it only after origin-trace-keyless verify or with -reverify",
+		strings.Join(ids, ","), n)
 }
 
 // signedBefore reports whether a verified signing time is strictly before t.

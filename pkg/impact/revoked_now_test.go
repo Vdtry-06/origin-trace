@@ -132,3 +132,54 @@ func TestKeyRevokedNotesSignedAt(t *testing.T) {
 		t.Errorf("statuses %v: a key revocation leaves both needs_review", s)
 	}
 }
+
+// An identity revoked as compromised after the graph was written only takes
+// effect once the certificate is matched again (origin-trace-keyless verify)
+// or with -reverify: the recorded signer is another identity. impact -trust
+// says so.
+func TestCompromisedIdentityNote(t *testing.T) {
+	ids := func(extra string) *trust.Root {
+		r, err := trust.Parse([]byte(`{"identities":[{"id":"any","issuer":"https://i","source_repository":"https://github.com/o/r",
+		 "ref":".*","status":"trusted"}` + extra + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	compromised := ids(`,{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":".*",
+	 "signer_workflow":"o/r/.github/workflows/release.yml","status":"revoked","revoked_at":"2026-11-01T00:00:00Z"}`)
+	keyless := lineage.Evidence{Type: lineage.Execution, Signer: "any", Verification: lineage.SignatureValid,
+		Checks: &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckTrusted}, SignedAt: "2026-11-15T00:00:00Z"}
+	plain := lineage.Evidence{Type: lineage.Execution, Signer: "any", Verification: lineage.SignatureValid}
+	for _, c := range []struct {
+		name       string
+		ev         lineage.Evidence
+		root       *trust.Root
+		reverified bool
+		want       bool
+	}{
+		{"keyless evidence, compromised identity", keyless, compromised, false, true},
+		{"after -reverify", keyless, compromised, true, false},
+		{"no compromised identity", keyless, ids(""), false, false},
+		{"no keyless evidence", plain, compromised, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}},
+				Edges: []lineage.Edge{{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{c.ev}}}}
+			ix, issues := lineage.Build(g)
+			if lineage.HasErrors(issues) {
+				t.Fatal(issues)
+			}
+			rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Options{Trust: c.root, Reverified: c.reverified})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes := strings.Join(rep.Notes, "\n")
+			got := strings.Contains(notes, "compromised identities [release]") &&
+				strings.Contains(notes, "only after origin-trace-keyless verify or with -reverify")
+			if got != c.want {
+				t.Fatalf("note present %v, want %v:\n%s", got, c.want, notes)
+			}
+		})
+	}
+}
