@@ -39,7 +39,7 @@ The verifier handles keys and signatures as follows:
 
 A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
 
-**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
+**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`, or as `valid_at_signing_revoked_now` when its recorded `signed_at` is before `revoked_at` (which still counts as `revoked_key` unless a policy accepts it for a rotated signer). `impact -trust` never upgrades `unverified`, `revoked_key` or failed evidence: a recorded `signed_at` never lifts `revoked_key`, since whoever can edit the graph can write one. To upgrade, import the attestation again with `-trust`, or run `origin-trace-keyless verify -write` for Sigstore bundles. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
 
 **Which evidence a `key_revoked` event counts.** An evidence's `signer` is the key that verified its signature only when its `verification` is `valid` or `revoked_key`. Otherwise it is the key ID the envelope claims, and anyone can write any key ID there. So `key_revoked:K` counts `valid` and `revoked_key` evidence signed by K; counts `unverified` evidence that claims K, with a note that the signature was not checked; and does not count `invalid_signature`, `unknown_key` or `unsigned` evidence that claims K, listing how many in the report notes. With `-reverify`, the signer of evidence that verifies is the key that actually verified it: an envelope that claims K but is signed by J counts for J, not K. `verify` reports that case as `upgraded` with the reason `graph says unverified (signer K), record verifies as valid, signed by J`. It is not a discrepancy (exit 0): an `unverified` signer is only the key ID the envelope gives, and the graph never said that K verified it. A graph that stores `valid` with the wrong signer is a discrepancy (`content_mismatch`, exit 4). After `-reverify`, evidence that is still `unverified` had no source record that could be checked, and the `key_revoked` note says `no source record to check` instead of suggesting `-reverify`.
 
@@ -156,6 +156,7 @@ The signing time must be verified: evidence without `signed_at` (a plain DSSE en
 
 - `import intoto` records keyless bundles as `unverified` and says to run `origin-trace-keyless verify -write`. Importing the bundle again keeps a recorded `valid`; run `origin-trace-keyless verify -write` again after importing.
 - `origin-trace verify` cannot check these records. It reports them as `needs_keyless`, which is not a discrepancy (exit 0).
+- `signed_at` and `checks` count only while a record backs them. Evidence with no source record keeps neither under `-reverify` or `origin-trace-keyless verify -write`, and without `-reverify` a recorded `signed_at` can only downgrade, never lift `revoked_key`.
 - `impact`, `coverage` and `audit` without `-reverify` use the recorded status, like any other. With `-reverify`, records only `origin-trace-keyless` can check count as `unverified`, with a note; the audit report says so in its limitations.
 - `origin-trace-keyless verify` without `-write` is the check for such graphs: exit 4 when the graph claims more than the bundles support, as for `verify`.
 
@@ -190,8 +191,9 @@ For each evidence, `verify` takes these steps:
 | `record_not_found` | no record in the file has `source_digest` (file replaced or edited) | if stored `valid` |
 | `source_missing` | the file does not exist | if stored `valid` |
 | `outside_base` | the file is outside `-base`; not opened | **yes** |
-| `unbacked_valid` | stored `valid`, but there is no source file (none recorded, or a URL or identifier) | **yes** |
+| `unbacked_valid` | stored `valid`, `valid_at_signing_revoked_now` or `revoked_key`, but there is no source file (none recorded, or a URL or identifier). With `-reverify` and `verify -write` the evidence becomes `unverified`, and its `signed_at` and `checks` are dropped | **yes**, except for `revoked_key` |
 | `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing | |
+| `needs_keyless` | the record is a Sigstore bundle signed keyless (or evidence that origin-trace-keyless checked): only `origin-trace-keyless verify` can check it. Unlike `skipped`, there is a signature to check; `impact`, `coverage` and `audit` with `-reverify` count it as `unverified`, and the audit report lists it under its limitations | |
 
 A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON and never changes the graph.
 

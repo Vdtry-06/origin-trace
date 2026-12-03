@@ -127,3 +127,30 @@ func TestAuditNoTimestampReason(t *testing.T) {
 		t.Fatalf("audit lacks %q\n%s", want, out)
 	}
 }
+
+// The review's scenario: hand-written evidence claims revoked_key with an
+// earlier signed_at and no source record, under a policy that accepts
+// signatures made before a rotation. Neither the stored signed_at (without
+// -reverify) nor -reverify may turn it into valid.
+func TestUnbackedSignedAtNeverCounts(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "trust.json"), []byte(`{"identities":[{"id":"ci","issuer":"https://token.actions.githubusercontent.com",
+	 "source_repository":"https://github.com/o/r","ref":"refs/heads/main",
+	 "status":"revoked","revoked_at":"2026-11-01T00:00:00Z","revocation_reason":"rotated"}]}`))
+	g := lineage.Graph{
+		Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "M"}},
+		Edges: []lineage.Edge{{From: "S", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{{
+			Type: lineage.Execution, Signer: "ci", Verification: lineage.RevokedKey, SignedAt: "2026-10-15T00:00:00Z",
+			Checks: &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}}}}},
+		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerUse, RequireVerified: true, AcceptSignedBeforeRevocation: true}},
+	}
+	b, _ := json.MarshalIndent(&g, "", "  ")
+	write(t, filepath.Join(dir, "graph.json"), b)
+	for _, extra := range [][]string{nil, {"-reverify"}} {
+		args := append([]string{"impact", "-g", "graph.json", "-e", "dataset_right_revoked:S", "-trust", "trust.json"}, extra...)
+		code, out, errs := runIn(t, dir, args...)
+		if code != 3 || !strings.Contains(out, "affected=0 needs_review=1") {
+			t.Fatalf("%v: exit %d\n%s\n%s", extra, code, out, errs)
+		}
+	}
+}

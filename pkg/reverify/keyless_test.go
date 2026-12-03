@@ -145,3 +145,35 @@ func TestSigstoreHook(t *testing.T) {
 		t.Fatalf("reason %q", rep.Findings[0].Reason)
 	}
 }
+
+// With no source record to check, -reverify keeps nothing the graph claims
+// about a signature: every status a signer verified becomes unverified, and
+// signed_at and checks are dropped, whatever the stored status.
+func TestNoRecordDropsSigningClaims(t *testing.T) {
+	checks := &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}
+	ev := func(v lineage.Verification, src string) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: v, Checks: checks,
+			SignedAt: "2026-10-15T00:00:00Z", Source: src}
+	}
+	g := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}}}
+	for _, v := range []lineage.Verification{lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow} {
+		for _, src := range []string{"", "missing.intoto.jsonl"} {
+			g.Edges = append(g.Edges, lineage.Edge{From: "S", To: "A", Relation: string(v) + src, Evidence: []lineage.Evidence{ev(v, src)}})
+		}
+	}
+	dir := t.TempDir()
+	rep, err := Verify(g, Options{GraphDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Apply(g, rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range out.Edges {
+		got := e.Evidence[0]
+		if got.Verification != lineage.Unverified || got.SignedAt != "" || got.Checks != nil {
+			t.Errorf("%s (%s): %s signed_at=%q checks=%v", e.Relation, rep.Findings[i].Result, got.Verification, got.SignedAt, got.Checks)
+		}
+	}
+}

@@ -53,7 +53,9 @@ const (
 	SourceMissing Result = "source_missing"
 	// OutsideBase: the source is outside the base directory; not opened.
 	OutsideBase Result = "outside_base"
-	// UnbackedValid: stored valid, but there is no source file to back it.
+	// UnbackedValid: stored valid, valid_at_signing_revoked_now or
+	// revoked_key, but there is no source file to back it. A discrepancy
+	// except for revoked_key.
 	UnbackedValid Result = "unbacked_valid"
 	// Skipped: nothing to re-verify (unsigned evidence, no source, not a file).
 	Skipped Result = "skipped"
@@ -292,9 +294,13 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	}
 	f := Finding{Source: path}
 	if k == "" || path == "" || strings.Contains(path, "://") {
-		if valid {
-			f.Result, f.Discrepancy = UnbackedValid, true
-			f.Reason = "verification valid but no source file to re-verify"
+		// Any status that says a signer verified the signature needs a
+		// record; without one, nothing it claims is kept (Apply makes it
+		// unverified and drops signed_at and checks). A stored revoked_key
+		// is no discrepancy, but its signed_at must not count.
+		if verifiedBy(st) {
+			f.Result, f.Discrepancy = UnbackedValid, valid
+			f.Reason = fmt.Sprintf("verification %s but no source file to re-verify", st)
 			return f
 		}
 		f.Result, f.Reason = Skipped, "no signed record to re-verify"

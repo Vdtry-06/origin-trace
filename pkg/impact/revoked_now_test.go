@@ -69,6 +69,10 @@ func TestSignedBeforeRevocation(t *testing.T) {
 			ClaimedAt: "2026-10-15T00:00:00Z"}, "rotated", true, NeedsReview},
 		{"stored revoked now, no trust root", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.ValidAtSigningRevokedNow,
 			Checks: revokedChecks, SignedAt: "2026-10-15T00:00:00Z"}, "none", true, NeedsReview},
+		// A stored signed_at never upgrades a recorded revoked_key: only a
+		// re-verification can say the signature was made before revocation.
+		{"stored revoked_key with an earlier signed_at", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.RevokedKey,
+			Checks: revokedChecks, SignedAt: "2026-10-15T00:00:00Z"}, "rotated", true, NeedsReview},
 		{"stored revoked now, rotated", lineage.Evidence{Type: lineage.Execution, Signer: "ci", Verification: lineage.ValidAtSigningRevokedNow,
 			Checks: revokedChecks, SignedAt: "2026-10-15T00:00:00Z"}, "rotated", true, Affected},
 	} {
