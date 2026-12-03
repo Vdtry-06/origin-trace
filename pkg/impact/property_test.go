@@ -253,36 +253,47 @@ func TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared(t *testing.T) {
 }
 
 // TestPropertyInvalidSignatureIsInert: evidence whose verification is
-// invalid_signature changes no status, whatever its type and content.
-//
-// key_revoked events are left out: they currently count invalid_signature
-// evidence by the key ID the record claims (an unauthenticated hint).
-// Tracked in https://github.com/Vdtry-06/origin-trace/issues/33; the fix
-// (branch fix/key-revoked-claimed-signer) removes this exclusion.
+// invalid_signature changes no status, whatever its type and content. For a
+// key_revoked event (#33) the same holds for every failed check
+// (invalid_signature, unknown_key, unsigned), also when the evidence names
+// the revoked key as its signer: that name is only a claim.
 func TestPropertyInvalidSignatureIsInert(t *testing.T) {
+	keyCases := 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
 		if len(c.g.Edges) == 0 {
 			return ""
+		}
+		failed := []lineage.Verification{lineage.InvalidSignature}
+		if r.IntN(3) == 0 {
+			c.event = lineage.Event{Type: lineage.KeyRevoked, Target: propSigners[r.IntN(len(propSigners))]}
+			failed = append(failed, lineage.UnknownKey, lineage.Unsigned)
+			keyCases++
 		}
 		before := propStatuses(t, c.g, c.event, ModeEvidence)
 		g := clone(t, c.g)
 		for k := 1 + r.IntN(3); k > 0; k-- {
 			i := r.IntN(len(g.Edges))
 			ev := genEvidence(r, g, g.Edges[i])
-			ev.Verification = lineage.InvalidSignature
+			ev.Verification = failed[r.IntN(len(failed))]
+			if c.event.Type == lineage.KeyRevoked && r.IntN(2) == 0 {
+				ev.Signer = c.event.Target
+			}
 			g.Edges[i].Evidence = append(g.Edges[i].Evidence, ev)
 		}
 		after := propStatuses(t, g, c.event, ModeEvidence)
 		if len(after) != len(before) {
-			return fmt.Sprintf("reached %d artifacts, %d with invalid evidence added", len(before), len(after))
+			return fmt.Sprintf("%s: reached %d artifacts, %d with failed evidence added", c.event.Type, len(before), len(after))
 		}
 		for id, s := range before {
 			if after[id] != s {
-				return fmt.Sprintf("%s: %s -> %s after adding invalid_signature evidence", id, s, after[id])
+				return fmt.Sprintf("%s: %s: %s -> %s after adding failed evidence", c.event.Type, id, s, after[id])
 			}
 		}
 		return ""
 	})
+	if *propCases >= 100 && keyCases == 0 {
+		t.Error("no key_revoked case was generated")
+	}
 }
 
 // TestPropertyAncestryCoversEvidence: every artifact the evidence mode flags

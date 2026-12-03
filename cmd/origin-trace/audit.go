@@ -130,7 +130,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ev := lineage.Event{Type: lineage.EventType(typ), Target: target}
-	imp, err := impact.Analyze(ix, ev, impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root})
+	imp, err := impact.Analyze(ix, ev, impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root, Reverified: *reverifyFlag})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

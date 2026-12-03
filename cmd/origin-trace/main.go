@@ -234,7 +234,7 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.EventType(typ), Target: target},
-		impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root})
+		impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root, Reverified: *reverifyFlag})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

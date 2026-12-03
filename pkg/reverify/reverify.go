@@ -74,6 +74,10 @@ type Finding struct {
 	Reason        string               `json:"reason,omitempty"`
 	// Discrepancy: the graph claims more than the records support.
 	Discrepancy bool `json:"discrepancy"`
+	// signer is the key that verified the record when Actual is valid or
+	// revoked_key: Apply records it, since the evidence's own signer may be
+	// a key ID the record only claimed (#33).
+	signer string
 }
 
 // Count is the number of findings with one result.
@@ -156,7 +160,8 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 }
 
 // Apply returns a copy of g in which each verification is the re-verified
-// one: actual status for ok / upgraded / status_changed / downgraded;
+// one: actual status for ok / upgraded / status_changed / downgraded, with
+// the key that verified the record as signer when it verifies;
 // invalid_signature when the record does not produce the evidence or cannot
 // be found; unverified when there is no source to check. Skipped evidence is
 // unchanged.
@@ -170,6 +175,9 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		switch f.Result {
 		case OK, Upgraded, StatusChanged, Downgraded:
 			ev.Verification = f.Actual
+			if f.Actual == lineage.SignatureValid || f.Actual == lineage.RevokedKey {
+				ev.Signer = f.signer
+			}
 		case ContentMismatch, RecordNotFound:
 			ev.Verification = lineage.InvalidSignature
 		case SourceMissing, OutsideBase, UnbackedValid:
@@ -261,6 +269,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	}
 
 	var actual lineage.Verification
+	var actualSigner string
 	var mismatch []string
 	found := false
 	if k == "intoto" {
@@ -272,7 +281,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			a, signer := v.verifyStatement(s)
 			m := v.checkIntoto(e, ev, s, a, signer)
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, mismatch, found = a, m, true
+				actual, actualSigner, mismatch, found = a, signer, m, true
 			}
 			if len(m) == 0 {
 				break
@@ -287,7 +296,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			a, signer := v.verifyReport(r)
 			m := v.checkInfluence(e, ev, r, a, signer)
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, mismatch, found = a, m, true
+				actual, actualSigner, mismatch, found = a, signer, m, true
 			}
 			if len(m) == 0 {
 				break
@@ -302,7 +311,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		}
 		return f
 	}
-	f.Actual = actual
+	f.Actual, f.signer = actual, actualSigner
 	if len(mismatch) > 0 {
 		if ev.SourceDigest == "" {
 			// Old graph without a record digest: no record matched at all.
@@ -322,12 +331,24 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		f.Reason = fmt.Sprintf("graph says valid, record verifies as %s", actual)
 	case actual == lineage.SignatureValid:
 		f.Result = Upgraded
-		f.Reason = fmt.Sprintf("graph says %s, record verifies as valid", st)
+		f.Reason = statusReason(ev, st, actual, actualSigner)
 	default:
 		f.Result = StatusChanged
-		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
+		f.Reason = statusReason(ev, st, actual, actualSigner)
 	}
 	return f
+}
+
+// statusReason describes an upgraded or changed status. When the record
+// verifies with a key other than the signer the graph names (a key ID the
+// envelope only claimed), it names both: this is a note, not a discrepancy,
+// because the graph never said that key verified the record (#33).
+func statusReason(ev lineage.Evidence, st, actual lineage.Verification, signer string) string {
+	verified := actual == lineage.SignatureValid || actual == lineage.RevokedKey
+	if verified && ev.Signer != "" && ev.Signer != signer {
+		return fmt.Sprintf("graph says %s (signer %s), record verifies as %s, signed by %s", st, ev.Signer, actual, signer)
+	}
+	return fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
 }
 
 // within maps a source path (relative to the graph directory, "/"

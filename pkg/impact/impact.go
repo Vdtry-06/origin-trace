@@ -305,6 +305,10 @@ type Options struct {
 	// revoked counts as revoked_key. It never upgrades; re-import to do that.
 	// It also supplies revoked_at for key_revoked events.
 	Trust *trust.Root
+	// Reverified: the graph is the result of reverify.Apply with Trust.
+	// Evidence still unverified then had no source record to check, and
+	// key_revoked says so instead of suggesting -reverify.
+	Reverified bool
 }
 
 // Analyze computes the impact of ev on the lineage in ix.
@@ -333,13 +337,11 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	if ev.Type == lineage.KeyRevoked {
-		res, note := keyRevocation(ix, ev.Target, opt.Trust)
+		res, notes := keyRevocation(ix, ev.Target, opt.Trust, opt.Reverified)
 		rep.Results = []PolicyResult{res}
 		rep.Notes = append(rep.Notes,
 			"key revocation invalidates evidence signed by the key; it does not by itself revoke any usage right")
-		if note != "" {
-			rep.Notes = append(rep.Notes, note)
-		}
+		rep.Notes = append(rep.Notes, notes...)
 		if len(rep.Results[0].Findings) == 0 {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("no evidence in the graph is signed by %q", ev.Target))
 		}
@@ -802,41 +804,89 @@ func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from [
 	}
 }
 
+// How a piece of evidence that names a key as its signer relates to that key
+// (#33). The signer is the key that verified the signature only when the
+// verification is valid or revoked_key; otherwise it is the key ID the
+// record claims.
+const (
+	keyVerified = iota // valid or revoked_key: the key verified the signature
+	keyClaimed         // unverified: claimed, never checked
+	keyFailed          // invalid_signature, unknown_key, unsigned: checked, and the key did not verify it
+)
+
+// uncheckedHint ends the note on unverified claims: how to check them, or,
+// after -reverify, that they could not be checked.
+func uncheckedHint(reverified bool) string {
+	if reverified {
+		return "no source record to check"
+	}
+	return "re-run with -trust <trust.json> -reverify to check these signatures"
+}
+
+// keyClass classifies evidence whose signer is the revoked key.
+func keyClass(ev lineage.Evidence, root *trust.Root) int {
+	switch verification(ev, root) {
+	case lineage.SignatureValid, lineage.RevokedKey:
+		return keyVerified
+	case lineage.Unverified:
+		return keyClaimed
+	}
+	return keyFailed
+}
+
 // keyRevocation marks every artifact with evidence signed by key as
-// needs_review. When the trust root gives the key's revoked_at, each piece of
-// evidence is described as claimed before or after revocation by its
-// claimed_at; evidence without claimed_at is assumed to be after. claimed_at is
-// self-reported (a holder of the key can backdate it), so the status is
-// needs_review either way; only the note differs.
-func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResult, string) {
+// needs_review. Evidence counts when the key verified its signature, or when
+// its signature was never checked (unverified: noted as a claim, with how to
+// check it); evidence whose check failed only names the key and is left out,
+// with a count in the report note (#33). When the trust root gives the key's
+// revoked_at, each piece of evidence is described as claimed before or after
+// revocation by its claimed_at; evidence without claimed_at is assumed to be
+// after. claimed_at is self-reported (a holder of the key can backdate it),
+// so the status is needs_review either way; only the note differs.
+func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified bool) (PolicyResult, []string) {
 	res := PolicyResult{Policy: lineage.Policy{ID: "builtin:key-revoked", Trigger: lineage.TriggerUse}}
 	var revokedAt time.Time
 	var hasTime bool
-	var reportNote string
+	var notes []string
 	if root != nil {
 		k, ok := root.Key(key)
 		if ok {
 			revokedAt, hasTime = k.RevocationTime()
 		}
 		if hasTime {
-			reportNote = fmt.Sprintf("trust root: %s revoked_at %s; claimed_at is self-reported and unverified, missing claimed_at is assumed after revocation",
-				key, revokedAt.Format(time.RFC3339))
+			notes = append(notes, fmt.Sprintf("trust root: %s revoked_at %s; claimed_at is self-reported and unverified, missing claimed_at is assumed after revocation",
+				key, revokedAt.Format(time.RFC3339)))
 		} else {
-			reportNote = fmt.Sprintf("trust root does not list %s as revoked; no revocation time used", key)
+			notes = append(notes, fmt.Sprintf("trust root does not list %s as revoked; no revocation time used", key))
 		}
 	}
 
 	seen := map[string]int{}
+	failed := map[lineage.Verification]int{}
+	failedEdges := 0
 	for j, e := range ix.Graph.Edges {
-		var dropped, kept, before, after, assumed []string
+		var dropped, claimedOnly, kept, before, after, assumed []string
+		edgeFailed := false
 		for _, ev := range e.Evidence {
-			if ev.Signer != key {
+			class := keyFailed
+			if ev.Signer == key {
+				class = keyClass(ev, root)
+			}
+			if ev.Signer != key || class == keyFailed {
+				if ev.Signer == key {
+					failed[verification(ev, root)]++
+					edgeFailed = true
+				}
 				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue
 			}
-			dropped = append(dropped, string(ev.Type))
+			if class == keyClaimed {
+				claimedOnly = append(claimedOnly, string(ev.Type))
+			} else {
+				dropped = append(dropped, string(ev.Type))
+			}
 			if !hasTime {
 				continue
 			}
@@ -850,10 +900,20 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 				after = append(after, string(ev.Type))
 			}
 		}
-		if len(dropped) == 0 {
+		if edgeFailed {
+			failedEdges++
+		}
+		if len(dropped)+len(claimedOnly) == 0 {
 			continue
 		}
-		note := fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key)
+		var sentences []string
+		if len(dropped) > 0 {
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key))
+		}
+		if len(claimedOnly) > 0 {
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (unverified)", strings.Join(uniq(claimedOnly), ","), key))
+		}
+		note := strings.Join(sentences, "; ")
 		if hasTime {
 			var parts []string
 			if len(before) > 0 {
@@ -868,6 +928,9 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 			note += " (" + strings.Join(parts, "; ") + ")"
 		}
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
+		if len(claimedOnly) > 0 {
+			note += "; " + uncheckedHint(reverified)
+		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: j + 1}
 		if i, ok := seen[e.To]; ok {
 			res.Findings[i].last = newNode(hop, e.From, e.To, res.Findings[i].last)
@@ -877,7 +940,25 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 		res.Findings = append(res.Findings, Finding{Artifact: e.To, Status: NeedsReview, last: newNode(hop, e.From, e.To, nil)})
 	}
 	sortFindings(res.Findings)
-	return res, reportNote
+	if failedEdges > 0 {
+		var parts []string
+		for _, v := range []lineage.Verification{lineage.InvalidSignature, lineage.UnknownKey, lineage.Unsigned} {
+			if failed[v] > 0 {
+				parts = append(parts, fmt.Sprintf("%s %d", v, failed[v]))
+			}
+		}
+		n := 0
+		for _, c := range failed {
+			n += c
+		}
+		edges := "edges"
+		if failedEdges == 1 {
+			edges = "edge"
+		}
+		notes = append(notes, fmt.Sprintf("%d evidence on %d %s name %s as signer but failed signature verification (%s); not counted",
+			n, failedEdges, edges, key, strings.Join(parts, ", ")))
+	}
+	return res, notes
 }
 
 // clearedCaveat describes the gaps in evidence on every path from src to dst:
