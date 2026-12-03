@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest/1-0-0.json",
+  "$defs": {
+    "OriginTraceDigestDatasetFacet": {
+      "allOf": [
+        {
+          "$ref": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/DatasetFacet"
+        },
+        {
+          "type": "object",
+          "description": "Content digest of this version of the dataset, as an in-toto DigestSet (https://github.com/in-toto/attestation/blob/main/spec/v1/digest_set.md): algorithm name to lowercase hex. origin-trace uses it to match the dataset with artifacts from other sources (e.g. in-toto attestations). It accepts sha256, sha512, sha384, sha3_256, sha3_384, sha3_512, sha512_256 and the git object IDs gitCommit, gitTree, gitBlob, gitTag; other algorithms are ignored.",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_]*$": {
+              "type": "string",
+              "pattern": "^[0-9a-f]+$"
+            }
+          },
+          "minProperties": 3,
+          "additionalProperties": true
+        }
+      ],
+      "type": "object"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "originTrace_digest": {
+      "$ref": "#/$defs/OriginTraceDigestDatasetFacet"
+    }
+  }
+}

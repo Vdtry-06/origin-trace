@@ -19,7 +19,8 @@
 //	                            WASBS wasbs://{container}@{service}.dfs.core.windows.net,
 //	                            remote file file://{host}: name is the object key or path;
 //	                            local file: namespace "file", name {path}
-//	originTrace_digest (custom) https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json
+//	originTrace_digest (custom) https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest/1-0-0.json
+//	                            (the unversioned originTrace_digest.json is the same schema)
 //
 // Only RunEvents produce lineage. Events of one run are accumulative ("Consumers
 // need to combine all events for a specific run"), so inputs and outputs are

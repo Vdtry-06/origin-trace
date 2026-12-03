@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json",
+  "$comment": "Unversioned copy, kept so that existing links work. New facets name the versioned schema, docs/facets/originTrace_digest/1-0-0.json, in _schemaURL; it is never edited after release.",
   "$defs": {
     "OriginTraceDigestDatasetFacet": {
       "allOf": [
