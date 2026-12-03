@@ -192,7 +192,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
 - **Test data.** Postgres support is tested on events recorded from real Airflow and dbt runs (Airflow 3.4.0 with apache-airflow-providers-openlineage 2.21.0, dbt-core 1.12.8 with openlineage-dbt 1.55.0, Postgres 18.7), kept byte for byte: [`pkg/ingest/openlineage/testdata/real`](../pkg/ingest/openlineage/testdata/real/README.md). The [end-to-end test](../e2e/README.md) records them and runs the whole pipeline weekly. Findings from those runs:
   - Airflow's provider lowercases the host and dbt-ol keeps its case (see host case above).
   - Two ports to one server are two namespaces; `coverage` lists the table under `datasets_same_name_different_namespace`.
-  - Airflow's SQL parser reported **no output** for `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). Import warns that such a run gives no edges; the lineage is missing at the source.
+  - Airflow's OpenLineage provider reported **no output** for `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). The SQL parser finds both tables; the provider then looks them up in `information_schema` with the schema lowercased and the table name as written, finds no row, and drops the output while keeping the input. Import warns that such a run gives no edges; the lineage is missing at the source. Reported upstream as [apache/airflow#78025](https://github.com/apache/airflow/issues/78025).
   - Names with `.`, a space or non-ASCII letters are reported as written and not joined by name, with a warning saying why.
 
 [`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.

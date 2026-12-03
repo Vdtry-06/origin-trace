@@ -57,7 +57,7 @@ Every chain also checks two more things:
 
 - **dbt-ol copies the host from the profile, case included.** Airflow's provider lowercases it. Before v0.15.1 this split one table into two artifacts, and the audit missed the model silently ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)).
 - **Two ports to one server are two namespaces.** origin-trace reports it and does not merge them.
-- **Airflow's SQL parser reports no output table for two of the special names:** `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). The run has an input and no output, and import warns that it gives no edges. Lineage through such a table is missing at the source; origin-trace can only report the empty run.
+- **Airflow's OpenLineage provider reports no output table for two of the special names:** `"Sales"."Orders"` (quoted, uppercase) and `Raw.Orders_Unquoted` (unquoted, mixed case). The SQL parser finds both; the provider's `information_schema` lookup lowercases the schema but not the table name, finds no row, and drops the output. The run has an input and no output, and import warns that it gives no edges. Lineage through such a table is missing at the source; origin-trace can only report the empty run. Reported upstream as [apache/airflow#78025](https://github.com/apache/airflow/issues/78025), with a reproduction that needs only Airflow and Postgres.
 - **The other special names are reported as written:** `order-items`, `price$`, `orders.v2`, `with space`, `Ünïcode`. origin-trace joins the first two by name and warns about the rest.
 - **The `postgresql://` scheme is not a warehouse origin-trace knows**, so it gets no table warning. Nothing joins it by name.
 
