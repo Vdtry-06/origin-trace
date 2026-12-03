@@ -19,3 +19,20 @@ INSERT INTO landing.orders VALUES
 
 DROP TABLE IF EXISTS raw.orders;
 CREATE TABLE raw.orders (LIKE landing.orders);
+
+-- Tables with names that test how integrations and origin-trace name them
+-- (e2e/airflow/dags/special_names.py). Quoted identifiers keep their case
+-- and may hold any character; unquoted ones are folded to lowercase.
+CREATE SCHEMA IF NOT EXISTS "Sales";
+DROP TABLE IF EXISTS "Sales"."Orders";
+CREATE TABLE "Sales"."Orders" (LIKE landing.orders);
+DROP TABLE IF EXISTS raw.orders_unquoted;
+CREATE TABLE raw.orders_unquoted (LIKE landing.orders);
+CREATE SCHEMA IF NOT EXISTS special;
+DROP TABLE IF EXISTS special."order-items", special."price$", special."orders.v2",
+    special."with space", special."Ünïcode";
+CREATE TABLE special."order-items" (LIKE landing.orders);
+CREATE TABLE special."price$" (LIKE landing.orders);
+CREATE TABLE special."orders.v2" (LIKE landing.orders);
+CREATE TABLE special."with space" (LIKE landing.orders);
+CREATE TABLE special."Ünïcode" (LIKE landing.orders);

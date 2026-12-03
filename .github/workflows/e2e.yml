@@ -77,12 +77,30 @@ jobs:
           "$DBT_VENV/bin/dbt" --version
       - name: chain with the canonical host
         run: |
-          bash e2e/run.sh main db.e2e.internal 5432
-          python3 -I e2e/check.py "$OUT/main"
-      - name: chain with an uppercase host (report only)
+          bash e2e/run.sh main db.e2e.internal 5432 db.e2e.internal 5432
+          python3 -I e2e/check.py chain "$OUT/main" --model affected
+      - name: chain with an uppercase host
         run: |
-          bash e2e/run.sh upper-host DB.E2E.Internal 5432
-          python3 -I e2e/check.py "$OUT/upper-host" --report-only
+          # Both configured as DB.E2E.Internal: Airflow's provider lowercases the
+          # host, dbt-ol copies it as written (#54).
+          bash e2e/run.sh upper-host DB.E2E.Internal 5432 DB.E2E.Internal 5432
+          python3 -I e2e/check.py chain "$OUT/upper-host" --model affected
+      - name: chain with Airflow on port 5432 and dbt on port 5433
+        run: |
+          # One server through two ports: origin-trace cannot know they are
+          # one, so the chain splits, and coverage and audit must say so.
+          bash e2e/run.sh two-ports db.e2e.internal 5432 db.e2e.internal 5433
+          python3 -I e2e/check.py chain "$OUT/two-ports" --model not-reached --same-name
+      - name: naming and negative cases
+        if: always()
+        run: |
+          bash e2e/cases.sh
+          rc=0
+          for c in names tampered version duplicate; do
+            echo "== $c"
+            python3 -I e2e/check.py "$c" "$OUT/$c" || rc=1
+          done
+          exit $rc
       - name: keep the output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

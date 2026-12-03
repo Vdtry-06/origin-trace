@@ -1,13 +1,23 @@
-"""Check the output of one e2e/run.sh chain.
+"""Check the output of the e2e test.
 
-Usage: python3 -I e2e/check.py <dir> [--report-only]
+Usage:
+  python3 -I e2e/check.py chain <dir> --model affected|not-reached [--same-name] [--report-only]
+  python3 -I e2e/check.py names <dir>
+  python3 -I e2e/check.py tampered <dir>
+  python3 -I e2e/check.py version <dir>
+  python3 -I e2e/check.py duplicate <dir>
 
-Prints, for each link of the chain landing.orders -> raw.orders ->
-stg_orders -> features -> features.csv -> model, the artifacts the graph
-holds for it and whether the event on landing.orders reaches them; then
-the exit codes and warnings. Unless --report-only, exits 1 when the chain
-does not meet what the e2e test expects: imports and coverage exit 0,
-verify exits 0, impact and audit exit 3, and the model is affected.
+chain prints, for each link of landing.orders -> raw.orders -> stg_orders
+-> features -> features.csv -> model, the artifacts the graph holds and
+what the event on landing.orders makes of them, then exit codes and
+warnings. It fails unless imports, verify and coverage exit 0, impact and
+audit exit 3, the model is as --model says, and the train step's extra
+input (stg_orders -> model) is a provenance conflict. --same-name also
+wants datasets_same_name_different_namespace among the audit's gaps on the
+event's paths, with its limitation.
+
+The other commands check one case each; see e2e/cases.sh. Every command
+prints what it saw, and exits 1 on a problem (unless --report-only).
 Standard library only.
 """
 
@@ -20,7 +30,7 @@ LINKS = [
     ("raw.orders", "shop.raw.orders"),
     ("stg_orders", "shop.analytics.stg_orders"),
     ("features", "shop.analytics.features"),
-    ("features.csv", "features.csv"),
+    ("features.csv", "/features.csv"),
 ]
 
 
@@ -32,46 +42,61 @@ def read(d, name, default=""):
         return f.read()
 
 
+def load(d, name):
+    return json.loads(read(d, name, "{}") or "{}")
+
+
 def code(d, step):
     s = read(d, step + ".exit").strip()
     return int(s) if s else None
 
 
-def main(argv):
-    report_only = "--report-only" in argv
-    args = [a for a in argv if a != "--report-only"]
-    if len(args) != 1:
-        print(__doc__, file=sys.stderr)
-        return 2
-    d = args[0]
-    graph = json.loads(read(d, "graph.json", "{}") or "{}")
-    arts = graph.get("artifacts", [])
-    impact = json.loads(read(d, "impact.json", "{}") or "{}")
-    reached = {}
+def show_errs(d, *names):
+    for f in names:
+        text = read(d, f).strip()
+        if text:
+            print("--- %s\n%s" % (f, text))
+
+
+def findings(impact):
+    out = {}
     for res in impact.get("results", []):
         for f in res.get("findings", []):
-            reached[f["artifact"]] = f["status"]
-    for s in impact.get("sources", []):
-        reached.setdefault(s, "source")
+            out[f["artifact"]] = f
+    return out
 
-    print("event:", read(d, "event.txt").strip())
+
+def metric(cov, name):
+    for m in cov.get("metrics", []):
+        if m["name"] == name:
+            return m
+    return None
+
+
+def chain(d, model_want, same_name):
     problems = []
+    arts = load(d, "graph.json").get("artifacts", [])
+    found = findings(load(d, "impact.json"))
+    print("event:", read(d, "event.txt").strip())
     for label, suffix in LINKS:
-        found = [a for a in arts if (a.get("name") or a.get("id", "")).endswith(suffix)]
-        if not found:
+        hits = [a for a in arts if (a.get("series") or a["id"]).endswith(suffix) or a.get("name", "").endswith(suffix)]
+        if not hits:
             print("  %-15s NOT IN GRAPH" % label)
             problems.append("%s is not in the graph" % label)
-        for a in found:
-            print("  %-15s %-60s %s" % (label, a.get("name") or a["id"], reached.get(a["id"], "not reached")))
-        if len(found) > 1:
-            problems.append("%s is %d artifacts: %s" % (label, len(found), ", ".join(a.get("name") or a["id"] for a in found)))
+        for a in hits:
+            st = found.get(a["id"], {}).get("status", "source" if label == "landing.orders" else "not reached")
+            print("  %-15s %-70s %s" % (label, a["id"], st))
+        if len(hits) > 1 and not same_name:
+            problems.append("%s is %d artifacts" % (label, len(hits)))
     models = [a for a in arts if a.get("kind") == "model"]
     for m in models:
-        print("  %-15s %-60s %s" % ("model", m["id"], reached.get(m["id"], "not reached")))
+        print("  %-15s %-70s %s" % ("model", m["id"], found.get(m["id"], {}).get("status", "not reached")))
     if len(models) != 1:
         problems.append("want 1 model, got %d" % len(models))
-    elif reached.get(models[0]["id"]) != "affected":
-        problems.append("the model is %s, want affected" % reached.get(models[0]["id"], "not reached"))
+    else:
+        got = found.get(models[0]["id"], {}).get("status", "not-reached")
+        if got != model_want:
+            problems.append("the model is %s, want %s" % (got, model_want))
 
     want = {"import-openlineage": 0, "import-intoto": 0, "verify": 0, "coverage": 0, "impact": 3, "audit": 3}
     for step, w in want.items():
@@ -79,15 +104,116 @@ def main(argv):
         print("exit %-18s %s (want %d)" % (step, got, w))
         if got != w:
             problems.append("%s exited %s, want %d" % (step, got, w))
-    for f in ("predicate.err", "import-openlineage.err", "import-intoto.err", "impact.err", "audit.err"):
-        text = read(d, f).strip()
-        if text:
-            print("--- %s\n%s" % (f, text))
+
+    cov = load(d, "coverage.json")
+    conflicts = [c["edge"] for c in cov.get("provenance_conflicts", [])]
+    print("provenance_conflicts:", conflicts)
+    if not any("shop.analytics.stg_orders" in e and e.endswith(models[0]["id"] if models else "?") for e in conflicts):
+        problems.append("the train step's unlisted input stg_orders is not a provenance conflict")
+
+    m = metric(cov, "datasets_same_name_different_namespace") or {}
+    print("datasets_same_name_different_namespace:", m.get("items"))
+    gaps = [g["item"] for g in load(d, "audit.json").get("coverage", {}).get("on_paths", [])
+            if g["metric"] == "datasets_same_name_different_namespace"]
+    limitation = "also holds under another namespace" in read(d, "audit.md")
+    print("  on the event's paths:", gaps, "limitation in audit.md:", limitation)
+    if same_name and (not gaps or not limitation):
+        problems.append("datasets_same_name_different_namespace is not among the audit's gaps, or no limitation")
+    if not same_name and m.get("n", 0) != 0:
+        problems.append("unexpected datasets_same_name_different_namespace: %s" % m.get("items"))
+    show_errs(d, "predicate.err", "import-openlineage.err", "import-intoto.err", "impact.err", "audit.err")
+    return problems
+
+
+def names(d):
+    """Every postgres:// dataset either is a joinable table or has a warning
+    saying why not. Other schemes are listed: origin-trace has no rule for
+    them."""
+    problems = []
+    arts = load(d, "graph.json").get("artifacts", [])
+    warns = read(d, "import-openlineage.err")
+    print("exit import-openlineage", code(d, "import-openlineage"))
+    if code(d, "import-openlineage") != 0:
+        problems.append("import failed")
+    for a in arts:
+        aid = a.get("series") or a["id"]
+        scheme = aid.split("://", 1)[0].lower() if "://" in aid else ""
+        if scheme == "postgres":
+            why = [w for w in warns.splitlines() if aid in w and "not a table named as OpenLineage names it" in w]
+            if why:
+                print("  NOT JOINABLE %s\n      %s" % (aid, why[0].split(": not a table named as OpenLineage names it ", 1)[-1]))
+            else:
+                print("  joinable     %s" % aid)
+        elif scheme.startswith("postgres"):
+            print("  OTHER SCHEME %s (no warehouse rule; no warning)" % aid)
+    for a in arts:
+        aid = a.get("series") or a["id"]
+        if aid.lower().startswith("postgres://") and not aid.startswith("postgres://db.e2e.internal"):
+            problems.append("%s: scheme or host not lowercase" % aid)
+    # Each special name must show up, under whatever name the parser gave it.
+    for want in ("Sales", "orders_unquoted", "order-items", "price$", "orders.v2", "with space", "nicode"):
+        if not any(want.lower() in (a.get("series") or a["id"]).lower() for a in arts):
+            problems.append("no dataset for %r: the integration did not report it" % want)
+    show_errs(d, "import-openlineage.err")
+    return problems
+
+
+def tampered(d):
+    print("exit verify", code(d, "verify"))
+    print(read(d, "verify.txt").strip())
+    return [] if code(d, "verify") == 4 else ["verify exited %s, want 4" % code(d, "verify")]
+
+
+def version(d):
+    problems = []
+    impact = load(d, "impact.json")
+    found = findings(impact)
+    arts = {a["id"]: a for a in load(d, "graph.json").get("artifacts", [])}
+    model = [i for i, a in arts.items() if a.get("kind") == "model"]
+    csv = [i for i, a in arts.items() if i.endswith("/features.csv") or a.get("name", "").endswith("/features.csv")]
+    print("event:", read(d, "event.txt").strip(), "exit impact", code(d, "impact"))
+    for i, f in found.items():
+        print("  %-12s %s" % (f["status"], i))
+    if code(d, "impact") != 3:
+        problems.append("impact exited %s, want 3" % code(d, "impact"))
+    if len(model) != 1 or found.get(model[0], {}).get("status") != "affected":
+        problems.append("the model, built from version v1, is not affected")
+    if len(csv) != 1 or found.get(csv[0], {}).get("status") != "needs_review":
+        problems.append("features.csv, exported from the table without a version, is not needs_review")
+    elif "no version" not in json.dumps(found[csv[0]]):
+        problems.append("the needs_review of features.csv does not say the table has no version")
+    show_errs(d, "predicate.err", "import-intoto.err", "impact.err")
+    return problems
+
+
+def duplicate(d):
+    warns = read(d, "import-openlineage.err")
+    show_errs(d, "import-intoto.err", "import-openlineage.err")
+    arts = load(d, "graph.json").get("artifacts", [])
+    joined = [a["id"] for a in arts if a.get("name_joins")]
+    problems = []
+    if "file:///data/shared.csv matches 2 artifacts" not in warns or "not joined by name" not in warns:
+        problems.append("no warning that the URI matches 2 artifacts")
+    if joined:
+        problems.append("joined anyway: %s" % joined)
+    return problems
+
+
+def main(argv):
+    report_only = "--report-only" in argv
+    argv = [a for a in argv if a != "--report-only"]
+    if len(argv) >= 2 and argv[0] == "chain" and "--model" in argv:
+        i = argv.index("--model")
+        problems = chain(argv[1], argv[i + 1], "--same-name" in argv)
+    elif len(argv) == 2 and argv[0] in ("names", "tampered", "version", "duplicate"):
+        problems = globals()[argv[0]](argv[1])
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
     for p in problems:
         print("PROBLEM:", p)
-    if problems and not report_only:
-        return 1
-    return 0
+    print("OK" if not problems else "FAILED")
+    return 1 if problems and not report_only else 0
 
 
 if __name__ == "__main__":
