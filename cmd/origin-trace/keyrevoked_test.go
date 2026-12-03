@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -85,4 +86,37 @@ func TestKeyRevokedCountsOnlyVerifiedSigners(t *testing.T) {
 	}
 	// Without -reverify, j signs nothing the graph records: c only claims ci.
 	runOK(t, 0, "impact", "-g", graph, "-e", "key_revoked:j", "-trust", root)
+
+	// verify: (c) claims ci but j signed it. That is a note, not a
+	// discrepancy: the graph never said ci verified it.
+	out = runOK(t, 0, "verify", "-g", graph, "-trust", root)
+	if !strings.Contains(out, "graph says unverified (signer ci), record verifies as valid, signed by j") {
+		t.Errorf("verify should name both keys:\n%s", out)
+	}
+}
+
+// TestKeyRevokedAfterReverifyWithoutSource: hand-written evidence in the
+// influence example claims alice-2026 and has no source record. After
+// -reverify it is still unverified, and the note says it could not be
+// checked instead of suggesting -reverify again.
+func TestKeyRevokedAfterReverifyWithoutSource(t *testing.T) {
+	const hint = "re-run with -trust <trust.json> -reverify to check these signatures"
+	args := []string{"impact", "-g", "../../examples/influence/graph.json", "-e", "key_revoked:alice-2026"}
+	out := runOK(t, 3, args...)
+	if !strings.Contains(out, hint) || strings.Contains(out, "no source record to check") {
+		t.Errorf("without -reverify, the note should suggest it:\n%s", out)
+	}
+	for _, cmd := range [][]string{
+		append(append([]string{}, args...), "-trust", "../../examples/influence/trust.json", "-reverify"),
+		{"audit", "-g", "../../examples/influence/graph.json", "-e", "key_revoked:alice-2026",
+			"-trust", "../../examples/influence/trust.json", "-reverify", "-o", "md"},
+	} {
+		var stdout, stderr bytes.Buffer
+		run(cmd, &stdout, &stderr)
+		out := stdout.String()
+		if !strings.Contains(out, "claims revoked key alice-2026") || !strings.Contains(out, "no source record to check") ||
+			strings.Contains(out, hint) {
+			t.Errorf("%s -reverify: the note should say there is no source record:\n%s\n%s", cmd[0], out, stderr.String())
+		}
+	}
 }

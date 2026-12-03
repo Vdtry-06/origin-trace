@@ -65,7 +65,7 @@ func reference(t *testing.T, ix *lineage.Index, rep *Report, opt Options) refRep
 	}
 	for _, res := range rep.Results {
 		if rep.Event.Type == lineage.KeyRevoked {
-			rr, _ := refKeyRevocation(ix, rep.Event.Target, opt.Trust)
+			rr, _ := refKeyRevocation(ix, rep.Event.Target, opt.Trust, opt.Reverified)
 			out.Results = append(out.Results, rr)
 			continue
 		}

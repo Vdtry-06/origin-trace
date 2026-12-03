@@ -127,7 +127,7 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 // claimed_at; evidence without claimed_at is assumed to be after. claimed_at is
 // self-reported (a holder of the key can backdate it), so the status is
 // needs_review either way; only the note differs.
-func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolicyResult, string) {
+func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified bool) (refPolicyResult, string) {
 	res := refPolicyResult{Policy: lineage.Policy{ID: "builtin:key-revoked", Trigger: lineage.TriggerUse}}
 	var revokedAt time.Time
 	var hasTime bool
@@ -199,7 +199,7 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root) (refPolic
 		}
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
 		if len(claimedOnly) > 0 {
-			note += "; re-run with -trust <trust.json> -reverify to check these signatures"
+			note += "; " + uncheckedHint(reverified)
 		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
 		if i, ok := seen[e.To]; ok {

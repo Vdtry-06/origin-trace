@@ -331,12 +331,24 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		f.Reason = fmt.Sprintf("graph says valid, record verifies as %s", actual)
 	case actual == lineage.SignatureValid:
 		f.Result = Upgraded
-		f.Reason = fmt.Sprintf("graph says %s, record verifies as valid", st)
+		f.Reason = statusReason(ev, st, actual, actualSigner)
 	default:
 		f.Result = StatusChanged
-		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
+		f.Reason = statusReason(ev, st, actual, actualSigner)
 	}
 	return f
+}
+
+// statusReason describes an upgraded or changed status. When the record
+// verifies with a key other than the signer the graph names (a key ID the
+// envelope only claimed), it names both: this is a note, not a discrepancy,
+// because the graph never said that key verified the record (#33).
+func statusReason(ev lineage.Evidence, st, actual lineage.Verification, signer string) string {
+	verified := actual == lineage.SignatureValid || actual == lineage.RevokedKey
+	if verified && ev.Signer != "" && ev.Signer != signer {
+		return fmt.Sprintf("graph says %s (signer %s), record verifies as %s, signed by %s", st, ev.Signer, actual, signer)
+	}
+	return fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
 }
 
 // within maps a source path (relative to the graph directory, "/"

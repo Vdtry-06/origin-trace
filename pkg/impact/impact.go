@@ -297,6 +297,10 @@ type Options struct {
 	// revoked counts as revoked_key. It never upgrades; re-import to do that.
 	// It also supplies revoked_at for key_revoked events.
 	Trust *trust.Root
+	// Reverified: the graph is the result of reverify.Apply with Trust.
+	// Evidence still unverified then had no source record to check, and
+	// key_revoked says so instead of suggesting -reverify.
+	Reverified bool
 }
 
 // Analyze computes the impact of ev on the lineage in ix.
@@ -325,7 +329,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	if ev.Type == lineage.KeyRevoked {
-		res, notes := keyRevocation(ix, ev.Target, opt.Trust)
+		res, notes := keyRevocation(ix, ev.Target, opt.Trust, opt.Reverified)
 		rep.Results = []PolicyResult{res}
 		rep.Notes = append(rep.Notes,
 			"key revocation invalidates evidence signed by the key; it does not by itself revoke any usage right")
@@ -801,6 +805,15 @@ const (
 	keyFailed          // invalid_signature, unknown_key, unsigned: checked, and the key did not verify it
 )
 
+// uncheckedHint ends the note on unverified claims: how to check them, or,
+// after -reverify, that they could not be checked.
+func uncheckedHint(reverified bool) string {
+	if reverified {
+		return "no source record to check"
+	}
+	return "re-run with -trust <trust.json> -reverify to check these signatures"
+}
+
 // keyClass classifies evidence whose signer is the revoked key.
 func keyClass(ev lineage.Evidence, root *trust.Root) int {
 	switch verification(ev, root) {
@@ -821,7 +834,7 @@ func keyClass(ev lineage.Evidence, root *trust.Root) int {
 // revocation by its claimed_at; evidence without claimed_at is assumed to be
 // after. claimed_at is self-reported (a holder of the key can backdate it),
 // so the status is needs_review either way; only the note differs.
-func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResult, []string) {
+func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified bool) (PolicyResult, []string) {
 	res := PolicyResult{Policy: lineage.Policy{ID: "builtin:key-revoked", Trigger: lineage.TriggerUse}}
 	var revokedAt time.Time
 	var hasTime bool
@@ -907,7 +920,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root) (PolicyResul
 		}
 		note += fmt.Sprintf("; remaining [%s] — re-verify", strings.Join(uniq(kept), ","))
 		if len(claimedOnly) > 0 {
-			note += "; re-run with -trust <trust.json> -reverify to check these signatures"
+			note += "; " + uncheckedHint(reverified)
 		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note}
 		if i, ok := seen[e.To]; ok {
