@@ -39,14 +39,20 @@ policy builtin:default-use (trigger=use)  affected=2 needs_review=0 cleared=0
   AFFECTED  s3://reports/weekly/2026-w48.parquet  …
 
 $ origin-trace impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
-policy builtin:default-use (trigger=use)  affected=0 needs_review=0 cleared=0      # exit 0: nothing read snapshot 103
+note:  iceberg://lake.example.com/sales.orders is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known
+policy builtin:default-use (trigger=use)  affected=0 needs_review=1 cleared=0      # exit 3
+  NEEDS_REVIEW  s3://reports/weekly/2026-w48.parquet  iceberg://lake.example.com/sales.orders has no version: which version was used is not known (the event is on …@103)
 
 $ origin-trace impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@999"
 error: dataset "iceberg://lake.example.com/sales.orders" has no version "999" in the graph; its versions: …@101, …@102, …@103
                                                                                     # exit 1, not an empty result
 ```
 
-A right withdrawn on the **table** applies to every snapshot, and to the unversioned artifact that the old reporting job read. An event on **one snapshot** applies to that snapshot and what was derived from it. Revoking `@101`, for example, reaches 102, 103 and the churn model through the nightly runs, but not the weekly report: that job did not say which version it read.
+A right withdrawn on the **table** applies to every snapshot, and to the unversioned artifact that the old reporting job read. An event on **one snapshot** applies to that snapshot and what was derived from it. Revoking `@101`, for example, reaches 102, 103 and the churn model through the nightly runs.
+
+The weekly report is different: its job did not say which version it read, so it may have read any snapshot, the revoked one included. An event on any snapshot marks it **needs review**, never affected and never cleared. Nothing read snapshot 103, yet the event on `@103` exits 3 because of the report.
+
+*Changed in v0.14.0.* Before, an event on one snapshot did not reach the weekly report at all, and the event on `@103` exited 0. See [Joining warehouse tables](../../docs/importing.md#joining-warehouse-tables).
 
 ## Audit report
 

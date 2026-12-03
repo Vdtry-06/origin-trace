@@ -119,7 +119,8 @@ jobs:
           "../../bin/origin-trace${EXE}" validate graph.json
           expect() { want=$1; shift; rc=0; "../../bin/origin-trace${EXE}" "$@" >/dev/null || rc=$?; if [ "$rc" -ne "$want" ]; then echo "$*: expected exit $want, got $rc"; exit 1; fi; }
           expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders"
-          expect 0 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
+          # Nothing read @103, but the weekly report read the table without a version: needs_review, exit 3.
+          expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
           expect 1 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@999"
           for f in md html; do
             expect 3 audit -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -o "$f" -out "ci-audit.$f"

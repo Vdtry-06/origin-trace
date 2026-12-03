@@ -361,6 +361,10 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 			ev.Target, len(sources), plural(len(sources), "artifact", "artifacts"), shortList(sources, 10)))
 	}
 
+	for _, root := range sortedKeys(tableRoots(ix, sources)) {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%s is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known", root))
+	}
+
 	var policies []lineage.Policy
 	switch ev.Type {
 	case lineage.ArtifactRevoked:
@@ -590,6 +594,42 @@ func methodNote(other []string, p lineage.Policy) string {
 		strings.Join(uniq(other), ","), strings.Join(p.InfluenceMethods, ","))
 }
 
+// tableRoots returns, for the versions among srcs, the artifact of their
+// table without a version (ID = their series) when the graph has one and it
+// is not itself a source, with the versions that name it. An in-toto
+// dependency without an originTrace_datasetVersion annotation is joined to
+// that artifact: what derives from it may have used any version.
+func tableRoots(ix *lineage.Index, srcs []string) map[string][]string {
+	var roots map[string][]string
+	in := map[string]bool{}
+	for _, s := range srcs {
+		in[s] = true
+	}
+	for _, s := range srcs {
+		a, ok := ix.Artifact(s)
+		if !ok || a.Series == "" || in[a.Series] {
+			continue
+		}
+		if t, ok := ix.Artifact(a.Series); !ok || t.Series != "" {
+			continue
+		}
+		if roots == nil {
+			roots = map[string][]string{}
+		}
+		roots[a.Series] = append(roots[a.Series], s)
+	}
+	return roots
+}
+
+func sortedKeys(m map[string][]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) PolicyResult {
 	const unreached Status = -1
 	status := map[string]Status{}
@@ -598,6 +638,20 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 		status[s], isSrc[s] = Affected, true
 	}
 	nodes := map[string]*pathNode{}
+	// Table scope: when a version is a source and its table is in the graph
+	// without a version, everything derived from the table needs review at
+	// least, whatever the evidence says (Phase 14). root[id] is the table
+	// id derives from (only for ids in scope); byScope[id]: id's status
+	// comes from the scope, not from the evidence.
+	roots := tableRoots(ix, srcs)
+	var root map[string]string
+	var byScope map[string]bool
+	if len(roots) > 0 {
+		root, byScope = map[string]string{}, map[string]bool{}
+		for r := range roots {
+			root[r] = r
+		}
+	}
 
 	for _, id := range ix.Order() {
 		if isSrc[id] {
@@ -606,8 +660,24 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 		best := unreached
 		var via *lineage.Edge
 		var hop Hop
+		scope, scopeEdge, scopeRank := "", -1, 0
 		for _, j := range ix.InEdgeIndices(id) {
 			e := &ix.Graph.Edges[j]
+			if r, ok := root[e.From]; ok {
+				// Prefer an edge from the table, then one from an artifact
+				// whose own status comes from the scope: the path then
+				// starts at the table, and its first hop says why.
+				rank := 2
+				switch {
+				case e.From == r:
+					rank = 0
+				case byScope[e.From]:
+					rank = 1
+				}
+				if scopeEdge < 0 || rank < scopeRank {
+					scope, scopeEdge, scopeRank = r, j, rank
+				}
+			}
 			ps, ok := status[e.From]
 			if !ok {
 				continue
@@ -617,6 +687,19 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 			if s > best {
 				best, via = s, e
 				hop = Hop{Edge: e.Key(), Verdict: v, Note: note, edge: j + 1}
+			}
+		}
+		if scopeEdge >= 0 {
+			root[id] = scope
+			if best < NeedsReview {
+				e := &ix.Graph.Edges[scopeEdge]
+				note := fmt.Sprintf("derived from %s, which depends on %s without a version", e.From, scope)
+				if e.From == scope {
+					note = fmt.Sprintf("%s has no version: which version was used is not known (the event is on %s)", scope, strings.Join(roots[scope], ", "))
+				}
+				status[id], byScope[id] = NeedsReview, true
+				nodes[id] = newNode(Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: scopeEdge + 1}, e.From, id, nodes[e.From])
+				continue
 			}
 		}
 		if best != unreached {

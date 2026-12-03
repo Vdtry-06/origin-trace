@@ -30,6 +30,21 @@ For each edge, the policy gives a verdict:
 
 **Dataset versions.** When the target of an artifact event is a dataset `series` (for OpenLineage, the table name `namespace/name`), the event applies to every version of it, plus an unversioned artifact of that ID if the graph has one: each is a source, and every path starts at one of them. The report lists them as `sources`. A target `name@version` applies to that version only (if that version has the same content as another, it is an `alias` of it, and the event applies to that artifact, with a note); a version the graph does not have is an error, not an empty result. The policies consulted are those attached to the target, to each of its versions, and, for a single version, to its series; a policy attached to one version starts only from that version. See [dataset versions](importing.md#dataset-versions).
 
+### Events on one version of a table
+
+The table-level artifact `name` (no version) stands for every version. Something derived from it may have used any version: an OpenLineage job that sent no version facet, or a build that names a warehouse table without `originTrace_datasetVersion` ([joining warehouse tables](importing.md#joining-warehouse-tables)). No path from `name@v1` is not evidence that `v1` was not used.
+
+So when the event is on `name@v1` and the graph has the table-level artifact `name`:
+
+- `name@v1` and what derives from it are analyzed as above;
+- every descendant of `name` is **needs review at least**. It can still be affected through an explicit path from `name@v1`, but it is never cleared and never left out. The decisive hop's note says why: `name has no version: which version was used is not known (the event is on name@v1)`;
+- `name` itself is not a finding, and no edge is added to the graph: this is part of the analysis only;
+- the report has a note naming the table.
+
+A result with only `needs_review` exits 3, like any other result that needs action.
+
+*Changed in v0.14.0.* Before, an event on one version did not reach what derived from the table-level artifact. For example, in [`examples/openlineage-versions`](../examples/openlineage-versions/README.md) the event on `@103` exited 0; it now marks the weekly report needs review and exits 3.
+
 ## Worked example
 
 [`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):

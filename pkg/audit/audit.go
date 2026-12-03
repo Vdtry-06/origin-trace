@@ -306,6 +306,13 @@ func Build(in Input) *Report {
 				res.Cleared++
 			}
 			reached[f.Artifact] = true
+			if s := f.Source(); s != "" && in.Event.Type != lineage.KeyRevoked {
+				// A source, or the table a finding of a version event
+				// derives from without a version (impact's table scope).
+				// A key revocation's paths start at signed edges, not at
+				// what the event names: unchanged.
+				reached[s] = true
+			}
 			res.Findings = append(res.Findings, out)
 		}
 		r.Summary.Affected += res.Affected
@@ -421,6 +428,12 @@ func limitations(r *Report) []string {
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.JoinedByName {
 			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")
+			break
+		}
+	}
+	for _, g := range r.Coverage.OnPaths {
+		if g.Metric == coverage.NameJoinsWithoutVersion {
+			out = append(out, "Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs_review when the event is on one version; neither affected nor cleared can be decided from the records.")
 			break
 		}
 	}
