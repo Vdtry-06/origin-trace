@@ -73,6 +73,7 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 | `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs, and inputs another source records that a signed build record does not mention (reported, not resolved) | [coverage](docs/coverage.md) |
 | `audit` | One report (Markdown, self-contained HTML, JSON) joining verify, coverage and impact for an event | [audit](docs/audit.md) |
 | Impact analysis | Propagates a revocation through typed evidence (`declared`, `integrity`, `execution`) under `use` policies, with an ancestry baseline | [propagation](docs/propagation.md) |
+| Generate provenance and facets | `predicate slsa` writes the SLSA Provenance v1 predicate a build signs (for example with `actions/attest`); `facet digest` prints the `originTrace_digest` facet a producer adds to an OpenLineage dataset, also as a standard-library Python helper. Files are hashed from one open descriptor; links, directories and special files are refused | [getting started](docs/getting-started.md#6-github-actions-attest-what-the-build-used), [importing](docs/importing.md#generating-the-predicate-and-the-facet) |
 | Safe repeated and concurrent imports | Importing the same records again changes nothing, the order of records within one importer does not matter, and concurrent imports into one graph wait for each other (`<graph>.lock`) | [importing](docs/importing.md#repeating-an-import-and-import-order) |
 
 ## Commands
@@ -87,6 +88,8 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 | `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-o md\|html\|json] [-out file]` | One report for an auditor |
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text\|json]` | Revocation impact analysis |
 | `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges (see Advanced) |
+| `origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table>=<v>]... [-param k=v]... [-started-on t] [-finished-on t] [-o predicate.json]` | Write the SLSA Provenance v1 predicate for a build (no subject, no signature: sign it with `actions/attest`) |
+| `origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]` | Print the `originTrace_digest` facet of each file, keyed by path |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
 ## Advanced: influence evidence
@@ -136,20 +139,28 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [x] Versioned OpenLineage dataset IDs (`namespace/name@version`) from DatasetVersionDatasetFacet; events on a table or on one version
 - [x] Join OpenLineage to SLSA by URI when no digest does; read Sigstore bundles directly ([importing](docs/importing.md#joining-by-uri))
 - [x] Join Postgres tables named by a signed build to OpenLineage, by version or by table; an event on one version marks what used the table without a version needs review ([importing](docs/importing.md#joining-warehouse-tables))
+- [x] Generate the SLSA predicate a build signs and the `originTrace_digest` facet, with safe file hashing; Python helper for the facet
 - [x] Case study on a real (small) ML pipeline with retraining as ground truth ([docs/case-study.md](docs/case-study.md))
 
 Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehouse table to a model, run an audit for a dataset withdrawal and understand the result, without help from the tool's author. The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-- [ ] v0.13 Core hardening: graph format versioning and compatibility tests, deterministic imports and reports, property and adversarial tests for impact, a lock against concurrent writes, provenance conflicts in coverage and audit, measured performance
-- [ ] v0.14 Join warehouse tables (Postgres first) to attestations; event semantics for a table and its versions
+- [x] v0.13 Core hardening: graph format versioning and compatibility tests, deterministic imports and reports, property and adversarial tests for impact, a lock against concurrent writes, provenance conflicts in coverage and audit, measured performance
+- [x] v0.14 Join warehouse tables (Postgres first) to attestations; event semantics for a table and its versions
 - [ ] v0.15 Generate SLSA provenance predicates and the digest facet, with safe file hashing
-- [ ] v0.16 GitHub Action, shorter README, issue templates
-- [ ] v0.17 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
-- [ ] v0.18 End-to-end test with real tools (Airflow, dbt, Postgres in Docker)
-- [ ] v0.19 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
+- [ ] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres in Docker), replacing the Postgres test templates with recorded events
+- [ ] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
+- [ ] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
+- [ ] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
 - [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output; released only after at least one pilot runs the whole dataset-withdrawal case (warehouse → model → audit)
 
 Later, only when a pilot needs it: one AI-metadata integration (MLflow or Hugging Face Hub), Sigstore model signing, CycloneDX ML-BOM, Iceberg / Delta, more of OpenLineage (`columnLineage`, `JobEvent`, `symlinks`), source-to-target influence, ODRL policies and conflict reporting, C2PA via `c2patool`, partition lineage, a server or UI, X.509 chains outside Sigstore.
+
+## Stability before 1.0
+
+- A graph written by any release (`"version": "origin-trace/v0"`) stays readable by every later release.
+- Every change in behavior is listed in the release notes, under **Behavior changes**.
+
+Commands, flags and JSON output may still change before 1.0; `docs/compatibility.md` will fix what 1.0 commits to.
 
 ## License
 

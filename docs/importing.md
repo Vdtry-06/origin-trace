@@ -85,12 +85,12 @@ The import follows these rules:
 - **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
 - **User information is removed from namespaces before anything is built from them.** A namespace like `s3://<token>@bucket` or `postgres://user:password@host:5432` can carry a credential in its authority. It is removed from every dataset and job namespace before IDs, relations and messages are built, so the artifact is `s3://bucket/…` and the credential never reaches `graph.json`, a warning, or an audit report. For Azure's `wasbs`, `wasb`, `abfs` and `abfss`, the user part is the container name and is kept; a password is never kept. A warning names the cleaned namespace. A namespace without user information is used byte for byte, so IDs do not change.
 - **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
-- **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest.json`](facets/originTrace_digest.json):
+- **No standard facet carries a content digest.** origin-trace therefore reads a custom dataset facet, `originTrace_digest`, holding an in-toto DigestSet. Its schema is [`docs/facets/originTrace_digest/1-0-0.json`](facets/originTrace_digest/1-0-0.json), which is never edited after release; the unversioned [`originTrace_digest.json`](facets/originTrace_digest.json) is kept so that existing links work. `origin-trace facet digest` and the Python helper write it ([generating the facet](#generating-the-predicate-and-the-facet)):
 
   ```json
   "facets": { "originTrace_digest": {
     "_producer": "https://github.com/example/pipeline",
-    "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json#/$defs/OriginTraceDigestDatasetFacet",
+    "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest/1-0-0.json#/$defs/OriginTraceDigestDatasetFacet",
     "sha256": "840bef31…" } }
   ```
 
@@ -151,6 +151,8 @@ When no digest joins an OpenLineage dataset to an attested artifact, the two can
 
 A table in a warehouse has no file to hash, so a build that reads one often names it only by URI, with no digest. Before v0.14.0, `import intoto` skipped such a dependency (`no digest with an accepted algorithm`), and an event on the table never reached the model. Now, when `-join-by-uri` is on (the default), a `resolvedDependencies` entry with no digest whose `uri` names a **Postgres** table is joined to that table by name.
 
+Name-based provenance can establish a dependency claim, but cannot establish content identity. The join says that the signed build names this table (and version); it does not show which rows the build read, nor that a version's content is what OpenLineage recorded under that version.
+
 - **Which tables.** The URI must name the table exactly as the OpenLineage [naming conventions](https://openlineage.io/docs/spec/naming) do (read 2026-12-03, docs version 1.55.0): namespace `postgres://{host}:{port}` plus `/` plus name `{database}.{schema}.{table}`. So:
   - the port is required and kept, even 5432: the conventions write `{port}`, and OpenLineage's integrations emit it;
   - the name has exactly three non-empty parts of letters, digits, `_`, `$` and `-`. A quoted Postgres identifier can hold a `.` or any other character; such tables are not joined, since the three parts would be ambiguous and an escaped character may be written differently on each side;
@@ -166,7 +168,7 @@ A table in a warehouse has no file to hash, so a build that reads one often name
      "annotations": {"originTrace_datasetVersion": "2026-11-29"}}
     ```
 
-    This annotation is an **origin-trace convention**, not part of SLSA or in-toto. A `ResourceDescriptor`'s `annotations` may hold any field ([in-toto spec](https://github.com/in-toto/attestation/blob/main/spec/v1/resource_descriptor.md)); producer and consumer have to agree on its meaning, and this is the meaning origin-trace reads. A value that is not a non-empty string is warned about and ignored.
+    `origin-trace predicate slsa -dep <table uri> -dataset-version <table uri>=<version>` writes it. This annotation is an **origin-trace convention**, not part of SLSA or in-toto. A `ResourceDescriptor`'s `annotations` may hold any field ([in-toto spec](https://github.com/in-toto/attestation/blob/main/spec/v1/resource_descriptor.md)); producer and consumer have to agree on its meaning, and this is the meaning origin-trace reads. A value that is not a non-empty string is warned about and ignored.
   - A dependency without it is joined to the table-level artifact. Which version the build read is then not known. An event on one version marks what derives from the table **needs review** (see [propagation](propagation.md#events-on-one-version-of-a-table)), and `coverage` lists the table under `name_joins_without_version`.
 
   Leaving the annotation out never makes a result less cautious: the fallback is the table, which every version's event reaches.
@@ -181,6 +183,40 @@ A table in a warehouse has no file to hash, so a build that reads one often name
 - **Test data.** Postgres support is tested on OpenLineage's own dbt + Postgres **test templates** (from the OpenLineage repository, commit `4e633c8`, Apache-2.0), with only their placeholder run IDs replaced: [`pkg/ingest/openlineage/testdata/dbt-postgres`](../pkg/ingest/openlineage/testdata/dbt-postgres/README.md). These are not events recorded from a real run. A later release replaces them with recorded events.
 
 [`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.
+
+#### Adding a warehouse connector
+
+Each connector is its own function with its own test table (`pkg/lineage/warehouse.go`); there is no connector framework, and none is planned. Before enabling one, check each point and write the answer in the function's comment:
+
+- [ ] **Canonical naming rule.** Namespace and name exactly as the OpenLineage [naming conventions](https://openlineage.io/docs/spec/naming) give them, read at a stated docs version. What is lowercased (scheme and host only, per RFC 3986), what keeps its case, and which parts are required (a port, a project, a region).
+- [ ] **Identifier escaping.** How the warehouse quotes identifiers, and what a quoted name may contain (`.`, `/`, `"`, spaces, non-ASCII). A name whose parts would be ambiguous, or that each side may escape differently, is refused, not guessed.
+- [ ] **Version semantics.** What a version of a table is in this warehouse (snapshot, load, time travel), whether its integrations send the version facet, and what `originTrace_datasetVersion` must hold to match it.
+- [ ] **A fixture from real events.** Events recorded from the warehouse's OpenLineage integration, or test data from the OpenLineage repository, committed with source, commit, license and every change made; templates are labelled as templates. No connector is enabled on hand-written events alone.
+- [ ] **Fuzzing, if the function normalizes anything.** At least: the canonical form is idempotent and agrees with `NormalizeURI`.
+- [ ] **Ambiguity.** What happens when several artifacts match, when a version is an alias, when an ID is taken by content: the entry is skipped with a warning that says why, never joined to the first candidate.
+
+## Generating the predicate and the facet
+
+Two commands write the records the joins above read, so that nobody has to write them by hand.
+
+**`origin-trace predicate slsa`** writes an [SLSA Provenance v1](https://github.com/slsa-framework/slsa/blob/v1.2/docs/spec/v1.2/build-provenance.md) predicate (read 2026-12-03, v1.2): `buildDefinition` (`buildType`, `externalParameters`, `resolvedDependencies`) and `runDetails` (`builder.id`, and `metadata` when a time is given). **It is only the predicate: no subject and no signature.** Sign it with [`actions/attest`](https://github.com/actions/attest) (`predicate-type: https://slsa.dev/provenance/v1`, `predicate-path:` the file `-o` wrote; at most 16 MB) or another in-toto signer, then import the attestation. See [getting started, step 6](getting-started.md#6-github-actions-attest-what-the-build-used).
+
+- `-build-type` and `-builder` are required, and must be URIs with a lowercase scheme and host (in-toto `TypeURI`).
+- `-dep <uri>[=<alg>:<hex>]` adds a dependency. The text after the **last** `=` is a digest only when it starts with an accepted algorithm and `:`; otherwise the `=` is part of the URI, as in a query string. A digest is checked for hex and length; `md5`, `sha1` and `sha224` are refused. A dependency without a digest is warned about unless it is a warehouse table named as above, since `import intoto` skips it.
+- `-dep-file <path>` hashes a file and adds `{"name": <path as typed>, "digest": {"sha256": …}}`. An absolute path is warned about: it is written as typed and, in a public attestation, may reveal host or user names. Use a path relative to the build directory.
+- `-dataset-version <table uri>=<version>` adds `originTrace_datasetVersion` to a `-dep` table without a digest.
+- `-param <name>=<value>` adds to `externalParameters`, which is always written (`{}` when empty), since SLSA requires it for Build L1.
+- `-started-on` and `-finished-on` take RFC 3339 times and write them in UTC.
+- Dependencies keep the order given; a URI or file given twice is an error.
+
+**`origin-trace facet digest <file>...`** prints, for each file, the dataset facets to add to its OpenLineage dataset, as one JSON object keyed by the path as given (also for one file). `_producer` is the origin-trace release; `_schemaURL` is the versioned schema. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) writes the same facet from Python, standard library only; a Go test checks that both use the same `_schemaURL`, and CI compares their output.
+
+**How files are hashed** (both commands, and the Python helper):
+
+- the file is opened once and hashed as a stream from that descriptor; the digest written is that of the bytes read, never of a second read;
+- the file opened must be the one checked before opening; a path swapped in between is an error;
+- symbolic links are refused, unless `-follow-symlinks`; directories are refused, with a suggestion to pack them first (for example with tar); devices, FIFOs and sockets are refused before they are opened;
+- the size and modification time of the open file are compared before and after hashing, and must equal the bytes read; otherwise the error is `file changed while hashing`. **This is best effort**: a change that keeps the size and falls within the file system's mtime resolution is not detected. Hash files that nothing writes any more.
 
 ## Importing influence measurements
 

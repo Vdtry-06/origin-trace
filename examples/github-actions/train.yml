@@ -1,0 +1,67 @@
+# Example only: this workflow is not run in this repository. Copy it to
+# .github/workflows/ in yours and adapt the training step.
+#
+# It trains a model from a file the pipeline wrote and from one version of a
+# Postgres table, writes the SLSA predicate with origin-trace, and signs it
+# with actions/attest. See docs/getting-started.md, step 6.
+#
+# Written 2026-12-03 for actions/attest v4.2.2 and origin-trace v0.15.0.
+name: train
+on:
+  workflow_dispatch:
+    inputs:
+      orders-version:
+        description: version of shop.public.orders the training reads
+        required: true
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write          # OIDC token for the Sigstore signing certificate
+      attestations: write      # store the attestation
+      artifact-metadata: write # artifact storage record
+    env:
+      OT_TAG: v0.15.0
+      ORDERS: postgres://db.example.com:5432/shop.public.orders
+      ORDERS_VERSION: ${{ inputs.orders-version }} # passed via env, never inlined into scripts
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: install origin-trace (checksum and build provenance)
+        run: |
+          base="https://github.com/Vdtry-06/origin-trace/releases/download/${OT_TAG}"
+          bin="origin-trace_${OT_TAG}_linux_amd64"
+          curl -sSfLO "$base/$bin"
+          curl -sSfLO "$base/checksums.txt"
+          sha256sum -c checksums.txt --ignore-missing
+          gh attestation verify "$bin" --repo Vdtry-06/origin-trace \
+            --signer-workflow Vdtry-06/origin-trace/.github/workflows/release.yml
+          install -m 0755 "$bin" "$RUNNER_TEMP/origin-trace"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: train
+        run: |
+          # Your training: reads data/features.parquet and version $ORDERS_VERSION
+          # of shop.public.orders, writes model.safetensors.
+          ./train.sh
+      - name: predicate
+        run: |
+          finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          origin-trace predicate slsa \
+            -build-type "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/train-build-type.md" \
+            -builder "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/train.yml" \
+            -dep-file data/features.parquet \
+            -dep "$ORDERS" \
+            -dataset-version "$ORDERS=$ORDERS_VERSION" \
+            -dep "git+https://github.com/${GITHUB_REPOSITORY}@${GITHUB_REF}=gitCommit:${GITHUB_SHA}" \
+            -param workflow=train.yml \
+            -param "orders-version=$ORDERS_VERSION" \
+            -finished-on "$finished" \
+            -o "$RUNNER_TEMP/predicate.json"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: model.safetensors
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/predicate.json

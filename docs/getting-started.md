@@ -2,7 +2,7 @@
 
 Part A takes about 15 minutes. It installs a verified binary and produces an audit report on a bundled example. Part B connects your own pipeline (Airflow through OpenLineage, builds through GitHub artifact attestations); it takes longer, and it says plainly which joins are automatic and which are not.
 
-Versions this guide was checked against (2026-12-01): GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1, OpenLineage 1.55.0, origin-trace v0.11.0.
+Versions this guide was checked against (2026-12-01; Part B steps 5–7 on 2026-12-03): GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1, OpenLineage 1.55.0, origin-trace v0.11.0.
 
 ## Part A: a verified binary and a first audit report
 
@@ -88,9 +88,20 @@ What to expect, and what not to:
 - Datasets get the ID `namespace/name`. A dataset becomes versioned (`namespace/name@version`) only if its events carry the [version facet](importing.md#dataset-versions); whether they do depends on the operator.
 - OpenLineage events are not signed. Their edges are `unsigned`, and coverage lists them under `edges_without_valid_signed_evidence`.
 
-### 6. GitHub Actions: attest the artifacts you build
+**For a file the job writes, add its digest.** The provider does not emit the `originTrace_digest` facet; without it, a file joins the build that used it only by URI, or not at all. Where your producer or a custom extractor builds the output dataset of an event, add the facet computed from the file it wrote. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) is one file, standard library only:
 
-In the workflow that builds a dataset or a model, add [`actions/attest`](https://github.com/actions/attest) (v4.2.2; `actions/attest-build-provenance` v4 is a wrapper around it, and its README recommends `actions/attest` for new workflows). The permissions are the ones its README lists:
+```python
+from origin_trace_facet import digest_facets
+
+# dataset: the output dataset of the event, as JSON (a dict)
+dataset["facets"].update(digest_facets("/data/features.parquet"))  # adds "originTrace_digest"
+```
+
+Outside Python, `origin-trace facet digest /data/features.parquet` prints the same facet, keyed by the path. Both hash the file from one open descriptor and refuse links, directories and special files; see [the facet](importing.md#generating-the-predicate-and-the-facet).
+
+### 6. GitHub Actions: attest what the build used
+
+In the workflow that trains the model, write the build's SLSA predicate with `origin-trace predicate slsa`, then sign it with [`actions/attest`](https://github.com/actions/attest) (v4.2.2) as a custom predicate. Without a predicate input, `actions/attest` writes its own provenance, which names the workflow's source but not the data the build read.
 
 ```yaml
 permissions:
@@ -99,24 +110,42 @@ permissions:
   attestations: write      # store the attestation
   artifact-metadata: write # artifact storage record
 steps:
-  # … build model.safetensors …
+  # … install origin-trace (step 1), train model.safetensors from features.parquet …
+  - name: predicate
+    run: |
+      origin-trace predicate slsa \
+        -build-type https://github.com/my-org/my-repo/blob/main/docs/train-build-type.md \
+        -builder "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/train.yml" \
+        -dep-file data/features.parquet \
+        -dep postgres://db.example.com:5432/shop.public.orders \
+        -dataset-version postgres://db.example.com:5432/shop.public.orders=2026-11-28 \
+        -dep "git+https://github.com/${GITHUB_REPOSITORY}@${GITHUB_REF}=gitCommit:${GITHUB_SHA}" \
+        -param workflow=train.yml \
+        -o predicate.json
   - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
     with:
       subject-path: model.safetensors
+      predicate-type: https://slsa.dev/provenance/v1
+      predicate-path: predicate.json
 ```
 
-With no predicate input it creates SLSA build provenance. According to the action's README, artifact attestations are available for public repositories on all current GitHub plans, and for private or internal ones only on GitHub Enterprise Cloud. See also [Using artifact attestations](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds).
+A complete workflow, for reading only, is in [`examples/github-actions/train.yml`](../examples/github-actions/train.yml).
 
-To import an attestation, [download it](https://cli.github.com/manual/gh_attestation_download) and import the file as is. origin-trace reads the Sigstore bundles in it directly:
+- `-dep-file` names a file by the path as typed, with its sha256. Use a path relative to the workspace: an absolute path is warned about, since it may reveal host or user names in a public attestation.
+- `-dep` takes a URI, with a digest after a last `=<alg>:` when there is one. A warehouse table has no digest; `-dataset-version` records which version was read ([joining warehouse tables](importing.md#joining-warehouse-tables)).
+- The predicate is **what the workflow says** it used. `builder.id` here names the workflow and is chosen by it, not attested by GitHub: whoever checks the attestation must accept this signer (the workflow's identity) for this builder, as SLSA requires.
+
+To import the attestation, [download it](https://cli.github.com/manual/gh_attestation_download) and import the file as is. origin-trace reads the Sigstore bundles in it directly:
 
 ```sh
 gh attestation download model.safetensors --repo my-org/my-repo   # writes sha256:<digest>.jsonl (sha256-<digest>.jsonl on Windows)
-origin-trace import intoto sha256:*.jsonl -into graph.json -subject-kind model
+origin-trace import intoto sha256:*.jsonl -into graph.json -subject-kind model -dependency-kind dataset
 ```
 
-One limit applies here:
+Limits that apply here:
 
-- **origin-trace cannot verify their signatures.** GitHub signs with short-lived Sigstore certificates, and origin-trace verifies raw public keys only. The evidence is recorded as `unverified`; check the signature with `gh attestation verify` (step 1). `origin-trace verify` and `-trust` apply to records signed with keys in your trust root.
+- **origin-trace cannot verify these signatures yet.** `actions/attest` signs keyless, with short-lived Sigstore certificates, and origin-trace verifies raw public keys only. The evidence is recorded as `unverified`; check the signature with `gh attestation verify` (step 1). Keyless verification is planned for v0.17 (docs/PLAN.md, Phase 17).
+- According to the action's README, artifact attestations are available for public repositories on all current GitHub plans, and for private or internal ones only on GitHub Enterprise Cloud. See also [Using artifact attestations](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds).
 
 ### 7. Join, check and audit
 
@@ -128,6 +157,7 @@ origin-trace audit -g graph.json -e "dataset_right_revoked:<namespace>/<name>" -
 
 **How the OpenLineage part and the attested part join.**
 
-- **By digest**, when the dataset carries the `originTrace_digest` facet ([importing](importing.md#importing-openlineage)). The Airflow provider does not emit that facet: your producer or a custom extractor has to add it.
-- **Otherwise by URI**, when the dataset is in a file or object store (S3, GCS, HDFS, Azure Blob, files) and the attestation names the same location in a descriptor's `uri` ([joining by URI](importing.md#joining-by-uri)). This is a join by name, weaker than by digest; `coverage` and the audit report mark it.
-- **Not at all** otherwise, for example for a warehouse table. The graph then has two disconnected parts, and an event on the table will not reach the model trained from its export. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.
+- **By digest**, when the dataset carries the `originTrace_digest` facet (step 5) and the predicate names the same file with `-dep-file` or a digest (step 6). This is the strong join.
+- **By URI**, when the dataset is in a file or object store (S3, GCS, HDFS, Azure Blob, files) and the predicate names the same location with `-dep` ([joining by URI](importing.md#joining-by-uri)). This is a join by name, weaker than by digest; `coverage` and the audit report mark it.
+- **By table name**, for a Postgres table named as OpenLineage names it ([joining warehouse tables](importing.md#joining-warehouse-tables)). Also a join by name. Without `-dataset-version`, an event on one version marks the model needs_review, since which version it read is not known.
+- **Not at all** otherwise, for example for another warehouse. The graph then has two disconnected parts, and an event on the table will not reach the model. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.
