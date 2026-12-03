@@ -150,10 +150,23 @@ def names(d):
         aid = a.get("series") or a["id"]
         if aid.lower().startswith("postgres://") and not aid.startswith("postgres://db.e2e.internal"):
             problems.append("%s: scheme or host not lowercase" % aid)
-    # Each special name must show up, under whatever name the parser gave it.
-    for want in ("Sales", "orders_unquoted", "order-items", "price$", "orders.v2", "with space", "nicode"):
-        if not any(want.lower() in (a.get("series") or a["id"]).lower() for a in arts):
-            problems.append("no dataset for %r: the integration did not report it" % want)
+    # A run of the special_names DAG that reports no output: the integration
+    # dropped the table; import must say the run gives no edges.
+    for line in read(d, "events-airflow.jsonl").splitlines():
+        ev = json.loads(line)
+        job = ev.get("job", {}).get("name", "")
+        if ev.get("eventType") != "COMPLETE" or not job.startswith("special_names."):
+            continue
+        if ev.get("outputs"):
+            continue
+        run = ev["run"]["runId"]
+        if "run %s: run has" % run in warns and "0 outputs; no edges" in warns:
+            print("  OBSERVED     %s: the integration reported no output table; import warns that the run gives no edges" % job)
+        else:
+            problems.append("%s reports no output, and import does not warn" % job)
+    for want in ("order-items", "price$", "orders.v2", "with space", "ünïcode"):
+        if not any(want in (a.get("series") or a["id"]).lower() for a in arts):
+            problems.append("no dataset for %r" % want)
     show_errs(d, "import-openlineage.err")
     return problems
 

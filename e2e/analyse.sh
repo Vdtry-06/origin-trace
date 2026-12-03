@@ -13,12 +13,15 @@ dir=$1 event=$2
 shift 2
 cd "$dir" || exit 1
 rm -f graph.json
-"$OT" import openlineage "$@" -into graph.json 2> import-openlineage.err
-echo $? > import-openlineage.exit
+# The attestation first: its subject becomes a model. The train step's
+# OpenLineage event names the same file by digest; imported first, it would
+# make the file a dataset, which import intoto does not change.
 if [ -f train.intoto.jsonl ]; then
   "$OT" import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model 2> import-intoto.err
   echo $? > import-intoto.exit
 fi
+"$OT" import openlineage "$@" -into graph.json 2> import-openlineage.err
+echo $? > import-openlineage.exit
 "$OT" verify -g graph.json -trust trust.json -o verify.json > verify.txt 2>&1
 echo $? > verify.exit
 "$OT" coverage -g graph.json -trust trust.json -reverify -o json > coverage.json 2> coverage.err
