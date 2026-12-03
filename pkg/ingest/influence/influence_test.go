@@ -416,3 +416,35 @@ func TestSourceFields(t *testing.T) {
 		t.Fatalf("signed report digest %q should be the payload's", reps[0].Digest)
 	}
 }
+
+// TestCollidingKeysAreNotDuplicates (#43): the edges x -[r]-> "y -[r]-> z"
+// and "x -[r]-> y" -[r]-> z once had the same key. Two measurements with the
+// same method and ref, one on each, are two measurements, not a duplicate.
+func TestCollidingKeysAreNotDuplicates(t *testing.T) {
+	g := &lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{{ID: "x", Kind: "model"}, {ID: "y -[r]-> z", Kind: "model"}, {ID: "x -[r]-> y", Kind: "model"}, {ID: "z", Kind: "model"}},
+		Edges: []lineage.Edge{
+			{From: "x", To: "y -[r]-> z", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Declared}}},
+			{From: "x -[r]-> y", To: "z", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Declared}}},
+		}}
+	reps, err := parseString(t, report(`{"from":"x","to":"y -[r]-> z","score":0.1,"ref":"m"}`,
+		`{"from":"x -[r]-> y","to":"z","score":0.2,"ref":"m"}`), "r.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, issues := ToGraph(reps, g)
+	if lineage.HasErrors(issues) {
+		t.Fatalf("issues: %v", issues)
+	}
+	for i, want := range []float64{0.1, 0.2} {
+		var got []float64
+		for _, ev := range out.Edges[i].Evidence {
+			if ev.Type == lineage.Influence {
+				got = append(got, *ev.Score)
+			}
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("edge %s: scores %v, want [%v]", out.Edges[i].Key(), got, want)
+		}
+	}
+}

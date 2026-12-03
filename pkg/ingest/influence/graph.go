@@ -29,7 +29,7 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[string]string{}, between: map[pair][]int{}}
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[measurement]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		if a.Digest != "" {
@@ -51,7 +51,7 @@ type merger struct {
 	g        *lineage.Graph
 	byID     map[string]int
 	byDigest map[string]int
-	seen     map[string]string // edge|method|ref -> where, to catch duplicates
+	seen     map[measurement]string // -> where, to catch duplicates
 	issues   []lineage.Issue
 	// between holds the edges from one artifact to another, every relation,
 	// in graph order, so that a result does not scan every edge (#34). An
@@ -65,6 +65,11 @@ type merger struct {
 // pair is the two ends of an edge. Not part of Edge.Key(), whose text can
 // be the same for two different edges (#43).
 type pair struct{ from, to string }
+
+// measurement identifies one measurement: the edge by its parts, not by
+// Edge.Key() (#43), then method and ref. Two edges with the same parts never
+// get here: edge() refuses them as ambiguous.
+type measurement struct{ from, relation, to, method, ref string }
 
 func (m *merger) issue(sev, where, f string, a ...any) {
 	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
@@ -112,7 +117,7 @@ func (m *merger) add(rep Report) {
 		if ref == "" {
 			ref = rep.Source
 		}
-		key := fmt.Sprintf("%s\x00%s\x00%s", e.Key(), rep.Method, ref)
+		key := measurement{e.From, e.Relation, e.To, rep.Method, ref}
 		if prev, dup := m.seen[key]; dup {
 			m.issue("error", where, "same measurement (edge %s, method %s, ref %s) already given at %s", e.Key(), rep.Method, ref, prev)
 			continue
