@@ -6,7 +6,8 @@
 // recorded inputs, models whose inputs carry no signed provenance,
 // artifacts joined to a dataset by URI (a name) rather than by digest, and
 // provenance conflicts: inputs another source records that a signed record
-// for the same output does not mention.
+// for the same output does not mention, and Postgres tables recorded under
+// more than one namespace.
 package coverage
 
 import (
@@ -172,6 +173,7 @@ const (
 	ProvenanceConflicts      = "provenance_conflicts"
 	ProvenanceUnchecked      = "provenance_unchecked_name_joins"
 	NameJoinsWithoutVersion  = "name_joins_without_version"
+	SameNameOtherNamespace   = "datasets_same_name_different_namespace"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -185,6 +187,7 @@ const (
 	descConflicts            = "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)"
 	descUnchecked            = "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared"
 	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"
+	descSameNameOtherNS      = "Postgres datasets whose {database}.{schema}.{table} the graph also holds under another namespace (host or port): if both name one server, lineage recorded under the other is not followed (reported only, never merged)"
 )
 
 // Options control Compute.
@@ -309,11 +312,50 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		unchecked.edges = append(unchecked.edges, c.edge)
 	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion} {
+	sameName := sameNameOtherNamespace(g)
+
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
 	return r
+}
+
+// sameNameOtherNamespace lists, in graph order, the Postgres datasets whose
+// name ({database}.{schema}.{table}) appears under more than one namespace
+// in the graph: postgres://db1:5432 and postgres://db1:5433, or a host
+// spelled two ways by a graph from an older release (#54). Several versions
+// of one table share their series and namespace, so they never count on
+// their own. Total is the number of Postgres datasets.
+func sameNameOtherNamespace(g *lineage.Graph) Metric {
+	m := Metric{Name: SameNameOtherNamespace, Description: descSameNameOtherNS, Items: []string{}}
+	type entry struct {
+		id, ns, name string
+	}
+	var all []entry
+	namespaces := map[string]map[string]bool{} // name -> namespaces
+	for _, a := range g.Artifacts {
+		series := a.Series
+		if series == "" {
+			series = a.ID
+		}
+		ns, name, ok := lineage.PostgresTableName(series)
+		if !ok {
+			continue
+		}
+		all = append(all, entry{a.ID, ns, name})
+		if namespaces[name] == nil {
+			namespaces[name] = map[string]bool{}
+		}
+		namespaces[name][ns] = true
+	}
+	m.Total = len(all)
+	for _, e := range all {
+		if len(namespaces[e.name]) > 1 {
+			m.Items = append(m.Items, e.id)
+		}
+	}
+	return m
 }
 
 // recordKey identifies the record evidence comes from: its source_digest, or
@@ -400,12 +442,13 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 }
 
 // Shown returns the metrics a text report prints: every metric, except
-// provenance_conflicts, provenance_unchecked_name_joins and
-// name_joins_without_version when they are empty (JSON always has them).
+// provenance_conflicts, provenance_unchecked_name_joins,
+// name_joins_without_version and datasets_same_name_different_namespace when
+// they are empty (JSON always has them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion) && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)

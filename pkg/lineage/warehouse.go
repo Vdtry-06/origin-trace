@@ -155,3 +155,65 @@ func identifier(s string) bool {
 	}
 	return true
 }
+
+// PostgresHostLower returns s, which starts with a Postgres namespace
+// (postgres://host[:port], then anything), with the scheme and host in
+// lowercase. RFC 3986 makes both case-insensitive (sections 3.1 and 3.2.2)
+// and normalizes them to lowercase (section 6.2.2.1), so
+// postgres://DB.Example.com:5432 and postgres://db.example.com:5432 name the
+// same server. The port and everything after the authority (database,
+// schema, table, a version) are kept byte for byte: quoted Postgres
+// identifiers are case-sensitive. Only ASCII letters are lowered.
+//
+// changed reports whether s was rewritten. A string with another scheme, or
+// with user information in its authority, is returned as is.
+func PostgresHostLower(s string) (out string, changed bool) {
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok || !strings.EqualFold(scheme, "postgres") {
+		return s, false
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	auth, tail := rest[:end], rest[end:]
+	if strings.Contains(auth, "@") {
+		return s, false
+	}
+	host, port := auth, ""
+	if strings.HasPrefix(auth, "[") {
+		if i := strings.Index(auth, "]"); i >= 0 {
+			host, port = auth[:i+1], auth[i+1:]
+		}
+	} else if i := strings.LastIndex(auth, ":"); i >= 0 {
+		host, port = auth[:i], auth[i:]
+	}
+	out = "postgres://" + asciiLower(host) + port + tail
+	return out, out != s
+}
+
+// PostgresTableName splits s, the series of a Postgres dataset
+// (postgres://host:port/{database}.{schema}.{table}, no version), into its
+// namespace and its name. ok is false for any other scheme, or when s has
+// no authority or no name.
+func PostgresTableName(s string) (namespace, name string, ok bool) {
+	scheme, rest, found := strings.Cut(s, "://")
+	if !found || !strings.EqualFold(scheme, "postgres") {
+		return "", "", false
+	}
+	auth, path, found := strings.Cut(rest, "/")
+	if !found || auth == "" || path == "" {
+		return "", "", false
+	}
+	return scheme + "://" + auth, path, true
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}

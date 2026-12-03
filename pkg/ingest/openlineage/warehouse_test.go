@@ -209,7 +209,7 @@ func TestJoinTableCreatedByInToto(t *testing.T) {
 
 func TestTableNotNamedAsOpenLineage(t *testing.T) {
 	for _, c := range []struct{ ns, name, want string }{
-		{"postgres://DB.example.com:5432", "shop.public.orders", "canonical form postgres://db.example.com:5432/shop.public.orders differs"},
+		{"postgres://db.example.com:5432", "shop.public.order items", "holds a character other than"},
 		{"postgres://db.example.com", "shop.public.orders", "no port"},
 		{"postgres://postgres:5432", "postgres.source_event", "three parts"},
 	} {
