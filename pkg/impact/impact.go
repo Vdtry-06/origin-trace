@@ -350,6 +350,17 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 
 	sources := ix.Resolve(ev.Target)
 	if len(sources) == 0 {
+		// A Postgres table typed with an uppercase scheme or host: import
+		// writes those in lowercase (#54). Only when the target as typed
+		// names nothing, so a graph from an older release still resolves it.
+		if c, changed := lineage.PostgresHostLower(ev.Target); changed {
+			if s := ix.Resolve(c); len(s) > 0 {
+				rep.Notes = append(rep.Notes, fmt.Sprintf("%s normalized to %s (RFC 3986: scheme and host are case-insensitive)", ev.Target, c))
+				ev.Target, rep.Event.Target, sources = c, c, s
+			}
+		}
+	}
+	if len(sources) == 0 {
 		return nil, unknownTarget(ix, ev.Target)
 	}
 	if canon, ok := ix.AliasOf(ev.Target); ok {

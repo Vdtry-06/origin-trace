@@ -114,6 +114,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		}
 	}
 	m.examined = len(g.Artifacts) + len(g.Edges)
+	m.warnOldPostgresNames()
 
 	runs := m.group(events, &st)
 	imported := map[string]bool{}
@@ -184,8 +185,10 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 	var order []*run
 	warnedSchema := map[string]bool{}
 	warnedUser := map[string]bool{}
+	warnedHost := map[string]bool{}
 	for _, ev := range events {
 		ev = m.withoutUserInfo(ev, warnedUser)
+		ev = m.postgresHostLower(ev, warnedHost)
 		if v := specVersion.FindStringSubmatch(ev.SchemaURL); v != nil && v[1] != "1" && v[1] != "2" && !warnedSchema[v[1]] {
 			warnedSchema[v[1]] = true
 			m.issue("warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
@@ -254,6 +257,58 @@ func (m *merger) withoutUserInfo(ev Event, warned map[string]bool) Event {
 	}
 	ev.Inputs, ev.Outputs = cleanAll(ev.Inputs), cleanAll(ev.Outputs)
 	return ev
+}
+
+// postgresHostLower returns ev with the scheme and host of each Postgres
+// dataset namespace in lowercase (lineage.PostgresHostLower), before any ID
+// is built: integrations spell the host as configured (dbt-ol) or lowercase
+// it (Airflow), and one table must not become two artifacts (#54). The port,
+// database, schema and table are kept. ev's slices are copied, never
+// modified. Job namespaces are not dataset names and are left alone. One
+// warning per rewritten namespace and import.
+func (m *merger) postgresHostLower(ev Event, warned map[string]bool) Event {
+	lower := func(ds []Dataset) []Dataset {
+		if ds == nil {
+			return nil
+		}
+		out := make([]Dataset, len(ds))
+		for i, d := range ds {
+			if c, changed := lineage.PostgresHostLower(d.Namespace); changed {
+				if !warned[d.Namespace] {
+					warned[d.Namespace] = true
+					m.issue("warning", ev.Source, "namespace %s normalized to %s (RFC 3986: scheme and host are case-insensitive)", d.Namespace, c)
+				}
+				d.Namespace = c
+			}
+			out[i] = d
+		}
+		return out
+	}
+	ev.Inputs, ev.Outputs = lower(ev.Inputs), lower(ev.Outputs)
+	return ev
+}
+
+// warnOldPostgresNames warns, once per namespace, about Postgres datasets
+// already in the graph whose scheme or host is not lowercase: an import
+// before #54 wrote them as the events spelled them. Datasets imported now
+// get the lowercase namespace, so the same table may be two artifacts.
+// Nothing is merged: re-importing the events into a new graph is the fix.
+func (m *merger) warnOldPostgresNames() {
+	warned := map[string]bool{}
+	for _, a := range m.g.Artifacts {
+		series := a.Series
+		if series == "" {
+			series = a.ID
+		}
+		ns, _, ok := lineage.PostgresTableName(series)
+		if !ok || warned[ns] {
+			continue
+		}
+		if c, changed := lineage.PostgresHostLower(ns); changed {
+			warned[ns] = true
+			m.issue("warning", "graph", "the graph has datasets under namespace %s, written by an older release; datasets imported now are under %s, so one table may be two artifacts. Re-import the OpenLineage events into a new graph to merge them", ns, c)
+		}
+	}
 }
 
 // later reports whether eventTime a is after b, so a resent COMPLETE gives
