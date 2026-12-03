@@ -41,6 +41,8 @@ A policy with `"require_verified": true` counts only `valid` evidence. Any other
 
 **`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
 
+**Which evidence a `key_revoked` event counts.** An evidence's `signer` is the key that verified its signature only when its `verification` is `valid` or `revoked_key`. Otherwise it is the key ID the envelope claims, and anyone can write any key ID there. So `key_revoked:K` counts `valid` and `revoked_key` evidence signed by K; counts `unverified` evidence that claims K, with a note that the signature was not checked; and does not count `invalid_signature`, `unknown_key` or `unsigned` evidence that claims K, listing how many in the report notes. With `-reverify`, the signer of evidence that verifies is the key that actually verified it: an envelope that claims K but is signed by J counts for J, not K.
+
 **The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. To check it against the records themselves, use [`verify`](#re-verifying-recorded-evidence).
 
 What is **not** verified:

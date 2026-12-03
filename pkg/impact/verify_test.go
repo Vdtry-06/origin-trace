@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"slices"
 	"strings"
 	"testing"
 
@@ -254,9 +255,15 @@ func TestInvalidSignatureNeverCounts(t *testing.T) {
 		t.Errorf("infl C reason %q", got)
 	}
 
-	// key_revoked does not list invalid evidence as remaining support.
+	// key_revoked does not count evidence whose signature failed to verify,
+	// even when it names the key (#33): B and E are not reached, and the
+	// report says how much was left out.
 	rep = analyze(t, ix, lineage.Event{Type: lineage.KeyRevoked, Target: "k"}, nil)
-	if got := reason(rep.Results[0], "E"); !strings.Contains(got, "remaining [declared]") {
-		t.Errorf("key_revoked E reason %q", got)
+	if n := len(rep.Results[0].Findings); n != 0 {
+		t.Errorf("key_revoked: %d findings from invalid evidence", n)
+	}
+	want := "2 evidence on 2 edges name k as signer but failed signature verification (invalid_signature 2); not counted"
+	if !slices.Contains(rep.Notes, want) {
+		t.Errorf("key_revoked notes %q, want %q", rep.Notes, want)
 	}
 }
