@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "algorithm": "ed25519",
+      "keyid": "ml-runner-2026",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+zE5xfjzrXDNayRdi6+/dcUZauxkml75U8CISTrHIOQ=\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    }
+  ]
+}

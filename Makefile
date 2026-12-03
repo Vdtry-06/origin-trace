@@ -18,6 +18,7 @@ demo: build
 	cd examples/uri-join && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"; test $$? -eq 3
 	cd examples/openlineage-versions && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders"; test $$? -eq 3
 	cd examples/influence && ../../$(BIN) impact -g graph.json -e dataset_right_revoked:D -policy consent-D; test $$? -eq 3
+	cd examples/warehouse-join && ../../$(BIN) impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28"; test $$? -eq 3
 bench:
 	go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out docs
 clean:
