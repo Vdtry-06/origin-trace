@@ -54,6 +54,15 @@ type Evidence struct {
 	// e.g. SLSA runDetails.metadata.finishedOn. It is self-reported and
 	// unverified: a holder of the signing key can choose any value.
 	ClaimedAt string `json:"claimed_at,omitempty"`
+	// Checks are the separate results of a Sigstore verification (signature,
+	// identity), written by origin-trace-keyless. Evidence that has them can
+	// only be re-verified by origin-trace-keyless.
+	Checks *Checks `json:"checks,omitempty"`
+	// SignedAt (RFC 3339) is when the record was signed, from a timestamp
+	// origin-trace-keyless verified: a transparency log entry or an RFC 3161
+	// timestamp authority. Unlike ClaimedAt, the signer cannot choose it.
+	// When there are several, it is the latest.
+	SignedAt string `json:"signed_at,omitempty"`
 	// FromDigest / ToDigest are the digests the record commits to (integrity).
 	FromDigest string `json:"from_digest,omitempty"`
 	ToDigest   string `json:"to_digest,omitempty"`
@@ -89,14 +98,50 @@ const (
 	InvalidSignature Verification = "invalid_signature"
 	// UnknownKey: no key in the trust root verifies the signature.
 	UnknownKey Verification = "unknown_key"
-	// RevokedKey: the signature verifies, but only with a revoked key.
+	// RevokedKey: the signature verifies, but only with a revoked key or
+	// identity, and no verified timestamp shows it was made before the
+	// revocation.
 	RevokedKey Verification = "revoked_key"
+	// IdentityMismatch: the signature and its certificate verify (a Sigstore
+	// bundle signed keyless), but the certificate's identity matches no
+	// identity in the trust root. Written by origin-trace-keyless.
+	IdentityMismatch Verification = "identity_mismatch"
+	// ValidAtSigningRevokedNow: the signature verifies with a key or identity
+	// the trust root lists as revoked, and a verified timestamp (SignedAt)
+	// shows it was made before revoked_at. Analysis counts it as revoked_key
+	// unless a policy sets accept_signed_before_revocation and the revocation
+	// reason is rotated. Written by origin-trace-keyless.
+	ValidAtSigningRevokedNow Verification = "valid_at_signing_revoked_now"
+)
+
+// Checks records the separate answers behind a Sigstore verification, as
+// origin-trace-keyless found them. Verification summarizes them.
+type Checks struct {
+	// Signature: CheckValid (the signature, certificate chain and
+	// transparency log or timestamp verify), CheckInvalid, or
+	// CheckNoTimestamp (a keyless signature without a verified timestamp:
+	// its short-lived certificate cannot be checked at any time).
+	Signature string `json:"signature"`
+	// Identity: CheckTrusted, CheckRevoked or CheckUntrusted; empty when the
+	// signature did not verify.
+	Identity string `json:"identity,omitempty"`
+}
+
+// Values of Checks.
+const (
+	CheckValid       = "valid"
+	CheckInvalid     = "invalid"
+	CheckNoTimestamp = "unverifiable_no_timestamp"
+	CheckTrusted     = "trusted"
+	CheckRevoked     = "revoked"
+	CheckUntrusted   = "untrusted"
 )
 
 // Known reports whether v is a defined verification status.
 func (v Verification) Known() bool {
 	switch v {
-	case Unverified, Unsigned, SignatureValid, InvalidSignature, UnknownKey, RevokedKey:
+	case Unverified, Unsigned, SignatureValid, InvalidSignature, UnknownKey, RevokedKey,
+		IdentityMismatch, ValidAtSigningRevokedNow:
 		return true
 	}
 	return false
@@ -200,6 +245,11 @@ type Policy struct {
 	// applies to every evidence type, so unsigned declared or influence
 	// evidence never counts under such a policy.
 	RequireVerified bool `json:"require_verified,omitempty"`
+	// AcceptSignedBeforeRevocation counts valid_at_signing_revoked_now
+	// evidence as valid when the trust root gives the key or identity the
+	// revocation_reason rotated. Otherwise, and by default, it counts as
+	// revoked_key: a compromised key could have signed anything.
+	AcceptSignedBeforeRevocation bool `json:"accept_signed_before_revocation,omitempty"`
 	// InfluenceMethods restricts which influence measurements count (by
 	// Evidence.Method) under an influence trigger. Empty means every method.
 	// Scores from different methods are not comparable, so a threshold is
