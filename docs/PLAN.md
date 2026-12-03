@@ -224,13 +224,17 @@ Mục tiêu: một pipeline dùng Airflow (OpenLineage) và GitHub Actions (arti
 | 13 | v0.13.0 | `feat/core-hardening` | Làm chắc core: định dạng, tính tất định, property test, chống đầu độc, xung đột provenance, đo hiệu năng | thiết kế |
 | 14 | v0.14.0 | `feat/warehouse-join` | Nối bảng warehouse ↔ attestation, ngữ nghĩa sự kiện bảng / version | thiết kế |
 | 15 | v0.15.0 | `feat/predicate` | Sinh predicate SLSA và facet digest, tính digest an toàn | thiết kế |
-| 16 | v0.16.0 | `feat/github-action` | GitHub Action, rút gọn README, issue template | thiết kế |
-| 17 | v0.17.0 | `feat/pilot-kit` | `stats` không lộ ID, import report, `docs/pilot.md` | thiết kế |
-| 18 | v0.18.0 | `test/e2e` | Kiểm thử đầu-cuối Airflow + dbt + Postgres trong Docker | thiết kế |
-| 19 | v0.19.0 | `feat/keyless` | Kiểm chữ ký keyless (module riêng, sigstore-go), hợp lệ tại thời điểm ký | thiết kế + **dependency** |
+| 16 | v0.16.0 | `test/e2e` | Kiểm thử đầu-cuối Airflow + dbt + Postgres trong Docker, thay fixture template Postgres bằng event thật | thiết kế |
+| 17 | v0.17.0 | `feat/keyless` | Kiểm chữ ký keyless (module riêng, sigstore-go), hợp lệ tại thời điểm ký | thiết kế (dependency đã duyệt 2026-12-03) |
+| 18 | v0.18.0 | `feat/github-action` | GitHub Action (có input `keyless: true`), rút gọn README, issue template | thiết kế |
+| 19 | v0.19.0 | `feat/pilot-kit` | `stats` không lộ ID, import report, `docs/pilot.md` | thiết kế |
 | — | v1.0.0 | `release/v1` | `docs/compatibility.md`, chốt định dạng, getting-started được người ngoài làm thử | người dùng |
 
-Người dùng **bắt đầu tìm pilot ngay sau khi v0.16.0 được phát hành**, không chờ tới Giai đoạn 17. Giai đoạn 17 chỉ chuẩn hóa cách thu phản hồi.
+Người dùng **bắt đầu tìm pilot sau khi v0.18.0 (GitHub Action) được phát hành**, không chờ tới Giai đoạn 19. Giai đoạn 19 chỉ chuẩn hóa cách thu phản hồi.
+
+**Thứ tự đổi ngày 2026-12-03** (trước đó: 16 GitHub Action, 17 pilot kit, 18 e2e, 19 keyless). Lý do:
+- e2e đi trước, để phần nối Postgres của Giai đoạn 14 được kiểm trên event thật (không còn dựa trên template test) trước khi phát hành thêm bề mặt;
+- keyless đi trước GitHub Action: `actions/attest` ký keyless (chứng chỉ Sigstore ngắn hạn), nên không có Giai đoạn 17 thì pilot dùng Action chỉ thấy evidence `unverified`.
 
 ---
 
@@ -298,7 +302,7 @@ Phải dừng và hỏi người dùng khi:
 - URI của SLSA và `namespace/name` của OpenLineage chỉ được coi là cùng một dataset khi URI tuân **đúng** quy tắc đặt tên OpenLineage cho scheme đó. Nối kiểu này vẫn là nối theo tên, và vẫn được đánh dấu như Giai đoạn 12.
 
 **Phạm vi theo từng connector:**
-- **Postgres: bắt buộc**, có fixture từ event thật (xem bên dưới). *Khi duyệt thiết kế (2026-12-03):* repo OpenLineage chỉ có **template test** cho Postgres (run ID là matcher `{{ any(result) }}`), không có event từ lần chạy thật. Fixture của giai đoạn này là template dbt + Postgres đó, chỉ thay placeholder run ID (`pkg/ingest/openlineage/testdata/dbt-postgres/README.md`). Giai đoạn 18 thay bằng event thật.
+- **Postgres: bắt buộc**, có fixture từ event thật (xem bên dưới). *Khi duyệt thiết kế (2026-12-03):* repo OpenLineage chỉ có **template test** cho Postgres (run ID là matcher `{{ any(result) }}`), không có event từ lần chạy thật. Fixture của giai đoạn này là template dbt + Postgres đó, chỉ thay placeholder run ID (`pkg/ingest/openlineage/testdata/dbt-postgres/README.md`). Giai đoạn 16 thay bằng event thật.
 - MySQL, Snowflake, BigQuery, Redshift: chỉ coi là hỗ trợ khi naming convention đã được xác minh trong tài liệu chính thức **và** có fixture event thật (từ test data của repo OpenLineage, ghi nguồn, commit và license vào `testdata/README.md`). Thiếu một trong hai thì không bật connector đó và ghi vào PR.
 - Iceberg, Delta: **không** làm ở giai đoạn này. Ghi vào *Để sau*, kèm điều kiện là có event thật từ integration tương ứng.
 - Không viết một bộ chuẩn hóa chung cho mọi scheme rồi kết luận là hỗ trợ tất cả. Mỗi connector có hàm chuẩn hóa và bảng test riêng; chỉ hạ chữ thường những phần đặc tả cho phép.
@@ -327,17 +331,75 @@ Phải dừng và hỏi người dùng khi:
 - `integrations/python/origin_trace_facet.py`: một file Python chỉ dùng thư viện chuẩn, tạo facet theo đúng quy tắc trên, kèm test `unittest` chạy trong CI.
 - Viết lại `docs/getting-started.md` bước 5–7 để dùng các lệnh mới. Thêm workflow mẫu `examples/github-actions/train.yml` (chỉ để đọc).
 
+*Khi duyệt thiết kế (2026-12-03):*
+- Đặc tả đã đọc: SLSA Build Provenance v1.2 (tag `v1.2`, `19e4e2f`), `actions/attest` v4.2.2 (`1e69f48`), in-toto `field_types` (TypeURI, Timestamp UTC "Z"), OpenLineage BaseFacet (`_producer`, `_schemaURL` bắt buộc).
+- Predicate **luôn ghi `externalParameters`** (`{}` mặc định, thêm bằng `-param k=v`), vì SLSA ghi trường này là REQUIRED cho Build L1.
+- `-dep`: phần sau dấu `=` **cuối cùng** chỉ là digest khi bắt đầu bằng thuật toán được chấp nhận và `:`; còn lại `=` thuộc URI.
+- `-dep-file`: `name` là đường dẫn đúng như người dùng gõ, kèm digest; đường dẫn tuyệt đối thì cảnh báo (có thể lộ tên máy hoặc người dùng trong attestation công khai) và gợi ý đường dẫn tương đối.
+- Schema facet có phiên bản: `docs/facets/originTrace_digest/1-0-0.json`, không sửa sau khi phát hành; `_schemaURL` trỏ tới file đó trên `main`. File cũ `docs/facets/originTrace_digest.json` được giữ, có ghi chú trỏ sang bản có phiên bản. Go và Python dùng cùng một hằng URL, có test so hai bên.
+- `facet digest` luôn in map theo đường dẫn, kể cả khi chỉ có một file.
+- Mốc chính sách advisory đổi từ v0.16.0 sang v0.18.0 (PLAN và SECURITY.md), theo thứ tự giai đoạn mới.
+
 **Tiêu chí hoàn thành:** predicate sinh ra, bọc thành Statement trong test, được `import intoto` đọc lại và tạo đúng cạnh (kể cả annotation version → nối `@version` như Giai đoạn 14); facet khớp schema; có test cho file bị sửa trong lúc hash (dùng hook test), symlink, thư mục và file rỗng; test Python chạy trong CI.
 
 ---
 
-## Giai đoạn 16: GitHub Action (v0.16.0) — nhánh `feat/github-action`
+## Giai đoạn 16: Kiểm thử đầu-cuối với công cụ thật (v0.16.0) — nhánh `test/e2e`
+
+**Mục tiêu:** chứng minh luồng hoàn chỉnh trên công cụ thật thay vì fixture viết tay. Giai đoạn này thay cho "case study quy mô doanh nghiệp" cho tới khi có pilot.
+
+- `e2e/`: `docker compose` gồm Postgres, Airflow (provider OpenLineage, file transport) và dbt-postgres (với integration OpenLineage), mọi image ghim theo digest. Pipeline: nạp bảng nguồn → dbt model → Airflow task xuất dataset → bước "train" (script nhỏ) ký attestation bằng khóa test, dùng `origin-trace predicate slsa` → import → `verify` → `coverage` → `audit` trên bảng nguồn.
+- Kiểm: audit ra exit 3 và chạm tới model; các cạnh từ OpenLineage được nối với attestation (theo URI Postgres của Giai đoạn 14); `verify` ra exit 0.
+- Ba ca âm tính, trên cùng pipeline:
+  - attestation bị sửa sau khi ký: `verify` exit 4;
+  - event OpenLineage thiếu version: `needs_review` hoặc caveat đúng như ngữ nghĩa Giai đoạn 14;
+  - URI trùng nhiều ứng viên, hoặc không đủ điều kiện join: không gộp, có cảnh báo.
+- **Các ca thật phải kiểm**, mỗi ca là một bảng hoặc job trong pipeline e2e. Với mỗi ca không nối được, cảnh báo phải nói rõ vì sao (không chỉ "skipped"):
+  - host viết hoa trong namespace;
+  - cổng tùy chỉnh (khác 5432);
+  - schema hoặc table viết hoa (identifier có quote);
+  - namespace khác quy ước (ví dụ thiếu cổng, hoặc dạng do integration tự đặt);
+  - tên bảng có ký tự đặc biệt (`.`, `-`, `$`, dấu cách, ký tự ngoài ASCII trong identifier có quote);
+  - job đọc bảng mà không gửi version facet.
+- Event OpenLineage thật thu được được commit vào `pkg/ingest/openlineage/testdata/real/` (ghi phiên bản Airflow, dbt và provider), để test thường dùng làm fixture.
+- **Bộ nhớ:** Docker Desktop trên Windows chạy trong WSL và dùng chung giới hạn RAM của WSL (hiện 3,8 GiB). Có thể phải nâng `memory` trong `.wslconfig` trước khi chạy; ghi mức đã dùng vào tài liệu e2e. Không chạy e2e trong lúc đo hiệu năng.
+- Workflow riêng `.github/workflows/e2e.yml`: chạy tay và hằng tuần, **không** nằm trong CI chính. Image Docker và package Python của e2e không thuộc dependency của module Go, nhưng vẫn phải liệt kê trong thiết kế để người dùng duyệt.
+
+**Tiêu chí hoàn thành:** `make e2e` chạy từ đầu đến cuối dưới 15 phút trên laptop; workflow e2e xanh; có fixture thật được commit; fixture Postgres của Giai đoạn 14 (template test của OpenLineage, `pkg/ingest/openlineage/testdata/dbt-postgres/`) được thay bằng event thật từ e2e, và tài liệu không còn ghi Postgres dựa trên template; `docs/getting-started.md` trỏ tới e2e như ví dụ đầy đủ.
+
+
+---
+
+## Giai đoạn 17: Kiểm chữ ký keyless (v0.17.0) — nhánh `feat/keyless`
+
+**Dependency đã được duyệt (2026-12-03):** `sigstore-go`, **chỉ** trong module riêng `cmd/origin-trace-keyless`. Module chính vẫn chỉ dùng thư viện chuẩn và SBOM của binary chính không đổi. Thiết kế vẫn phải được duyệt trước khi code, và mọi dependency khác (kể cả gián tiếp ngoài cây của sigstore-go) vẫn phải hỏi.
+
+**Vì sao trước GitHub Action:** `actions/attest` ký keyless, nên không có giai đoạn này thì pilot chỉ thấy `unverified`.
+
+- Module Go **riêng** `cmd/origin-trace-keyless` (go.mod riêng, sigstore-go). Module chính vẫn chỉ dùng thư viện chuẩn, và SBOM của binary chính không đổi (CI so sánh).
+- Policy danh tính trong trust root: OIDC issuer, repository, workflow và ref (regexp trên SAN), tùy chọn từ chối self-hosted runner. Trust root Sigstore lấy qua TUF, hoặc `trusted_root.json` offline. Kiểm theo digest đã ghi trong graph, không cần file artifact.
+- **Tách ba câu hỏi** trong kết quả, thay vì một trạng thái gộp:
+  1. chữ ký có hợp lệ về mặt mật mã không;
+  2. danh tính có khớp policy tin cậy không;
+  3. chữ ký có hợp lệ **tại thời điểm ký** không (dựa trên timestamp từ Rekor hoặc TSA).
+  Áp dụng cả cho khóa thường: khóa bị thu hồi **sau** thời điểm ký đã được chứng thực sẽ có trạng thái riêng (ví dụ `valid_at_signing_revoked_now`). Mặc định policy vẫn bảo thủ, tức tính như `revoked_key`; chỉ policy ghi rõ cho phép mới chấp nhận. Chữ ký không có timestamp đáng tin thì không bao giờ được hưởng ngoại lệ này. Trạng thái mới được thêm theo cách tương thích ngược (Giai đoạn 13, mục 1).
+- Kết quả ghi theo mô hình `verification` hiện có, để `verify`, `coverage` và `audit` của core dùng được. Core gặp evidence keyless thì gợi ý chạy `origin-trace-keyless` thay vì ghi `valid`.
+- Release build thêm binary thứ hai, có checksum, SBOM và provenance riêng. Input `keyless: true` của GitHub Action thuộc Giai đoạn 18.
+- Số liệu đo trước khi quyết (2026-12-01): sigstore-go v1.4.1 cần Go 1.27, liên kết 68 module, chương trình thử 18,0 MB so với origin-trace 5,2 MB.
+
+**Tiêu chí hoàn thành:** attestation thật của v0.11.1 hoặc v0.12.0 ra `valid` với policy đúng; từ chối khi sai repo, sai workflow, sai ref hoặc file bị sửa; test offline với `trusted_root.json` đã commit; có test cho khóa bị thu hồi trước / sau thời điểm ký, và cho trường hợp không có timestamp.
+
+
+---
+
+## Giai đoạn 18: GitHub Action (v0.18.0) — nhánh `feat/github-action`
 
 **Trở ngại:** muốn thử tool phải tải binary, kiểm checksum và tự viết bước CI.
 
 **Phần cần làm:**
-- `action.yml` (composite action ở gốc repo), với các input `version` (ghim, ví dụ `v0.16.0`), `binary-path` (tùy chọn, dùng binary có sẵn thay cho bản tải về), `graph`, `event`, `trust`, `reverify`, `base`, `fail-on`.
+- `action.yml` (composite action ở gốc repo), với các input `version` (ghim, ví dụ `v0.18.0`), `binary-path` (tùy chọn, dùng binary có sẵn thay cho bản tải về), `graph`, `event`, `trust`, `reverify`, `base`, `fail-on`.
 - Khi tải release, action phải kiểm `checksums.txt` **và** `gh attestation verify <binary> --repo Vdtry-06/origin-trace --signer-workflow <đường dẫn release.yml>` (kiểm lại tên flag trong tài liệu `gh` hiện hành), tức là ràng buộc đúng binary, đúng repository và đúng workflow phát hành. Thất bại bất kỳ bước nào thì dừng.
+- Input `keyless: true`: tải thêm binary `origin-trace-keyless` của cùng release (kiểm checksum và attestation như binary chính) và dùng nó để kiểm chữ ký keyless (Giai đoạn 17) trước khi chạy audit.
 - Ánh xạ exit code:
 
   | `fail-on` | exit 3 (affected) | exit 4 (discrepancy) | exit 1 / 2 |
@@ -353,11 +415,12 @@ Phải dừng và hỏi người dùng khi:
 - Rút gọn README: phần đầu chỉ còn vấn đề, sơ đồ, cài đặt, quickstart và GitHub Action. Mục "What it is, and what it is not" chuyển sang `docs/limits.md`; README giữ 3 dòng tóm tắt kèm link. **Không xóa** nội dung nào. Câu định vị dùng: "Verifiable lineage for AI systems. Know what your AI depends on — and what the evidence shows."
 - `.github/ISSUE_TEMPLATE/bug.yml` và `integration.yml` (hỏi: orchestrator, kho dữ liệu, cách build model, đã ký attestation hay chưa).
 
-**Tiêu chí hoàn thành:** `action-test.yml` xanh, đúng bảng ánh xạ ở mọi ô; PR đối chiếu được rằng README không mất câu nào; có hai issue template.
+**Tiêu chí hoàn thành:** `action-test.yml` xanh, đúng bảng ánh xạ ở mọi ô; `keyless: true` cho `valid` trên attestation thật của chính release; PR đối chiếu được rằng README không mất câu nào; có hai issue template.
+
 
 ---
 
-## Giai đoạn 17: Bộ công cụ pilot (v0.17.0) — nhánh `feat/pilot-kit`
+## Giai đoạn 19: Bộ công cụ pilot (v0.19.0) — nhánh `feat/pilot-kit`
 
 **Trở ngại:** đội pilot không thể gửi `graph.json` (chứa tên bảng, tên model nội bộ), nên không biết tool hỏng ở đâu trên pipeline thật.
 
@@ -368,42 +431,6 @@ Phải dừng và hỏi người dùng khi:
 - `docs/pilot.md`: checklist pilot 1 tuần và mẫu phản hồi.
 
 **Tiêu chí hoàn thành:** test rò rỉ pass; `null` đúng khi không có report; checklist chạy được trên `examples/warehouse-join`.
-
----
-
-## Giai đoạn 18: Kiểm thử đầu-cuối với công cụ thật (v0.18.0) — nhánh `test/e2e`
-
-**Mục tiêu:** chứng minh luồng hoàn chỉnh trên công cụ thật thay vì fixture viết tay. Giai đoạn này thay cho "case study quy mô doanh nghiệp" cho tới khi có pilot.
-
-- `e2e/`: `docker compose` gồm Postgres, Airflow (provider OpenLineage, file transport) và dbt-postgres (với integration OpenLineage), mọi image ghim theo digest. Pipeline: nạp bảng nguồn → dbt model → Airflow task xuất dataset → bước "train" (script nhỏ) ký attestation bằng khóa test, dùng `origin-trace predicate slsa` → import → `verify` → `coverage` → `audit` trên bảng nguồn.
-- Kiểm: audit ra exit 3 và chạm tới model; các cạnh từ OpenLineage được nối với attestation (theo URI Postgres của Giai đoạn 14); `verify` ra exit 0.
-- Ba ca âm tính, trên cùng pipeline:
-  - attestation bị sửa sau khi ký: `verify` exit 4;
-  - event OpenLineage thiếu version: `needs_review` hoặc caveat đúng như ngữ nghĩa Giai đoạn 14;
-  - URI trùng nhiều ứng viên, hoặc không đủ điều kiện join: không gộp, có cảnh báo.
-- Event OpenLineage thật thu được được commit vào `pkg/ingest/openlineage/testdata/real/` (ghi phiên bản Airflow, dbt và provider), để test thường dùng làm fixture.
-- Workflow riêng `.github/workflows/e2e.yml`: chạy tay và hằng tuần, **không** nằm trong CI chính. Image Docker và package Python của e2e không thuộc dependency của module Go, nhưng vẫn phải liệt kê trong thiết kế để người dùng duyệt.
-
-**Tiêu chí hoàn thành:** `make e2e` chạy từ đầu đến cuối dưới 15 phút trên laptop; workflow e2e xanh; có fixture thật được commit; fixture Postgres của Giai đoạn 14 (template test của OpenLineage, `pkg/ingest/openlineage/testdata/dbt-postgres/`) được thay bằng event thật từ e2e, và tài liệu không còn ghi Postgres dựa trên template; `docs/getting-started.md` trỏ tới e2e như ví dụ đầy đủ.
-
----
-
-## Giai đoạn 19: Kiểm chữ ký keyless (v0.19.0) — nhánh `feat/keyless` **[cổng: dependency]**
-
-**Người dùng phải duyệt** việc thêm `sigstore-go` trong module riêng. Chưa được duyệt thì dừng ở bản thiết kế.
-
-- Module Go **riêng** `cmd/origin-trace-keyless` (go.mod riêng, sigstore-go). Module chính vẫn chỉ dùng thư viện chuẩn, và SBOM của binary chính không đổi (CI so sánh).
-- Policy danh tính trong trust root: OIDC issuer, repository, workflow và ref (regexp trên SAN), tùy chọn từ chối self-hosted runner. Trust root Sigstore lấy qua TUF, hoặc `trusted_root.json` offline. Kiểm theo digest đã ghi trong graph, không cần file artifact.
-- **Tách ba câu hỏi** trong kết quả, thay vì một trạng thái gộp:
-  1. chữ ký có hợp lệ về mặt mật mã không;
-  2. danh tính có khớp policy tin cậy không;
-  3. chữ ký có hợp lệ **tại thời điểm ký** không (dựa trên timestamp từ Rekor hoặc TSA).
-  Áp dụng cả cho khóa thường: khóa bị thu hồi **sau** thời điểm ký đã được chứng thực sẽ có trạng thái riêng (ví dụ `valid_at_signing_revoked_now`). Mặc định policy vẫn bảo thủ, tức tính như `revoked_key`; chỉ policy ghi rõ cho phép mới chấp nhận. Chữ ký không có timestamp đáng tin thì không bao giờ được hưởng ngoại lệ này. Trạng thái mới được thêm theo cách tương thích ngược (Giai đoạn 13, mục 1).
-- Kết quả ghi theo mô hình `verification` hiện có, để `verify`, `coverage` và `audit` của core dùng được. Core gặp evidence keyless thì gợi ý chạy `origin-trace-keyless` thay vì ghi `valid`.
-- Release build thêm binary thứ hai, có checksum, SBOM và provenance riêng. GitHub Action có input `keyless: true`.
-- Số liệu đo trước khi quyết (2026-12-01): sigstore-go v1.4.1 cần Go 1.27, liên kết 68 module, chương trình thử 18,0 MB so với origin-trace 5,2 MB.
-
-**Tiêu chí hoàn thành:** attestation thật của v0.11.1 hoặc v0.12.0 ra `valid` với policy đúng; từ chối khi sai repo, sai workflow, sai ref hoặc file bị sửa; test offline với `trusted_root.json` đã commit; có test cho khóa bị thu hồi trước / sau thời điểm ký, và cho trường hợp không có timestamp.
 
 ---
 
@@ -450,8 +477,8 @@ Phải dừng và hỏi người dùng khi:
 ## Việc của người dùng (Claude không tự làm)
 
 - Duyệt thiết kế của từng giai đoạn; review và merge PR; tạo tag release.
-- Quyết định có thêm dependency hay không (Giai đoạn 18 với image Docker, Giai đoạn 19 với sigstore-go).
-- Tìm 2–3 đội pilot **ngay sau v0.16.0**; chuyển phản hồi thành issue; sắp xếp lại *Để sau* theo phản hồi.
+- Quyết định có thêm dependency hay không (Giai đoạn 16 với image Docker và package Python của e2e). `sigstore-go` cho Giai đoạn 17 đã được duyệt ngày 2026-12-03, chỉ trong module riêng.
+- Tìm 2–3 đội pilot **sau v0.18.0** (GitHub Action); chuyển phản hồi thành issue; sắp xếp lại *Để sau* theo phản hồi.
 - Nhờ người ngoài làm thử getting-started cho v1.0.
-- Từ v0.16.0: lỗi khiến dữ liệu không tin cậy làm sai kết quả verify/coverage/audit đi qua GitHub private security advisory trước, công khai sau khi có bản sửa.
+- Từ v0.18.0 (bản pilot bắt đầu dùng; trước đây ghi v0.16.0, đổi theo thứ tự mới): lỗi khiến dữ liệu không tin cậy làm sai kết quả verify/coverage/audit đi qua GitHub private security advisory trước, công khai sau khi có bản sửa.
 - Mọi tuyên bố mang tính nghiên cứu trong báo cáo ORIGIN.

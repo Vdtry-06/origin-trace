@@ -181,6 +181,15 @@ jobs:
           if [ "$rc" -ne 3 ]; then echo "expected exit 3, got $rc"; exit 1; fi
           grep -Eq '^  CLEARED +M7 ' ../../bin/infl-impact.txt
           grep -Eq '^  AFFECTED +M2 ' ../../bin/infl-impact.txt
+      - name: python facet helper
+        shell: bash
+        env:
+          # The runner's preinstalled Python; the helper uses the standard library only.
+          PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+        run: |
+          "$PY" --version
+          # Also compares the facets with `origin-trace facet digest` (all but _producer).
+          ORIGIN_TRACE_BIN="bin/origin-trace${EXE}" "$PY" -m unittest discover -s integrations/python -v
       - name: case study (re-evaluate the committed results)
         if: matrix.os == 'ubuntu-latest'
         shell: bash

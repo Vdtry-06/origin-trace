@@ -41,6 +41,8 @@ Usage:
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
   origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-o text|json]
+  origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
+  origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
   origin-trace dot <graph.json>
   origin-trace version
 
@@ -96,6 +98,24 @@ SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,
 else 3 if anything is affected or needs review, else 0; coverage gaps never
 change it.
 
+predicate slsa writes an SLSA Provenance v1 predicate (buildDefinition and
+runDetails) from what a build says it used. It is only the predicate: no
+subject, no signature. Sign it with actions/attest (predicate-type
+https://slsa.dev/provenance/v1, predicate-path the file -o writes) or another
+in-toto signer, then import the attestation. -dep takes a URI, with a digest
+after a last "=<alg>:" when the algorithm is accepted; -dep-file hashes a
+file and names it by the path as typed (an absolute path is warned about:
+it may reveal host or user names). -dataset-version sets
+originTrace_datasetVersion on a warehouse table without a digest.
+externalParameters is always written ({} unless -param), as SLSA requires.
+
+facet digest prints, for each file, the dataset facets {"originTrace_digest":
+...} to add to its OpenLineage dataset, as a JSON object keyed by the path
+as given. Both commands hash a file from one open descriptor, as a stream,
+and refuse symbolic links (unless -follow-symlinks), directories and
+special files. A file whose size or mtime changes while it is hashed is an
+error ("file changed while hashing"); this check is best effort.
+
 coverage lists what the graph does not back with evidence: declared-only
 edges, edges without valid signed evidence, artifacts without a digest,
 datasets without a version (the digest), models with no recorded inputs, and
@@ -148,6 +168,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdAudit(args[1:], stdout, stderr)
 	case "coverage":
 		return cmdCoverage(args[1:], stdout, stderr)
+	case "predicate":
+		return cmdPredicate(args[1:], stdout, stderr)
+	case "facet":
+		return cmdFacet(args[1:], stdout, stderr)
 	case "dot":
 		return cmdDot(args[1:], stdout, stderr)
 	case "version":

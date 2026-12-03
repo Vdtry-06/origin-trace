@@ -32,4 +32,4 @@ Nothing else changes. `processing_engine.openlineageAdapterVersion` is also `{{ 
 
 The events come from a dbt project (jaffle_shop) on Postgres. Datasets are named `postgres://postgres:5432` + `postgres.public.<table>`, as the [naming conventions](https://openlineage.io/docs/spec/naming) say (`postgres://{host}:{port}`, `{database}.{schema}.{table}`). They carry no version facet.
 
-Phase 18 replaces this fixture with events recorded from a real run (docs/PLAN.md).
+This fixture will be replaced by events recorded from a real Airflow/dbt run.
