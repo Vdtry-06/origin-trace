@@ -31,11 +31,8 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       OUT: ${{ github.workspace }}/e2e-out
-      AIRFLOW_VENV: ${{ runner.temp }}/airflow-venv
-      DBT_VENV: ${{ runner.temp }}/dbt-venv
       OT: ${{ github.workspace }}/bin/origin-trace
       SIGN: ${{ github.workspace }}/bin/e2e-sign
-      AIRFLOW_HOME: ${{ runner.temp }}/airflow-home
       AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/e2e/airflow/dags
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       AIRFLOW__OPENLINEAGE__NAMESPACE: e2e_airflow
@@ -44,6 +41,14 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+      - name: paths
+        run: |
+          # The runner context is not available in job-level env.
+          {
+            echo "AIRFLOW_VENV=$RUNNER_TEMP/airflow-venv"
+            echo "DBT_VENV=$RUNNER_TEMP/dbt-venv"
+            echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow-home"
+          } >> "$GITHUB_ENV"
       - name: build origin-trace
         run: |
           go build -o "$OT" ./cmd/origin-trace
