@@ -262,3 +262,77 @@ func TestKeyRevocationReason(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// precedenceRoot builds a root of identities that all match release, except
+// for their id, signer_workflow, status, revoked_at and revocation_reason.
+func precedenceRoot(t *testing.T, ids ...map[string]any) *Root {
+	t.Helper()
+	var list []map[string]any
+	for _, x := range ids {
+		id := map[string]any{"issuer": "https://token.actions.githubusercontent.com",
+			"source_repository": "https://github.com/Vdtry-06/origin-trace", "ref": "refs/tags/v.*"}
+		for k, v := range x {
+			id[k] = v
+		}
+		list = append(list, id)
+	}
+	b, _ := json.Marshal(map[string]any{"identities": list})
+	r, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// Rejection wins: when several identities match one certificate, a
+// compromised one always wins, then a trusted one, then the other revoked
+// ones (compromised before rotated, earliest revoked_at first).
+func TestMatchIdentityPrecedence(t *testing.T) {
+	release_yml := "Vdtry-06/origin-trace/.github/workflows/release.yml"
+	for _, c := range []struct {
+		name string
+		ids  []map[string]any
+		want string
+	}{
+		// Scenario A: a broad trusted identity must not hide the revocation
+		// of a narrower one that also matches.
+		{"A: compromised beats a broader trusted identity", []map[string]any{
+			{"id": "any-workflow", "status": "trusted"},
+			{"id": "release", "signer_workflow": release_yml, "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "revocation_reason": "compromised"},
+		}, "release"},
+		{"A, compromised listed first", []map[string]any{
+			{"id": "release", "signer_workflow": release_yml, "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"},
+			{"id": "any-workflow", "status": "trusted"},
+		}, "release"},
+		// Rotation: the new trusted identity wins over the rotated old one.
+		{"trusted beats rotated", []map[string]any{
+			{"id": "old", "status": "revoked", "revoked_at": "2026-12-01T00:00:00Z", "revocation_reason": "rotated"},
+			{"id": "new", "status": "trusted"},
+		}, "new"},
+		// Scenario B: signed 11-15; the rotated revocation (12-01) would grant
+		// the exception, the compromised one (11-01) must win.
+		{"B: compromised before rotated", []map[string]any{
+			{"id": "rotated", "status": "revoked", "revoked_at": "2026-12-01T00:00:00Z", "revocation_reason": "rotated"},
+			{"id": "compromised", "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "revocation_reason": "compromised"},
+		}, "compromised"},
+		{"same reason: earliest revoked_at (compromised)", []map[string]any{
+			{"id": "late", "status": "revoked", "revoked_at": "2026-12-01T00:00:00Z"},
+			{"id": "early", "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"},
+		}, "early"},
+		{"same reason: earliest revoked_at (rotated)", []map[string]any{
+			{"id": "late", "status": "revoked", "revoked_at": "2026-12-01T00:00:00Z", "revocation_reason": "rotated"},
+			{"id": "early", "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z", "revocation_reason": "rotated"},
+		}, "early"},
+		{"a compromised identity that does not match is ignored", []map[string]any{
+			{"id": "ci", "signer_workflow": "Vdtry-06/origin-trace/.github/workflows/ci.yml", "status": "revoked", "revoked_at": "2026-11-01T00:00:00Z"},
+			{"id": "any-workflow", "status": "trusted"},
+		}, "any-workflow"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			id, why := precedenceRoot(t, c.ids...).MatchIdentity(release)
+			if id == nil || id.ID != c.want {
+				t.Fatalf("got %+v (%v), want %s", id, why, c.want)
+			}
+		})
+	}
+}

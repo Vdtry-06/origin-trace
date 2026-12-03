@@ -98,6 +98,14 @@ The trust root lists the identities you accept, next to (or instead of) keys:
 | `deny_self_hosted_runners` | optional: reject certificates whose runner environment (…1.11) is not `github-hosted` |
 | `status`, `revoked_at`, `revocation_reason` | as for keys (see [revocation](#revoked-after-signing)) |
 
+**When several identities match one certificate, rejection wins.** A broad identity (any workflow of a repository) and a narrower one (one workflow) can both match:
+
+1. a matching identity revoked as `compromised` always wins, even over a trusted one: trusting the whole repository must not hide that one of its workflows was compromised;
+2. otherwise a trusted identity wins, so that after a rotation the new identity applies, not the old one;
+3. otherwise a revoked (`rotated`) identity.
+
+Among revoked identities, `compromised` comes before `rotated`, and for the same reason the earliest `revoked_at` wins. The order of identities in `trust.json` never matters.
+
 The workflow and ref are matched whole on purpose. [`gh attestation verify`](https://github.com/cli/cli/blob/v2.106.0/pkg/cmd/attestation/verify/policy.go) had to anchor its own pattern after an unanchored one admitted `release.yml.attacker.yml`, and a branch named `main@refs/heads/x`.
 
 ### Trusted roots

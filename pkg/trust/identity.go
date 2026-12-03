@@ -193,13 +193,23 @@ func (id *Identity) wantSigner() string {
 }
 
 // MatchIdentity returns the identity of the trust root that certificate
-// identity c matches: a trusted one if any, else a revoked one. When none
-// matches it returns nil and why each identity did not.
+// identity c matches. When several match, rejection wins:
+//
+//  1. a revoked identity whose reason is compromised, whatever else matches:
+//     a broader trusted identity must not hide that a narrower one was
+//     compromised;
+//  2. else a trusted identity (so a rotated identity's successor applies);
+//  3. else a revoked (rotated) identity.
+//
+// Among revoked identities, compromised comes before rotated, and for the
+// same reason the earliest revoked_at wins. The order of identities in the
+// trust root never matters. When none matches it returns nil and why each
+// identity did not.
 func (r *Root) MatchIdentity(c CertIdentity) (*Identity, []string) {
 	if r == nil {
 		return nil, []string{"no trust root"}
 	}
-	var revoked *Identity
+	var trusted, revoked *Identity
 	var why []string
 	for i := range r.Identities {
 		id := &r.Identities[i]
@@ -207,18 +217,35 @@ func (r *Root) MatchIdentity(c CertIdentity) (*Identity, []string) {
 			why = append(why, id.ID+": "+m)
 			continue
 		}
-		if id.Status == Trusted {
-			return id, nil
-		}
-		if revoked == nil {
+		switch {
+		case id.Status == Trusted:
+			if trusted == nil {
+				trusted = id
+			}
+		case revoked == nil || rejectsFirst(id, revoked):
 			revoked = id
 		}
 	}
-	if revoked != nil {
+	switch {
+	case revoked != nil && revoked.reason() == Compromised:
+		return revoked, nil
+	case trusted != nil:
+		return trusted, nil
+	case revoked != nil:
 		return revoked, nil
 	}
 	if len(r.Identities) == 0 {
 		why = append(why, "the trust root lists no identities")
 	}
 	return nil, why
+}
+
+// rejectsFirst reports whether revoked identity a takes precedence over
+// revoked identity b: compromised before rotated, then the earliest
+// revoked_at.
+func rejectsFirst(a, b *Identity) bool {
+	if ac, bc := a.reason() == Compromised, b.reason() == Compromised; ac != bc {
+		return ac
+	}
+	return a.revokedAt.Before(b.revokedAt)
 }

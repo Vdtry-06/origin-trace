@@ -53,3 +53,40 @@ func TestRevokedWithinTheSecond(t *testing.T) {
 		t.Fatalf("got %+v", o)
 	}
 }
+
+// The reviewer's scenarios: several identities match one certificate.
+func TestOverlappingIdentities(t *testing.T) {
+	cert := trust.CertIdentity{SAN: "https://github.com/o/r/.github/workflows/release.yml@refs/tags/v1", Issuer: "https://i",
+		SourceRepositoryURI: "https://github.com/o/r", SourceRepositoryRef: "refs/tags/v1"}
+	signed := []time.Time{time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
+	for _, c := range []struct {
+		name, root string
+		signer     string
+		want       lineage.Verification
+	}{
+		// A: a broad trusted identity and a narrower compromised one.
+		{"A", `{"identities":[
+		  {"id":"any","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*","status":"trusted"},
+		  {"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*",
+		   "signer_workflow":"o/r/.github/workflows/release.yml","status":"revoked","revoked_at":"2026-11-01T00:00:00Z","revocation_reason":"compromised"}]}`,
+			"release", lineage.RevokedKey},
+		// B: rotated on 12-01 (would allow the exception for 11-15), compromised on 11-01.
+		{"B", `{"identities":[
+		  {"id":"rotated","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*",
+		   "status":"revoked","revoked_at":"2026-12-01T00:00:00Z","revocation_reason":"rotated"},
+		  {"id":"compromised","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*",
+		   "status":"revoked","revoked_at":"2026-11-01T00:00:00Z","revocation_reason":"compromised"}]}`,
+			"compromised", lineage.RevokedKey},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := trust.Parse([]byte(c.root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := decide(checked{Keyless: true, Cert: cert, Timestamps: signed}, r)
+			if o.Status != c.want || o.Signer != c.signer || o.Checks.Identity != lineage.CheckRevoked {
+				t.Fatalf("got %+v %+v, want %s by %s", o, o.Checks, c.want, c.signer)
+			}
+		})
+	}
+}
