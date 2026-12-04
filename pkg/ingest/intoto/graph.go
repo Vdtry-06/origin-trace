@@ -79,7 +79,7 @@ func ToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*line
 func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.Graph, []lineage.Issue, int) {
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, 0
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, edges: map[edgeKey]int{},
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
@@ -140,13 +140,13 @@ func (m *merger) applyKind(a *lineage.Artifact, kind string, st Statement) {
 	old := a.Kind
 	switch lineage.ApplyKind(a, kind, kind != DefaultKind) {
 	case lineage.KindReplaced:
-		m.issue("warning", st, "artifact %s: kind %q, assumed on import, changed to declared kind %q", a.ID, old, kind)
+		m.issue(lineage.CodeKindChanged, "warning", st, "artifact %s: kind %q, assumed on import, changed to declared kind %q", a.ID, old, kind)
 	case lineage.KindConflict:
 		hint := ""
 		if old == lineage.KindDataset {
 			hint = "; a graph written before kind_assumed existed does not say whether this kind was assumed by import openlineage: rebuild it so a declared kind can apply"
 		}
-		m.issue("warning", st, "artifact %s is already of declared kind %q; kept, not changed to %q%s", a.ID, old, kind, hint)
+		m.issue(lineage.CodeKindKept, "warning", st, "artifact %s is already of declared kind %q; kept, not changed to %q%s", a.ID, old, kind, hint)
 	}
 }
 
@@ -164,22 +164,22 @@ func kindOr(k string) string {
 	return k
 }
 
-func (m *merger) issue(sev string, st Statement, f string, a ...any) {
+func (m *merger) issue(code lineage.IssueCode, sev string, st Statement, f string, a ...any) {
 	where := st.Source
 	if where == "" {
 		where = "attestation"
 	}
-	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
+	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...), Code: code})
 }
 
 func (m *merger) add(st Statement) {
 	prov, err := ParseProvenance(st)
 	if errors.Is(err, ErrNotProvenance) {
-		m.issue("warning", st, "skipped: %v", err)
+		m.issue(lineage.CodeNotProvenance, "warning", st, "skipped: %v", err)
 		return
 	}
 	if err != nil {
-		m.issue("error", st, "%v", err)
+		m.issue(lineage.CodeProvenanceInvalid, "error", st, "%v", err)
 		return
 	}
 
@@ -187,30 +187,30 @@ func (m *merger) add(st Statement) {
 	for i, s := range st.Subject {
 		idx, err := m.resolve(s, m.subjectKind, st)
 		if err != nil {
-			m.issue("error", st, "subject[%d] %q: %v", i, s.Name, err)
+			m.issue(lineage.CodeInvalidArtifact, "error", st, "subject[%d] %q: %v", i, s.Name, err)
 			return
 		}
 		subjects = append(subjects, idx)
 	}
 	if len(prov.ResolvedDependencies) == 0 {
-		m.issue("warning", st, "provenance lists no resolvedDependencies; no edges added")
+		m.issue(lineage.CodeNoResolvedDependencies, "warning", st, "provenance lists no resolvedDependencies; no edges added")
 	}
 	claimedAt := prov.FinishedOn
 	if claimedAt != "" {
 		if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
-			m.issue("warning", st, "runDetails.metadata.finishedOn %q is not RFC 3339; claimed_at not recorded", claimedAt)
+			m.issue(lineage.CodeClaimedAtNotRFC3339, "warning", st, "runDetails.metadata.finishedOn %q is not RFC 3339; claimed_at not recorded", claimedAt)
 			claimedAt = ""
 		}
 	}
 	for i, d := range prov.ResolvedDependencies {
 		from, byName, err := m.dependency(i, d, st)
 		if err != nil {
-			m.issue("warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
+			m.issue(lineage.CodeDependencySkipped, "warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
 			continue
 		}
 		for _, to := range subjects {
 			if from == to {
-				m.issue("warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
+				m.issue(lineage.CodeDependencyIsSubject, "warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
 				continue
 			}
 			m.attach(from, to, st, prov.BuilderID, claimedAt, byName)
@@ -235,7 +235,7 @@ func (m *merger) dependency(i int, d ResourceDescriptor, st Statement) (idx int,
 	}
 	version, verr := datasetVersion(d)
 	if verr != nil {
-		m.issue("warning", st, "resolvedDependencies[%d] %s: annotation %s %v; treated as no version", i, label(d), DatasetVersionAnnotation, verr)
+		m.issue(lineage.CodeVersionAnnotation, "warning", st, "resolvedDependencies[%d] %s: annotation %s %v; treated as no version", i, label(d), DatasetVersionAnnotation, verr)
 	}
 	idx, err = m.joinTable(i, d, table, version, st)
 	return idx, err == nil, err
@@ -369,7 +369,7 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 		if version != "" {
 			m.bySeries[table] = append(m.bySeries[table], j)
 		}
-		m.issue("warning", st, "resolvedDependencies[%d] %s has no digest; recorded as table %s, by name only%s", i, label(d), id, none)
+		m.issue(lineage.CodeRecordedAsTable, "warning", st, "resolvedDependencies[%d] %s has no digest; recorded as table %s, by name only%s", i, label(d), id, none)
 		return j, nil
 	}
 	j := cands[0]
@@ -382,7 +382,7 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 		m.addURI(j)
 		a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: table})
 	}
-	m.issue("warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by table name only%s", i, label(d), a.ID, none)
+	m.issue(lineage.CodeJoinedByTableName, "warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by table name only%s", i, label(d), a.ID, none)
 	return j, nil
 }
 
@@ -400,7 +400,7 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 		if u, err := lineage.NormalizeURI(d.URI); err == nil {
 			uri = u
 		} else {
-			m.issue("warning", st, "uri %s not recorded: %v", lineage.RedactURI(d.URI), err)
+			m.issue(lineage.CodeURINotRecorded, "warning", st, "uri %s not recorded: %v", lineage.RedactURI(d.URI), err)
 		}
 	}
 	for _, dg := range digests {
@@ -468,7 +468,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 			for _, i := range cands {
 				ids = append(ids, m.g.Artifacts[i].ID)
 			}
-			m.issue("warning", st, "uri %s matches %d artifacts (%s); not joined by name", uri, len(cands), strings.Join(ids, ", "))
+			m.issue(lineage.CodeURIAmbiguous, "warning", st, "uri %s matches %d artifacts (%s); not joined by name", uri, len(cands), strings.Join(ids, ", "))
 		}
 		return 0, false
 	}
@@ -478,7 +478,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	m.applyKind(a, kind, st)
 	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
 	m.byDigest[digest] = i
-	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
+	m.issue(lineage.CodeJoinedByURI, "warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true
 }
 
@@ -524,7 +524,7 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
 			// A record that no longer verifies (altered, unknown key, or simply
 			// imported without -trust) never replaces a verified one.
-			m.issue("warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
+			m.issue(lineage.CodeValidEvidenceKept, "warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
 				ev.Type, e.Key(), ev.Verification)
 		default:
 			e.Evidence[i] = ev

@@ -55,6 +55,9 @@ type Issue struct {
 	Severity string `json:"severity"` // "error" or "warning"
 	Where    string `json:"where"`
 	Message  string `json:"message"`
+	// Code says what the issue is about, without input data; set by the
+	// importers (see IssueCode).
+	Code IssueCode `json:"code,omitempty"`
 }
 
 func (i Issue) String() string { return fmt.Sprintf("%s: %s: %s", i.Severity, i.Where, i.Message) }
@@ -64,10 +67,10 @@ func (i Issue) String() string { return fmt.Sprintf("%s: %s: %s", i.Severity, i.
 func Build(g *Graph) (*Index, []Issue) {
 	var issues []Issue
 	errf := func(where, f string, a ...any) {
-		issues = append(issues, Issue{"error", where, fmt.Sprintf(f, a...)})
+		issues = append(issues, Issue{"error", where, fmt.Sprintf(f, a...), CodeGraphValidation})
 	}
 	warnf := func(where, f string, a ...any) {
-		issues = append(issues, Issue{"warning", where, fmt.Sprintf(f, a...)})
+		issues = append(issues, Issue{"warning", where, fmt.Sprintf(f, a...), CodeGraphValidation})
 	}
 
 	switch g.Version {
