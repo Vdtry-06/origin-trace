@@ -65,8 +65,13 @@ func TestImportSigstoreBundle(t *testing.T) {
 	if !strings.Contains(out, "verification: unverified=1") {
 		t.Fatalf("a keyless bundle must be unverified: %s", out)
 	}
-	// verify re-reads the bundle: the record is there and still unverified.
-	if out := runOK(t, 0, "verify", "-g", g, "-trust", slsaDir+"/trust.json"); strings.Contains(out, "DISCREPANCY") {
+	if !strings.Contains(out, "check them with origin-trace-keyless verify") {
+		t.Fatalf("no hint to origin-trace-keyless: %s", out)
+	}
+	// verify re-reads the bundle: the record is there, and only
+	// origin-trace-keyless can check it. Not a discrepancy: exit 0.
+	out = runOK(t, 0, "verify", "-g", g, "-trust", slsaDir+"/trust.json")
+	if strings.Contains(out, "DISCREPANCY") || !strings.Contains(out, "needs_keyless=") {
 		t.Fatalf("verify: %s", out)
 	}
 }

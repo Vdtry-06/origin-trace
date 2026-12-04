@@ -24,6 +24,18 @@ func FuzzParse(f *testing.F) {
 		}
 		for _, k := range r.Keys {
 			r.Verify("application/vnd.in-toto+json", b, []Signature{{KeyID: k.KeyID, Sig: "c2ln"}, {Sig: "!!not base64"}})
+			r.Revocation(k.KeyID)
+		}
+		// Every accepted identity can be matched without panicking, and an
+		// identity matches only a certificate with its own issuer.
+		for _, id := range r.Identities {
+			r.Revocation(id.ID)
+			c := release
+			c.Issuer = id.Issuer + "x"
+			if got, _ := r.MatchIdentity(c); got != nil && got.Issuer != c.Issuer {
+				t.Fatalf("identity %s matched issuer %q", got.ID, c.Issuer)
+			}
+			r.MatchIdentity(release)
 		}
 	})
 }

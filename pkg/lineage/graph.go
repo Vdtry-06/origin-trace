@@ -181,6 +181,9 @@ func Build(g *Graph) (*Index, []Issue) {
 					errf(where, "claimed_at %q is not RFC 3339", ev.ClaimedAt)
 				}
 			}
+			if msg := checkSigstore(ev); msg != "" {
+				errf(where, "%s", msg)
+			}
 			if ev.Builder != "" && ev.Type != Execution {
 				warnf(where, "builder set on %s evidence is ignored", ev.Type)
 			}
@@ -504,4 +507,40 @@ func (ix *Index) ModelsWithoutInputs() []string {
 		}
 	}
 	return out
+}
+
+// checkSigstore validates checks and signed_at, and the statuses only
+// origin-trace-keyless writes, against each other.
+func checkSigstore(ev Evidence) string {
+	if ev.SignedAt != "" {
+		if _, err := time.Parse(time.RFC3339, ev.SignedAt); err != nil {
+			return fmt.Sprintf("signed_at %q is not RFC 3339", ev.SignedAt)
+		}
+	}
+	if c := ev.Checks; c != nil {
+		switch c.Signature {
+		case CheckValid:
+			switch c.Identity {
+			case CheckTrusted, CheckRevoked, CheckUntrusted:
+			default:
+				return fmt.Sprintf("checks.identity %q (want trusted, revoked or untrusted)", c.Identity)
+			}
+		case CheckInvalid, CheckNoTimestamp:
+			if c.Identity != "" {
+				return fmt.Sprintf("checks.identity %q with checks.signature %q", c.Identity, c.Signature)
+			}
+		default:
+			return fmt.Sprintf("checks.signature %q (want valid, invalid or unverifiable_no_timestamp)", c.Signature)
+		}
+	}
+	switch ev.Verification {
+	case IdentityMismatch, ValidAtSigningRevokedNow:
+		if ev.Checks == nil {
+			return fmt.Sprintf("verification %s without checks", ev.Verification)
+		}
+	}
+	if ev.Verification == ValidAtSigningRevokedNow && ev.SignedAt == "" {
+		return "verification valid_at_signing_revoked_now without signed_at"
+	}
+	return ""
 }

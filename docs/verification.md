@@ -39,20 +39,130 @@ The verifier handles keys and signatures as follows:
 
 A policy with `"require_verified": true` counts only `valid` evidence. Any other evidence leaves the edge `needs_review`. This applies to every evidence type, so unsigned `declared` or `influence` evidence never counts under such a policy.
 
-**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`. `impact -trust` never upgrades `unverified` or failed evidence. To upgrade, import the attestation again with `-trust`. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
+**`impact -trust` only downgrades.** Evidence recorded as `valid` whose signer is now `revoked` in the trust root counts as `revoked_key`, or as `valid_at_signing_revoked_now` when its recorded `signed_at` is before `revoked_at` (which still counts as `revoked_key` unless a policy accepts it for a rotated signer). `impact -trust` never upgrades `unverified`, `revoked_key` or failed evidence: a recorded `signed_at` never lifts `revoked_key`, since whoever can edit the graph can write one. To upgrade, import the attestation again with `-trust`, or run `origin-trace-keyless verify -write` for Sigstore bundles. For a `key_revoked` event, the trust root supplies `revoked_at`, and each affected evidence is noted as claimed before or after it (no `claimed_at` means after). The status is `needs_review` either way: `claimed_at` is self-reported, and a holder of the key can backdate it.
 
-**Which evidence a `key_revoked` event counts.** An evidence's `signer` is the key that verified its signature only when its `verification` is `valid` or `revoked_key`. Otherwise it is the key ID the envelope claims, and anyone can write any key ID there. So `key_revoked:K` counts `valid` and `revoked_key` evidence signed by K; counts `unverified` evidence that claims K, with a note that the signature was not checked; and does not count `invalid_signature`, `unknown_key` or `unsigned` evidence that claims K, listing how many in the report notes. With `-reverify`, the signer of evidence that verifies is the key that actually verified it: an envelope that claims K but is signed by J counts for J, not K. `verify` reports that case as `upgraded` with the reason `graph says unverified (signer K), record verifies as valid, signed by J`. It is not a discrepancy (exit 0): an `unverified` signer is only the key ID the envelope gives, and the graph never said that K verified it. A graph that stores `valid` with the wrong signer is a discrepancy (`content_mismatch`, exit 4). After `-reverify`, evidence that is still `unverified` had no source record that could be checked, and the `key_revoked` note says `no source record to check` instead of suggesting `-reverify`.
+**Which evidence a `key_revoked` event counts.** An evidence's `signer` is the key that verified its signature only when its `verification` is `valid` or `revoked_key`. Otherwise it is the key ID the envelope claims, and anyone can write any key ID there. So `key_revoked:K` counts `valid` and `revoked_key` evidence signed by K; counts `unverified` evidence that claims K, with a note that the signature was not checked; and does not count `invalid_signature`, `unknown_key` or `unsigned` evidence that claims K, listing how many in the report notes. With `-reverify`, the signer of evidence that verifies is the key that actually verified it: an envelope that claims K but is signed by J counts for J, not K. `verify` reports that case as `upgraded` with the reason `graph says unverified (signer K), record verifies as valid, signed by J`. It is not a discrepancy (exit 0): an `unverified` signer is only the key ID the envelope gives, and the graph never said that K verified it. A graph that stores `valid` with the wrong signer is a discrepancy (`content_mismatch`, exit 4). After `-reverify`, evidence that is still `unverified` had no source record that could be checked, and the `key_revoked` note says `no source record to check` instead of suggesting `-reverify`. The same holds for `revoked_key` evidence with no source record: after `-reverify` it is listed as a claim, `signature not checked (revoked_key)`, not as evidence K signed.
 
 **The `verification` stored in `graph.json` is a recorded result, not proof.** Whoever can edit the graph can edit the status. To check it against the records themselves, use [`verify`](#re-verifying-recorded-evidence).
 
-What is **not** verified:
+What `origin-trace` itself does **not** verify:
 
-- X.509 certificate chains;
-- Sigstore (Fulcio certificates, Rekor inclusion);
-- trusted timestamps (RFC 3161), so `claimed_at` is never trustworthy;
+- X.509 certificate chains, Sigstore certificates (Fulcio), transparency logs (Rekor) and RFC 3161 timestamps: [`origin-trace-keyless`](#keyless-signatures) does, as a separate binary. Without it, `claimed_at` is the only time a record gives, and it is never trustworthy;
 - thresholds above one signature.
 
 The keys in `examples/slsa-build/trust.json` were generated once to sign the example. Their private keys were discarded.
+
+## Keyless signatures
+
+GitHub artifact attestations (`actions/attest`, `gh attestation`) are signed **keyless**: the workflow obtains a certificate valid for ten minutes from Sigstore's certificate authority (Fulcio), binding a fresh key to its OIDC identity (which workflow, repository and ref), and the signature is logged in a transparency log (Rekor) or timestamped by a timestamp authority. There is no long-lived key to put in `keys`. `origin-trace` imports such bundles but records them as `unverified`; `origin-trace-keyless` checks them.
+
+`origin-trace-keyless` is a separate binary, released next to `origin-trace` with its own checksums, SBOMs and provenance. It uses [sigstore-go](https://github.com/sigstore/sigstore-go) (v1.4.1), and lives in its own Go module, `cmd/origin-trace-keyless`, so that `origin-trace` keeps using the Go standard library only. It is distributed as release binaries only: `go install` of that module is not supported. From a checkout, `make keyless` builds it into `bin/`.
+
+```sh
+origin-trace import intoto release.intoto.jsonl -into graph.json
+origin-trace-keyless verify -g graph.json -trust trust.json -trusted-root trusted_root.json -write
+```
+
+[`examples/keyless`](../examples/keyless/README.md) does this with origin-trace's own v0.12.0 release.
+
+### Trusted identities
+
+The trust root lists the identities you accept, next to (or instead of) keys:
+
+```json
+{
+  "identities": [
+    {
+      "id": "origin-trace-release",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "source_repository": "https://github.com/Vdtry-06/origin-trace",
+      "source_repository_id": "1478024791",
+      "source_repository_owner_id": "181982701",
+      "signer_workflow": "Vdtry-06/origin-trace/.github/workflows/release.yml",
+      "ref": "refs/tags/v.*",
+      "deny_self_hosted_runners": true,
+      "status": "trusted"
+    }
+  ]
+}
+```
+
+| Field | Checked against the certificate ([Fulcio OIDs](https://github.com/sigstore/fulcio/blob/v1.10.2/docs/oid-info.md)) |
+|---|---|
+| `id` | names the identity; it becomes the evidence's `signer`, and must differ from every `keyid` |
+| `issuer` | the OIDC issuer (1.3.6.1.4.1.57264.1.8), exactly |
+| `source_repository` | the repository the workflow ran for (…1.12), ignoring case |
+| `source_repository_id`, `source_repository_owner_id` | optional: the numeric IDs (…1.15, …1.17), exactly. **Recommended**: a repository or owner name can be taken over by whoever registers it after a rename or deletion, and the certificate would carry the same name; the IDs never repeat. `gh api repos/<owner>/<repo> -q '.id, .owner.id'` prints them. `origin-trace-keyless verify` warns about every identity without `source_repository_id` |
+| `signer_workflow` | optional: the workflow file that signed, `<owner>/<repo>/.github/workflows/<file>`, matched against the certificate's Subject Alternative Name. Empty means any workflow of `source_repository` |
+| `ref` | a regular expression the source ref (…1.14) must match **whole**: it is anchored at both ends, so `refs/tags/v0` does not admit `refs/tags/v0.12.0`. It must be a valid expression on its own: `refs/heads/main)|(.*`, which would close the anchoring group, is refused. When the signer workflow is in the source repository, the SAN's ref must match too |
+| `deny_self_hosted_runners` | optional: reject certificates whose runner environment (…1.11) is not `github-hosted`. It applies to trusted identities only: a revoked identity matches a certificate from any runner, so an entry revoked as a copy of a trusted one still catches a self-hosted runner |
+| `status`, `revoked_at`, `revocation_reason` | as for keys (see [revocation](#revoked-after-signing)) |
+
+**When several identities match one certificate, rejection wins.** A broad identity (any workflow of a repository) and a narrower one (one workflow) can both match:
+
+1. a matching identity revoked as `compromised` always wins, even over a trusted one: trusting the whole repository must not hide that one of its workflows was compromised;
+2. otherwise a trusted identity wins, so that after a rotation the new identity applies, not the old one;
+3. otherwise a revoked (`rotated`) identity.
+
+Among revoked identities, `compromised` comes before `rotated`, and for the same reason the earliest `revoked_at` wins. The order of identities in `trust.json` never matters.
+
+A compromised identity matches only the refs its `ref` admits. **To revoke a whole workflow, set `"ref": ".*"` on its compromised entry**, even when the trusted entry it replaces named one ref: that revokes every certificate the workflow signed, on any branch or tag and on any runner. Revoke with `"ref": ".*"` unless you know which refs were compromised: a certificate for another ref escapes a narrower entry, and may match a broader trusted identity instead. `origin-trace-keyless verify` warns about every compromised identity whose `ref` is not `.*`.
+
+The workflow and ref are matched whole on purpose. [`gh attestation verify`](https://github.com/cli/cli/blob/v2.106.0/pkg/cmd/attestation/verify/policy.go) had to anchor its own pattern after an unanchored one admitted `release.yml.attacker.yml`, and a branch named `main@refs/heads/x`.
+
+### Trusted roots
+
+`origin-trace-keyless` needs the certificates and keys of the Sigstore instance that signed:
+
+- `-tuf` fetches the public-good instance's trusted root over [TUF](https://theupdateframework.io), with the TUF root that sigstore-go embeds (`-tuf-cache` sets the cache directory). This covers attestations of public GitHub repositories.
+- `-trusted-root <file>` reads a [trusted root](https://github.com/sigstore/protobuf-specs/blob/v0.5.2/protos/sigstore_trustroot.proto) file, for offline checks, or the JSON Lines that `gh attestation trusted-root` prints. That output also holds GitHub's own instance, which signs attestations of **private** repositories: `-tuf` does not fetch it, so use `gh attestation trusted-root > trusted_root.jsonl` for those.
+
+### Three separate answers
+
+For each record from a Sigstore bundle, `origin-trace-keyless verify` keeps three questions apart and records them on the evidence:
+
+| Field | Question | Values |
+|---|---|---|
+| `checks.signature` | Does the signature verify? The DSSE signature, the certificate chain **at the time a log or timestamp authority vouches for**, the log entry, and that the statement names the subject digest recorded in the graph | `valid`, `invalid`, `unverifiable_no_timestamp` |
+| `checks.identity` | Is the signer trusted? The certificate against `identities`, or the bundle's key against `keys` | `trusted`, `revoked`, `untrusted` |
+| `signed_at` | When was it signed? The time a transparency log entry (with its inclusion promise) or an RFC 3161 timestamp authority verified; the latest, if there are several. `claimed_at` never counts | RFC 3339, or absent |
+
+`verification` summarizes them:
+
+| `verification` | When |
+|---|---|
+| `valid` | signature valid, identity trusted |
+| `identity_mismatch` | signature valid, but the certificate matches no trusted identity. The reason names which field differs |
+| `revoked_key` | signature valid, identity or key revoked, and no verified `signed_at` before `revoked_at` |
+| `valid_at_signing_revoked_now` | signature valid, identity or key revoked, and `signed_at` is before `revoked_at` |
+| `invalid_signature` | the signature does not verify. A keyless bundle **without a verifiable timestamp** is one too, with `checks.signature: unverifiable_no_timestamp`: its certificate expired minutes after signing, and only a trusted time shows it was valid when used |
+| `unknown_key` | a bundle signed with a key the trust root does not list |
+
+A bundle signed with a key and logged in Rekor or timestamped by a TSA is checked the same way; without either it verifies, but gets no `signed_at`.
+
+### Revoked after signing
+
+A key or identity revoked today may have signed honestly before. `revocation_reason` says which case applies:
+
+- `compromised` (the default): the key may have signed anything, at any time. Nothing it signed counts.
+
+**A compromised identity added later needs a new match.** Evidence that `origin-trace-keyless` checked records, as `signer`, the identity its certificate matched at that time. If you later revoke **that** identity, `impact`, `coverage` and `audit` with `-trust` apply it at once. If you instead add a **new** compromised entry (for example a narrower one for one workflow, under another `id`), it takes effect only with `-reverify` (which counts keyless evidence as `unverified`) or after `origin-trace-keyless verify -write`, which matches each certificate again. Until then, `impact` and `audit` with `-trust` print a note naming the compromised identities and how much keyless evidence they could not check.
+- `rotated`: it was retired in an orderly way.
+
+Evidence that is `valid_at_signing_revoked_now` counts as **`revoked_key` by default**. It counts as `valid` only when **both** hold:
+
+1. the policy sets `"accept_signed_before_revocation": true`;
+2. the trust root gives the key or identity `"revocation_reason": "rotated"`.
+
+The signing time must be verified: evidence without `signed_at` (a plain DSSE envelope, a bundle without log entry or timestamp) never benefits, whatever its `claimed_at`. A signature at the very second of `revoked_at` does not count as before; `signed_at` is rounded up to the second. When a trust root revokes a signer after the graph was written, `impact` and `audit` with `-trust` re-evaluate stored evidence from its `signed_at`. `coverage` has no policy, so it never counts such evidence as valid.
+
+### origin-trace and keyless evidence
+
+- `import intoto` records keyless bundles as `unverified` and says to run `origin-trace-keyless verify -write`. Importing the bundle again keeps a recorded `valid`; run `origin-trace-keyless verify -write` again after importing.
+- `origin-trace verify` cannot check these records. It reports them as `needs_keyless`, which is not a discrepancy (exit 0).
+- `signed_at` and `checks` count only while a record backs them. Evidence with no source record keeps neither under `-reverify` or `origin-trace-keyless verify -write`, and without `-reverify` a recorded `signed_at` can only downgrade, never lift `revoked_key`.
+- `impact`, `coverage` and `audit` without `-reverify` use the recorded status, like any other. With `-reverify`, records only `origin-trace-keyless` can check count as `unverified`, with a note; the audit report says so in its limitations.
+- `origin-trace-keyless verify` without `-write` is the check for such graphs: exit 4 when the graph claims more than the bundles support, as for `verify`.
 
 ## Re-verifying recorded evidence
 
@@ -85,8 +195,9 @@ For each evidence, `verify` takes these steps:
 | `record_not_found` | no record in the file has `source_digest` (file replaced or edited) | if stored `valid` |
 | `source_missing` | the file does not exist | if stored `valid` |
 | `outside_base` | the file is outside `-base`; not opened | **yes** |
-| `unbacked_valid` | stored `valid`, but there is no source file (none recorded, or a URL or identifier) | **yes** |
-| `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing | |
+| `unbacked_valid` | stored `valid` or `valid_at_signing_revoked_now`, but there is no source file (none recorded, or a URL or identifier). With `-reverify` and `verify -write` the evidence becomes `unverified`, and its `signed_at` and `checks` are dropped | **yes** |
+| `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing. Also `revoked_key` with no source file, with the reason `no source record; signing claims dropped`: it stays `revoked_key`, but with `-reverify` and `verify -write` its `signed_at` and `checks` are dropped, and a `key_revoked` event lists it as a claim whose signature was not checked | |
+| `needs_keyless` | the record is a Sigstore bundle signed keyless (or evidence that origin-trace-keyless checked): only `origin-trace-keyless verify` can check it. Unlike `skipped`, there is a signature to check; `impact`, `coverage` and `audit` with `-reverify` count it as `unverified`, and the audit report lists it under its limitations | |
 
 A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON and never changes the graph.
 
@@ -128,9 +239,22 @@ gh attestation verify origin-trace_<tag>_linux_amd64 \
   --bundle origin-trace_<tag>.intoto.jsonl
 ```
 
-The signature is a keyless Sigstore signature (a short-lived Fulcio certificate for the release workflow, logged in Rekor). `gh attestation verify` checks it; origin-trace itself does not verify keyless signatures yet ([plan](PLAN.md)).
+The signature is a keyless Sigstore signature (a short-lived Fulcio certificate for the release workflow, logged in Rekor). `gh attestation verify` checks it, and so does [`origin-trace-keyless`](#keyless-signatures).
 
-origin-trace reads the same file as lineage: `origin-trace import intoto origin-trace_<tag>.intoto.jsonl -into graph.json` adds the release's binaries and SBOMs, each derived from the tagged source commit. For v0.11.1 that is 13 artifacts and 12 edges. Because the signature is keyless, the evidence is recorded as `unverified` ([importing](importing.md#importing-in-toto--slsa-provenance)).
+origin-trace reads the same file as lineage: `origin-trace import intoto origin-trace_<tag>.intoto.jsonl -into graph.json` adds the release's binaries and SBOMs, each derived from the tagged source commit. For v0.11.1 that is 13 artifacts and 12 edges. Because the signature is keyless, the evidence is recorded as `unverified` until `origin-trace-keyless verify -write` checks it ([example](../examples/keyless/README.md)).
+
+### The keyless verifier
+
+Releases that include `origin-trace-keyless` ship it the same way, under its own names: `origin-trace-keyless_<tag>_<os>_<arch>[.exe]`, an SBOM for each, all listed in the same `checksums.txt`, and a **separate** provenance bundle, `origin-trace-keyless_<tag>.intoto.jsonl`, whose subjects are only those files:
+
+```sh
+gh attestation verify origin-trace-keyless_<tag>_linux_amd64 \
+  --repo Vdtry-06/origin-trace \
+  --signer-workflow Vdtry-06/origin-trace/.github/workflows/release.yml \
+  --bundle origin-trace-keyless_<tag>.intoto.jsonl
+```
+
+Its SBOM lists sigstore-go and every module it links. `origin-trace`'s SBOM stays as described below: the release workflow fails if an `origin-trace` binary links any module, and CI checks that its packages are all from the standard library.
 
 ### SBOM
 

@@ -37,6 +37,8 @@ Download a binary for Linux, macOS or Windows (amd64, arm64) from the [latest re
 go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@latest
 ```
 
+`origin-trace-keyless`, which checks keyless Sigstore signatures such as GitHub artifact attestations, is a separate binary with its own dependencies (sigstore-go). It comes with each release, checked the same way; it is not installable with `go install` ([keyless signatures](docs/verification.md#keyless-signatures)).
+
 ## Quickstart
 
 From `examples/openlineage`, build the graph from the two signed attestations and the OpenLineage events, then check it:
@@ -69,6 +71,7 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 | Dataset versions | With the OpenLineage version facet, each table snapshot is its own artifact (`namespace/name@version`); an event on the table applies to every version, one on `@version` to that version, and marks what derives from the table without a version needs review ([example](examples/openlineage-versions/README.md)) | [importing](docs/importing.md#dataset-versions), [propagation](docs/propagation.md#events-on-one-version-of-a-table) |
 | Warehouse tables | A signed build that names a Postgres table by URI, without a digest, is joined by name to the table's OpenLineage dataset: to one version with the `originTrace_datasetVersion` annotation, else to the table. Postgres only, tested on events recorded from real Airflow and dbt runs ([end-to-end test](e2e/README.md)). The scheme and host of Postgres namespaces are lowercased on import, since integrations spell them differently; tables under another port or host are listed by coverage, never merged ([example](examples/warehouse-join/README.md)) | [importing](docs/importing.md#joining-warehouse-tables) |
 | Signature verification | Checks DSSE signatures (ECDSA P-256, Ed25519) against a trust root you control | [verification](docs/verification.md#verifying-signatures) |
+| Keyless signatures | `origin-trace-keyless`, a separate binary, checks Sigstore bundles signed keyless (GitHub artifact attestations): signature, signer identity (workflow, repository and its numeric IDs, ref, runner) and the verified signing time are recorded separately. A signer revoked after a verified signing time gets its own status, counted as revoked unless a policy accepts it for a rotated signer ([example](examples/keyless/README.md)) | [verification](docs/verification.md#keyless-signatures) |
 | `verify` | Re-checks recorded evidence against its source records, so edits to `graph.json` show up | [verification](docs/verification.md#re-verifying-recorded-evidence) |
 | `coverage` | Lists what the graph does not back: unsigned or declared-only edges, missing digests, models without recorded inputs, and inputs another source records that a signed build record does not mention (reported, not resolved) | [coverage](docs/coverage.md) |
 | `audit` | One report (Markdown, self-contained HTML, JSON) joining verify, coverage and impact for an event | [audit](docs/audit.md) |
@@ -84,6 +87,7 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 | `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
+| `origin-trace-keyless verify -g <graph> -trust <trust.json> (-trusted-root <file> \| -tuf) [-base dir] [-o report.json] [-write]` | Check keyless Sigstore bundles (separate binary); `-write` records the results in the graph |
 | `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
 | `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-o md\|html\|json] [-out file]` | One report for an auditor |
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text\|json]` | Revocation impact analysis |
@@ -110,7 +114,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](docs/case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
 - **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](docs/rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](docs/propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
-- **It verifies raw public keys only.** It does **not** check X.509 certificate chains, Sigstore (Fulcio / Rekor) or trusted timestamps. It imports GitHub artifact attestations (Sigstore bundles), but records them as `unverified`; use `gh attestation verify`.
+- **`origin-trace` verifies raw public keys only.** It imports GitHub artifact attestations (Sigstore bundles) but records them as `unverified`; the separate `origin-trace-keyless` binary checks their certificates, transparency log entries and timestamps. Neither checks X.509 certificate chains outside Sigstore.
 
 ## Documentation
 
@@ -149,7 +153,7 @@ Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehous
 - [x] v0.14 Join warehouse tables (Postgres first) to attestations; event semantics for a table and its versions
 - [x] v0.15 Generate SLSA provenance predicates and the digest facet, with safe file hashing
 - [x] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres on GitHub Actions), replacing the Postgres test templates with recorded events
-- [ ] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
+- [x] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
 - [ ] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
 - [ ] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
 - [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output; released only after at least one pilot runs the whole dataset-withdrawal case (warehouse → model → audit)

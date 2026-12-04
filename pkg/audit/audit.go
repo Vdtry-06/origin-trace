@@ -50,11 +50,15 @@ type EvidenceRow struct {
 	Reverified  reverify.Result      `json:"reverified,omitempty"`
 	Actual      lineage.Verification `json:"actual,omitempty"`
 	Discrepancy bool                 `json:"discrepancy,omitempty"`
-	Signer      string               `json:"signer,omitempty"`
-	Ref         string               `json:"ref,omitempty"`
-	Source      string               `json:"source,omitempty"`
-	Score       *float64             `json:"score,omitempty"`
-	Method      string               `json:"method,omitempty"`
+	// Checks and SignedAt are the separate results origin-trace-keyless
+	// recorded (signature, identity) and its verified signing time.
+	Checks   *lineage.Checks `json:"checks,omitempty"`
+	SignedAt string          `json:"signed_at,omitempty"`
+	Signer   string          `json:"signer,omitempty"`
+	Ref      string          `json:"ref,omitempty"`
+	Source   string          `json:"source,omitempty"`
+	Score    *float64        `json:"score,omitempty"`
+	Method   string          `json:"method,omitempty"`
 }
 
 // Hop is one edge of an explanation path, with its evidence.
@@ -173,7 +177,7 @@ func (r *evidenceRows) hop(h impact.Hop) Hop {
 	// order as Recorded; the key check guards against any other graph.
 	if ei, ok := h.EdgeIndex(); ok && ei < len(r.recorded.Edges) && r.recorded.Edges[ei].Key() == h.Edge {
 		for vi, ev := range r.recorded.Edges[ei].Evidence {
-			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Signer: ev.Signer,
+			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Checks: ev.Checks, SignedAt: ev.SignedAt, Signer: ev.Signer,
 				Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
 			if vf, ok := r.verified[[2]int{ei, vi}]; ok {
 				row.Reverified, row.Actual, row.Discrepancy = vf.Result, vf.Actual, vf.Discrepancy
@@ -424,6 +428,13 @@ func limitations(r *Report) []string {
 	case !r.Settings.Reverify:
 		out = append(out, "Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that.")
 	}
+	if r.Verify != nil && verifyCount(r.Verify, reverify.NeedsKeyless) > 0 {
+		s := "Some evidence comes from Sigstore records that only origin-trace-keyless can verify (needs_keyless): verify did not check them"
+		if r.Settings.Reverify {
+			s += ", and the analysis counted them as unverified"
+		}
+		out = append(out, s+". Run origin-trace-keyless verify to check them.")
+	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
 	}
@@ -449,4 +460,13 @@ func limitations(r *Report) []string {
 		}
 	}
 	return out
+}
+
+func verifyCount(v *Verify, r reverify.Result) int {
+	for _, c := range v.Counts {
+		if c.Result == r {
+			return c.N
+		}
+	}
+	return 0
 }

@@ -6,6 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  added-files:
+    # No build output in the repository: a pull request may not add or change
+    # a binary file, or a file over 1 MiB, outside testdata/ (5 MiB inside it),
+    # nor add a symlink, a submodule or a Git LFS rule.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: the check catches each way around it
+        run: sh .github/scripts/check-added-files_test.sh
+      - name: no binary or large files added
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: sh .github/scripts/check-added-files.sh "$BASE"
   test:
     strategy:
       fail-fast: false
@@ -29,6 +45,14 @@ jobs:
         run: |
           # go run collapses non-zero exit codes to 1, so build and run the binary directly.
           go build -o "./bin/origin-trace${EXE}" ./cmd/origin-trace
+          # origin-trace uses the Go standard library only. The keyless binary
+          # (cmd/origin-trace-keyless) is a separate module and is not part of ./...
+          if grep -q '^require' go.mod; then echo "::error::go.mod requires a module"; exit 1; fi
+          extra=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... | grep -v '^github.com/Vdtry-06/origin-trace/' || true)
+          if [ -n "$extra" ]; then echo "::error::non-standard packages: $extra"; exit 1; fi
+          if go version -m "./bin/origin-trace${EXE}" | grep -E '^[[:space:]]+dep[[:space:]]'; then
+            echo "::error::origin-trace links a dependency"; exit 1
+          fi
           "./bin/origin-trace${EXE}" validate examples/model-lineage/graph.json
           # impact exits 3 when artifacts are affected; that is the expected result here.
           rc=0
@@ -207,3 +231,63 @@ jobs:
           # Same seed, same bytes on every OS. Timing is machine-dependent and not compared.
           go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out bin/bench -timing=false
           diff -u docs/bench/results.csv bin/bench/bench/results.csv
+  keyless:
+    # origin-trace-keyless: its own module, with sigstore-go.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: cmd/origin-trace-keyless
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: cmd/origin-trace-keyless/go.mod
+          cache-dependency-path: cmd/origin-trace-keyless/go.sum
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+      - name: modules are the approved ones
+        # A module that is not in modules.txt needs the maintainer's approval
+        # before it is added there.
+        run: sh modules.sh | diff -u modules.txt -
+      - name: example keyless
+        working-directory: examples/keyless
+        run: |
+          (cd ../.. && go build -o bin/ ./cmd/origin-trace)
+          (cd ../../cmd/origin-trace-keyless && go build -o ../../bin/ .)
+          ot=../../bin/origin-trace; okl=../../bin/origin-trace-keyless
+          # The committed graph is the import followed by origin-trace-keyless -write.
+          rm -f ci-graph.json
+          "$ot" import intoto origin-trace_v0.12.0.intoto.jsonl -into ci-graph.json
+          "$okl" verify -g ci-graph.json -trust trust.json -trusted-root trusted_root.json -write
+          diff -u graph.json ci-graph.json
+          rm ci-graph.json
+          "$okl" verify -g graph.json -trust trust.json -trusted-root trusted_root.json
+          "$ot" verify -g graph.json -trust trust.json | tee ci-out.txt
+          grep -q "needs_keyless=24" ci-out.txt
+          # Another ref: the recorded valid is no longer supported (exit 4).
+          sed 's#"refs/tags/v.\*"#"refs/heads/main"#' trust.json > ci-trust.json
+          rc=0; "$okl" verify -g graph.json -trust ci-trust.json -trusted-root trusted_root.json > ci-out.txt || rc=$?
+          if [ "$rc" -ne 4 ]; then cat ci-out.txt; echo "expected exit 4, got $rc"; exit 1; fi
+          grep -q "identity_mismatch" ci-out.txt
+          rm ci-out.txt ci-trust.json
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: cmd/origin-trace-keyless/go.mod
+          cache-dependency-path: cmd/origin-trace-keyless/go.sum
+      - name: govulncheck
+        env:
+          # Build govulncheck with the Go that setup-go installed, so that it
+          # can load packages that need Go 1.27.
+          GOTOOLCHAIN: local
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+          cd cmd/origin-trace-keyless && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

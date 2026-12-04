@@ -84,6 +84,9 @@ type Statement struct {
 	// certificate (Fulcio, keyless): origin-trace cannot verify it, so
 	// Verify records it as unverified whatever the trust root.
 	Keyless bool `json:"-"`
+	// Bundle is the Sigstore bundle the statement came from, as read (nil
+	// otherwise), for origin-trace-keyless to verify.
+	Bundle json.RawMessage `json:"-"`
 }
 
 // sigstoreBundleTypes are the Sigstore bundle media types this parser reads.
@@ -299,6 +302,7 @@ func fromSigstoreBundle(raw json.RawMessage) (Statement, bool, error) {
 		return Statement{}, ok, err
 	}
 	st.Keyless = keyless
+	st.Bundle = append(json.RawMessage(nil), raw...)
 	return st, true, nil
 }
 

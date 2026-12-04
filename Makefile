@@ -1,11 +1,16 @@
 BIN := bin/origin-trace
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test lint demo bench e2e clean
+.PHONY: build keyless test test-keyless lint demo bench e2e clean
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(BIN) ./cmd/origin-trace
+# origin-trace-keyless is its own module (sigstore-go): not part of ./...
+keyless:
+	cd cmd/origin-trace-keyless && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o ../../bin/origin-trace-keyless .
 test:
 	go test -race -cover ./...
+test-keyless:
+	cd cmd/origin-trace-keyless && go vet ./... && go test -race -cover ./... && sh modules.sh | diff -u modules.txt -
 lint:
 	test -z "$$(gofmt -l .)"
 	go vet ./...

@@ -331,6 +331,9 @@ func policyLine(p PolicyResult) string {
 	if p.Policy.RequireVerified {
 		parts = append(parts, "require_verified")
 	}
+	if p.Policy.AcceptSignedBeforeRevocation {
+		parts = append(parts, "accept_signed_before_revocation")
+	}
 	if len(p.Policy.AcceptEvidence) > 0 {
 		var t []string
 		for _, e := range p.Policy.AcceptEvidence {
@@ -354,6 +357,19 @@ func evidenceLine(ev EvidenceRow) string {
 		rec = "none"
 	}
 	s += "; recorded verification: " + rec
+	if c := ev.Checks; c != nil {
+		switch c.Signature {
+		case lineage.CheckNoTimestamp:
+			s += " (signature unverifiable: keyless signature without a verified timestamp, so its short-lived certificate cannot be checked)"
+		case lineage.CheckInvalid:
+			s += " (signature check failed)"
+		default:
+			s += " (signature valid, identity " + c.Identity + ")"
+		}
+	}
+	if ev.SignedAt != "" {
+		s += "; signed at " + ev.SignedAt + " (verified timestamp)"
+	}
 	if ev.Reverified != "" {
 		s += "; verify " + string(ev.Reverified)
 		if ev.Actual != "" && ev.Actual != ev.Recorded {

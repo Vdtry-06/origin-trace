@@ -1,4 +1,8 @@
 bin/
+# Binaries built in place (go build in a command's directory).
+*.exe
+/cmd/origin-trace/origin-trace
+/cmd/origin-trace-keyless/origin-trace-keyless
 *.test
 coverage.out
 

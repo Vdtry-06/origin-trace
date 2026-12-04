@@ -16,7 +16,7 @@
 - Under policy builtin:default-use (trigger use): 0 affected, 1 needs review, 0 cleared.
 - Verify re-read the source records of 6 evidence and found no discrepancy.
 - 4 coverage gaps lie on the paths of this event (see Coverage).
-- Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key (downgrade only; re-import to upgrade)
+- Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key, or as valid\_at\_signing\_revoked\_now if its recorded signed\_at is before revoked\_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)
 - Note: postgres://db.example.com:5432/shop.public.orders is in the graph without a version; what was derived from it is marked needs\_review at least, since which version it used is not known
 - Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger
 

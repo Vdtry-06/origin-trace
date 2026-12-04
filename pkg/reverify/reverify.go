@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
@@ -52,15 +53,58 @@ const (
 	SourceMissing Result = "source_missing"
 	// OutsideBase: the source is outside the base directory; not opened.
 	OutsideBase Result = "outside_base"
-	// UnbackedValid: stored valid, but there is no source file to back it.
+	// UnbackedValid: stored valid or valid_at_signing_revoked_now, but there
+	// is no source file to back it.
 	UnbackedValid Result = "unbacked_valid"
 	// Skipped: nothing to re-verify (unsigned evidence, no source, not a file).
 	Skipped Result = "skipped"
+	// NeedsKeyless: the record is a Sigstore bundle signed keyless, or the
+	// evidence holds checks that origin-trace-keyless wrote; only
+	// origin-trace-keyless can verify it. Not a discrepancy: Apply counts
+	// it as unverified.
+	NeedsKeyless Result = "needs_keyless"
 )
+
+// N returns how many findings have result r.
+func (rep *Report) N(r Result) int {
+	for _, c := range rep.Counts {
+		if c.Result == r {
+			return c.N
+		}
+	}
+	return 0
+}
 
 // Results lists every result in report order.
 var Results = []Result{OK, Upgraded, StatusChanged, Downgraded, ContentMismatch, RecordNotFound,
-	SourceMissing, OutsideBase, UnbackedValid, Skipped}
+	SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless, Skipped}
+
+// NoRecordReason is the reason given for revoked_key evidence with no source
+// record: skipped, and Apply drops its signed_at and checks.
+const NoRecordReason = "no source record; signing claims dropped"
+
+// KeylessHint is the advice for evidence only origin-trace-keyless can check.
+const KeylessHint = "only origin-trace-keyless can verify it: run origin-trace-keyless verify"
+
+// Outcome is a Sigstore verification of one record, as a SigstoreVerifier
+// gives it.
+type Outcome struct {
+	Status lineage.Verification
+	// Signer is the trust-root key or identity that verified the signature
+	// (valid, revoked_key, valid_at_signing_revoked_now).
+	Signer   string
+	Checks   *lineage.Checks
+	SignedAt string
+	// Reason explains a failed check (invalid signature, identity mismatch).
+	Reason string
+}
+
+// SigstoreVerifier verifies a Sigstore bundle (keyless or signed with a
+// key) that should produce evidence ev, whose subject is the artifact with
+// digest toDigest. origin-trace-keyless implements it with sigstore-go.
+type SigstoreVerifier interface {
+	VerifyBundle(bundle []byte, ev lineage.Evidence, toDigest string) Outcome
+}
 
 // Finding is the outcome for one evidence.
 type Finding struct {
@@ -75,6 +119,10 @@ type Finding struct {
 	Reason        string               `json:"reason,omitempty"`
 	// Discrepancy: the graph claims more than the records support.
 	Discrepancy bool `json:"discrepancy"`
+	// Checks and SignedAt are the Sigstore results, when a SigstoreVerifier
+	// verified the record.
+	Checks   *lineage.Checks `json:"checks,omitempty"`
+	SignedAt string          `json:"signed_at,omitempty"`
 	// signer is the key that verified the record when Actual is valid or
 	// revoked_key: Apply records it, since the evidence's own signer may be
 	// a key ID the record only claimed (#33).
@@ -104,6 +152,10 @@ type Options struct {
 	Base string
 	// Trust is the trust root signatures are checked against.
 	Trust *trust.Root
+	// Sigstore, when set, verifies every record that comes from a Sigstore
+	// bundle. Without it, keyless records and evidence with checks are
+	// NeedsKeyless.
+	Sigstore SigstoreVerifier
 }
 
 // Verify re-verifies every evidence of g.
@@ -125,7 +177,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	}
 	defer root.Close()
 
-	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust,
+	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
 		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
@@ -164,8 +216,9 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 // one: actual status for ok / upgraded / status_changed / downgraded, with
 // the key that verified the record as signer when it verifies;
 // invalid_signature when the record does not produce the evidence or cannot
-// be found; unverified when there is no source to check. Skipped evidence is
-// unchanged.
+// be found; unverified when there is no source to check. Skipped evidence
+// keeps its status; a skipped revoked_key (no source record) loses signed_at
+// and checks.
 func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	out, err := g.Clone()
 	if err != nil {
@@ -176,13 +229,18 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		switch f.Result {
 		case OK, Upgraded, StatusChanged, Downgraded:
 			ev.Verification = f.Actual
-			if f.Actual == lineage.SignatureValid || f.Actual == lineage.RevokedKey {
+			if verifiedBy(f.Actual) {
 				ev.Signer = f.signer
 			}
+			ev.Checks, ev.SignedAt = f.Checks, f.SignedAt
 		case ContentMismatch, RecordNotFound:
-			ev.Verification = lineage.InvalidSignature
-		case SourceMissing, OutsideBase, UnbackedValid:
-			ev.Verification = lineage.Unverified
+			ev.Verification, ev.Checks, ev.SignedAt = lineage.InvalidSignature, nil, ""
+		case SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless:
+			ev.Verification, ev.Checks, ev.SignedAt = lineage.Unverified, nil, ""
+		case Skipped:
+			if stored(*ev) == lineage.RevokedKey {
+				ev.Checks, ev.SignedAt = nil, ""
+			}
 		}
 	}
 	return out, nil
@@ -202,6 +260,7 @@ type verifier struct {
 	shownBase      string
 	root           *os.Root
 	trust          *trust.Root
+	sigstore       SigstoreVerifier
 	byID, byDigest map[string]lineage.Artifact
 	files          map[string]*parsed
 }
@@ -225,22 +284,37 @@ func kind(t lineage.EvidenceType) string {
 	return ""
 }
 
+// verifiedBy reports whether a status means a trust-root key or identity
+// verified the signature, so the signer is that key or identity.
+func verifiedBy(s lineage.Verification) bool {
+	return s == lineage.SignatureValid || s == lineage.RevokedKey || s == lineage.ValidAtSigningRevokedNow
+}
+
 func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	st := stored(ev)
-	valid := st == lineage.SignatureValid
+	// valid: the graph claims the signature verified with a trusted signer,
+	// now or when it was made.
+	valid := st == lineage.SignatureValid || st == lineage.ValidAtSigningRevokedNow
 	k := kind(ev.Type)
 	path := ev.Source
 	if path == "" && k == "intoto" && ev.SourceDigest == "" && pathLike(ev.Ref) {
 		path = ev.Ref // graphs from before source: the in-toto ref is the file
 	}
 	f := Finding{Source: path}
-	if k == "" || path == "" || strings.Contains(path, "://") {
-		if valid {
+	if ev.RecordPath() == "" {
+		// A claim that counts (valid, or valid when signed) needs a record:
+		// without one Apply makes it unverified. A revoked_key claims nothing
+		// that counts and stays as recorded, but whatever it says about the
+		// signature (signed_at, checks) is dropped by Apply.
+		switch {
+		case valid:
 			f.Result, f.Discrepancy = UnbackedValid, true
-			f.Reason = "verification valid but no source file to re-verify"
-			return f
+			f.Reason = fmt.Sprintf("verification %s but no source file to re-verify", st)
+		case st == lineage.RevokedKey:
+			f.Result, f.Reason = Skipped, NoRecordReason
+		default:
+			f.Result, f.Reason = Skipped, "no signed record to re-verify"
 		}
-		f.Result, f.Reason = Skipped, "no signed record to re-verify"
 		return f
 	}
 
@@ -272,6 +346,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	var actual lineage.Verification
 	var actualSigner string
 	var mismatch []string
+	var sig *Outcome
 	found := false
 	if k == "intoto" {
 		for i := range p.stmts {
@@ -279,10 +354,28 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			if ev.SourceDigest != "" && s.Digest != ev.SourceDigest {
 				continue
 			}
-			a, signer := v.verifyStatement(s)
+			if v.sigstore == nil && (s.Keyless || ev.Checks != nil) {
+				f.Result, f.Reason = NeedsKeyless, "Sigstore bundle signed keyless; "+KeylessHint
+				if !s.Keyless {
+					f.Reason = "checked by origin-trace-keyless (checks, signed_at); " + KeylessHint
+				}
+				return f
+			}
+			var o *Outcome
+			var a lineage.Verification
+			var signer string
+			if v.sigstore != nil && s.Bundle != nil {
+				out := v.sigstore.VerifyBundle(s.Bundle, ev, v.byID[e.To].Digest)
+				o, a, signer = &out, out.Status, out.Signer
+			} else {
+				a, signer = v.verifyStatement(s)
+			}
 			m := v.checkIntoto(e, ev, s, a, signer)
+			if o != nil && ev.SignedAt != "" && a == st && ev.SignedAt != o.SignedAt {
+				m = append(m, fmt.Sprintf("signed_at %q, record %q", ev.SignedAt, o.SignedAt))
+			}
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, actualSigner, mismatch, found = a, signer, m, true
+				actual, actualSigner, mismatch, found, sig = a, signer, m, true, o
 			}
 			if len(m) == 0 {
 				break
@@ -313,6 +406,9 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		return f
 	}
 	f.Actual, f.signer = actual, actualSigner
+	if sig != nil {
+		f.Checks, f.SignedAt = sig.Checks, sig.SignedAt
+	}
 	if len(mismatch) > 0 {
 		if ev.SourceDigest == "" {
 			// Old graph without a record digest: no record matched at all.
@@ -329,13 +425,16 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		f.Result = OK
 	case valid:
 		f.Result, f.Discrepancy = Downgraded, true
-		f.Reason = fmt.Sprintf("graph says valid, record verifies as %s", actual)
+		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
 	case actual == lineage.SignatureValid:
 		f.Result = Upgraded
 		f.Reason = statusReason(ev, st, actual, actualSigner)
 	default:
 		f.Result = StatusChanged
 		f.Reason = statusReason(ev, st, actual, actualSigner)
+	}
+	if sig != nil && sig.Reason != "" && actual != lineage.SignatureValid {
+		f.Reason = strings.TrimPrefix(f.Reason+"; "+sig.Reason, "; ")
 	}
 	return f
 }
@@ -345,8 +444,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 // envelope only claimed), it names both: this is a note, not a discrepancy,
 // because the graph never said that key verified the record (#33).
 func statusReason(ev lineage.Evidence, st, actual lineage.Verification, signer string) string {
-	verified := actual == lineage.SignatureValid || actual == lineage.RevokedKey
-	if verified && ev.Signer != "" && ev.Signer != signer {
+	if verifiedBy(actual) && ev.Signer != "" && ev.Signer != signer {
 		return fmt.Sprintf("graph says %s (signer %s), record verifies as %s, signed by %s", st, ev.Signer, actual, signer)
 	}
 	return fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
@@ -431,7 +529,7 @@ func (v *verifier) verifyReport(r influence.Report) (lineage.Verification, strin
 // verified key (valid or revoked_key).
 func signerMismatch(ev lineage.Evidence, actual lineage.Verification, signer string) string {
 	st := stored(ev)
-	if (st == lineage.SignatureValid || st == lineage.RevokedKey) && actual == st && ev.Signer != signer {
+	if verifiedBy(st) && actual == st && ev.Signer != signer {
 		return fmt.Sprintf("signer %q, record %q", ev.Signer, signer)
 	}
 	return ""
@@ -563,4 +661,26 @@ func (v *verifier) checkInfluence(e lineage.Edge, ev lineage.Evidence, r influen
 		m = append(m, s)
 	}
 	return m
+}
+
+// WriteText writes the report as origin-trace verify prints it: the counts,
+// then one line per finding that is neither ok nor skipped.
+func WriteText(w io.Writer, rep *Report) {
+	var counts []string
+	for _, c := range rep.Counts {
+		counts = append(counts, fmt.Sprintf("%s=%d", c.Result, c.N))
+	}
+	fmt.Fprintf(w, "verified %d evidence: %s\n", rep.Evidence, strings.Join(counts, " "))
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, f := range rep.Findings {
+		if f.Result == OK || f.Result == Skipped {
+			continue
+		}
+		mark := ""
+		if f.Discrepancy {
+			mark = "DISCREPANCY"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s [%s]\t%s\n", mark, strings.ToUpper(string(f.Result)), f.Edge, f.Type, f.Reason)
+	}
+	tw.Flush()
 }
