@@ -1,0 +1,97 @@
+# origin-trace audit as a composite action. Metadata syntax:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax
+# (read 2026-12-04). Inputs reach action/run.sh as environment variables only.
+name: origin-trace audit
+description: Download and verify origin-trace, then audit what a dataset withdrawal or a revoked key reaches in a lineage graph.
+author: Vdtry-06
+inputs:
+  version:
+    description: Release of origin-trace to download, for example v0.18.0 (v0.18.0 or later). Required unless binary-path is set.
+    required: false
+    default: ""
+  binary-path:
+    description: Use this origin-trace binary instead of downloading one. It is not checked.
+    required: false
+    default: ""
+  keyless-binary-path:
+    description: With binary-path and keyless, the origin-trace-keyless binary to use.
+    required: false
+    default: ""
+  graph:
+    description: Path to graph.json.
+    required: true
+  event:
+    description: The event, as <type>:<target>, for example dataset_right_revoked:<artifact ID>.
+    required: true
+  trust:
+    description: Trust root (trust.json). Also re-verifies recorded evidence against its source records (exit 4 on a discrepancy).
+    required: false
+    default: ""
+  reverify:
+    description: Analyse with the re-verified statuses (origin-trace audit -reverify). Needs trust; not with keyless.
+    required: false
+    default: "false"
+  base:
+    description: The only directory source records may be read from (default the graph's directory).
+    required: false
+    default: ""
+  keyless:
+    description: Also download origin-trace-keyless and check keyless Sigstore signatures before the audit. Needs trust with identities.
+    required: false
+    default: "false"
+  trusted-root:
+    description: With keyless, a Sigstore trusted root file. Default fetches the public-good one over TUF.
+    required: false
+    default: ""
+  fail-on:
+    description: "When the step fails: discrepancy (exit 4; default), affected (exit 3 or 4) or never. Errors (exit 1 or 2) always fail."
+    required: false
+    default: discrepancy
+  upload-artifact:
+    description: Upload the reports (audit.json, audit.html, audit.md) as a workflow artifact.
+    required: false
+    default: "true"
+  artifact-name:
+    description: Name of the uploaded artifact; must be unique in the workflow run.
+    required: false
+    default: origin-trace-audit
+outputs:
+  exit-code:
+    description: "origin-trace's exit code: 0 ok, 1 error, 2 usage, 3 affected, 4 discrepancy."
+    value: ${{ steps.audit.outputs.exit-code }}
+  report-dir:
+    description: Directory holding the reports.
+    value: ${{ steps.audit.outputs.report-dir }}
+  binary:
+    description: Path of the origin-trace binary used (downloaded and verified, or binary-path).
+    value: ${{ steps.audit.outputs.binary }}
+  keyless-binary:
+    description: With keyless, path of the origin-trace-keyless binary used.
+    value: ${{ steps.audit.outputs.keyless-binary }}
+runs:
+  using: composite
+  steps:
+    - id: audit
+      shell: bash
+      env:
+        OT_VERSION: ${{ inputs.version }}
+        OT_BINARY_PATH: ${{ inputs.binary-path }}
+        OT_KEYLESS_BINARY_PATH: ${{ inputs.keyless-binary-path }}
+        OT_GRAPH: ${{ inputs.graph }}
+        OT_EVENT: ${{ inputs.event }}
+        OT_TRUST: ${{ inputs.trust }}
+        OT_REVERIFY: ${{ inputs.reverify }}
+        OT_BASE: ${{ inputs.base }}
+        OT_KEYLESS: ${{ inputs.keyless }}
+        OT_TRUSTED_ROOT: ${{ inputs.trusted-root }}
+        OT_FAIL_ON: ${{ inputs.fail-on }}
+        OT_UPLOAD: ${{ inputs.upload-artifact }}
+        OT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        OT_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$OT_ACTION_PATH/action/run.sh"
+    - if: ${{ !cancelled() && inputs.upload-artifact == 'true' && steps.audit.outputs.report-dir != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.audit.outputs.report-dir }}
+        if-no-files-found: warn
