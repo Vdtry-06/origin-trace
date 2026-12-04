@@ -235,15 +235,41 @@ keyless_args() {
 	fi
 }
 
+# report_dir sets REPORT_DIR to $RUNNER_TEMP/origin-trace-action/<artifact-
+# name>, empty. That directory is the only one the action ever clears: it
+# stops, deleting nothing, unless RUNNER_TEMP is an absolute path and the
+# name is a single plain path component.
+report_dir() {
+	local root
+	[[ -n ${RUNNER_TEMP:-} ]] || die "RUNNER_TEMP is not set: this script runs inside a GitHub Actions job"
+	local abs='^(/|[A-Za-z]:[\/])'
+	[[ $RUNNER_TEMP =~ $abs ]] || die "RUNNER_TEMP is not an absolute path: \"$RUNNER_TEMP\""
+	[[ ${OT_ARTIFACT_NAME:-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "artifact-name \"${OT_ARTIFACT_NAME:-}\" is not a plain name"
+	root="${RUNNER_TEMP:?}/origin-trace-action"
+	REPORT_DIR="$root/${OT_ARTIFACT_NAME:?}"
+	case $REPORT_DIR in
+	"$root"/[A-Za-z0-9]*) ;;
+	*) die "refusing to clear $REPORT_DIR: not under $root" ;;
+	esac
+	rm -rf -- "${REPORT_DIR:?}"
+	mkdir -p -- "$REPORT_DIR" || die "cannot create $REPORT_DIR"
+}
+
+# remove_copy deletes the copy of the graph that main made with mktemp, and
+# nothing else: the name must be the one mktemp gave it.
+remove_copy() {
+	case ${1:?} in
+	*/.origin-trace-action.??????) rm -f -- "$1" ;;
+	*) echo "::warning title=origin-trace::not removing $1: not a copy this action made" >&2 ;;
+	esac
+}
+
 main() {
 	check_inputs
 
 	local out bin keyless_bin plat dl
-	# Under a directory of its own, so that clearing it never touches
-	# anything else in the runner's temporary directory.
-	out="${RUNNER_TEMP:?}/origin-trace-action/$OT_ARTIFACT_NAME"
-	rm -rf "$out"
-	mkdir -p "$out" || die "cannot create $out"
+	report_dir
+	out=$REPORT_DIR
 
 	if [[ -n ${OT_BINARY_PATH:-} ]]; then
 		bin=$OT_BINARY_PATH
@@ -252,7 +278,7 @@ main() {
 	else
 		require_gh
 		plat=$(platform "${RUNNER_OS:-}" "${RUNNER_ARCH:-}") || die "no origin-trace release binary for runner ${RUNNER_OS:-?} ${RUNNER_ARCH:-?}"
-		dl=$(mktemp -d "${RUNNER_TEMP:-/tmp}/origin-trace-dl.XXXXXX") || die "cannot create a download directory"
+		dl=$(mktemp -d "${RUNNER_TEMP:?}/origin-trace-action/download.XXXXXX") || die "cannot create a download directory"
 		bin=$(fetch_binary origin-trace "$OT_VERSION" "$plat" "$dl") || die "origin-trace $OT_VERSION: download or check failed (see above)"
 		echo "origin-trace: $OT_VERSION, checksum and provenance verified"
 		if [[ $OT_KEYLESS == true ]]; then
@@ -279,11 +305,14 @@ main() {
 		case $kexit in 0 | 4) ;; *) die "origin-trace-keyless verify failed (exit $kexit)" ;; esac
 		# Record the results in a copy next to the graph: sources are
 		# relative to the graph's directory.
-		copy="$(dirname "$OT_GRAPH")/.origin-trace-action-$$.json"
-		cp "$OT_GRAPH" "$copy" || die "cannot copy $OT_GRAPH"
+		copy=$(mktemp "$(dirname "$OT_GRAPH")/.origin-trace-action.XXXXXX") || die "cannot create a copy of $OT_GRAPH"
+		cp "$OT_GRAPH" "$copy" || {
+			remove_copy "$copy"
+			die "cannot copy $OT_GRAPH"
+		}
 		keyless_args "$copy"
 		"$keyless_bin" verify "${KARGS[@]}" -write >/dev/null || {
-			rm -f "$copy"
+			remove_copy "$copy"
 			die "origin-trace-keyless verify -write failed"
 		}
 		graph=$copy

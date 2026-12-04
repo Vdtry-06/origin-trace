@@ -120,6 +120,67 @@ out=$(summary "$dir/big.md")
 [[ $out == 0123456789* && $out == *"Report cut at 10 bytes of 13"* && $out != *abc* ]] &&
 	pass "summary: over limit, cut with a note" || fail "summary: over limit: $out"
 
+# What the script deletes. A sandbox with files that must survive; the
+# script runs whole, in its own process, with a fake origin-trace.
+sb="$dir/sandbox"
+mkdir -p "$sb/work" "$sb/tmp/origin-trace-action/other" "$sb/tmp/origin-trace-action/mine"
+touch "$sb/work/keep" "$sb/tmp/keep" "$sb/tmp/origin-trace-action/other/keep" "$sb/tmp/origin-trace-action/mine/stale"
+printf '{}\n' >"$sb/work/graph.json"
+cat >"$sb/fake-origin-trace" <<'EOF'
+#!/usr/bin/env bash
+# Writes the file named after -out, exits 0.
+while (($#)); do [[ $1 == -out ]] && { shift; printf 'report\n' >"$1"; }; shift; done
+EOF
+cat >"$sb/fake-keyless" <<'EOF'
+#!/usr/bin/env bash
+# verify succeeds; verify -write fails.
+for a in "$@"; do [[ $a == -write ]] && exit 1; done
+exit 0
+EOF
+chmod +x "$sb/fake-origin-trace" "$sb/fake-keyless"
+snapshot() { (cd "$sb" && find . | sort); }
+run_main() { # extra env assignments...
+	(cd "$sb/work" && env -i PATH="$PATH" OT_GRAPH="$sb/work/graph.json" OT_EVENT=dataset_right_revoked:x \
+		OT_FAIL_ON=never OT_REVERIFY=false OT_KEYLESS=false OT_UPLOAD=false OT_ARTIFACT_NAME=mine \
+		OT_BINARY_PATH="$sb/fake-origin-trace" "$@" bash "$here/run.sh") >/dev/null 2>&1
+}
+before=$(snapshot)
+for c in "unset" "RUNNER_TEMP=" "RUNNER_TEMP=relative/tmp" "RUNNER_TEMP=."; do
+	if [[ $c == unset ]]; then run_main; else run_main "$c"; fi
+	rc=$?
+	if ((rc != 0)) && [[ $(snapshot) == "$before" ]]; then
+		pass "RUNNER_TEMP ${c#RUNNER_TEMP=}: stops, deletes and creates nothing"
+	else
+		fail "RUNNER_TEMP ${c#RUNNER_TEMP=}: exit $rc, sandbox changed: $(diff <(echo "$before") <(snapshot) | tr '\n' ' ')"
+	fi
+done
+[[ ! -e /origin-trace-action && ! -e "$sb/work/origin-trace-action" ]] &&
+	pass "RUNNER_TEMP unset: no origin-trace-action directory anywhere" || fail "an origin-trace-action directory was created"
+
+run_main RUNNER_TEMP="$sb/tmp"
+rc=$?
+if ((rc == 0)) && [[ -f $sb/tmp/keep && -f $sb/tmp/origin-trace-action/other/keep && -f $sb/work/keep &&
+	! -e $sb/tmp/origin-trace-action/mine/stale && -f $sb/tmp/origin-trace-action/mine/audit.json ]]; then
+	pass "RUNNER_TEMP set: clears only origin-trace-action/<artifact-name>"
+else
+	fail "RUNNER_TEMP set: exit $rc; $(snapshot | tr '\n' ' ')"
+fi
+
+# keyless: when verify -write fails, the copy next to the graph is removed,
+# and nothing else there.
+run_main RUNNER_TEMP="$sb/tmp" OT_KEYLESS=true OT_TRUST="$sb/work/graph.json" OT_KEYLESS_BINARY_PATH="$sb/fake-keyless"
+rc=$?
+left=$(cd "$sb/work" && ls -A | tr '\n' ' ')
+[[ $rc != 0 && $left == "graph.json keep " ]] && pass "keyless -write fails: its copy is removed, the graph kept" ||
+	fail "keyless -write fails: exit $rc, left: $left"
+
+touch "$sb/work/.origin-trace-action.notours.json" "$sb/work/other.json"
+remove_copy "$sb/work/.origin-trace-action.notours.json" 2>/dev/null
+remove_copy "$sb/work/other.json" 2>/dev/null
+[[ -f $sb/work/.origin-trace-action.notours.json && -f $sb/work/other.json ]] &&
+	pass "remove_copy: refuses a name mktemp did not give" || fail "remove_copy removed a file it did not make"
+expect "remove_copy: empty path stops" fail remove_copy ""
+
 if ((fails_n > 0)); then
 	echo "$fails_n failed"
 	exit 1
