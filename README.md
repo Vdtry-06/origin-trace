@@ -96,21 +96,23 @@ Pin the action to a commit SHA and set `version` to the same release. `keyless: 
 | `audit` | One report (Markdown, self-contained HTML, JSON) joining verify, coverage and impact for an event | [audit](docs/audit.md) |
 | Impact analysis | Propagates a revocation through typed evidence (`declared`, `integrity`, `execution`) under `use` policies, with an ancestry baseline | [propagation](docs/propagation.md) |
 | Generate provenance and facets | `predicate slsa` writes the SLSA Provenance v1 predicate a build signs (for example with `actions/attest`); `facet digest` prints the `originTrace_digest` facet a producer adds to an OpenLineage dataset, also as a standard-library Python helper. Files are hashed from one open descriptor; links, directories and special files are refused | [getting started](docs/getting-started.md#6-github-actions-attest-what-the-build-used), [importing](docs/importing.md#generating-the-predicate-and-the-facet) |
+| Pilot kit | `import -report` writes what an import read, added and left out, by reason; `stats` counts what a graph holds. Both hold counts only, no IDs, names, URIs or messages, so a team can share them. That is not anonymization: counts show a pipeline's size and structure | [pilot](docs/pilot.md) |
 | Safe repeated and concurrent imports | Importing the same records again changes nothing, the order of records within one importer does not matter, and concurrent imports into one graph wait for each other (`<graph>.lock`) | [importing](docs/importing.md#repeating-an-import-and-import-order) |
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o <out.json>]` | Build or extend a graph from in-toto / SLSA provenance |
-| `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>]` | Build or extend a graph from OpenLineage run events |
+| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace-keyless verify -g <graph> -trust <trust.json> (-trusted-root <file> \| -tuf) [-base dir] [-o report.json] [-write]` | Check keyless Sigstore bundles (separate binary); `-write` records the results in the graph |
 | `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
+| `origin-trace stats -g <graph> [-trust trust.json] [-import-report <r.json>]...` | Counts only, as JSON, to share during a pilot |
 | `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-o md\|html\|json] [-out file]` | One report for an auditor |
 | `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text\|json]` | Revocation impact analysis |
-| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>]` | Add influence measurements to existing edges (see Advanced) |
+| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>] [-report <r.json>]` | Add influence measurements to existing edges (see Advanced) |
 | `origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table>=<v>]... [-param k=v]... [-started-on t] [-finished-on t] [-o predicate.json]` | Write the SLSA Provenance v1 predicate for a build (no subject, no signature: sign it with `actions/attest`) |
 | `origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]` | Print the `originTrace_digest` facet of each file, keyed by path |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
@@ -142,6 +144,7 @@ The full list, with the evidence for each: [what it is, and what it is not](docs
 - [Identity and joins](docs/identity.md): when two records name one artifact, what is normalized, what is never merged, how import order affects IDs, and what real Airflow and dbt runs showed
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
+- [Running a pilot](docs/pilot.md): a one-week checklist with the GitHub Action, how to count false positives and misses, and what `stats` and import reports share
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
 - [Comparison](docs/comparison.md): GUAC, Marquez / OpenLineage, Apache Atlas, and when not to use origin-trace
@@ -174,7 +177,7 @@ Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehous
 - [x] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres on GitHub Actions), replacing the Postgres test templates with recorded events
 - [x] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
 - [x] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
-- [ ] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
+- [x] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
 - [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output; released only after at least one pilot runs the whole dataset-withdrawal case (warehouse → model → audit)
 
 Later, only when a pilot needs it: one AI-metadata integration (MLflow or Hugging Face Hub), Sigstore model signing, CycloneDX ML-BOM, Iceberg / Delta, more of OpenLineage (`columnLineage`, `JobEvent`, `symlinks`), source-to-target influence, ODRL policies and conflict reporting, C2PA via `c2patool`, partition lineage, a server or UI, X.509 chains outside Sigstore.

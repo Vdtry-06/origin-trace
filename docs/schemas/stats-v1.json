@@ -1,0 +1,446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/schemas/stats-v1.json",
+  "title": "origin-trace stats v1",
+  "description": "Written by origin-trace stats. Counts only: no IDs, names, URIs, namespaces, kinds, relations, paths or messages. Counts can still show the size and structure of a pipeline. import is null when no import report was given.",
+  "$defs": {
+    "code": {
+      "enum": [
+        "openlineage_unknown_spec_version",
+        "openlineage_dataset_event",
+        "openlineage_job_event",
+        "openlineage_run_names_two_jobs",
+        "openlineage_run_streaming",
+        "openlineage_run_conflicting_terminal_events",
+        "openlineage_run_without_terminal_event",
+        "openlineage_run_failed",
+        "openlineage_run_aborted",
+        "openlineage_run_dataset_two_versions",
+        "openlineage_run_without_inputs_or_outputs",
+        "openlineage_empty_dataset_version",
+        "openlineage_older_namespace_form",
+        "openlineage_not_a_table_name",
+        "intoto_not_provenance",
+        "intoto_provenance_invalid",
+        "intoto_no_resolved_dependencies",
+        "intoto_dependency_skipped",
+        "intoto_dependency_is_subject",
+        "intoto_dataset_version_annotation_invalid",
+        "intoto_assumed_kind_changed",
+        "intoto_declared_kind_kept",
+        "intoto_dependency_recorded_as_table",
+        "influence_invalid_signature",
+        "influence_signed_report_names_artifact_by_id",
+        "influence_not_in_statement_subject",
+        "influence_duplicate_measurement",
+        "influence_parse_warning",
+        "existing_graph_invalid",
+        "invalid_artifact",
+        "invalid_edge",
+        "self_edge_ignored",
+        "claimed_at_not_rfc3339",
+        "uri_credentials_removed",
+        "uri_with_credentials_not_recorded",
+        "uri_normalized",
+        "uri_not_recorded",
+        "uri_matches_several_artifacts",
+        "joined_by_uri",
+        "joined_by_table_name",
+        "digest_without_accepted_algorithm",
+        "digest_not_recorded",
+        "digest_matches_another_version",
+        "valid_evidence_kept",
+        "cycle",
+        "graph_validation",
+        "other"
+      ]
+    },
+    "counts_by_code": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/code"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "origin-trace/stats/v1"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "graph_version": {
+      "enum": [
+        "origin-trace/v0",
+        "other"
+      ]
+    },
+    "verification": {
+      "enum": [
+        "stored",
+        "trust_applied"
+      ]
+    },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_kind": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "model",
+              "dataset",
+              "artifact"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "other_kinds": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "distinct": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "count",
+            "distinct"
+          ],
+          "additionalProperties": false
+        },
+        "with_digest": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "with_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "with_uri": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind_assumed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "by_kind",
+        "other_kinds",
+        "with_digest",
+        "with_version",
+        "with_uri",
+        "kind_assumed"
+      ],
+      "additionalProperties": false
+    },
+    "edges": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_relation": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "built_from"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "other_relations": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "distinct": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "count",
+            "distinct"
+          ],
+          "additionalProperties": false
+        },
+        "without_evidence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "by_relation",
+        "other_relations",
+        "without_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_type": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "declared",
+              "integrity",
+              "execution",
+              "influence",
+              "other"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "by_verification": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "valid",
+              "valid_at_signing_revoked_now",
+              "revoked_key",
+              "invalid_signature",
+              "identity_mismatch",
+              "unknown_key",
+              "unsigned",
+              "unverified",
+              "other"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "binds_digest": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "with_source_record": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keyless_checked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "with_signed_at": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "by_type",
+        "by_verification",
+        "binds_digest",
+        "with_source_record",
+        "keyless_checked",
+        "with_signed_at"
+      ],
+      "additionalProperties": false
+    },
+    "name_joins": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_source": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "openlineage",
+              "other"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "artifacts": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "by_source",
+        "artifacts"
+      ],
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "declared_only_edges",
+          "edges_without_valid_signed_evidence",
+          "artifacts_without_digest",
+          "datasets_without_version",
+          "models_without_inputs",
+          "models_without_signed_provenance",
+          "artifacts_joined_by_name",
+          "provenance_conflicts",
+          "provenance_unchecked_name_joins",
+          "name_joins_without_version",
+          "datasets_same_name_different_namespace"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "n",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "import": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reports": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "by_format": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "intoto",
+                  "openlineage",
+                  "influence",
+                  "other"
+                ]
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "outcomes": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "ok",
+                  "error",
+                  "other"
+                ]
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "error_kinds": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "read",
+                  "parse",
+                  "trust",
+                  "invalid_graph",
+                  "write",
+                  "lock",
+                  "other"
+                ]
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "records_read": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "$ref": "#/$defs/counts_by_code"
+            },
+            "warnings": {
+              "$ref": "#/$defs/counts_by_code"
+            },
+            "errors": {
+              "$ref": "#/$defs/counts_by_code"
+            }
+          },
+          "required": [
+            "reports",
+            "by_format",
+            "outcomes",
+            "error_kinds",
+            "records_read",
+            "skipped",
+            "warnings",
+            "errors"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "graph_version",
+    "verification",
+    "artifacts",
+    "edges",
+    "evidence",
+    "name_joins",
+    "coverage",
+    "import"
+  ],
+  "additionalProperties": false
+}

@@ -27,7 +27,7 @@ func ToGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue, int) {
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, 0
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[measurement]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
@@ -71,13 +71,13 @@ type pair struct{ from, to string }
 // get here: edge() refuses them as ambiguous.
 type measurement struct{ from, relation, to, method, ref string }
 
-func (m *merger) issue(sev, where, f string, a ...any) {
-	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
+func (m *merger) issue(code lineage.IssueCode, sev, where, f string, a ...any) {
+	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...), Code: code})
 }
 
 func (m *merger) add(rep Report) {
 	if rep.Verification == lineage.InvalidSignature {
-		m.issue("warning", rep.Source, "INVALID SIGNATURE (key %q): the report may have been altered after signing; its scores are recorded as invalid_signature and never counted by impact",
+		m.issue(lineage.CodeInvalidSignature, "warning", rep.Source, "INVALID SIGNATURE (key %q): the report may have been altered after signing; its scores are recorded as invalid_signature and never counted by impact",
 			rep.Signer)
 	}
 	subject := map[string]bool{}
@@ -93,24 +93,24 @@ func (m *merger) add(rep Report) {
 		where := fmt.Sprintf("%s results[%d]", rep.Source, i)
 		from, fromByDigest, err := m.resolve(r.From)
 		if err != nil {
-			m.issue("error", where, "from: %v", err)
+			m.issue(lineage.CodeInvalidArtifact, "error", where, "from: %v", err)
 			continue
 		}
 		to, toDigest, err := m.resolve(r.To)
 		if err != nil {
-			m.issue("error", where, "to: %v", err)
+			m.issue(lineage.CodeInvalidArtifact, "error", where, "to: %v", err)
 			continue
 		}
 		if rep.Signed() && (fromByDigest == "" || toDigest == "") {
-			m.issue("warning", where, "signed report refers to an artifact by ID; the signature binds that name, not the artifact's content")
+			m.issue(lineage.CodeSignedNamesByID, "warning", where, "signed report refers to an artifact by ID; the signature binds that name, not the artifact's content")
 		}
 		if rep.Statement != nil && toDigest != "" && !subject[toDigest] {
-			m.issue("warning", where, "to %s is not in the statement subject", toDigest)
+			m.issue(lineage.CodeNotInSubject, "warning", where, "to %s is not in the statement subject", toDigest)
 		}
 
 		e, err := m.edge(from, to, r.Relation)
 		if err != nil {
-			m.issue("error", where, "%v", err)
+			m.issue(lineage.CodeInvalidEdge, "error", where, "%v", err)
 			continue
 		}
 		ref := r.Ref
@@ -119,7 +119,7 @@ func (m *merger) add(rep Report) {
 		}
 		key := measurement{e.From, e.Relation, e.To, rep.Method, ref}
 		if prev, dup := m.seen[key]; dup {
-			m.issue("error", where, "same measurement (edge %s, method %s, ref %s) already given at %s", e.Key(), rep.Method, ref, prev)
+			m.issue(lineage.CodeDuplicateMeasurement, "error", where, "same measurement (edge %s, method %s, ref %s) already given at %s", e.Key(), rep.Method, ref, prev)
 			continue
 		}
 		m.seen[key] = where
@@ -136,7 +136,7 @@ func (m *merger) add(rep Report) {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
 				found = true
 				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue("warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
+					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
 						e.Key(), ev.Method, ev.Ref, ev.Verification)
 				} else {
 					e.Evidence[j] = ev

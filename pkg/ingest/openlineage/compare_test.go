@@ -155,6 +155,8 @@ func TestMatchesReference(t *testing.T) {
 			if !bytes.Equal(graphJSON(t, g), graphJSON(t, rg)) {
 				t.Fatalf("seed %d round %d: graph differs from the reference:\n%s\nwant:\n%s", seed, round, graphJSON(t, g), graphJSON(t, rg))
 			}
+			issues = withoutCodes(t, issues)
+			rissues = clearCodes(rissues)
 			if !reflect.DeepEqual(issues, rissues) || st != rst {
 				t.Fatalf("seed %d round %d: issues or stats differ:\n%v %+v\nwant:\n%v %+v", seed, round, issues, st, rissues, rst)
 			}
@@ -170,4 +172,36 @@ func TestMatchesReference(t *testing.T) {
 	if joined == 0 {
 		t.Error("no import joined by URI: the generator does not reach that path")
 	}
+}
+
+// withoutCodes checks that every issue has a known code, and returns the
+// issues with their codes cleared: the reference implementation, which only
+// checks behaviour, sets none.
+func withoutCodes(t *testing.T, issues []lineage.Issue) []lineage.Issue {
+	t.Helper()
+	if issues == nil {
+		return nil
+	}
+	out := make([]lineage.Issue, len(issues))
+	for i, is := range issues {
+		if !is.Code.Known() {
+			t.Fatalf("issue without a known code: %v (code %q)", is, is.Code)
+		}
+		is.Code = ""
+		out[i] = is
+	}
+	return out
+}
+
+// clearCodes returns issues with their codes cleared, checking nothing.
+func clearCodes(issues []lineage.Issue) []lineage.Issue {
+	if issues == nil {
+		return nil
+	}
+	out := make([]lineage.Issue, len(issues))
+	for i, is := range issues {
+		is.Code = ""
+		out[i] = is
+	}
+	return out
 }

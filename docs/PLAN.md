@@ -453,6 +453,8 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 
 **Tiêu chí hoàn thành:** test rò rỉ pass; `null` đúng khi không có report; checklist chạy được trên `examples/warehouse-join`.
 
+*Khi duyệt thiết kế (2026-12-04):* chỉ bắt buộc người chạy audit không phải tác giả origin-trace; phiếu hỏi thêm (không bắt buộc) người đó có dựng pipeline/graph không. `stats` chỉ xuất JSON có thụt lề. Report không ghi digest của graph. `docs/pilot.md` hướng dẫn đếm bỏ sót: trước audit, đội tự liệt kê các model biết là đã dùng dataset (tài liệu, config training, hỏi người làm) kèm mức chắc chắn, rồi so với kết quả audit; phiếu có cột mức chắc chắn. Phản hồi gửi riêng tư qua email (địa chỉ trong SECURITY.md); issue công khai chỉ khi đội đồng ý; ghi rõ `stats` vẫn lộ quy mô và cấu trúc.
+
 ---
 
 ## v1.0.0 — nhánh `release/v1`

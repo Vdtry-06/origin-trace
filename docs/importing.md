@@ -14,6 +14,22 @@ These hold for every importer and are checked in CI (`cmd/origin-trace/determini
 - All events of one OpenLineage run must be in the same import: a run is only imported once its events include a terminal event.
 - **Concurrent imports into one graph wait for each other.** `import` locks the file it writes (`-o`, else `-into`) by creating `<graph>.lock`, holding its pid, host and start time, and removes it when done, also on error and on Ctrl-C / SIGTERM. A second import into the same graph waits up to 10 seconds, then fails with exit 1 and a message naming the lock file and its holder. Reading is not locked: the graph is replaced atomically, so a reader sees the old graph or the new one. A lock left by a process that was killed (`kill -9`, power loss) stays, and the next import fails with exit 1, naming the lock file and the pid, host and start time of the process that held it: check that no `origin-trace` with that pid runs on that host, then delete the lock file. A killed import never leaves a partial graph: `graph.json` is the old graph or the complete new one (tested by killing an import just before and just after it replaces the file). It may leave its temporary file, `.graph.json.tmp-*` next to the graph, which can be deleted. The lock is reliable on a local file system; on a network file system it is only as reliable as that file system's exclusive create.
 
+## Import reports
+
+Each `import` takes `-report <file>`: a JSON file of what the import read, added and left out, and why. It counts:
+
+- records read: statements, events or reports;
+- OpenLineage runs: complete, failed, skipped, and static events;
+- artifacts and edges before and after the import, how many were created, and how many existing edges gained evidence;
+- the verification status of each imported record;
+- what was skipped and every warning and error, **by reason code**.
+
+The reason codes are a fixed list, in [the schema](schemas/import-report-v1.json); for example `openlineage_run_failed`, `intoto_not_provenance`, `joined_by_uri`. The report holds no ID, name, URI, namespace, kind, file path or message, so it can be shared; the console output, which names what it warns about, cannot.
+
+The report is written even when the import fails, with `"outcome": "error"` and an `error_kind`: `read`, `parse`, `trust`, `invalid_graph`, `write` or `lock`. The error message is not in it. Nothing changes in the graph then, and the exit code is the import's. `-report` may not name the graph or an input (exit 2).
+
+`origin-trace stats -import-report <file>...` adds reports up. See [running a pilot](pilot.md#import-reports-and-stats), including why counts are not anonymization.
+
 ## Importing in-toto / SLSA provenance
 
 `import intoto` builds the graph from attestations, so you don't have to write the JSON by hand. It reads [in-toto Statements v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) whose predicate is [SLSA Provenance v1](https://slsa.dev/spec/v1.0/provenance) (`https://slsa.dev/provenance/v1`). It accepts them in these forms:

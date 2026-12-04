@@ -89,7 +89,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	var st Stats
 	g, err := existing.Clone()
 	if err != nil {
-		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error()}}, st, 0
+		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, st, 0
 	}
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{},
 		edges: map[edgeKey]int{}, joined: map[string]int{}, joinByURI: opt.JoinByURI}
@@ -173,8 +173,8 @@ func (i identity) String() string {
 	return fmt.Sprintf("(namespace %q, name %q, version %s)", i.namespace, i.name, v)
 }
 
-func (m *merger) issue(sev, where, f string, a ...any) {
-	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...)})
+func (m *merger) issue(code lineage.IssueCode, sev, where, f string, a ...any) {
+	m.issues = append(m.issues, lineage.Issue{Severity: sev, Where: where, Message: fmt.Sprintf(f, a...), Code: code})
 }
 
 var specVersion = regexp.MustCompile(`/spec/(\d+)-\d+-\d+/`)
@@ -191,16 +191,16 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 		ev = m.postgresHostLower(ev, warnedHost)
 		if v := specVersion.FindStringSubmatch(ev.SchemaURL); v != nil && v[1] != "1" && v[1] != "2" && !warnedSchema[v[1]] {
 			warnedSchema[v[1]] = true
-			m.issue("warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
+			m.issue(lineage.CodeOLUnknownSpecVersion, "warning", ev.Source, "schemaURL %q is spec major version %s; only 1 and 2 are known", ev.SchemaURL, v[1])
 		}
 		switch ev.Kind() {
 		case "dataset":
 			st.Static++
-			m.issue("warning", ev.Source, "skipped: DatasetEvent (static lineage, no run)")
+			m.issue(lineage.CodeOLStaticDatasetEvent, "warning", ev.Source, "skipped: DatasetEvent (static lineage, no run)")
 			continue
 		case "job":
 			st.Static++
-			m.issue("warning", ev.Source, "skipped: JobEvent %s/%s (static lineage, no run)", ev.Job.Namespace, ev.Job.Name)
+			m.issue(lineage.CodeOLStaticJobEvent, "warning", ev.Source, "skipped: JobEvent %s/%s (static lineage, no run)", ev.Job.Namespace, ev.Job.Name)
 			continue
 		}
 		r := byID[ev.Run.RunID]
@@ -209,7 +209,7 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 			byID[r.id] = r
 			order = append(order, r)
 		} else if r.job.Namespace != ev.Job.Namespace || r.job.Name != ev.Job.Name {
-			m.issue("warning", r.where, "events name different jobs (%s/%s and %s/%s); using the first",
+			m.issue(lineage.CodeOLRunJobsDiffer, "warning", r.where, "events name different jobs (%s/%s and %s/%s); using the first",
 				r.job.Namespace, r.job.Name, ev.Job.Namespace, ev.Job.Name)
 		}
 		r.types[ev.EventType] = true
@@ -235,7 +235,7 @@ func (m *merger) withoutUserInfo(ev Event, warned map[string]bool) Event {
 		c, changed := StripUserInfo(ns)
 		if changed && !warned[c] {
 			warned[c] = true
-			m.issue("warning", ev.Source, "namespace %s: user information (possibly a credential) removed before building IDs", c)
+			m.issue(lineage.CodeURICredentialRemoved, "warning", ev.Source, "namespace %s: user information (possibly a credential) removed before building IDs", c)
 		}
 		return c
 	}
@@ -276,7 +276,7 @@ func (m *merger) postgresHostLower(ev Event, warned map[string]bool) Event {
 			if c, changed := lineage.PostgresHostLower(d.Namespace); changed {
 				if !warned[d.Namespace] {
 					warned[d.Namespace] = true
-					m.issue("warning", ev.Source, "namespace %s normalized to %s (RFC 3986: scheme and host are case-insensitive)", d.Namespace, c)
+					m.issue(lineage.CodeURINormalized, "warning", ev.Source, "namespace %s normalized to %s (RFC 3986: scheme and host are case-insensitive)", d.Namespace, c)
 				}
 				d.Namespace = c
 			}
@@ -306,7 +306,7 @@ func (m *merger) warnOldPostgresNames() {
 		}
 		if c, changed := lineage.PostgresHostLower(ns); changed {
 			warned[ns] = true
-			m.issue("warning", "graph", "the graph has datasets under namespace %s, written by an older release; datasets imported now are under %s, so one table may be two artifacts. Re-import the OpenLineage events into a new graph to merge them", ns, c)
+			m.issue(lineage.CodeOLLegacyNamespace, "warning", "graph", "the graph has datasets under namespace %s, written by an older release; datasets imported now are under %s, so one table may be two artifacts. Re-import the OpenLineage events into a new graph to merge them", ns, c)
 		}
 	}
 }
@@ -374,34 +374,34 @@ func (m *merger) add(r *run, st *Stats) bool {
 	switch {
 	case r.streaming:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
+		m.issue(lineage.CodeOLRunStreaming, "warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
 		return false
 	case len(terminal) > 1:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: conflicting terminal events %v", terminal)
+		m.issue(lineage.CodeOLRunConflictingEnd, "warning", r.where, "skipped: conflicting terminal events %v", terminal)
 		return false
 	case len(terminal) == 0:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
+		m.issue(lineage.CodeOLRunNoEnd, "warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
 		return false
 	case terminal[0] != Complete:
 		st.Failed++
-		m.issue("warning", r.where, "skipped: run ended %s; no edges", terminal[0])
+		m.issue(runEndCode(terminal[0]), "warning", r.where, "skipped: run ended %s; no edges", terminal[0])
 		return false
 	}
 	if len(r.conflicts) > 0 {
-		m.issue("error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
+		m.issue(lineage.CodeOLRunTwoVersions, "error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
 		return false
 	}
 	if len(r.inputs) == 0 || len(r.outputs) == 0 {
 		st.Complete++
-		m.issue("warning", r.where, "run has %d inputs and %d outputs; no edges", len(r.inputs), len(r.outputs))
+		m.issue(lineage.CodeOLRunNoInputsOrOutputs, "warning", r.where, "run has %d inputs and %d outputs; no edges", len(r.inputs), len(r.outputs))
 		return false
 	}
 
 	claimedAt := r.completeTime
 	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
-		m.issue("warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
+		m.issue(lineage.CodeClaimedAtNotRFC3339, "warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
 	resolve := func(ds []Dataset, side string) ([]int, bool) {
@@ -409,7 +409,7 @@ func (m *merger) add(r *run, st *Stats) bool {
 		for i, d := range ds {
 			idx, err := m.resolve(d, r.where)
 			if err != nil {
-				m.issue("error", r.where, "%s[%d] %s: %v", side, i, d.ID(), err)
+				m.issue(lineage.CodeInvalidArtifact, "error", r.where, "%s[%d] %s: %v", side, i, d.ID(), err)
 				return nil, false
 			}
 			out = append(out, idx)
@@ -428,7 +428,7 @@ func (m *merger) add(r *run, st *Stats) bool {
 	for _, in := range ins {
 		for _, out := range outs {
 			if in == out {
-				m.issue("warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
+				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
 				continue
 			}
 			m.attach(in, out, relation, ev)
@@ -445,7 +445,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		return 0, err
 	}
 	if versioned && version == "" {
-		m.issue("warning", where, "%s: %s facet has an empty datasetVersion; treated as unversioned", d.ID(), VersionFacet)
+		m.issue(lineage.CodeOLEmptyDatasetVersion, "warning", where, "%s: %s facet has an empty datasetVersion; treated as unversioned", d.ID(), VersionFacet)
 		versioned = false
 	}
 	series := d.ID()
@@ -465,7 +465,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			return 0, fmt.Errorf("%s facet: %w", DigestFacet, err)
 		}
 		if len(digests) == 0 {
-			m.issue("warning", where, "%s: %s facet has no accepted algorithm; matched by name", d.ID(), DigestFacet)
+			m.issue(lineage.CodeDigestFacetUnusable, "warning", where, "%s: %s facet has no accepted algorithm; matched by name", d.ID(), DigestFacet)
 		}
 	}
 	for _, dg := range digests {
@@ -486,7 +486,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 					return 0, err
 				}
 			default:
-				m.issue("warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
+				m.issue(lineage.CodeDigestOtherVersion, "warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
 					d.ID(), ident, a.ID, a.Version, a.Series)
 			}
 			return i, nil
@@ -509,7 +509,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	if !versioned { // a version is not compared with a location
 		var err error
 		if uri, err = d.uri(); errors.Is(err, lineage.ErrURIUserInfo) {
-			m.issue("warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded, not joined by URI",
+			m.issue(lineage.CodeURICredentialDropped, "warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded, not joined by URI",
 				lineage.RedactURI(d.rawLocation()))
 		}
 	}
@@ -533,7 +533,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 					a.Digest, digests[0], VersionFacet)
 			}
 			if a.Digest == "" {
-				m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
+				m.issue(lineage.CodeDigestNotRecorded, "warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
 			}
 		}
 		return i, nil
@@ -601,7 +601,7 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 			for _, i := range cands {
 				ids = append(ids, m.g.Artifacts[i].ID)
 			}
-			m.issue("warning", where, "%s: uri %s matches %d artifacts (%s); not joined by name", id, uri, len(cands), strings.Join(ids, ", "))
+			m.issue(lineage.CodeURIAmbiguous, "warning", where, "%s: uri %s matches %d artifacts (%s); not joined by name", id, uri, len(cands), strings.Join(ids, ", "))
 		}
 		return 0, false
 	}
@@ -610,7 +610,7 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
 	lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
 	m.joined[id] = i
-	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
+	m.issue(lineage.CodeJoinedByURI, "warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
 }
 
@@ -629,7 +629,7 @@ func (m *merger) joinTable(i int, id, series, where string) {
 		}
 	}
 	a.NameJoins = append(a.NameJoins, j)
-	m.issue("warning", where, "%s joined to the table an in-toto dependency names, %s, by table name only (a name, not a digest)", id, a.ID)
+	m.issue(lineage.CodeJoinedByTableName, "warning", where, "%s joined to the table an in-toto dependency names, %s, by table name only (a name, not a digest)", id, a.ID)
 }
 
 // checkTable warns, once per table, when series has the scheme of a
@@ -651,7 +651,7 @@ func (m *merger) checkTable(series, where string) {
 		m.warnedTable = map[string]bool{}
 	}
 	m.warnedTable[series] = true
-	m.issue("warning", where, "%s: not a table named as OpenLineage names it (%v); an in-toto dependency without a digest is not joined to it", series, err)
+	m.issue(lineage.CodeOLTableNameUnusable, "warning", where, "%s: not a table named as OpenLineage names it (%v); an in-toto dependency without a digest is not joined to it", series, err)
 }
 
 // alias records name as another version of artifact i with the same
@@ -725,7 +725,7 @@ func (m *merger) checkCycle(imported map[string]bool) {
 	if len(runs) == 0 {
 		return // a cycle that predates this import; validation reports it
 	}
-	m.issue("error", "openlineage",
+	m.issue(lineage.CodeCycle, "error", "openlineage",
 		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
 }
@@ -787,4 +787,13 @@ func findCycle(g *lineage.Graph) []int {
 		}
 	}
 	return nil
+}
+
+// runEndCode is the issue code for a run that ended with terminal, FAIL or
+// ABORT.
+func runEndCode(terminal string) lineage.IssueCode {
+	if terminal == Abort {
+		return lineage.CodeOLRunAborted
+	}
+	return lineage.CodeOLRunFailed
 }

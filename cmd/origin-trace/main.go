@@ -20,11 +20,13 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/filelock"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+	"github.com/Vdtry-06/origin-trace/pkg/stats"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -36,11 +38,12 @@ Usage:
   origin-trace validate <graph.json>
   origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text|json]
-  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json]
-  origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json]
-  origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json]
+  origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json] [-report r.json]
+  origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json] [-report r.json]
+  origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json] [-report r.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
   origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-o text|json]
+  origin-trace stats -g <graph.json> [-trust trust.json] [-import-report report.json]...
   origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
   origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
   origin-trace dot <graph.json>
@@ -168,6 +171,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdVerify(args[1:], stdout, stderr)
 	case "audit":
 		return cmdAudit(args[1:], stdout, stderr)
+	case "stats":
+		return cmdStats(args[1:], stdout, stderr)
 	case "coverage":
 		return cmdCoverage(args[1:], stdout, stderr)
 	case "predicate":
@@ -322,6 +327,7 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	into := fs.String("into", "", "graph to merge into; created if it does not exist")
 	out := fs.String("o", "", "write the merged graph here instead of -into")
+	reportPath := fs.String("report", "", "also write an import report here: counts only, no IDs, names or messages")
 	var trustPath *string
 	if format != "openlineage" {
 		trustPath = fs.String("trust", "", "trust root (trust.json) to verify DSSE signatures against")
@@ -361,10 +367,51 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	if *out != "" {
 		dest = *out
 	}
+	if *reportPath != "" && (sameFile(*reportPath, dest) || sameFile(*reportPath, *into) || containsFile(files, *reportPath)) {
+		fmt.Fprintln(stderr, "import: -report must not name the graph or an input")
+		return 2
+	}
+	rep := importreport.New(format, version)
+	rep.Files = len(files)
+	code := runImport(format, files, *into, dest, trustPath, kinds, joinByURI, rep, stdout, stderr)
+	if *reportPath != "" {
+		var b strings.Builder
+		if err := rep.Write(&b); err == nil {
+			err = writeFileAtomic(*reportPath, []byte(b.String()))
+			if err != nil {
+				fmt.Fprintln(stderr, "error: import report:", err)
+				return 1
+			}
+		}
+	}
+	return code
+}
+
+// sameFile reports whether a and b name the same path once cleaned.
+func sameFile(a, b string) bool {
+	x, err1 := filepath.Abs(a)
+	y, err2 := filepath.Abs(b)
+	return err1 == nil && err2 == nil && strings.EqualFold(filepath.Clean(x), filepath.Clean(y))
+}
+
+func containsFile(files []string, f string) bool {
+	for _, x := range files {
+		if sameFile(x, f) {
+			return true
+		}
+	}
+	return false
+}
+
+// runImport locks dest, reads the graph at into and imports files into it,
+// recording in rep what it read and changed, and why it failed.
+func runImport(format string, files []string, into, dest string, trustPath *string, kinds intoto.Options, joinByURI bool,
+	rep *importreport.Report, stdout, stderr io.Writer) int {
 	// Lock dest before reading -into, so that a concurrent import into the
 	// same file waits instead of being overwritten (lost update).
 	lock, err := filelock.Acquire(dest, lockTimeout)
 	if err != nil {
+		rep.Fail(importreport.ErrLock)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
@@ -375,20 +422,21 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var existing *lineage.Graph
-	if g, err := lineage.Load(*into); err == nil {
+	if g, err := lineage.Load(into); err == nil {
 		existing = g
 	} else if !errors.Is(err, os.ErrNotExist) {
+		rep.Fail(importreport.ErrRead)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	switch format {
 	case "openlineage":
-		return importOpenLineage(files, existing, dest, joinByURI, stdout, stderr)
+		return importOpenLineage(files, existing, dest, joinByURI, rep, stdout, stderr)
 	case "influence":
-		return importInfluence(files, existing, dest, *trustPath, stdout, stderr)
+		return importInfluence(files, existing, dest, *trustPath, rep, stdout, stderr)
 	}
 	kinds.JoinByURI = joinByURI
-	return importIntoto(files, existing, dest, *trustPath, kinds, stdout, stderr)
+	return importIntoto(files, existing, dest, *trustPath, kinds, rep, stdout, stderr)
 }
 
 // lockTimeout is how long import waits for another import into the same
@@ -444,21 +492,24 @@ func sourceOf(dest, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, kinds intoto.Options, stdout, stderr io.Writer) int {
+func importIntoto(files []string, existing *lineage.Graph, dest, trustPath string, kinds intoto.Options, rep *importreport.Report, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(trustPath, stderr)
 	if !ok {
+		rep.Fail(importreport.ErrTrust)
 		return 1
 	}
 	var stmts []intoto.Statement
 	for _, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
+			rep.Fail(importreport.ErrRead)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 		got, err := intoto.Parse(f)
 		f.Close()
 		if err != nil {
+			rep.Fail(importreport.ErrParse)
 			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
 			return 1
 		}
@@ -470,8 +521,12 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 	}
 
 	intoto.Verify(stmts, root)
+	rep.RecordsRead = len(stmts)
+	for _, st := range stmts {
+		rep.AddVerification(st.Verification)
+	}
 	g, issues := intoto.ToGraphWith(stmts, existing, kinds)
-	if !saveGraph(g, issues, dest, stderr) {
+	if !saveGraph(g, issues, existing, dest, rep, stderr) {
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges)\n",
@@ -502,15 +557,17 @@ func keylessNote(vr *reverify.Report, w io.Writer) {
 	}
 }
 
-func importInfluence(files []string, existing *lineage.Graph, dest, trustPath string, stdout, stderr io.Writer) int {
+func importInfluence(files []string, existing *lineage.Graph, dest, trustPath string, rep *importreport.Report, stdout, stderr io.Writer) int {
 	root, ok := loadTrust(trustPath, stderr)
 	if !ok {
+		rep.Fail(importreport.ErrTrust)
 		return 1
 	}
 	var reports []influence.Report
 	for _, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
+			rep.Fail(importreport.ErrRead)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
@@ -519,7 +576,9 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 		for _, w := range warns {
 			fmt.Fprintf(stderr, "warning: %s: %s\n", path, w)
 		}
+		rep.Warnings[string(lineage.CodeParseWarning)] += len(warns)
 		if err != nil {
+			rep.Fail(importreport.ErrParse)
 			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
 			return 1
 		}
@@ -531,14 +590,19 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 	}
 
 	influence.Verify(reports, root)
-	g, issues := influence.ToGraph(reports, existing)
-	if !saveGraph(g, issues, dest, stderr) {
-		return 1
-	}
 	results := 0
-	counts := map[lineage.Verification]int{}
 	for _, r := range reports {
 		results += len(r.Results)
+		rep.AddVerification(r.Verification)
+	}
+	rep.RecordsRead = len(reports)
+	rep.Results = &results
+	g, issues := influence.ToGraph(reports, existing)
+	if !saveGraph(g, issues, existing, dest, rep, stderr) {
+		return 1
+	}
+	counts := map[lineage.Verification]int{}
+	for _, r := range reports {
 		counts[r.Verification]++
 	}
 	fmt.Fprintf(stdout, "ok: %d results from %d reports -> %s (%d artifacts, %d edges)\n",
@@ -559,17 +623,19 @@ func verificationSummary(counts map[lineage.Verification]int) string {
 	return strings.Join(parts, " ")
 }
 
-func importOpenLineage(files []string, existing *lineage.Graph, dest string, joinByURI bool, stdout, stderr io.Writer) int {
+func importOpenLineage(files []string, existing *lineage.Graph, dest string, joinByURI bool, rep *importreport.Report, stdout, stderr io.Writer) int {
 	var events []openlineage.Event
 	for _, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
+			rep.Fail(importreport.ErrRead)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 		got, err := openlineage.Parse(f)
 		f.Close()
 		if err != nil {
+			rep.Fail(importreport.ErrParse)
 			fmt.Fprintf(stderr, "error: %s: %v\n", path, err)
 			return 1
 		}
@@ -579,8 +645,10 @@ func importOpenLineage(files []string, existing *lineage.Graph, dest string, joi
 		events = append(events, got...)
 	}
 
+	rep.RecordsRead = len(events)
 	g, issues, st := openlineage.ToGraphWith(events, existing, openlineage.Options{JoinByURI: joinByURI})
-	if !saveGraph(g, issues, dest, stderr) {
+	rep.Runs = &importreport.Runs{Total: st.Runs, Complete: st.Complete, Failed: st.Failed, Skipped: st.Skipped, Static: st.Static}
+	if !saveGraph(g, issues, existing, dest, rep, stderr) {
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d events, %d runs -> %s (%d artifacts, %d edges)\n",
@@ -592,15 +660,19 @@ func importOpenLineage(files []string, existing *lineage.Graph, dest string, joi
 
 // saveGraph prints issues, validates g and writes it atomically to dest.
 // Nothing is written if there is any error.
-func saveGraph(g *lineage.Graph, issues []lineage.Issue, dest string, stderr io.Writer) bool {
+// It records the issues in rep, and once written, how the graph changed
+// from existing.
+func saveGraph(g *lineage.Graph, issues []lineage.Issue, existing *lineage.Graph, dest string, rep *importreport.Report, stderr io.Writer) bool {
 	if !lineage.HasErrors(issues) {
 		_, more := lineage.Build(g)
 		issues = append(issues, more...)
 	}
+	rep.AddIssues(issues)
 	for _, i := range issues {
 		fmt.Fprintln(stderr, i)
 	}
 	if lineage.HasErrors(issues) {
+		rep.Fail(importreport.ErrInvalidGraph)
 		fmt.Fprintln(stderr, "error: nothing written")
 		return false
 	}
@@ -609,9 +681,11 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, dest string, stderr io.
 		err = writeFileAtomic(dest, append(b, '\n'))
 	}
 	if err != nil {
+		rep.Fail(importreport.ErrWrite)
 		fmt.Fprintln(stderr, "error:", err)
 		return false
 	}
+	rep.Compare(existing, g)
 	if afterSave != nil {
 		afterSave()
 	}
@@ -759,6 +833,60 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 		for _, it := range m.Items {
 			fmt.Fprintf(stdout, "  %s\n", it)
 		}
+	}
+	return 0
+}
+
+// multiFlag collects a flag given more than once.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+func cmdStats(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	graph := fs.String("g", "", "lineage graph (JSON)")
+	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys in the coverage counts")
+	var reportPaths multiFlag
+	fs.Var(&reportPaths, "import-report", "an import report written by import -report; repeat for several")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *graph == "" || fs.NArg() != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	ix, issues, ok := load(*graph, stderr)
+	if !ok {
+		return 1
+	}
+	if lineage.HasErrors(issues) {
+		fmt.Fprintln(stderr, "error: the graph has errors; run origin-trace validate")
+		return 1
+	}
+	root, ok := loadTrust(*trustPath, stderr)
+	if !ok {
+		return 1
+	}
+	var reports []*importreport.Report
+	for i, path := range reportPaths {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: import report %d: cannot be read\n", i+1)
+			return 1
+		}
+		r, err := importreport.Read(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: import report %d: %v\n", i+1, err)
+			return 1
+		}
+		reports = append(reports, r)
+	}
+	if err := stats.Compute(ix, root, reports, version).Write(stdout); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
 	}
 	return 0
 }
