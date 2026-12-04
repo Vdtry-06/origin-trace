@@ -147,8 +147,10 @@ func TestSigstoreHook(t *testing.T) {
 }
 
 // With no source record to check, -reverify keeps nothing the graph claims
-// about a signature: every status a signer verified becomes unverified, and
-// signed_at and checks are dropped, whatever the stored status.
+// about a signature: signed_at and checks are dropped, whatever the stored
+// status. valid and valid_at_signing_revoked_now become unverified
+// (unbacked_valid, a discrepancy); revoked_key, which claims nothing that
+// counts, stays revoked_key and is skipped, as before.
 func TestNoRecordDropsSigningClaims(t *testing.T) {
 	checks := &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}
 	ev := func(v lineage.Verification, src string) lineage.Evidence {
@@ -171,9 +173,21 @@ func TestNoRecordDropsSigningClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, e := range out.Edges {
-		got := e.Evidence[0]
-		if got.Verification != lineage.Unverified || got.SignedAt != "" || got.Checks != nil {
-			t.Errorf("%s (%s): %s signed_at=%q checks=%v", e.Relation, rep.Findings[i].Result, got.Verification, got.SignedAt, got.Checks)
+		got, f := e.Evidence[0], rep.Findings[i]
+		in := g.Edges[i].Evidence[0]
+		revoked := in.Verification == lineage.RevokedKey
+		want, result, discrepancy := lineage.Unverified, UnbackedValid, true
+		switch {
+		case in.Source != "": // named, but the file is missing
+			result, discrepancy = SourceMissing, !revoked
+		case revoked:
+			want, result, discrepancy = lineage.RevokedKey, Skipped, false
+			if f.Reason != "no source record; signing claims dropped" {
+				t.Errorf("%s: reason %q", e.Relation, f.Reason)
+			}
+		}
+		if got.Verification != want || got.SignedAt != "" || got.Checks != nil || f.Result != result || f.Discrepancy != discrepancy {
+			t.Errorf("%s (%s, discrepancy %v): %s signed_at=%q checks=%v", e.Relation, f.Result, f.Discrepancy, got.Verification, got.SignedAt, got.Checks)
 		}
 	}
 }

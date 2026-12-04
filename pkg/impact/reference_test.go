@@ -148,15 +148,17 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root, reverifie
 	seen := map[string]int{}
 	for _, e := range ix.Graph.Edges {
 		var dropped, claimedOnly, kept, before, after, assumed []string
+		var claimedEvs []lineage.Evidence
 		for _, ev := range e.Evidence {
-			if ev.Signer != key || keyClass(ev, root) == keyFailed {
+			if ev.Signer != key || keyClass(ev, root, reverified) == keyFailed {
 				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue
 			}
-			if keyClass(ev, root) == keyClaimed {
+			if keyClass(ev, root, reverified) == keyClaimed {
 				claimedOnly = append(claimedOnly, string(ev.Type))
+				claimedEvs = append(claimedEvs, ev)
 			} else {
 				dropped = append(dropped, string(ev.Type))
 			}
@@ -181,7 +183,7 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root, reverifie
 			sentences = append(sentences, fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key))
 		}
 		if len(claimedOnly) > 0 {
-			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (unverified)", strings.Join(uniq(claimedOnly), ","), key))
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (%s)", strings.Join(uniq(claimedOnly), ","), key, claimedStatuses(claimedEvs, root)))
 		}
 		note := strings.Join(sentences, "; ")
 		if hasTime {

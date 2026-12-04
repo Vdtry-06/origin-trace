@@ -84,6 +84,27 @@ type Evidence struct {
 	SourceDigest string `json:"source_digest,omitempty"`
 }
 
+// RecordPath is the file re-verification reads for ev, or "" when there is
+// no signed record to check: a type without one (declared), no source, or a
+// source that is a URL or identifier. In-toto evidence written before source
+// existed names its file in ref.
+func (ev Evidence) RecordPath() string {
+	p := ev.Source
+	switch ev.Type {
+	case Execution, Integrity:
+		if p == "" && ev.SourceDigest == "" && ev.Ref != "" && !strings.Contains(ev.Ref, "://") && strings.ContainsAny(ev.Ref, `/\.`) {
+			p = ev.Ref
+		}
+	case Influence:
+	default:
+		return ""
+	}
+	if strings.Contains(p, "://") {
+		return ""
+	}
+	return p
+}
+
 // Verification is the outcome of checking the signature behind evidence.
 type Verification string
 

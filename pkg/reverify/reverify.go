@@ -53,9 +53,8 @@ const (
 	SourceMissing Result = "source_missing"
 	// OutsideBase: the source is outside the base directory; not opened.
 	OutsideBase Result = "outside_base"
-	// UnbackedValid: stored valid, valid_at_signing_revoked_now or
-	// revoked_key, but there is no source file to back it. A discrepancy
-	// except for revoked_key.
+	// UnbackedValid: stored valid or valid_at_signing_revoked_now, but there
+	// is no source file to back it.
 	UnbackedValid Result = "unbacked_valid"
 	// Skipped: nothing to re-verify (unsigned evidence, no source, not a file).
 	Skipped Result = "skipped"
@@ -79,6 +78,10 @@ func (rep *Report) N(r Result) int {
 // Results lists every result in report order.
 var Results = []Result{OK, Upgraded, StatusChanged, Downgraded, ContentMismatch, RecordNotFound,
 	SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless, Skipped}
+
+// NoRecordReason is the reason given for revoked_key evidence with no source
+// record: skipped, and Apply drops its signed_at and checks.
+const NoRecordReason = "no source record; signing claims dropped"
 
 // KeylessHint is the advice for evidence only origin-trace-keyless can check.
 const KeylessHint = "only origin-trace-keyless can verify it: run origin-trace-keyless verify"
@@ -213,8 +216,9 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 // one: actual status for ok / upgraded / status_changed / downgraded, with
 // the key that verified the record as signer when it verifies;
 // invalid_signature when the record does not produce the evidence or cannot
-// be found; unverified when there is no source to check. Skipped evidence is
-// unchanged.
+// be found; unverified when there is no source to check. Skipped evidence
+// keeps its status; a skipped revoked_key (no source record) loses signed_at
+// and checks.
 func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	out, err := g.Clone()
 	if err != nil {
@@ -233,6 +237,10 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 			ev.Verification, ev.Checks, ev.SignedAt = lineage.InvalidSignature, nil, ""
 		case SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless:
 			ev.Verification, ev.Checks, ev.SignedAt = lineage.Unverified, nil, ""
+		case Skipped:
+			if stored(*ev) == lineage.RevokedKey {
+				ev.Checks, ev.SignedAt = nil, ""
+			}
 		}
 	}
 	return out, nil
@@ -293,17 +301,20 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		path = ev.Ref // graphs from before source: the in-toto ref is the file
 	}
 	f := Finding{Source: path}
-	if k == "" || path == "" || strings.Contains(path, "://") {
-		// Any status that says a signer verified the signature needs a
-		// record; without one, nothing it claims is kept (Apply makes it
-		// unverified and drops signed_at and checks). A stored revoked_key
-		// is no discrepancy, but its signed_at must not count.
-		if verifiedBy(st) {
-			f.Result, f.Discrepancy = UnbackedValid, valid
+	if ev.RecordPath() == "" {
+		// A claim that counts (valid, or valid when signed) needs a record:
+		// without one Apply makes it unverified. A revoked_key claims nothing
+		// that counts and stays as recorded, but whatever it says about the
+		// signature (signed_at, checks) is dropped by Apply.
+		switch {
+		case valid:
+			f.Result, f.Discrepancy = UnbackedValid, true
 			f.Reason = fmt.Sprintf("verification %s but no source file to re-verify", st)
-			return f
+		case st == lineage.RevokedKey:
+			f.Result, f.Reason = Skipped, NoRecordReason
+		default:
+			f.Result, f.Reason = Skipped, "no signed record to re-verify"
 		}
-		f.Result, f.Reason = Skipped, "no signed record to re-verify"
 		return f
 	}
 

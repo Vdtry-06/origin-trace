@@ -183,3 +183,36 @@ func TestCompromisedIdentityNote(t *testing.T) {
 		})
 	}
 }
+
+// key_revoked after -reverify: a revoked_key with no source record was not
+// checked, so it is a claim ("signature not checked"), not evidence the key
+// verified. Without -reverify the recorded status is used.
+func TestKeyRevokedUncheckedRevokedKey(t *testing.T) {
+	g := &lineage.Graph{
+		Artifacts: []lineage.Artifact{{ID: "S"}, {ID: "A"}},
+		Edges: []lineage.Edge{{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{
+			{Type: lineage.Execution, Signer: "ci", Verification: lineage.RevokedKey}}}},
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	for _, c := range []struct {
+		reverified bool
+		want       []string
+	}{
+		{true, []string{"evidence [execution] claims revoked key ci, signature not checked (revoked_key)", "; no source record to check"}},
+		{false, []string{"evidence [execution] signed by revoked key ci"}},
+	} {
+		rep, err := Analyze(ix, lineage.Event{Type: lineage.KeyRevoked, Target: "ci"}, Options{Trust: revokedRoot(t, ""), Reverified: c.reverified})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := reason(rep.Results[0], "A")
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("reverified %v: %q, want %q", c.reverified, got, w)
+			}
+		}
+	}
+}

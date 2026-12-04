@@ -335,8 +335,8 @@ func TestTrustedRootLines(t *testing.T) {
 }
 
 // verify -write drops what the graph claims about a signature it cannot
-// check: evidence with no source record becomes unverified, without
-// signed_at or checks, whatever status it claimed.
+// check: evidence with no source record keeps no signed_at or checks. A
+// revoked_key stays revoked_key (it claims nothing that counts).
 func TestWriteDropsUnbackedSigningClaims(t *testing.T) {
 	dir := setup(t, identity(map[string]any{"status": "revoked", "revoked_at": "2026-12-03T00:00:00Z", "revocation_reason": "rotated"}), nil)
 	path := filepath.Join(dir, "graph.json")
@@ -364,7 +364,7 @@ func TestWriteDropsUnbackedSigningClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := g.Edges[0].Evidence[len(g.Edges[0].Evidence)-1]
-	if ev.Ref != "hand-written" || ev.Verification != lineage.Unverified || ev.SignedAt != "" || ev.Checks != nil {
+	if ev.Ref != "hand-written" || ev.Verification != lineage.RevokedKey || ev.SignedAt != "" || ev.Checks != nil {
 		t.Fatalf("got %+v", ev)
 	}
 }

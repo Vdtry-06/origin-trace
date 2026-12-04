@@ -987,15 +987,30 @@ func uncheckedHint(reverified bool) string {
 	return "re-run with -trust <trust.json> -reverify to check these signatures"
 }
 
-// keyClass classifies evidence whose signer is the revoked key.
-func keyClass(ev lineage.Evidence, root *trust.Root) int {
-	switch verification(ev, root) {
+// keyClass classifies evidence whose signer is the revoked key. After
+// -reverify, a revoked_key with no source record was not checked (reverify
+// skipped it), so it is a claim, like unverified evidence.
+func keyClass(ev lineage.Evidence, root *trust.Root, reverified bool) int {
+	switch v := verification(ev, root); v {
 	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
+		if reverified && v == lineage.RevokedKey && ev.RecordPath() == "" {
+			return keyClaimed
+		}
 		return keyVerified
 	case lineage.Unverified:
 		return keyClaimed
 	}
 	return keyFailed
+}
+
+// claimedStatuses names the statuses of claimed evidence for the note:
+// "unverified", or "revoked_key" for one -reverify could not check.
+func claimedStatuses(evs []lineage.Evidence, root *trust.Root) string {
+	var s []string
+	for _, ev := range evs {
+		s = append(s, string(verification(ev, root)))
+	}
+	return strings.Join(uniq(s), ",")
 }
 
 // keyRevocation marks every artifact with evidence signed by key as
@@ -1027,11 +1042,12 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 	failedEdges := 0
 	for j, e := range ix.Graph.Edges {
 		var dropped, claimedOnly, kept, before, after, assumed, signedBeforeRev, signedAfterRev []string
+		var claimedEvs []lineage.Evidence
 		edgeFailed := false
 		for _, ev := range e.Evidence {
 			class := keyFailed
 			if ev.Signer == key {
-				class = keyClass(ev, root)
+				class = keyClass(ev, root, reverified)
 			}
 			if ev.Signer != key || class == keyFailed {
 				if ev.Signer == key {
@@ -1045,6 +1061,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			}
 			if class == keyClaimed {
 				claimedOnly = append(claimedOnly, string(ev.Type))
+				claimedEvs = append(claimedEvs, ev)
 			} else {
 				dropped = append(dropped, string(ev.Type))
 			}
@@ -1053,6 +1070,13 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			}
 			claimed, err := time.Parse(time.RFC3339, ev.ClaimedAt)
 			switch {
+			case class == keyClaimed && ev.ClaimedAt == "" || class == keyClaimed && err != nil:
+				// A claim's signed_at was not checked: it says nothing.
+				assumed = append(assumed, string(ev.Type))
+			case class == keyClaimed && claimed.Before(revokedAt):
+				before = append(before, string(ev.Type))
+			case class == keyClaimed:
+				after = append(after, string(ev.Type))
 			case ev.SignedAt != "" && signedBefore(ev.SignedAt, revokedAt):
 				signedBeforeRev = append(signedBeforeRev, string(ev.Type))
 			case ev.SignedAt != "":
@@ -1076,7 +1100,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			sentences = append(sentences, fmt.Sprintf("evidence [%s] signed by revoked key %s", strings.Join(uniq(dropped), ","), key))
 		}
 		if len(claimedOnly) > 0 {
-			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (unverified)", strings.Join(uniq(claimedOnly), ","), key))
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (%s)", strings.Join(uniq(claimedOnly), ","), key, claimedStatuses(claimedEvs, root)))
 		}
 		note := strings.Join(sentences, "; ")
 		if hasTime {

@@ -64,3 +64,25 @@ func TestSigstoreFieldsOmitted(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordPath(t *testing.T) {
+	for _, c := range []struct {
+		ev   Evidence
+		want string
+	}{
+		{Evidence{Type: Execution, Source: "a.intoto.jsonl"}, "a.intoto.jsonl"},
+		{Evidence{Type: Influence, Source: "r.json"}, "r.json"},
+		{Evidence{Type: Integrity, Ref: "old/att.jsonl"}, "old/att.jsonl"}, // before source existed
+		{Evidence{Type: Integrity, Ref: "old/att.jsonl", SourceDigest: "sha256:aa"}, ""},
+		{Evidence{Type: Influence, Ref: "r.json"}, ""},
+		{Evidence{Type: Execution, Ref: "run-1234"}, ""},
+		{Evidence{Type: Execution, Source: "https://example.com/a.jsonl"}, ""},
+		{Evidence{Type: Execution, Ref: "https://example.com/a.jsonl"}, ""},
+		{Evidence{Type: Declared, Source: "a.json"}, ""},
+		{Evidence{Type: Execution}, ""},
+	} {
+		if got := c.ev.RecordPath(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.ev, got, c.want)
+		}
+	}
+}
