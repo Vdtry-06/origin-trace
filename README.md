@@ -69,7 +69,7 @@ The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/a
 Run the audit in CI. The action downloads the release you name, checks its checksum and its signed build provenance before running it, writes the report to the job summary and uploads it:
 
 ```yaml
-- uses: Vdtry-06/origin-trace@<SHA of v0.18.0> # v0.18.0
+- uses: Vdtry-06/origin-trace@f5a7a549db0be0beb3f571764c5d35a2a81e5784 # v0.18.0
   with:
     version: v0.18.0
     graph: lineage/graph.json

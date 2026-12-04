@@ -9,8 +9,8 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@<SHA> # v4
-      - uses: Vdtry-06/origin-trace@<SHA of v0.18.0> # v0.18.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: Vdtry-06/origin-trace@f5a7a549db0be0beb3f571764c5d35a2a81e5784 # v0.18.0
         with:
           version: v0.18.0
           graph: lineage/graph.json
@@ -93,7 +93,7 @@ GitHub artifact attestations are signed keyless, and `origin-trace` alone record
 The copy is saved as `graph.keyless.json` in the report directory, and your `graph.json` is left as it was. See [keyless signatures](verification.md#keyless-signatures).
 
 ```yaml
-      - uses: Vdtry-06/origin-trace@<SHA of v0.18.0> # v0.18.0
+      - uses: Vdtry-06/origin-trace@f5a7a549db0be0beb3f571764c5d35a2a81e5784 # v0.18.0
         with:
           version: v0.18.0
           graph: lineage/graph.json
