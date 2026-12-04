@@ -1,0 +1,85 @@
+# Issue form syntax:
+# https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+# (read 2026-12-04; issue forms are in public preview).
+name: Integration
+description: Your pipeline, and what origin-trace would need to read its lineage.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This helps decide which integrations come next. Describe tools and versions, not internal names: no table names, model names or hosts.
+  - type: dropdown
+    id: orchestrator
+    attributes:
+      label: Orchestrator
+      description: What schedules your data and training jobs?
+      multiple: true
+      options:
+        - Airflow
+        - Dagster
+        - Prefect
+        - dbt (alone)
+        - Spark jobs
+        - Kubeflow
+        - GitHub Actions
+        - Cron or scripts
+        - Other (say below)
+    validations:
+      required: true
+  - type: dropdown
+    id: store
+    attributes:
+      label: Data store
+      description: Where do training datasets come from?
+      multiple: true
+      options:
+        - Postgres
+        - Snowflake
+        - BigQuery
+        - Redshift
+        - Databricks / Delta
+        - Iceberg
+        - Object storage (S3, GCS, Azure Blob)
+        - Files in the repository
+        - Other (say below)
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: How models are built
+      description: Where training runs (CI, a cluster, notebooks), what it produces, and where models are stored (for example MLflow, Hugging Face Hub, object storage).
+    validations:
+      required: true
+  - type: dropdown
+    id: attestations
+    attributes:
+      label: Do your builds sign attestations?
+      options:
+        - "Yes: GitHub artifact attestations (actions/attest)"
+        - "Yes: in-toto / SLSA with our own keys"
+        - "Yes: other (say below)"
+        - Not yet
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: openlineage
+    attributes:
+      label: Do your pipelines emit OpenLineage events?
+      options:
+        - "Yes"
+        - Not yet
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to answer
+      description: For example "which models used a table whose consent was withdrawn", and what stops you today.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
