@@ -106,7 +106,7 @@ The trust root lists the identities you accept, next to (or instead of) keys:
 
 Among revoked identities, `compromised` comes before `rotated`, and for the same reason the earliest `revoked_at` wins. The order of identities in `trust.json` never matters.
 
-A compromised identity matches only the refs its `ref` admits. Revoke with `"ref": ".*"` unless you know which refs were compromised: a certificate for another ref escapes a narrower entry, and may match a broader trusted identity instead. `origin-trace-keyless verify` warns about every compromised identity whose `ref` is not `.*`.
+A compromised identity matches only the refs its `ref` admits. **To revoke a whole workflow, set `"ref": ".*"` on its compromised entry**, even when the trusted entry it replaces named one ref: that revokes every certificate the workflow signed, on any branch or tag and on any runner. Revoke with `"ref": ".*"` unless you know which refs were compromised: a certificate for another ref escapes a narrower entry, and may match a broader trusted identity instead. `origin-trace-keyless verify` warns about every compromised identity whose `ref` is not `.*`.
 
 The workflow and ref are matched whole on purpose. [`gh attestation verify`](https://github.com/cli/cli/blob/v2.106.0/pkg/cmd/attestation/verify/policy.go) had to anchor its own pattern after an unanchored one admitted `release.yml.attacker.yml`, and a branch named `main@refs/heads/x`.
 
