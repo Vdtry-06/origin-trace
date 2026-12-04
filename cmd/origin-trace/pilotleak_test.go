@@ -176,14 +176,14 @@ func mustJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-// leaks returns the first token, or 10-character piece of one, that out
+// leaks returns the first token, or 8-character piece of one, that out
 // contains, ignoring case.
 func leaks(out string, tokens []string) string {
 	low := strings.ToLower(out)
 	for _, tok := range tokens {
 		tok = strings.ToLower(tok)
-		for i := 0; i+10 <= len(tok); i++ {
-			if strings.Contains(low, tok[i:i+10]) {
+		for i := 0; i+8 <= len(tok); i++ {
+			if strings.Contains(low, tok[i:i+8]) {
 				return tok
 			}
 		}
