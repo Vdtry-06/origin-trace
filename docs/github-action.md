@@ -106,4 +106,4 @@ The copy is saved as `graph.keyless.json` in the report directory, and your `gra
 
 - `action/run_test.sh`, offline: input checks, platform names, checksums, the table above, the summary limit.
 - [`action-test.yml`](../.github/workflows/action-test.yml), on every pull request: binaries built from the pull request, each `fail-on` against exits 0, 1, 2, 3 and 4, and `keyless` on a real keyless attestation.
-- [`action-release-test.yml`](../.github/workflows/action-release-test.yml), on each release, on Linux, macOS and Windows: the real download and checks, `keyless` on the release's own provenance, and three cases that must fail: a version that does not exist, a file that does not match `checksums.txt`, and provenance checked against another workflow or tag.
+- [`action-release-test.yml`](../.github/workflows/action-release-test.yml), run by hand after each release, on Linux, macOS and Windows: the real download and checks, `keyless` on the release's own provenance, and three cases that must fail: a version that does not exist, a file that does not match `checksums.txt`, and provenance checked against another workflow or tag.
