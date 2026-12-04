@@ -3,7 +3,7 @@
 # (read 2026-12-04; issue forms are in public preview).
 name: Integration
 description: Your pipeline, and what origin-trace would need to read its lineage.
-labels: [enhancement]
+labels: [integration]
 body:
   - type: markdown
     attributes:
