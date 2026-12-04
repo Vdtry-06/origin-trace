@@ -421,6 +421,8 @@ Phải dừng và hỏi người dùng khi:
 
 **Tiêu chí hoàn thành:** `action-test.yml` xanh, đúng bảng ánh xạ ở mọi ô; `keyless: true` cho `valid` trên attestation thật của chính release; PR đối chiếu được rằng README không mất câu nào; có hai issue template.
 
+*Khi duyệt thiết kế (2026-12-04):* `actions/upload-artifact` được duyệt (ghim SHA), kèm input `upload-artifact` (mặc định `true`). `keyless: true` cùng `reverify: true` là lỗi cách dùng; thông báo nói vì sao và nên dùng gì. Kiểm attestation offline bằng bundle đính kèm release (`--bundle`, không cần token), thêm `--source-ref refs/tags/<version>` và `--deny-self-hosted-runners`. Thiếu `gh` trên runner thì dừng với thông báo rõ, không bao giờ bỏ qua bước kiểm; docs ghi yêu cầu này. README và ví dụ ghim action theo SHA kèm comment tag, và luôn ghi `version`. `action-test` chạy trên mọi PR (không lọc đường dẫn), ma trận `fail-on` × exit chỉ trên Linux, và là required check (cập nhật ruleset sau khi merge: GET, diff, người dùng xem, rồi PUT); `action-release-test` (3 hệ điều hành, release thật) không bắt buộc. Marketplace để sau (xem *Để sau*).
+
 
 ---
 
@@ -473,6 +475,7 @@ Phải dừng và hỏi người dùng khi:
 | X.509 chain ngoài Sigstore | Có pilot dùng PKI nội bộ |
 | Tag riêng cho module `cmd/origin-trace-keyless` (để `go install` được) | Có người dùng cần cài bằng `go install` thay vì binary phát hành |
 | Metric coverage cho xung đột kind (hai kind khai rõ khác nhau trên một artifact; hiện chỉ là cảnh báo lúc import, giữ kind cũ, exit 0) | Pilot gặp xung đột kind |
+| Đăng action lên GitHub Marketplace. Yêu cầu hiện hành ([publish in GitHub Marketplace](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace), đọc 2026-12-04): repo public, đúng một file `action.yml` ở gốc, `name` duy nhất (không trùng action đã đăng, tên user/tổ chức hay danh mục), bật 2FA, chấp nhận GitHub Marketplace Developer Agreement, đăng qua một release. Repo riêng cho action và repo không có workflow chỉ là **khuyến nghị** ("only includes the metadata file, code, and files necessary for the action"), không phải điều kiện. `branding` là tùy chọn (metadata syntax) | Sau pilot đầu tiên, hoặc 1–2 tuần sau v0.18.0, tùy cái nào đến trước; quyết định lúc đó có tách repo riêng hay không |
 | Import OpenLineage theo luồng (không đọc toàn bộ event vào bộ nhớ) | Có pilot với file event cỡ này (1M node mật độ 5, khoảng 0.5 GB, OOM ở 3.8 GiB theo [performance.md](performance.md)) |
 
 ## Không làm
