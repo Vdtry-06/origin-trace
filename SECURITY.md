@@ -1,5 +1,11 @@
 # Security policy
 
+## Contact
+
+For pilot feedback and general questions, write to tunhoipro0306@gmail.com. See [running a pilot](docs/pilot.md#sending-feedback) for what to send.
+
+This address is not for security problems: report those as below.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's

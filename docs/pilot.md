@@ -112,6 +112,6 @@ Do not send those.
 
 ## Sending feedback
 
-Send the form and the files **privately, by email**, to the address in [SECURITY.md](../SECURITY.md). Open a public issue (the integration request form) only if your team agrees to it.
+Send the form and the files **privately, by email**, to tunhoipro0306@gmail.com (the [contact address](../SECURITY.md#contact)). Open a public issue (the integration request form) only if your team agrees to it.
 
-If the pilot shows that a graph, an attestation, an event or a report can make `verify`, `coverage` or `audit` give a wrong result, report it as described in [SECURITY.md](../SECURITY.md), not in a public issue.
+If the pilot shows that a graph, an attestation, an event or a report can make `verify`, `coverage` or `audit` give a wrong result, report it through [private vulnerability reporting](../SECURITY.md#reporting-a-vulnerability), not by email and not in a public issue.
