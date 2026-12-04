@@ -1,0 +1,63 @@
+# Issue form syntax:
+# https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+# (read 2026-12-04; issue forms are in public preview).
+name: Bug report
+description: origin-trace gives a wrong result, an unclear error, or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security issue (for example a way to make `verify` accept a record it should refuse) goes through a private advisory instead: see [SECURITY.md](https://github.com/Vdtry-06/origin-trace/blob/main/SECURITY.md).
+
+        Please leave out internal names: table names, model names, hosts. Replace them with placeholders; say so if that changes the result.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `origin-trace version` (and `origin-trace-keyless version` if it is involved), or the action's `version` input.
+      placeholder: v0.18.0
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it run?
+      options:
+        - Command line, release binary
+        - Command line, built from source
+        - GitHub Action
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and architecture
+      placeholder: Linux amd64
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command, or the action's step, that shows the problem.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output and the exit code (`echo $?`).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Smallest input that shows it
+      description: A small graph, attestation or OpenLineage event, with internal names replaced. Attach files if they are long.

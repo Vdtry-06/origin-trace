@@ -6,7 +6,9 @@
 [![Go version](https://img.shields.io/github/go-mod/go-version/Vdtry-06/origin-trace)](go.mod)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Vdtry-06/origin-trace/badge)](https://scorecard.dev/viewer/?uri=github.com/Vdtry-06/origin-trace)
 
-**Integrate, verify and audit lineage for AI/ML artifacts.**
+**Verifiable lineage for AI systems. Know what your AI depends on — and what the evidence shows.**
+
+Integrate, verify and audit lineage for AI/ML artifacts.
 
 ## The problem
 
@@ -62,6 +64,23 @@ $ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.examp
 
 The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
 
+## GitHub Action
+
+Run the audit in CI. The action downloads the release you name, checks its checksum and its signed build provenance before running it, writes the report to the job summary and uploads it:
+
+```yaml
+- uses: Vdtry-06/origin-trace@<SHA of v0.18.0> # v0.18.0
+  with:
+    version: v0.18.0
+    graph: lineage/graph.json
+    event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
+    trust: lineage/trust.json
+    reverify: true
+    fail-on: discrepancy   # fail on exit 4; "affected" also fails on exit 3
+```
+
+Pin the action to a commit SHA and set `version` to the same release. `keyless: true` also checks keyless signatures (GitHub artifact attestations). See [GitHub Action](docs/github-action.md).
+
 ## Features
 
 | Feature | What it does | Docs |
@@ -108,17 +127,16 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 
 ## What it is, and what it is not
 
-- **An integration layer, not a new standard.** It reads existing formats (in-toto / SLSA, DSSE, OpenLineage) and borrows concepts from W3C PROV and ODRL. It does not define a provenance standard of its own.
-- **`cleared` only holds within the graph.** It means "no influence along any path the graph records". Missing lineage cannot be seen; run [`coverage`](docs/coverage.md) before relying on a clearance.
-- **It tells you what needs action and why; it does not act.** It does not retrain, unlearn or delete anything.
-- **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](docs/case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
-- **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](docs/rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
-- **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](docs/propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
-- **`origin-trace` verifies raw public keys only.** It imports GitHub artifact attestations (Sigstore bundles) but records them as `unverified`; the separate `origin-trace-keyless` binary checks their certificates, transparency log entries and timestamps. Neither checks X.509 certificate chains outside Sigstore.
+- An integration layer over existing formats, not a new standard.
+- Results hold only within the graph: missing lineage cannot be seen, and it never acts on what it finds.
+- Influence-based clearance helps only in narrow conditions, and `origin-trace` itself verifies raw public keys only.
+
+The full list, with the evidence for each: [what it is, and what it is not](docs/limits.md).
 
 ## Documentation
 
 - [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
+- [GitHub Action](docs/github-action.md): the audit in CI, with the binaries' checksum and provenance checked first
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
 - [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
 - [Identity and joins](docs/identity.md): when two records name one artifact, what is normalized, what is never merged, how import order affects IDs, and what real Airflow and dbt runs showed
@@ -127,6 +145,7 @@ The [`examples/model-lineage`](examples/model-lineage/graph.json) and [`examples
 - [Coverage](docs/coverage.md) and [propagation](docs/propagation.md): what results mean, and their limits
 - [Case study](docs/case-study.md): a real (small) ML pipeline with re-training as ground truth
 - [Comparison](docs/comparison.md): GUAC, Marquez / OpenLineage, Apache Atlas, and when not to use origin-trace
+- [What it is, and what it is not](docs/limits.md): the tool's limits, with the evidence for each
 - [Performance](docs/performance.md): time and memory on synthetic graphs of 1K to 1M nodes, on one machine
 - [Benchmark](docs/benchmark.md), [examples](examples), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
@@ -154,7 +173,7 @@ Up to v1.0 the roadmap has one goal: an ML team can link lineage from a warehous
 - [x] v0.15 Generate SLSA provenance predicates and the digest facet, with safe file hashing
 - [x] v0.16 End-to-end test with real tools (Airflow, dbt, Postgres on GitHub Actions), replacing the Postgres test templates with recorded events
 - [x] v0.17 Keyless signature verification (Sigstore), as a separate module, including validity at signing time
-- [ ] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
+- [x] v0.18 GitHub Action (with keyless verification), shorter README, issue templates
 - [ ] v0.19 Pilot kit: `stats` and import reports that contain no IDs, `docs/pilot.md`
 - [ ] v1.0 Compatibility commitments (`docs/compatibility.md`) for the graph format, CLI, exit codes and JSON output; released only after at least one pilot runs the whole dataset-withdrawal case (warehouse → model → audit)
 

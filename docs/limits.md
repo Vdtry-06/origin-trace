@@ -1,0 +1,9 @@
+# What it is, and what it is not
+
+- **An integration layer, not a new standard.** It reads existing formats (in-toto / SLSA, DSSE, OpenLineage) and borrows concepts from W3C PROV and ODRL. It does not define a provenance standard of its own.
+- **`cleared` only holds within the graph.** It means "no influence along any path the graph records". Missing lineage cannot be seen; run [`coverage`](coverage.md) before relying on a clearance.
+- **It tells you what needs action and why; it does not act.** It does not retrain, unlearn or delete anything.
+- **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
+- **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
+- **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
+- **`origin-trace` verifies raw public keys only.** It imports GitHub artifact attestations (Sigstore bundles) but records them as `unverified`; the separate `origin-trace-keyless` binary checks their certificates, transparency log entries and timestamps. Neither checks X.509 certificate chains outside Sigstore.
