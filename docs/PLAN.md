@@ -257,6 +257,21 @@ Phải dừng và hỏi người dùng khi:
 - một tiêu chí hoàn thành không đạt được nếu không làm sai tinh thần của giai đoạn;
 - phát hiện bug trong hành vi đã phát hành. Trường hợp này mở issue hoặc ghi vào PR, không tự đổi ngữ nghĩa.
 
+## Sau khi người dùng tạo tag release
+
+Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước khi soạn release notes:
+
+1. Chờ workflow `release` xong; kiểm đủ binary, `checksums.txt` khớp, `vcs.modified=false` và `vcs.revision` là commit của tag, SBOM, `gh attestation verify` cả online lẫn offline (`--bundle`).
+2. Chạy test action trên release thật, vì workflow này không tự chạy (release tạo bằng `GITHUB_TOKEN` không kích hoạt workflow khác):
+
+   ```sh
+   gh workflow run action-release-test.yml --ref vX.Y.Z -f version=vX.Y.Z
+   ```
+
+   Phải pass trên cả 3 hệ điều hành, kể cả keyless trên attestation của chính release và các ca phải thất bại.
+3. Soạn release notes, gửi người dùng duyệt; đăng bằng `gh release edit` và kiểm trang hiển thị.
+4. PR docs nếu tài liệu cần SHA hay số liệu của release đó.
+
 ---
 
 ## Giai đoạn 13: Làm chắc core (v0.13.0) — nhánh `feat/core-hardening`

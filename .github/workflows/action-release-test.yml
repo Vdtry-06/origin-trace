@@ -2,11 +2,17 @@
 # Windows: the download and checks, keyless on the release's own provenance,
 # and the cases that must fail (a version that does not exist, a file that
 # does not match checksums.txt, provenance from another workflow).
-# Not a required check: it runs after a release is published, or by hand.
+# Not a required check, and run by hand after each release:
+#
+#   gh workflow run action-release-test.yml --ref <tag> -f version=<tag>
+#
+# It cannot start by itself: release.yml creates the release with
+# GITHUB_TOKEN, and "events triggered by the GITHUB_TOKEN will not create a
+# new workflow run" (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow,
+# read 2026-12-04). It checks out the ref it was started on, never a ref
+# taken from event data.
 name: action-release-test
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -25,9 +31,14 @@ jobs:
       run:
         shell: bash
     env:
-      VERSION: ${{ github.event.release.tag_name || inputs.version }}
+      VERSION: ${{ inputs.version }}
     steps:
+      - name: the version is a release tag
+        run: |
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $VERSION"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - id: plain
         # Download, checksum and provenance; then an audit of the example.
         uses: ./
@@ -74,7 +85,8 @@ jobs:
           # 12 binaries and SBOMs, two evidence each, all valid.
           counts=$(grep -o '"verification": *"[a-z_]*"' "$DIR/graph.keyless.json" | sort | uniq -c)
           echo "$counts"
-          test "$(echo "$counts" | wc -l)" = 1
+          # grep -c: macOS's wc -l pads its count with spaces.
+          test "$(echo "$counts" | grep -c .)" = 1
           echo "$counts" | grep -Eq '^ *24 "verification": *"valid"$'
       - id: no_such_version
         uses: ./
