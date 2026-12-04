@@ -11,9 +11,15 @@
 # (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow,
 # read 2026-12-04). So this runs on workflow_run after "release" completes;
 # that run was started by a tag push, and head_branch holds the tag
-# (checked on the v0.18.0 release run). Only the workflow file on the
-# default branch is used; it checks out the release's commit, and needs no
-# secret and no write permission.
+# (checked on the v0.18.0 release run).
+#
+# workflow_run runs in the context of the default branch, and "workflows"
+# matches a workflow by name only: a pull request, from a fork too, can add
+# a workflow named "release". So the job runs only for a push in this
+# repository by .github/workflows/release.yml, and checks out the release
+# tag of this repository, which a fork cannot create, never the triggering
+# commit; then it checks that the tag is the commit the release was built
+# from. It needs no secret and no write permission.
 name: action-release-test
 on:
   workflow_run:
@@ -28,7 +34,13 @@ permissions:
   contents: read
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.repository.full_name == github.repository) }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,9 +57,17 @@ jobs:
           [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $VERSION"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The release's own commit, so its action is the one tested.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The release tag, so the action tested is the released one.
+          repository: ${{ github.repository }}
+          ref: refs/tags/${{ env.VERSION }}
           persist-credentials: false
+      - name: the tag is the commit the release was built from
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          BUILT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          got=$(git rev-parse HEAD)
+          [[ $got == "$BUILT" ]] || { echo "::error::tag $VERSION is $got, the release was built from $BUILT"; exit 1; }
       - id: plain
         # Download, checksum and provenance; then an audit of the example.
         uses: ./
