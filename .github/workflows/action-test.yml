@@ -1,0 +1,207 @@
+# Tests the GitHub Action (action.yml) with binaries built from this commit,
+# on every pull request. The job "action-test" sums up the others and is the
+# required check. Releases are tested by action-release-test.yml.
+name: action-test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: action/run.sh, offline
+        run: bash action/run_test.sh
+
+  fail-on:
+    # Each value of fail-on against each exit code origin-trace can give.
+    strategy:
+      fail-fast: false
+      matrix:
+        fail-on: [discrepancy, affected, never]
+    runs-on: ubuntu-latest
+    env:
+      EVENT_AFFECTED: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
+      # The model has nothing downstream: nothing is affected.
+      EVENT_NONE: dataset_right_revoked:sha256:a3bc7702f692
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: build origin-trace, and a graph that claims more than its records
+        run: |
+          go build -o bin/origin-trace ./cmd/origin-trace
+          # An unsigned record turned into "valid": re-verification finds no
+          # record behind it (exit 4).
+          python3 - <<'EOF'
+          import json
+          g = json.load(open("examples/openlineage/graph.json"))
+          ev = next(ev for e in g["edges"] for ev in e.get("evidence", []) if ev["verification"] == "unsigned")
+          ev["verification"] = "valid"
+          json.dump(g, open("examples/openlineage/tampered.json", "w"), indent=2)
+          EOF
+      - id: exit0
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: examples/openlineage/graph.json
+          event: ${{ env.EVENT_NONE }}
+          trust: examples/slsa-build/trust.json
+          base: examples
+          reverify: true
+          fail-on: ${{ matrix.fail-on }}
+          upload-artifact: false
+      - id: exit3
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: examples/openlineage/graph.json
+          event: ${{ env.EVENT_AFFECTED }}
+          trust: examples/slsa-build/trust.json
+          base: examples
+          reverify: true
+          fail-on: ${{ matrix.fail-on }}
+          artifact-name: audit-${{ matrix.fail-on }}
+      - id: exit4
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: examples/openlineage/tampered.json
+          event: ${{ env.EVENT_AFFECTED }}
+          trust: examples/slsa-build/trust.json
+          base: examples
+          fail-on: ${{ matrix.fail-on }}
+          upload-artifact: false
+      - id: exit1
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: examples/openlineage/missing.json
+          event: ${{ env.EVENT_AFFECTED }}
+          fail-on: ${{ matrix.fail-on }}
+          upload-artifact: false
+      - id: exit2
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: examples/openlineage/graph.json
+          event: not-an-event
+          fail-on: ${{ matrix.fail-on }}
+          upload-artifact: false
+      - name: each step passed or failed as fail-on says
+        env:
+          FAIL_ON: ${{ matrix.fail-on }}
+          R0: ${{ steps.exit0.outcome }} ${{ steps.exit0.outputs.exit-code }}
+          R3: ${{ steps.exit3.outcome }} ${{ steps.exit3.outputs.exit-code }}
+          R4: ${{ steps.exit4.outcome }} ${{ steps.exit4.outputs.exit-code }}
+          R1: ${{ steps.exit1.outcome }} ${{ steps.exit1.outputs.exit-code }}
+          R2: ${{ steps.exit2.outcome }} ${{ steps.exit2.outputs.exit-code }}
+        run: |
+          # The table in docs/github-action.md.
+          case $FAIL_ON in
+          discrepancy) want="success failure failure failure" ;;
+          affected) want="failure failure failure failure" ;;
+          never) want="success success failure failure" ;;
+          esac
+          set -- $want
+          bad=0
+          check() { # name, got, want
+            if [ "$2" = "$3" ]; then echo "ok   $1: $2"; else echo "FAIL $1: got $2, want $3"; bad=1; fi
+          }
+          check "exit 0" "$R0" "success 0"
+          check "exit 3" "$R3" "$1 3"
+          check "exit 4" "$R4" "$2 4"
+          check "exit 1" "$R1" "$3 1"
+          check "exit 2" "$R2" "$4 2"
+          exit $bad
+      - name: the reports were written
+        run: |
+          d="$RUNNER_TEMP/origin-trace-action/audit-${{ matrix.fail-on }}"
+          ls -l "$d"
+          test -s "$d/audit.json" && test -s "$d/audit.md" && test -s "$d/audit.html"
+
+  keyless:
+    # keyless: true on a real keyless attestation (origin-trace's v0.12.0
+    # release), offline with the committed trusted root.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: cmd/origin-trace-keyless/go.mod
+          cache-dependency-path: cmd/origin-trace-keyless/go.sum
+      - name: build both binaries, and import the attestation afresh (unverified)
+        run: |
+          make build keyless
+          mkdir -p "$RUNNER_TEMP/kl"
+          cp examples/keyless/origin-trace_v0.12.0.intoto.jsonl examples/keyless/trust.json examples/keyless/trusted_root.json "$RUNNER_TEMP/kl/"
+          bin/origin-trace import intoto "$RUNNER_TEMP/kl/origin-trace_v0.12.0.intoto.jsonl" -into "$RUNNER_TEMP/kl/graph.json"
+          echo "KL=$RUNNER_TEMP/kl" >> "$GITHUB_ENV"
+      - id: keyless
+        uses: ./
+        with:
+          binary-path: bin/origin-trace
+          keyless-binary-path: bin/origin-trace-keyless
+          graph: ${{ env.KL }}/graph.json
+          event: key_revoked:origin-trace-release
+          trust: ${{ env.KL }}/trust.json
+          trusted-root: ${{ env.KL }}/trusted_root.json
+          keyless: true
+          fail-on: discrepancy
+          artifact-name: audit-keyless
+      - name: every record verifies as valid, and the graph itself is unchanged
+        env:
+          CODE: ${{ steps.keyless.outputs.exit-code }}
+          DIR: ${{ steps.keyless.outputs.report-dir }}
+        run: |
+          test "$CODE" = 3
+          python3 - "$DIR/graph.keyless.json" "$KL/graph.json" <<'EOF'
+          import collections, json, sys
+          def statuses(f):
+              g = json.load(open(f))
+              return collections.Counter(ev["verification"] for e in g["edges"] for ev in e["evidence"])
+          written, original = statuses(sys.argv[1]), statuses(sys.argv[2])
+          print("written:", dict(written), "original:", dict(original))
+          assert written == {"valid": 24}, written
+          assert original == {"unverified": 24}, original
+          EOF
+          # No copy left next to the graph.
+          test "$(ls -A "$KL" | grep -c '^\.origin-trace-action')" = 0
+      - id: keyless_reverify
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          keyless-binary-path: bin/origin-trace-keyless
+          graph: ${{ env.KL }}/graph.json
+          event: key_revoked:origin-trace-release
+          trust: ${{ env.KL }}/trust.json
+          keyless: true
+          reverify: true
+          upload-artifact: false
+      - name: keyless with reverify is refused
+        env:
+          OUTCOME: ${{ steps.keyless_reverify.outcome }}
+        run: test "$OUTCOME" = failure
+
+  action-test:
+    # The required check.
+    if: ${{ always() }}
+    needs: [script, fail-on, keyless]
+    runs-on: ubuntu-latest
+    steps:
+      - name: all action tests passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do test "$r" = success || exit 1; done
