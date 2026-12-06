@@ -6,7 +6,7 @@ A pilot is one team trying origin-trace on one real case for about a week: a dat
 
 - **A case.** A dataset (a warehouse table, a file set) that feeds one or more models, with lineage you can import: OpenLineage events from the pipeline, SLSA provenance from the training build, or both. [Getting started](getting-started.md) shows both on Airflow and GitHub Actions.
 - **origin-trace v0.19.0 or later** on the machine where you import. `import -report` and `stats` are not in earlier releases.
-- **The GitHub Action**, pinned to the v0.18.0 commit. It accepts any release from v0.18.0 on in `version`, so it can run v0.19.0 ([GitHub Action](github-action.md)).
+- **The GitHub Action**, pinned to the v0.19.0 commit, with `version: v0.19.0` ([GitHub Action](github-action.md)).
 - **Someone to run the audit who is not an author of origin-trace.** The pilot tests whether a team can use the tool without its authors' help. Whether that person helped build the pipeline or the graph is up to you; the form asks.
 
 ## The week
@@ -23,7 +23,7 @@ origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json
 **Day 2. Run the audit in CI.** Add the action to a workflow, with `fail-on: discrepancy`:
 
 ```yaml
-- uses: Vdtry-06/origin-trace@f5a7a549db0be0beb3f571764c5d35a2a81e5784 # v0.18.0
+- uses: Vdtry-06/origin-trace@264020f85cd274cec18d338ce0feea17bae4f611 # v0.19.0
   with:
     version: v0.19.0
     graph: lineage/graph.json
