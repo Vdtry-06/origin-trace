@@ -153,12 +153,18 @@ func TestPredicateErrors(t *testing.T) {
 		{[]string{"predicate", "slsa", "extra", "-builder", "https://b"}, 2, "unexpected argument"},
 		{[]string{"predicate", "slsa", "-builder", "https://b"}, 1, "-build-type is required"},
 		{[]string{"predicate", "slsa", "-build-type", "https://t", "-builder", "https://b", "-dep-file", "missing"}, 1, "-dep-file"},
+		// -builder "https://github.com/${GITHUB_REPOSITORY}/..." with the
+		// variable unset: refused, and -o is not written.
+		{[]string{"predicate", "slsa", "-build-type", "https://t", "-builder", "https://github.com//.github/workflows/train.yml", "-o", "p.json"}, 1, "give -builder the full URI"},
 	} {
 		o.Reset()
 		e.Reset()
 		if rc := run(c.args, &o, &e); rc != c.rc || !strings.Contains(e.String(), c.want) || c.rc != 0 && o.Len() != 0 {
 			t.Errorf("%v: rc=%d out=%q err=%q", c.args, rc, o.String(), e.String())
 		}
+	}
+	if _, err := os.Stat("p.json"); !os.IsNotExist(err) {
+		t.Errorf("p.json written for a refused -builder: %v", err)
 	}
 	// Warnings go to stderr; the predicate still goes to stdout.
 	o.Reset()

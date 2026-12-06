@@ -105,6 +105,39 @@ func TestRequiredAndTypeURI(t *testing.T) {
 	}
 }
 
+// TestEmptySegment: a URI built from an unset variable, with "//" in its
+// path or an empty authority, is refused for -builder and -build-type, and
+// the error names the flag and asks for the full URI.
+func TestEmptySegment(t *testing.T) {
+	for _, tc := range []struct {
+		flag string
+		mod  func(*Spec)
+	}{
+		{"-builder", func(s *Spec) { s.Builder = "https://github.com//.github/workflows/train.yml" }},
+		{"-builder", func(s *Spec) { s.Builder = "https://github.com/my-org//.github/workflows/train.yml" }},
+		{"-builder", func(s *Spec) { s.Builder = "https:///.github/workflows/train.yml" }},
+		{"-builder", func(s *Spec) { s.Builder = "https://ci.example.com/runners//" }},
+		{"-build-type", func(s *Spec) { s.BuildType = "https://github.com//blob/main/docs/build.md" }},
+	} {
+		s := base()
+		tc.mod(&s)
+		_, _, err := Build(s)
+		if err == nil || !strings.Contains(err.Error(), tc.flag+" ") || !strings.Contains(err.Error(), "empty segment") ||
+			!strings.Contains(err.Error(), "give "+tc.flag+" the full URI") {
+			t.Errorf("%+v: err = %v", s, err)
+		}
+	}
+	// Still accepted: a trailing slash, a query or fragment with "//", and
+	// a URI with no authority.
+	for _, b := range []string{"https://ci.example.com/runners/", "https://ci.example.com/r?u=https://x", "https://ci.example.com/r#a//b", "urn:example:builder"} {
+		s := base()
+		s.Builder = b
+		if _, _, err := Build(s); err != nil {
+			t.Errorf("%s: %v", b, err)
+		}
+	}
+}
+
 func TestDuplicates(t *testing.T) {
 	s := base()
 	s.Deps = []Dep{{Arg: "s3://b/k=sha256:" + h64}, {Arg: "s3://b/k"}}
