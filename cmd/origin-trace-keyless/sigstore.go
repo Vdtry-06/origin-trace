@@ -44,6 +44,7 @@ import (
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -65,6 +66,9 @@ type sigstoreVerifier struct {
 func loadTrustedRoots(path string) ([]*root.TrustedRoot, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
+		return nil, err
+	}
+	if b, err = textenc.Bytes(path, b); err != nil {
 		return nil, err
 	}
 	var out []*root.TrustedRoot

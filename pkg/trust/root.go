@@ -32,6 +32,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 )
 
 // Algorithm names a signature scheme a key is used with.
@@ -146,6 +148,9 @@ func checkStatus(noun string, status Status, revokedAt string, reason Reason) (t
 func Load(path string) (*Root, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
+		return nil, err
+	}
+	if b, err = textenc.Bytes(path, b); err != nil {
 		return nil, err
 	}
 	r, err := Parse(b)
