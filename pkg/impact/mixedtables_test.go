@@ -2,6 +2,7 @@ package impact
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,5 +136,53 @@ func TestScopeFromReachedVersionOnlyWhenNotCleared(t *testing.T) {
 	}
 	if got := findingList(rep.Results[0]); strings.Contains(got, "M=") || !strings.Contains(got, "T@1=cleared") || !strings.Contains(got, "N=") {
 		t.Errorf("M reached through a cleared version: %s", got)
+	}
+}
+
+// TestTableScopeNeverLowersAffected: the table scope only raises a status
+// to needs_review at least; it never lowers one that lineage makes
+// affected. Version T@5 is loaded into table T by a recorded job, and M is
+// trained on T: an event on T@5 reaches T and M through those edges, so
+// both stay affected even though T is also the table T@5 belongs to.
+func TestTableScopeNeverLowersAffected(t *testing.T) {
+	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run", Verification: lineage.Unsigned}}
+	g := &lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{
+			{ID: "T@5", Kind: lineage.KindDataset, Series: "T", Version: "5"},
+			{ID: "T@6", Kind: lineage.KindDataset, Series: "T", Version: "6"},
+			{ID: "T", Kind: lineage.KindDataset},
+			{ID: "M", Kind: lineage.KindModel},
+			{ID: "N", Kind: lineage.KindModel},
+		},
+		Edges: []lineage.Edge{
+			{From: "T@5", To: "T", Relation: "load", Evidence: exec},
+			{From: "T", To: "M", Relation: "train", Evidence: exec},
+			{From: "T@6", To: "N", Relation: "train", Evidence: exec},
+		},
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	for _, target := range []string{"T@5", "T"} {
+		rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: target}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, f := range rep.Results[0].Findings {
+			got[f.Artifact] = f.Status.String()
+		}
+		// T and M are affected through the recorded edges. N, from T@6,
+		// needs review: the event reaches T, which holds T@6 too (the table
+		// scope of reached tables), and nothing records that N is clear.
+		want := map[string]string{"T": "affected", "M": "affected", "N": "needs_review"}
+		if target == "T" {
+			// On the table: the event covers T@5 and T@6 as sources.
+			want = map[string]string{"M": "affected", "N": "affected"}
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("event on %s: findings %v, want %v", target, got, want)
+		}
 	}
 }
