@@ -18,17 +18,23 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
 // readHashed reads path and returns its bytes with the sha256 of exactly
-// those bytes, so the report's hash is of what was analysed.
+// the file's bytes, so the report's hash is of what was analysed. The bytes
+// returned are without a UTF-8 byte order mark (textenc); the hash is over
+// the file as it is.
 func readHashed(path string) ([]byte, audit.File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, audit.File{}, err
 	}
 	sum := sha256.Sum256(b)
+	if b, err = textenc.Bytes(path, b); err != nil {
+		return nil, audit.File{}, err
+	}
 	return b, audit.File{Path: path, SHA256: hex.EncodeToString(sum[:])}, nil
 }
 

@@ -27,6 +27,7 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 	"github.com/Vdtry-06/origin-trace/pkg/stats"
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -500,13 +501,11 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 	}
 	var stmts []intoto.Statement
 	for _, path := range files {
-		f, err := os.Open(path)
-		if err != nil {
-			rep.Fail(importreport.ErrRead)
-			fmt.Fprintln(stderr, "error:", err)
+		f, r, ok := openInput(path, rep, stderr)
+		if !ok {
 			return 1
 		}
-		got, err := intoto.Parse(f)
+		got, err := intoto.Parse(r)
 		f.Close()
 		if err != nil {
 			rep.Fail(importreport.ErrParse)
@@ -565,13 +564,11 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 	}
 	var reports []influence.Report
 	for _, path := range files {
-		f, err := os.Open(path)
-		if err != nil {
-			rep.Fail(importreport.ErrRead)
-			fmt.Fprintln(stderr, "error:", err)
+		f, r, ok := openInput(path, rep, stderr)
+		if !ok {
 			return 1
 		}
-		got, warns, err := influence.Parse(f)
+		got, warns, err := influence.Parse(r)
 		f.Close()
 		for _, w := range warns {
 			fmt.Fprintf(stderr, "warning: %s: %s\n", path, w)
@@ -626,13 +623,11 @@ func verificationSummary(counts map[lineage.Verification]int) string {
 func importOpenLineage(files []string, existing *lineage.Graph, dest string, joinByURI bool, rep *importreport.Report, stdout, stderr io.Writer) int {
 	var events []openlineage.Event
 	for _, path := range files {
-		f, err := os.Open(path)
-		if err != nil {
-			rep.Fail(importreport.ErrRead)
-			fmt.Fprintln(stderr, "error:", err)
+		f, r, ok := openInput(path, rep, stderr)
+		if !ok {
 			return 1
 		}
-		got, err := openlineage.Parse(f)
+		got, err := openlineage.Parse(r)
 		f.Close()
 		if err != nil {
 			rep.Fail(importreport.ErrParse)
@@ -876,7 +871,13 @@ func cmdStats(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: import report %d: cannot be read\n", i+1)
 			return 1
 		}
-		r, err := importreport.Read(f)
+		in, err := textenc.Reader(fmt.Sprintf("import report %d", i+1), f)
+		if err != nil {
+			f.Close()
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		r, err := importreport.Read(in)
 		f.Close()
 		if err != nil {
 			fmt.Fprintf(stderr, "error: import report %d: %v\n", i+1, err)
@@ -919,6 +920,26 @@ func reverifiedIndex(ix *lineage.Index, graphPath, base string, root *trust.Root
 		return nil, nil, false
 	}
 	return out, vr, true
+}
+
+// openInput opens an input file of import and skips a UTF-8 byte order
+// mark at its start (textenc). On failure it records why in rep, prints the
+// error and returns false; otherwise the caller closes f and reads r.
+func openInput(path string, rep *importreport.Report, stderr io.Writer) (*os.File, io.Reader, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		rep.Fail(importreport.ErrRead)
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	r, err := textenc.Reader(path, f)
+	if err != nil {
+		f.Close()
+		rep.Fail(importreport.ErrParse)
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, nil, false
+	}
+	return f, r, true
 }
 
 // loadTrust loads the trust root at path; an empty path means no trust root.

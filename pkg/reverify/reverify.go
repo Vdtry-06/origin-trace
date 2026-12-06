@@ -28,6 +28,7 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/influence"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -501,6 +502,9 @@ func (v *verifier) load(rel, k string) *parsed {
 	}
 	data, err := io.ReadAll(f)
 	f.Close()
+	if err == nil {
+		data, err = textenc.Bytes(rel, data)
+	}
 	if err != nil {
 		p.err = err
 		return p

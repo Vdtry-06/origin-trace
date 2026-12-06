@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 )
 
 // Version is the graph format version this package reads and writes.
@@ -34,6 +36,9 @@ type Index struct {
 func Load(path string) (*Graph, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
+		return nil, err
+	}
+	if b, err = textenc.Bytes(path, b); err != nil {
 		return nil, err
 	}
 	return Parse(b)

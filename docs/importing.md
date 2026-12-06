@@ -2,6 +2,15 @@
 
 origin-trace builds and extends a lineage graph from three kinds of record. See the [graph format](graph-format.md) for the fields they produce.
 
+## File encoding
+
+Every JSON or JSON Lines file origin-trace and origin-trace-keyless read must be UTF-8: graphs, trust roots, trusted roots, OpenLineage events, attestations, influence reports, import reports and the source records `verify` reads again.
+
+- **A UTF-8 byte order mark** at the start of the file is ignored. Notepad and PowerShell's `Out-File -Encoding utf8` write one. In JSON Lines it can only be at the start of the first line. Digests are unaffected: an audit report records the sha256 of each input file as it is, mark included.
+- **A UTF-16 file** is refused, with exit 1 and `<file> is UTF-16; save it as UTF-8`. Windows PowerShell 5.1 writes UTF-16 with `>`; use `| Out-File -Encoding utf8 <file>` there, or PowerShell 7. A source record that `verify` reads again is the exception: like any record it cannot read, it is reported as `record_not_found`, with the same message.
+
+Files origin-trace writes are UTF-8 without a byte order mark.
+
 ## Repeating an import, and import order
 
 These hold for every importer and are checked in CI (`cmd/origin-trace/determinism_test.go`):
