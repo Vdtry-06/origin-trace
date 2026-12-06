@@ -18,7 +18,7 @@ Anything else is not joined. A join by name says that two records name one locat
 
 - **Algorithms.** `sha256` is preferred. Other secure algorithms and git object IDs are accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the in-toto DigestSet spec requires ([details](importing.md#importing-in-toto--slsa-provenance)).
 - **OpenLineage has no standard digest facet.** origin-trace reads its own, `originTrace_digest` ([schema](facets/originTrace_digest/1-0-0.json)).
-- **Same content, same artifact.** When two versions of one table have the same digest, the later version becomes an **alias** of the first, so it stays addressable. When a version of another table has the same digest, the existing artifact is kept, with a warning ([dataset versions](importing.md#dataset-versions)).
+- **Same content, same artifact.** When two versions of one table have the same digest, the later version becomes an **alias** of the first, so it stays addressable. When a version of another table has the same digest, the existing artifact is kept, with a warning. When an OpenLineage dataset joins by digest an artifact with another ID (an in-toto artifact named by its digest), its own ID becomes an alias too, so an event that names it later without the facet reaches the same artifact ([dataset versions](importing.md#dataset-versions)).
 - **One ID never names two contents.** An artifact already in the graph under a name, with another digest, is an error. The error suggests the version facet.
 
 ### By URI

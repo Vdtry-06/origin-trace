@@ -292,8 +292,7 @@ func TestKnownBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
 // join records no name, so the second gets a new artifact ns/T.
 // =====================================================================
 
-func TestKnownBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
-	knownbug.Check(t, "1.4")
+func TestTraceBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
 	d := map[string]string{"sha256": hex("e", 64)}
 	g, _ := importIntoto(t, nil, lineage.KindArtifact,
 		stmt(t, "t.intoto.jsonl", rd("T", "", d), rd("src", "", map[string]string{"sha256": hex("5", 64)})))

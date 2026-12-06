@@ -258,9 +258,15 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			a := &m.g.Artifacts[i]
 			lineage.ApplyKind(a, lineage.KindDataset, false)
 			switch {
-			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
+			case !versioned:
+				if a.Series == "" {
+					m.nameAlias(i, series, ident, where)
+				}
+			case a.Series == wantSeries && a.Version == wantVersion:
+				m.nameAlias(i, series+"@"+version, ident, where)
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.nameAlias(i, series+"@"+version, ident, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -379,6 +385,39 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 // alias records name as another version of artifact i with the same
 // content. Idempotent; a name already used by another artifact or alias is
 // an error.
+// nameAlias is merger.nameAlias, with a linear search for the series.
+func (m *refMerger) nameAlias(i int, name string, ident identity, where string) {
+	a := &m.g.Artifacts[i]
+	if name == a.ID {
+		return
+	}
+	if j, ok := m.byAlias[name]; ok {
+		if j != i {
+			m.issue("warning", where, "%s matches %s by digest, but %q is already an alias of %s; not merged",
+				name, a.ID, name, m.g.Artifacts[j].ID)
+		}
+		return
+	}
+	if j, ok := m.byID[name]; ok {
+		m.issue("warning", where, "%s matches %s by digest, but the graph already holds %s as a separate artifact (an earlier import named it without the digest facet); not merged: import the records again into a new graph to join them",
+			name, a.ID, m.g.Artifacts[j].ID)
+		return
+	}
+	for _, b := range m.g.Artifacts {
+		if b.Series == name {
+			m.issue("warning", where, "%s matches %s by digest, but %q is also a table with versions in the graph; not recorded as a name of %s",
+				name, a.ID, name, a.ID)
+			return
+		}
+	}
+	if prev, seen := m.names[name]; seen && prev != ident {
+		return
+	}
+	m.names[name] = ident
+	a.Aliases = append(a.Aliases, name)
+	m.byAlias[name] = i
+}
+
 func (m *refMerger) alias(i int, name string, ident identity) error {
 	a := &m.g.Artifacts[i]
 	if prev, seen := m.names[name]; seen && prev != ident {

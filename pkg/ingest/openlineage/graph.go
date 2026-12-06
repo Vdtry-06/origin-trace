@@ -479,9 +479,15 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			a := &m.g.Artifacts[i]
 			lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
 			switch {
-			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
+			case !versioned:
+				if a.Series == "" {
+					m.nameAlias(i, series, ident, where)
+				}
+			case a.Series == wantSeries && a.Version == wantVersion:
+				m.nameAlias(i, series+"@"+version, ident, where)
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.nameAlias(i, series+"@"+version, ident, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -658,6 +664,53 @@ func (m *merger) checkTable(series, where string) {
 // alias records name as another version of artifact i with the same
 // content. Idempotent; a name already used by another artifact or alias is
 // an error.
+// nameAlias records name, the ID the dataset ident would get, as an alias
+// of artifact i, which its digest facet joined it to: a later event that
+// names the dataset without the facet then finds the same artifact, in any
+// import order. Nothing is recorded when name is i's own ID or already
+// names i. When the graph already holds name as another artifact (an
+// earlier import split them), or as a series or another artifact's alias,
+// the import warns and merges nothing.
+func (m *merger) nameAlias(i int, name string, ident identity, where string) {
+	a := &m.g.Artifacts[i]
+	if name == a.ID {
+		return
+	}
+	if j, ok := m.byAlias[name]; ok {
+		if j != i {
+			m.issue(lineage.CodeNameSplitFromDigest, "warning", where, "%s matches %s by digest, but %q is already an alias of %s; not merged",
+				name, a.ID, name, m.g.Artifacts[j].ID)
+		}
+		return
+	}
+	if j, ok := m.byID[name]; ok {
+		m.issue(lineage.CodeNameSplitFromDigest, "warning", where, "%s matches %s by digest, but the graph already holds %s as a separate artifact (an earlier import named it without the digest facet); not merged: import the records again into a new graph to join them",
+			name, a.ID, m.g.Artifacts[j].ID)
+		return
+	}
+	if m.isSeries(name) {
+		m.issue(lineage.CodeNameSplitFromDigest, "warning", where, "%s matches %s by digest, but %q is also a table with versions in the graph; not recorded as a name of %s",
+			name, a.ID, name, a.ID)
+		return
+	}
+	if prev, seen := m.names[name]; seen && prev != ident {
+		return // reported where the two identities meet
+	}
+	m.names[name] = ident
+	a.Aliases = append(a.Aliases, name)
+	m.byAlias[name] = i
+}
+
+// isSeries reports whether some artifact is a version of series name.
+func (m *merger) isSeries(name string) bool {
+	for _, a := range m.g.Artifacts {
+		if a.Series == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *merger) alias(i int, name string, ident identity) error {
 	a := &m.g.Artifacts[i]
 	if prev, seen := m.names[name]; seen && prev != ident {
