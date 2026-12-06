@@ -2,7 +2,7 @@
 
 Part A takes about 15 minutes. It installs a verified binary and produces an audit report on a bundled example. Part B connects your own pipeline (Airflow through OpenLineage, builds through GitHub artifact attestations); it takes longer, and it says plainly which joins are automatic and which are not.
 
-Part A was last run on 2026-12-06 with origin-trace v0.19.0, on Linux and Windows. Part B steps 5–7 were checked on 2026-12-03 against GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1 and OpenLineage 1.55.0.
+Part A runs word for word in CI ([docs-test](../.github/workflows/docs-test.yml)) on Linux, macOS (Apple silicon) and Windows (PowerShell 7 and Windows PowerShell 5.1), with the latest release, whenever these pages change. Part B steps 5–7 were checked on 2026-12-03 against GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1 and OpenLineage 1.55.0.
 
 **You need:** `curl` and `git`; the [GitHub CLI](https://cli.github.com/) (`gh`), to check who built the binary; and, for the SBOM in step 2 and for listing IDs in step 7, [`jq`](https://jqlang.org/) (optional). On Windows, PowerShell has what `curl` and `sha256sum` do here; you still need `git` and `gh`.
 
@@ -10,26 +10,54 @@ Part A was last run on 2026-12-06 with origin-trace v0.19.0, on Linux and Window
 
 ### 1. Download and check the binary (about 3 minutes)
 
-The commands use the current release, v0.19.0; any [later release](https://github.com/Vdtry-06/origin-trace/releases/latest) works the same way. On Linux, amd64 (on arm64, write `arm64` for `ARCH`):
+The commands use the current release, v0.19.0; any [later release](https://github.com/Vdtry-06/origin-trace/releases/latest) works the same way. Each release has a binary per system, named `origin-trace_<tag>_<os>_<arch>`:
 
+| System | `<os>` | `<arch>` |
+|---|---|---|
+| Linux on x86-64 | `linux` | `amd64` |
+| Linux on ARM | `linux` | `arm64` |
+| macOS on Apple silicon (M1 and later) | `darwin` | `arm64` |
+| macOS on Intel | `darwin` | `amd64` |
+| Windows | `windows` | `amd64` or `arm64`, with `.exe` |
+
+On Linux and macOS, `uname -m` says which: `x86_64` is `amd64`, and `arm64` or `aarch64` is `arm64`. The commands below pick it for you. A terminal that runs under Rosetta on Apple silicon says `x86_64`; the `amd64` binary then runs too, under Rosetta.
+
+<!-- doc-test: linux macos -->
 ```sh
 TAG=v0.19.0
-OS=linux ARCH=amd64
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')                 # linux or darwin
+ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')  # amd64 or arm64
 FILE="origin-trace_${TAG}_${OS}_${ARCH}"
 BASE=https://github.com/Vdtry-06/origin-trace/releases/download/$TAG
 curl -sSfLO "$BASE/$FILE"
 curl -sSfLO "$BASE/checksums.txt"
+```
+
+Check the download against `checksums.txt`. On Linux:
+
+<!-- doc-test: linux -->
+```sh
 sha256sum -c checksums.txt --ignore-missing
 ```
 
-Expect `origin-trace_v0.19.0_linux_amd64: OK`. On macOS, set `OS=darwin` (`ARCH=arm64` on Apple silicon) and check the one line with `shasum`, which macOS has instead of `sha256sum`:
+On macOS, which has `shasum` instead of `sha256sum`:
 
+<!-- doc-test: macos -->
 ```sh
 grep "  $FILE\$" checksums.txt | shasum -a 256 -c
 ```
 
+Expect `origin-trace_v0.19.0_linux_amd64: OK`, with your system's name.
+
+**On macOS, download with `curl`, as above.** A file downloaded with a web browser is marked with the `com.apple.quarantine` attribute, and Gatekeeper then refuses to run it: the binary is not signed by Apple. If you downloaded it with a browser, check it as below first, then remove the mark:
+
+```sh
+xattr -d com.apple.quarantine "$FILE"
+```
+
 On Windows, in PowerShell (on arm64, write `arm64`):
 
+<!-- doc-test: windows -->
 ```powershell
 $TAG = "v0.19.0"
 $FILE = "origin-trace_${TAG}_windows_amd64.exe"
@@ -40,12 +68,20 @@ $want = (Select-String -Path checksums.txt -Pattern "  $([regex]::Escape($FILE))
 if ((Get-FileHash $FILE -Algorithm SHA256).Hash.ToLower() -eq $want) { "${FILE}: OK" } else { "${FILE}: FAILED" }
 ```
 
-The checksum only shows the download is intact: `checksums.txt` comes from the same release. To check **who built it**, verify the build provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). The command is the same on every platform (in PowerShell, put it on one line, without the `\`):
+The checksum only shows the download is intact: `checksums.txt` comes from the same release. To check **who built it**, verify the build provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify):
 
+<!-- doc-test: linux macos -->
 ```sh
 gh attestation verify "$FILE" \
   --repo Vdtry-06/origin-trace \
   --signer-workflow Vdtry-06/origin-trace/.github/workflows/release.yml
+```
+
+In PowerShell:
+
+<!-- doc-test: windows -->
+```powershell
+gh attestation verify $FILE --repo Vdtry-06/origin-trace --signer-workflow Vdtry-06/origin-trace/.github/workflows/release.yml
 ```
 
 This checks the Sigstore signature, that the file's digest is a subject of the attestation, and that the attestation was produced by this repository's release workflow. `--signer-workflow` takes `[host/]<owner>/<repo>/<path to workflow>`. It passed if it exits 0: in a terminal it also says so, but when its output goes to a file or a pipe it prints nothing. On failure it prints why and exits 1.
@@ -54,15 +90,19 @@ This checks the Sigstore signature, that the file's digest is a subject of the a
 
 Each binary comes with an SBOM, `<binary name>.spdx.json`, in **SPDX 2.3 JSON**. It is listed in `checksums.txt` and is a subject of the same provenance:
 
+<!-- doc-test: linux macos -->
 ```sh
 curl -sSfLO "$BASE/$FILE.spdx.json"
 gh attestation verify "$FILE.spdx.json" --repo Vdtry-06/origin-trace
 jq -r '.spdxVersion, (.packages[] | "\(.name) \(.versionInfo)")' "$FILE.spdx.json"
 ```
 
-In PowerShell, download it with `Invoke-WebRequest "$BASE/$FILE.spdx.json" -OutFile "$FILE.spdx.json"`, and read it without `jq`:
+In PowerShell, without `jq`:
 
+<!-- doc-test: windows -->
 ```powershell
+Invoke-WebRequest "$BASE/$FILE.spdx.json" -OutFile "$FILE.spdx.json"
+gh attestation verify "$FILE.spdx.json" --repo Vdtry-06/origin-trace
 $s = Get-Content "$FILE.spdx.json" -Raw | ConvertFrom-Json
 $s.spdxVersion; $s.packages | ForEach-Object { "$($_.name) $($_.versionInfo)" }
 ```
@@ -73,6 +113,7 @@ Expect `SPDX-2.3`, the module `github.com/Vdtry-06/origin-trace` at the release'
 
 On Linux and macOS, into `~/.local/bin`:
 
+<!-- doc-test: linux macos -->
 ```sh
 mkdir -p ~/.local/bin
 install -m 0755 "$FILE" ~/.local/bin/origin-trace
@@ -82,6 +123,7 @@ origin-trace version
 
 Expect `v0.19.0`. The `export` lasts for this shell; to keep it, add the line to your shell's profile (`~/.bashrc`, `~/.zshrc`). On Windows:
 
+<!-- doc-test: windows -->
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
 Copy-Item $FILE "$HOME\bin\origin-trace.exe"
@@ -93,6 +135,7 @@ origin-trace version
 
 The repository's [OpenLineage example](../examples/openlineage/README.md) joins an Airflow export from Postgres to a signed preprocessing and training build. The report is written to your home directory, outside the clone, so the example's own `audit.html` stays as it is:
 
+<!-- doc-test: linux macos -->
 ```sh
 git clone --depth 1 https://github.com/Vdtry-06/origin-trace
 cd origin-trace/examples/openlineage
@@ -104,7 +147,17 @@ origin-trace audit -g graph.json \
 echo $?   # 3: something is affected
 ```
 
-In PowerShell, the commands are the same on one line each, and the exit code is in `$LASTEXITCODE` instead of `$?`.
+In PowerShell:
+
+<!-- doc-test: windows -->
+```powershell
+git clone --depth 1 https://github.com/Vdtry-06/origin-trace
+cd origin-trace/examples/openlineage
+origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
+origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
+origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
+$LASTEXITCODE   # 3: something is affected
+```
 
 What to expect:
 

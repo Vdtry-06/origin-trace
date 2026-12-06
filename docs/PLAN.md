@@ -270,7 +270,7 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 
    Phải pass trên cả 3 hệ điều hành, kể cả keyless trên attestation của chính release và các ca phải thất bại.
 3. Soạn release notes, gửi người dùng duyệt; đăng bằng `gh release edit` và kiểm trang hiển thị.
-4. Mở PR docs **cập nhật SHA và version trong mọi ví dụ sang tag mới**: README, `docs/github-action.md`, `docs/pilot.md`, `docs/getting-started.md` (`TAG=`, output mong đợi của `origin-trace version`, dòng "Part A was last run"), placeholder trong `.github/ISSUE_TEMPLATE/bug.yml`, ví dụ trong mô tả input của `action.yml`, của `action-release-test.yml` và trong thông báo của `action/run.sh`. Tìm bằng `grep` SHA và tag cũ. Phiên bản tối thiểu của action (`MIN_VERSION`, "v0.18.0 or later") giữ nguyên. Kèm số liệu của release nếu tài liệu cần.
+4. Mở PR docs **cập nhật SHA và version trong mọi ví dụ sang tag mới**: README, `docs/github-action.md`, `docs/pilot.md`, `docs/getting-started.md` (`TAG=`, output mong đợi của `origin-trace version`, dòng "Part A was last run"), placeholder trong `.github/ISSUE_TEMPLATE/bug.yml`, ví dụ trong mô tả input của `action.yml`, của `action-release-test.yml` và trong thông báo của `action/run.sh`. Tìm bằng `grep` SHA và tag cũ. Phiên bản tối thiểu của action (`MIN_VERSION`, "v0.18.0 or later") giữ nguyên. Kèm số liệu của release nếu tài liệu cần. Workflow `docs-test` chạy các khối lệnh đã đánh dấu (`<!-- doc-test: ... -->`) trên 3 hệ điều hành với release mới nhất, nên sẽ báo lệch cho tới khi PR này đổi `TAG`; PR này phải làm nó xanh lại.
 
 ---
 

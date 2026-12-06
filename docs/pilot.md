@@ -120,8 +120,9 @@ In Windows PowerShell 5.1, `>` writes UTF-16. Use `| Out-File -Encoding utf8 sta
 
 ### Try it on the example first
 
-The commands below run the whole week on [`examples/warehouse-join`](../examples/warehouse-join/README.md), in a new directory that holds the example's three input files and no `graph.json`. CI runs them. `audit` exits 3 here: the event affects the model.
+The commands below run the whole week on [`examples/warehouse-join`](../examples/warehouse-join/README.md), in a new directory that holds the example's three input files and no `graph.json`. CI runs them on Linux, macOS and Windows. `audit` exits 3 here: the event affects the model.
 
+<!-- doc-test: linux macos -->
 ```sh
 git clone --depth 1 https://github.com/Vdtry-06/origin-trace
 mkdir pilot-try
@@ -129,8 +130,19 @@ cp origin-trace/examples/warehouse-join/events.jsonl origin-trace/examples/wareh
 cd pilot-try
 ```
 
-In PowerShell, use `Copy-Item` with the same three paths (separated by commas) instead of `cp`.
+In PowerShell:
 
+<!-- doc-test: windows -->
+```powershell
+git clone --depth 1 https://github.com/Vdtry-06/origin-trace
+New-Item -ItemType Directory pilot-try | Out-Null
+Copy-Item origin-trace/examples/warehouse-join/events.jsonl, origin-trace/examples/warehouse-join/train.intoto.jsonl, origin-trace/examples/warehouse-join/trust.json pilot-try/
+cd pilot-try
+```
+
+Then, on Linux and macOS:
+
+<!-- doc-test: linux macos -->
 <!-- pilot-check:begin -->
 ```sh
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
@@ -140,6 +152,17 @@ origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
 ```
 <!-- pilot-check:end -->
+
+In PowerShell, the same commands, with `Out-File` for `stats.json` (Windows PowerShell 5.1 writes UTF-16 with `>`):
+
+<!-- doc-test: windows -->
+```powershell
+origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
+origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
+origin-trace coverage -g graph.json
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
+origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json | Out-File -Encoding utf8 stats.json
+```
 
 The second import warns that the build names the table without a version. `audit.md` lists one affected model, and `stats.json` sums the two reports: 5 records read, 1 warning.
 
