@@ -642,7 +642,7 @@
         },
         {
           "name": "digest_algorithm_unmatched",
-          "description": "artifacts known by a digest in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)",
+          "description": "artifacts known by a content digest (git object IDs left out) in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)",
           "n": 0,
           "total": 8,
           "items": []

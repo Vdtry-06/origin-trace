@@ -28,7 +28,9 @@ func TestDigestAlgorithmUnmatched(t *testing.T) {
 		{"majority", algGraph(s512, s256, s256), "a"},
 		{"majority sha512", algGraph(s512, s512, s256), "c"},
 		{"tie goes to sha256", algGraph(s512, s256), "a"},
-		{"tie of three", algGraph(g1, s512, s256), "a b"},
+		{"tie of two, git left out", algGraph(g1, s512, s256), "b"},
+		{"git only", algGraph(g1, g1), ""},
+		{"git next to sha256", algGraph(g1, s256, s256), ""},
 		{"not accepted any more", algGraph("md5:"+strings.Repeat("4", 32), s256), "a"},
 	} {
 		if got := strings.Join(DigestAlgorithmUnmatched(c.g), " "); got != c.want {

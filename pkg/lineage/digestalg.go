@@ -7,9 +7,13 @@ import (
 )
 
 // DigestAlgorithmUnmatched returns, in graph order, the artifacts known by
-// a digest in another algorithm than the graph's main one, when the graph
-// holds digests in more than one algorithm. The main algorithm is the one
-// most artifacts use; a tie goes to the first in AcceptedDigestAlgorithms.
+// a content digest in another algorithm than the graph's main one, when the
+// graph holds content digests in more than one algorithm. The main
+// algorithm is the one most artifacts use; a tie goes to the first in
+// AcceptedDigestAlgorithms. Git object IDs (gitCommit, gitTree, gitBlob,
+// gitTag) are left out: they name a commit or a tree of a source
+// repository, which a build lists as a dependency next to its files, and
+// never the content a file digest names.
 //
 // An artifact keeps one digest, the first accepted one its record gives.
 // A record that names the same content by another algorithm only (sha512
@@ -22,7 +26,7 @@ func DigestAlgorithmUnmatched(g *Graph) []string {
 	}
 	count := map[string]int{}
 	for _, a := range g.Artifacts {
-		if alg, _, ok := strings.Cut(a.Digest, ":"); ok {
+		if alg, ok := contentAlgorithm(a.Digest); ok {
 			count[alg]++
 		}
 	}
@@ -32,7 +36,7 @@ func DigestAlgorithmUnmatched(g *Graph) []string {
 	main := MainDigestAlgorithm(count)
 	var out []string
 	for _, a := range g.Artifacts {
-		if alg, _, ok := strings.Cut(a.Digest, ":"); ok && alg != main {
+		if alg, ok := contentAlgorithm(a.Digest); ok && alg != main {
 			out = append(out, a.ID)
 		}
 	}
@@ -74,7 +78,7 @@ func DigestAlgorithmIssues(before, after *Graph) []Issue {
 	}
 	count := map[string]int{}
 	for _, a := range after.Artifacts {
-		if alg, _, ok := strings.Cut(a.Digest, ":"); ok {
+		if alg, ok := contentAlgorithm(a.Digest); ok {
 			count[alg]++
 		}
 	}
@@ -89,4 +93,14 @@ func DigestAlgorithmIssues(before, after *Graph) []Issue {
 				id, count[main], main)})
 	}
 	return out
+}
+
+// contentAlgorithm returns the algorithm of digest, unless it is empty or
+// a git object ID.
+func contentAlgorithm(digest string) (string, bool) {
+	alg, _, ok := strings.Cut(digest, ":")
+	if !ok || strings.HasPrefix(alg, "git") {
+		return "", false
+	}
+	return alg, true
 }
