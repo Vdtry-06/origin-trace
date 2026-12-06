@@ -111,10 +111,14 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 			}
 		}
 	}
+	hadOutcome := false // the graph already has evidence of a run that did not complete
 	for i, e := range g.Edges {
 		k := edgeKey{e.From, e.To, e.Relation}
 		if _, seen := m.edges[k]; !seen {
 			m.edges[k] = i // the first, as a scan of the edges finds
+		}
+		for _, ev := range e.Evidence {
+			hadOutcome = hadOutcome || ev.Outcome != ""
 		}
 	}
 	m.examined = len(g.Artifacts) + len(g.Edges)
@@ -130,12 +134,16 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
 	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
 		func(p pendingEdge, from, to string) {
-			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
+			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
 		})
-	yieldNotComplete(g, func(e lineage.Edge) {
-		m.issue(lineage.CodeCycle, "warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs",
-			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","))
-	})
+	// Only an edge with an outcome can yield: without one, in the graph or
+	// in this import, the cycle search is left to checkCycle alone.
+	if hadOutcome || len(m.pending) > 0 {
+		yieldNotComplete(g, func(e lineage.Edge) {
+			m.issue(lineage.CodeCycle, "warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs. %s",
+				e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","), versionHint)
+		})
+	}
 	// m.edges is stale from here on; nothing below attaches edges.
 	if len(imported) > 0 {
 		m.checkCycle(imported)
@@ -547,6 +555,12 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 		adj[from] = append(adj[from], to)
 	}
 }
+
+// versionHint ends a warning about an edge left out for a cycle: such a
+// cycle usually comes from a table rewritten over time, which is one
+// artifact when the events give no version.
+const versionHint = "Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here; " +
+	"emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID"
 
 // yieldNotComplete removes, while g has a cycle, an edge on it that only
 // runs that did not complete record (every evidence has an outcome), and

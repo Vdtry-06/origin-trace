@@ -53,11 +53,12 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 	}
 	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
 		func(p pendingEdge, from, to string) {
-			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
+			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
 		})
+	// The reference searches for cycles whether or not an edge can yield.
 	yieldNotComplete(g, func(e lineage.Edge) {
-		m.issue("warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs",
-			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","))
+		m.issue("warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs. %s",
+			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","), versionHint)
 	})
 	if len(imported) > 0 {
 		m.checkCycle(imported)

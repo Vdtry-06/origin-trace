@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
@@ -24,8 +25,21 @@ func TestNotCompleteEdgeYieldsToLaterImport(t *testing.T) {
 		t.Fatalf("import 2 edges: %+v", g.Edges)
 	}
 	if countCode(issues, lineage.CodeCycle) != 1 ||
-		!strings.Contains(messages(issues), "edge s3://x/a -[airflow/daily]-> s3://x/b (outcome failed) removed") {
+		!strings.Contains(messages(issues), "edge s3://x/a -[airflow/daily]-> s3://x/b (outcome failed) removed") ||
+		!strings.Contains(messages(issues), "emit DatasetVersionDatasetFacet") {
 		t.Errorf("issues: %v", issues)
+	}
+	// Kept as designed (review round 3, P3): the failed run's lineage is
+	// gone, so an event on its input does not reach its output.
+	ix, _ := lineage.Build(g)
+	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "s3://x/a"}, impact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Results[0].Findings {
+		if f.Artifact == "s3://x/b" {
+			t.Errorf("event on a reached b: %+v", f)
+		}
 	}
 
 	// An edge that a completed run records too is certain: it does not
