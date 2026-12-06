@@ -127,6 +127,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		m.checkCycle(imported)
 	}
 	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, st, m.examined
 }
 

@@ -101,6 +101,7 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 		m.add(st)
 	}
 	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, m.examined
 }
 

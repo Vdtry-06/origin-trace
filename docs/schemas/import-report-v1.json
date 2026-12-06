@@ -54,6 +54,7 @@
         "valid_evidence_kept",
         "cycle",
         "table_with_and_without_version",
+        "digest_algorithm_unmatched",
         "graph_validation"
       ]
     },

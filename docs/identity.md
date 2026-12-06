@@ -19,6 +19,7 @@ Anything else is not joined. A join by name says that two records name one locat
 - **Algorithms.** `sha256` is preferred. Other secure algorithms and git object IDs are accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the in-toto DigestSet spec requires ([details](importing.md#importing-in-toto--slsa-provenance)).
 - **OpenLineage has no standard digest facet.** origin-trace reads its own, `originTrace_digest` ([schema](facets/originTrace_digest/1-0-0.json)).
 - **Same content, same artifact.** When two versions of one table have the same digest, the later version becomes an **alias** of the first, so it stays addressable. When a version of another table has the same digest, the existing artifact is kept, with a warning. When an OpenLineage dataset joins by digest an artifact with another ID (an in-toto artifact named by its digest), its own ID becomes an alias too, so an event that names it later without the facet reaches the same artifact ([dataset versions](importing.md#dataset-versions)).
+- **One digest per artifact.** A record may give several digests of one content (`sha256` and `sha512`). The artifact keeps the first accepted one, in the order `sha256`, `sha512`, … (the list under *Algorithms*), and is found later by any digest a record gives that matches it. A later record that names the same content **only** by another algorithm (`sha512` alone, when the artifact kept `sha256`) is not matched: it gets another artifact, and lineage stops between the two. The import warns (`digest_algorithm_unmatched`), `coverage` lists the artifacts known by another algorithm than the graph's main one under `digest_algorithm_unmatched`, and the audit states the limitation. Nothing is joined: two digests in two algorithms cannot be compared. Use one algorithm in every record, `sha256` if you can.
 - **One ID never names two contents.** An artifact already in the graph under a name, with another digest, is an error. The error suggests the version facet.
 
 ### By URI
@@ -56,6 +57,7 @@ Each warehouse is its own function with its own tests. The [connector checklist]
 - **Another scheme.** `postgresql://` is not the scheme OpenLineage uses for Postgres, so it is not a warehouse origin-trace knows, and nothing joins it by table name. It gets no warning yet ([#58](https://github.com/Vdtry-06/origin-trace/issues/58)).
 - **Several candidates.** When one URI or table matches more than one artifact, nothing is joined, and the warning names every candidate. The entry is never joined to the first one.
 - **Content and name.** A dependency without a digest is never joined to an artifact that has one.
+- **Digests in two algorithms.** See *One digest per artifact* above: reported, never joined.
 
 ## Kinds
 

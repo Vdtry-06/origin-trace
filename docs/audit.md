@@ -39,6 +39,7 @@ Markdown and HTML follow this order; JSON has the same content.
    - when a path crosses an artifact joined to an OpenLineage dataset by URI only, that two records naming one location do not prove the same content (the finding itself says *Joined by URI (name), not digest*);
    - when a path crosses a warehouse table that a build names without a version, that it may have used any version, so such artifacts are needs review for an event on one version;
    - when a path crosses a table the graph holds both without a version and with versions (`tables_with_and_without_version`), that what derives from either side may concern the other, so it is needs review at least;
+   - when the graph holds artifacts known by a digest in another algorithm than the rest (`digest_algorithm_unmatched`), on the event's paths or not, that a record naming content by another algorithm is not joined, so lineage may stop there;
    - when a path crosses a Postgres table that the graph also holds under another namespace (`datasets_same_name_different_namespace`), that lineage recorded under the other namespace is not followed if both name one server;
    - when the graph has provenance conflicts, that not mentioned is not denied and origin-trace does not decide which record is right;
    - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;

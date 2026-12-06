@@ -68,6 +68,9 @@ const (
 	// CodeTableWithAndWithoutVersion: after the import, a table is in the
 	// graph both without a version and with versions.
 	CodeTableWithAndWithoutVersion IssueCode = "table_with_and_without_version"
+	// CodeDigestAlgorithmUnmatched: after the import, an artifact is known
+	// by a digest in another algorithm than the graph's main one.
+	CodeDigestAlgorithmUnmatched IssueCode = "digest_algorithm_unmatched"
 
 	// CodeGraphValidation is an issue found when the merged graph is
 	// validated before it is written.
@@ -96,7 +99,7 @@ func IssueCodes() []IssueCode {
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,
-		CodeDigestOtherVersion, CodeNameSplitFromDigest, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeGraphValidation,
+		CodeDigestOtherVersion, CodeNameSplitFromDigest, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
 	}
 }
 

@@ -6,4 +6,9 @@
 - **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
 - **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
+- **It sees only the lineage the records join.** Where the records do not let it decide, it says so rather than guess, and never joins on doubt:
+  - a table held both without a version and with versions, and an input a build names without a digest (a warehouse table, a file by URI): what derives from them is **needs review** at most ([propagation](propagation.md#inputs-named-without-a-digest));
+  - one content named by `sha256` in one record and by `sha512` alone in another: two artifacts, not joined. `coverage` reports it (`digest_algorithm_unmatched`), and lineage between them is missing ([identity](identity.md#by-digest)).
+
+  Run [`coverage`](coverage.md) and read its gaps before relying on a result.
 - **`origin-trace` verifies raw public keys only.** It imports GitHub artifact attestations (Sigstore bundles) but records them as `unverified`; the separate `origin-trace-keyless` binary checks their certificates, transparency log entries and timestamps. Neither checks X.509 certificate chains outside Sigstore.

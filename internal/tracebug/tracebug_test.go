@@ -246,42 +246,64 @@ func TestTraceBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
 // first accepted digest (sha256 before sha512), and is found only by it:
 // a record that names the same content by sha512 alone gets a second
 // artifact, and the lineage stops between the two.
+//
+// Fixed in v0.20.0 by reporting, not joining: the import that splits the
+// content warns (digest_algorithm_unmatched), coverage lists the artifact,
+// and the audit states the limitation. Joining by every digest needs the
+// graph to keep every digest of an artifact (a format change).
 // =====================================================================
 
-func TestKnownBug_1_3_Sha512OnlyDependencyNotJoined(t *testing.T) {
-	knownbug.Check(t, "1.3")
+// unmatched checks the three signals for the artifact split off.
+func unmatched(t *testing.T, issues []lineage.Issue, r result, split string) {
+	t.Helper()
+	warned := false
+	for _, is := range issues {
+		warned = warned || (is.Code == lineage.CodeDigestAlgorithmUnmatched && strings.HasPrefix(is.Message, split+" "))
+	}
+	if !warned {
+		t.Errorf("no digest_algorithm_unmatched warning for %s: %v", split, issues)
+	}
+	listed := false
+	for _, m := range r.cov.Metrics {
+		listed = listed || (m.Name == coverage.DigestAlgorithmUnmatched && strings.Join(m.Items, " ") == split)
+	}
+	if !listed {
+		t.Errorf("coverage does not list %s under digest_algorithm_unmatched: %+v", split, r.cov.Metrics)
+	}
+	said := false
+	for _, l := range r.audit.Limitations {
+		said = said || strings.Contains(l, "digest_algorithm_unmatched")
+	}
+	if !said {
+		t.Errorf("the audit does not state the limitation: %q", r.audit.Limitations)
+	}
+}
+
+func TestTraceBug_1_3_Sha512OnlyDependencyNotJoined(t *testing.T) {
 	both := map[string]string{"sha256": hex("1", 64), "sha512": hex("2", 128)}
 	only512 := map[string]string{"sha512": hex("2", 128)}
-	g, _ := importIntoto(t, nil, lineage.KindModel,
+	g, issues := importIntoto(t, nil, lineage.KindModel,
 		stmt(t, "model1.intoto.jsonl", rd("model1", "", both), rd("data", "", map[string]string{"sha256": hex("d", 64)})),
 		stmt(t, "model2.intoto.jsonl", rd("model2", "", map[string]string{"sha256": hex("3", 64)}), rd("model1", "", only512)))
 	t.Logf("artifacts: %s\nedges: %s", ids(g), edges(g))
-	if n := strings.Count(ids(g), " ") + 1; n != 3 {
-		t.Errorf("want 3 artifacts (data, model1, model2); got %d: %s", n, ids(g))
-	}
 	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: "sha256:" + hex("1", 12)})
 	t.Logf("findings for model1: %s", r.findings())
-	if _, ok := r.status["sha256:"+hex("3", 12)]; !ok {
-		t.Errorf("model2 not reached from model1: findings %s", r.findings())
-	}
+	unmatched(t, issues, r, "sha512:"+hex("2", 12))
 }
 
 // The same with the originTrace_digest facet: an OpenLineage dataset that
 // names model1 by sha512 alone.
-func TestKnownBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
-	knownbug.Check(t, "1.3")
+func TestTraceBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
 	both := map[string]string{"sha256": hex("1", 64), "sha512": hex("2", 128)}
 	g, _ := importIntoto(t, nil, lineage.KindModel,
 		stmt(t, "model1.intoto.jsonl", rd("model1", "", both), rd("data", "", map[string]string{"sha256": hex("d", 64)})))
-	g, _ = importOL(t, g, run("r", openlineage.Complete,
+	g, issues := importOL(t, g, run("r", openlineage.Complete,
 		[]openlineage.Dataset{ds("s3://models", "model1", "", map[string]string{"sha512": hex("2", 128)})},
 		[]openlineage.Dataset{ds("s3://out", "scores", "", nil)}))
 	t.Logf("artifacts: %s\nedges: %s", ids(g), edges(g))
 	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: "sha256:" + hex("1", 12)})
 	t.Logf("findings for model1: %s", r.findings())
-	if _, ok := r.status["s3://out/scores"]; !ok {
-		t.Errorf("s3://out/scores, made from model1 (sha512 in the facet), not reached: findings %s", r.findings())
-	}
+	unmatched(t, issues, r, "s3://models/model1")
 }
 
 // =====================================================================
