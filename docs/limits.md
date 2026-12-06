@@ -8,6 +8,7 @@
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
 - **It sees only the lineage the records join.** Where the records do not let it decide, it says so rather than guess, and never joins on doubt:
   - a table held both without a version and with versions, and an input a build names without a digest (a warehouse table, a file by URI): what derives from them is **needs review** at most ([propagation](propagation.md#inputs-named-without-a-digest));
+  - an OpenLineage run that failed, was aborted, never ended or streams: its edges are recorded, and are **needs review** at most ([propagation](propagation.md#runs-that-did-not-complete));
   - one content named by `sha256` in one record and by `sha512` alone in another: two artifacts, not joined. `coverage` reports it (`digest_algorithm_unmatched`), and lineage between them is missing ([identity](identity.md#by-digest)).
 
   Run [`coverage`](coverage.md) and read its gaps before relying on a result.

@@ -50,6 +50,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
+| `outcome` | enum | `execution` | Set when the run that recorded the edge **did not complete**: `failed` (OpenLineage `FAIL`), `aborted` (`ABORT`), `no_end` (no `COMPLETE`, `FAIL` or `ABORT` event), `conflicting_end` (more than one of them) or `streaming` (a `STREAMING` or `SERVICE` job, whose terminal events are not reliable). The run read the input; the output may hold none, part or all of what it wrote. Omitted means the run completed, or the record does not say. `claimed_at` is not set with it. An edge whose evidence, influence aside, all has an `outcome` is **needs review at most** ([propagation](propagation.md#runs-that-did-not-complete)). Another value, or `outcome` on another evidence type, is an error. Added in v0.20.0; earlier releases refuse a graph that has it. |
 | `checks` | object | Sigstore bundles | Written by `origin-trace-keyless verify -write` only: the separate answers behind `verification`. `signature`: `valid`, `invalid` or `unverifiable_no_timestamp` (a keyless signature with no verified time, so its certificate cannot be checked). `identity`: `trusted`, `revoked` or `untrusted`; present exactly when `signature` is `valid`. See [keyless signatures](verification.md#three-separate-answers). |
 | `signed_at` | string (RFC 3339) | Sigstore bundles | When the signature was made, as a transparency log or RFC 3161 timestamp authority **verified** it (the latest such time, rounded up to the second). Unlike `claimed_at`, the signer cannot choose it. Written by `origin-trace-keyless verify -write` only. |
 | `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
@@ -123,7 +124,7 @@ Under a policy, each edge gets one verdict:
 
 | Verdict | When |
 |---|---|
-| propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold |
+| propagate (`affected`) | `use` trigger and at least one accepted, valid evidence; or `influence` trigger and score ≥ threshold. Never on an edge whose input is known by name only (a `built_from` edge from an artifact without a `digest`), nor on one recorded only by runs that did not complete (`outcome`): those give `needs_review` instead |
 | review (`needs_review`) | no accepted evidence (evidence with `invalid_signature` never counts; `require_verified` also excludes anything not `valid`), or `influence` trigger without a measurement |
 | block (`cleared`) | `influence` trigger and, for every accepted measurement, score + max(`clear_margin`, 2 × `stderr`) < threshold. A score below the threshold but within the margin gives `needs_review` ("too close to clear"). The note ends in `(unverified)` when the decisive (highest-score) influence evidence is not `valid`. |
 
@@ -147,6 +148,7 @@ An artifact's status is the best path from the source, where each path is as str
 | Edge without evidence | warning |
 | `influence` trigger without `clear_margin` ("no clear_margin: noisy measurements near the threshold can clear affected artifacts") | warning |
 | `score` or `stderr` on non-influence evidence; `builder` on non-execution evidence | warning |
+| `outcome` not one of its values, or on evidence that is not `execution` | error |
 
 ## Influence reports
 

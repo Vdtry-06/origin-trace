@@ -15,6 +15,7 @@
         "openlineage_run_without_terminal_event",
         "openlineage_run_failed",
         "openlineage_run_aborted",
+        "openlineage_run_not_complete",
         "openlineage_run_dataset_two_versions",
         "openlineage_run_without_inputs_or_outputs",
         "openlineage_empty_dataset_version",

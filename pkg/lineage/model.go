@@ -54,6 +54,13 @@ type Evidence struct {
 	// e.g. SLSA runDetails.metadata.finishedOn. It is self-reported and
 	// unverified: a holder of the signing key can choose any value.
 	ClaimedAt string `json:"claimed_at,omitempty"`
+	// Outcome is set on execution evidence from a run that did not complete
+	// (an OpenLineage run that ended FAIL or ABORT, had no terminal event,
+	// conflicting ones, or is a streaming job): the edge records that the run
+	// read the input and wrote the output, not that it finished. Empty means
+	// the run completed, or the record says nothing of the kind. Since
+	// v0.20.0; impact counts such an edge as needs_review at most.
+	Outcome Outcome `json:"outcome,omitempty"`
 	// Checks are the separate results of a Sigstore verification (signature,
 	// identity), written by origin-trace-keyless. Evidence that has them can
 	// only be re-verified by origin-trace-keyless.
@@ -352,4 +359,25 @@ type Graph struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Edges     []Edge     `json:"edges"`
 	Policies  []Policy   `json:"policies,omitempty"`
+}
+
+// Outcome is how a run that did not complete ended (Evidence.Outcome).
+type Outcome string
+
+// Outcomes of a run that did not complete.
+const (
+	OutcomeFailed         Outcome = "failed"          // ended FAIL
+	OutcomeAborted        Outcome = "aborted"         // ended ABORT
+	OutcomeNoEnd          Outcome = "no_end"          // no COMPLETE, FAIL or ABORT event
+	OutcomeConflictingEnd Outcome = "conflicting_end" // more than one of them
+	OutcomeStreaming      Outcome = "streaming"       // a STREAMING or SERVICE job
+)
+
+// Known reports whether o is one of the outcomes above.
+func (o Outcome) Known() bool {
+	switch o {
+	case OutcomeFailed, OutcomeAborted, OutcomeNoEnd, OutcomeConflictingEnd, OutcomeStreaming:
+		return true
+	}
+	return false
 }

@@ -15,10 +15,12 @@ import (
 // Stats counts what an import did with the runs it saw.
 type Stats struct {
 	Runs     int // distinct runIds
-	Complete int // runs that produced edges
+	Complete int // runs that ended COMPLETE
 	Failed   int // runs that ended FAIL or ABORT
 	Skipped  int // runs without a usable terminal event, or streaming jobs
-	Static   int // DatasetEvents and JobEvents
+	// Since v0.20.0, Failed and Skipped runs with inputs and outputs still
+	// give edges, with an outcome on the evidence.
+	Static int // DatasetEvents and JobEvents
 }
 
 // run accumulates every event of one runId.
@@ -39,9 +41,10 @@ type run struct {
 // Mapping:
 //   - events are grouped by run.runId; inputs and outputs are the union over
 //     all events of the run (events are accumulative);
-//   - only runs that reached COMPLETE produce edges; FAIL / ABORT runs, runs
-//     without a terminal event, runs with conflicting terminal events and
-//     STREAMING / SERVICE jobs are skipped with a warning;
+//   - every run with inputs and outputs produces edges. A run that did not
+//     reach COMPLETE (FAIL / ABORT, no terminal event, conflicting terminal
+//     events, a STREAMING / SERVICE job) gets a warning, and its execution
+//     evidence an outcome; impact counts such edges needs_review at most;
 //   - each dataset becomes an artifact with ID namespace/name and kind
 //     dataset, or namespace/name@datasetVersion with version and series
 //     (= namespace/name) when it carries a version facet
@@ -123,6 +126,10 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 			imported[r.id] = true
 		}
 	}
+	attachNotComplete(g, m.pending, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+		func(p pendingEdge, from, to string) {
+			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
+		})
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
@@ -138,6 +145,7 @@ type merger struct {
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+	pending  []pendingEdge // edges of runs that did not complete
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
 
@@ -373,23 +381,39 @@ func (m *merger) add(r *run, st *Stats) bool {
 			terminal = append(terminal, t)
 		}
 	}
+	// A run that did not complete still read its inputs and may have
+	// written its outputs: since v0.20.0 its edges are recorded, with the
+	// outcome on the evidence, and impact counts them needs_review at most.
+	var outcome lineage.Outcome
+	var code lineage.IssueCode
+	var why string
 	switch {
 	case r.streaming:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunStreaming, "warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
-		return false
+		outcome, code = lineage.OutcomeStreaming, lineage.CodeOLRunStreaming
+		why = fmt.Sprintf("job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
 	case len(terminal) > 1:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunConflictingEnd, "warning", r.where, "skipped: conflicting terminal events %v", terminal)
-		return false
+		outcome, code = lineage.OutcomeConflictingEnd, lineage.CodeOLRunConflictingEnd
+		why = fmt.Sprintf("conflicting terminal events %v", terminal)
 	case len(terminal) == 0:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunNoEnd, "warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
-		return false
+		outcome, code = lineage.OutcomeNoEnd, lineage.CodeOLRunNoEnd
+		why = "no COMPLETE, FAIL or ABORT event; import all events of a run together"
 	case terminal[0] != Complete:
 		st.Failed++
-		m.issue(runEndCode(terminal[0]), "warning", r.where, "skipped: run ended %s; no edges", terminal[0])
-		return false
+		outcome, code = runOutcome(terminal[0]), runEndCode(terminal[0])
+		why = "run ended " + terminal[0]
+	}
+	if outcome != "" {
+		if len(r.conflicts) > 0 {
+			why += "; a dataset has two versions in this run: " + strings.Join(r.conflicts, "; ")
+		}
+		if len(r.inputs) == 0 || len(r.outputs) == 0 || len(r.conflicts) > 0 {
+			m.issue(code, "warning", r.where, "skipped: %s; no edges", why)
+			return false
+		}
+		m.issue(lineage.CodeOLRunNotComplete, "warning", r.where, "%s: its edges are recorded with outcome %s, and impact counts them needs_review at most", why, outcome)
 	}
 	if len(r.conflicts) > 0 {
 		m.issue(lineage.CodeOLRunTwoVersions, "error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
@@ -402,7 +426,9 @@ func (m *merger) add(r *run, st *Stats) bool {
 	}
 
 	claimedAt := r.completeTime
-	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+	if outcome != "" {
+		claimedAt = ""
+	} else if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
 		m.issue(lineage.CodeClaimedAtNotRFC3339, "warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
@@ -423,9 +449,11 @@ func (m *merger) add(r *run, st *Stats) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	st.Complete++
+	if outcome == "" {
+		st.Complete++
+	}
 	relation := r.job.Namespace + "/" + r.job.Name
-	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt}
+	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome}
 	edges := false
 	for _, in := range ins {
 		for _, out := range outs {
@@ -433,11 +461,82 @@ func (m *merger) add(r *run, st *Stats) bool {
 				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
 				continue
 			}
-			m.attach(in, out, relation, ev)
+			if outcome != "" {
+				m.pending = append(m.pending, pendingEdge{in, out, relation, ev, r.where})
+			} else {
+				m.attach(in, out, relation, ev)
+			}
 			edges = true
 		}
 	}
 	return edges
+}
+
+// pendingEdge is an edge of a run that did not complete, added after the
+// runs that did (attachNotComplete).
+type pendingEdge struct {
+	from, to int
+	relation string
+	ev       lineage.Evidence
+	where    string
+}
+
+// attachNotComplete attaches the pending edges in order, except one that
+// would close a cycle with the edges already in g: before v0.20.0 such a
+// run gave no edge, so its edges must not turn an import that worked into
+// a cycle error. warn is called for each edge left out. An edge that
+// already holds the same run's evidence without an outcome (an earlier
+// import saw it complete; this one only part of its events) is kept as is.
+func attachNotComplete(g *lineage.Graph, pending []pendingEdge, attach func(pendingEdge), warn func(p pendingEdge, from, to string)) {
+	if len(pending) == 0 {
+		return
+	}
+	adj := map[string][]string{}
+	for _, e := range g.Edges {
+		adj[e.From] = append(adj[e.From], e.To)
+	}
+	reaches := func(from, to string) bool {
+		seen := map[string]bool{from: true}
+		stack := []string{from}
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if n == to {
+				return true
+			}
+			for _, x := range adj[n] {
+				if !seen[x] {
+					seen[x] = true
+					stack = append(stack, x)
+				}
+			}
+		}
+		return false
+	}
+	completed := func(from, to string, p pendingEdge) bool {
+		for _, e := range g.Edges {
+			if e.From == from && e.To == to && e.Relation == p.relation {
+				for _, ev := range e.Evidence {
+					if ev.Type == p.ev.Type && ev.Ref == p.ev.Ref && ev.Outcome == "" {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	for _, p := range pending {
+		from, to := g.Artifacts[p.from].ID, g.Artifacts[p.to].ID
+		if completed(from, to, p) {
+			continue
+		}
+		if reaches(to, from) {
+			warn(p, from, to)
+			continue
+		}
+		attach(p)
+		adj[from] = append(adj[from], to)
+	}
 }
 
 // resolve returns the artifact for d, creating it if needed.
@@ -862,6 +961,15 @@ func findCycle(g *lineage.Graph) []int {
 		}
 	}
 	return nil
+}
+
+// runOutcome is the outcome of a run that ended with terminal, FAIL or
+// ABORT.
+func runOutcome(terminal string) lineage.Outcome {
+	if terminal == Abort {
+		return lineage.OutcomeAborted
+	}
+	return lineage.OutcomeFailed
 }
 
 // runEndCode is the issue code for a run that ended with terminal, FAIL or

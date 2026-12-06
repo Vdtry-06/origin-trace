@@ -101,18 +101,20 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 |---|---|
 | dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`, assumed: `"kind_assumed": true`), names kept exactly as sent, except user information in the namespace (see below). An artifact already in the graph keeps its kind, except `artifact`, which becomes an assumed `dataset` |
 | `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
-| every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
-| the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
+| every input × output of a run | edge input → output, relation `job.namespace/job.name` |
+| the run | `execution` evidence: `ref` = `runId`, `verification` = `unsigned`, and `claimed_at` = the `COMPLETE` event's `eventTime`, or for a run that did not complete, `outcome` instead |
 | `originTrace_digest` dataset facet | match an artifact with the same digest, e.g. one imported from in-toto |
 
 The import follows these rules:
 
 - **Events are merged per run.** The [run cycle](https://openlineage.io/docs/spec/run-cycle) says events of one run are accumulative, so inputs and outputs are collected from every event with the same `runId` (`START`, `RUNNING`, `OTHER`, `COMPLETE`). Import all events of a run together.
-- **Only runs that reached `COMPLETE` create edges.** The following runs are skipped with a warning:
-  - runs that end in `FAIL` or `ABORT`;
-  - runs without a terminal event;
-  - runs with conflicting terminal events;
-  - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
+- **Runs that did not complete create edges too, marked.** A run with inputs and outputs that did not reach `COMPLETE` read its inputs and may have written part of its outputs. Its edges are recorded, the execution evidence gets an `outcome`, and the import warns (`openlineage_run_not_complete`). `impact` counts such an edge needs review at most ([propagation](propagation.md#runs-that-did-not-complete)). *Changed in v0.20.0;* before, these runs were skipped. The outcomes:
+  - `failed` and `aborted`: the run ended in `FAIL` or `ABORT`;
+  - `no_end`: no terminal event; import all events of a run together;
+  - `conflicting_end`: conflicting terminal events;
+  - `streaming`: a `STREAMING` / `SERVICE` job, whose terminal events the spec says are not reliable.
+
+  Such a run without an input or an output, or with a dataset in two versions, is still skipped, with its own code (`openlineage_run_failed`, `openlineage_run_no_end`, …). An edge of such a run that would close a cycle with lineage already in the graph is left out, with a warning (`cycle`), so an import that worked before still works. When an earlier import saw the run complete, a later import of part of its events keeps the completed record. The `runs:` line counts runs by how they ended: `failed` ended `FAIL` or `ABORT`, `skipped` has no usable end or is a streaming job, whether or not it gave edges.
 - **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
 - **User information is removed from namespaces before anything is built from them.** A namespace like `s3://<token>@bucket` or `postgres://user:password@host:5432` can carry a credential in its authority. It is removed from every dataset and job namespace before IDs, relations and messages are built, so the artifact is `s3://bucket/…` and the credential never reaches `graph.json`, a warning, or an audit report. For Azure's `wasbs`, `wasb`, `abfs` and `abfss`, the user part is the container name and is kept; a password is never kept. A warning names the cleaned namespace. A namespace without user information is used byte for byte, so IDs do not change.
 - **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.

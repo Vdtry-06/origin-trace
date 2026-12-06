@@ -195,6 +195,13 @@ func Build(g *Graph) (*Index, []Issue) {
 			if ev.Builder != "" && ev.Type != Execution {
 				warnf(where, "builder set on %s evidence is ignored", ev.Type)
 			}
+			switch {
+			case ev.Outcome == "":
+			case !ev.Outcome.Known():
+				errf(where, "unknown outcome %q (a later release may know it)", ev.Outcome)
+			case ev.Type != Execution:
+				errf(where, "outcome set on %s evidence; only execution evidence has one", ev.Type)
+			}
 			if ev.SourceDigest != "" {
 				if alg, _, _ := strings.Cut(ev.SourceDigest, ":"); alg != "sha256" || !digestRE.MatchString(ev.SourceDigest) {
 					errf(where, "source_digest %q is not sha256:<lowercase hex>", ev.SourceDigest)

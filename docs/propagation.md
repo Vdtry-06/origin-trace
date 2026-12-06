@@ -45,6 +45,12 @@ A result with only `needs_review` exits 3, like any other result that needs acti
 
 *Changed in v0.14.0.* Before, an event on one version did not reach what derived from the table-level artifact. For example, in [`examples/openlineage-versions`](../examples/openlineage-versions/README.md) the event on `@103` exited 0; it now marks the weekly report needs review and exits 3.
 
+### Runs that did not complete
+
+An OpenLineage run that ended `FAIL` or `ABORT`, that has no terminal event, conflicting ones, or that is a streaming job, read its inputs and may have written its outputs: the output may hold none, part or all of it. `import openlineage` records its edges with an `outcome` on the execution evidence ([importing](importing.md#importing-openlineage)). `impact` counts an edge whose evidence, influence aside, all has an `outcome` as **needs review at most**, never affected; the hop's note says `recorded only by runs that did not complete (outcome failed), so needs_review at most`. One completed run of the same job with the same input and output makes the edge count as usual again. An influence measurement still clears the edge: it measures the data, not the run. Ancestry mode reports every descendant affected, as always.
+
+*Changed in v0.20.0.* Before, such runs gave no edge: what derives from their outputs started from nothing, and an event on their inputs did not reach it.
+
 ### Inputs named without a digest
 
 A build's input named without a digest, a `built_from` edge whose input has no digest, is known by name only: import intoto records such an edge for a warehouse table ([joining warehouse tables](importing.md#joining-warehouse-tables)) or a file or object without a digest ([dependencies without a digest](importing.md#dependencies-without-a-digest)). The name says where the build read; it does not say that the content it read is the content an event concerns. So `impact` counts such an edge as **needs review at most**: never affected and never cleared, whatever its evidence. The hop's note says `input named without a digest (by table name or uri), so needs_review at most and never cleared`. This depends on the graph only, not on the edge's evidence, and applies in evidence mode; ancestry mode reports every descendant affected, as always.

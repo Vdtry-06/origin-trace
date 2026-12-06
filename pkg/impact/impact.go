@@ -566,6 +566,7 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	byName := ix.InputByName(e)
 	kept, invalid := dropInvalid(e.Evidence)
 	e.Evidence = kept
+	outcomes := notComplete(kept)
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
@@ -577,7 +578,33 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		s = NeedsReview
 		note += "; input named without a digest (by table name or uri), so needs_review at most and never cleared"
 	}
+	if len(outcomes) > 0 && s != Cleared {
+		// Only runs that did not complete record the edge: the input was
+		// read, the output may hold none, part or all of what was written.
+		s = NeedsReview
+		note += fmt.Sprintf("; recorded only by runs that did not complete (outcome %s), so needs_review at most", strings.Join(outcomes, ","))
+	}
 	return s, note
+}
+
+// notComplete returns the outcomes, sorted, when every evidence on the edge
+// other than influence comes from a run that did not complete; otherwise
+// nil. A run that completed with the same input and output makes the edge
+// certain again. Influence evidence measures the data, not the run, and
+// may still clear the edge.
+func notComplete(evs []lineage.Evidence) []string {
+	var out []string
+	for _, ev := range evs {
+		switch {
+		case ev.Type == lineage.Influence:
+		case ev.Outcome == "":
+			return nil
+		case !slices.Contains(out, string(ev.Outcome)):
+			out = append(out, string(ev.Outcome))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // dropInvalid splits evidence into what may count and the types of evidence

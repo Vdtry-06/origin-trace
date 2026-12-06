@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Vdtry-06/origin-trace/internal/knownbug"
 	"github.com/Vdtry-06/origin-trace/pkg/audit"
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
@@ -345,9 +344,11 @@ func TestTraceBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
 // 1.5 A run that ended FAIL, with outputs.
 // =====================================================================
 
-// TestFailedRunWithOutputs pins what happens today: no edge and no
-// artifact; the only signal is the import warning (and the import
-// report). What derives from the output later starts from nothing.
+// TestFailedRunWithOutputs: before v0.20.0 the failed run gave no edge and
+// no artifact; the only signal was the import warning. Now its edge is
+// recorded with outcome failed (the run did not complete), the edge
+// after it as usual, and an event on the input reaches both outputs as
+// needs_review.
 func TestFailedRunWithOutputs(t *testing.T) {
 	g, issues := importOL(t, nil,
 		run("r1", openlineage.Fail,
@@ -361,22 +362,29 @@ func TestFailedRunWithOutputs(t *testing.T) {
 		warned = append(warned, string(is.Code)+": "+is.Message)
 	}
 	t.Logf("import warnings: %q\nartifacts: %s\nedges: %s", warned, ids(g), edges(g))
-	if e := edges(g); e != "s3://stage/partial->s3://models/m" {
+	if e := edges(g); e != "s3://stage/partial->s3://models/m s3://raw/in->s3://stage/partial" {
 		t.Errorf("edges %q", e)
 	}
-	if strings.Contains(ids(g), "s3://raw/in") {
-		t.Errorf("the failed run's input is in the graph: %s", ids(g))
+	for _, e := range g.Edges {
+		want := lineage.Outcome("")
+		if e.From == "s3://raw/in" {
+			want = lineage.OutcomeFailed
+		}
+		if len(e.Evidence) != 1 || e.Evidence[0].Outcome != want {
+			t.Errorf("edge %s: evidence %+v, want outcome %q", e.Key(), e.Evidence, want)
+		}
 	}
-	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: "s3://stage/partial"})
-	t.Logf("coverage: %s", mustJSON(t, r.cov.Metrics))
+	r := analyze(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "s3://raw/in"})
+	if got := r.findings(); got != "s3://stage/partial=needs_review s3://models/m=needs_review" {
+		t.Errorf("findings %s", got)
+	}
 }
 
-// TestKnownBug_1_5_FailedRunLeavesNoSignal: after a failed run wrote an
-// output that a later run used, nothing in the graph or its coverage says
+// TestTraceBug_1_5_FailedRunLeavesNoSignal: after a failed run wrote an
+// output that a later run used, nothing in the graph or its coverage said
 // that the output's producer is unknown. The principle: missing
 // information gives needs_review or a coverage signal, never silence.
-func TestKnownBug_1_5_FailedRunLeavesNoSignal(t *testing.T) {
-	knownbug.Check(t, "1.5")
+func TestTraceBug_1_5_FailedRunLeavesNoSignal(t *testing.T) {
 	g, _ := importOL(t, nil,
 		run("r1", openlineage.Fail,
 			[]openlineage.Dataset{ds("s3://raw", "in", "", nil)},

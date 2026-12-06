@@ -2,6 +2,7 @@ package openlineage
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,14 +135,42 @@ func TestReimportIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestFailAndAbortCreateNoEdges(t *testing.T) {
+// TestFailAndAbortRecordedWithOutcome: since v0.20.0 a run that ended FAIL
+// or ABORT with inputs and outputs gives its edges, with the outcome on the
+// execution evidence and no claimed_at.
+func TestFailAndAbortRecordedWithOutcome(t *testing.T) {
 	g, issues, st := mustGraph(t, load(t, "failed.jsonl"), nil)
-	if len(g.Edges) != 0 || len(g.Artifacts) != 0 || st.Failed != 2 || st.Complete != 0 {
+	if len(g.Edges) != 2 || len(g.Artifacts) != 2 || st.Failed != 2 || st.Complete != 0 {
 		t.Fatalf("stats %+v graph %+v", st, g)
 	}
+	got := map[string]lineage.Outcome{}
+	for _, ev := range append(g.Edges[0].Evidence, g.Edges[1].Evidence...) {
+		if ev.Type != lineage.Execution || ev.ClaimedAt != "" || ev.Verification != lineage.Unsigned {
+			t.Errorf("evidence %+v", ev)
+		}
+		got[ev.Ref] = ev.Outcome
+	}
+	if len(got) != 2 || got["run-fail"] != lineage.OutcomeFailed || got["run-abort"] != lineage.OutcomeAborted {
+		t.Errorf("outcomes %v", got)
+	}
 	msgs := messages(issues)
-	if !strings.Contains(msgs, "run ended FAIL") || !strings.Contains(msgs, "run ended ABORT") {
+	if !strings.Contains(msgs, "run ended FAIL: its edges are recorded with outcome failed") || !strings.Contains(msgs, "run ended ABORT: its edges are recorded with outcome aborted") {
 		t.Errorf("issues %s", msgs)
+	}
+	if countCode(issues, lineage.CodeOLRunNotComplete) != 2 || countCode(issues, lineage.CodeOLRunFailed) != 0 {
+		t.Errorf("codes: %v", issues)
+	}
+}
+
+// TestFailWithoutOutputsSkipped: a failed run without an output still gives
+// no edge, with the old warning and code.
+func TestFailWithoutOutputsSkipped(t *testing.T) {
+	evs := []Event{complete("r", []Dataset{ds("s3://in", "a", "")}, nil)}
+	evs[0].EventType = Fail
+	g, issues, st := mustGraph(t, evs, nil)
+	if len(g.Edges) != 0 || st.Failed != 1 || countCode(issues, lineage.CodeOLRunFailed) != 1 ||
+		!strings.Contains(messages(issues), "skipped: run ended FAIL; no edges") {
+		t.Errorf("stats %+v issues %v", st, issues)
 	}
 }
 
@@ -159,9 +188,20 @@ func TestSkippedRuns(t *testing.T) {
 			t.Errorf("missing warning %q in:\n%s", want, msgs)
 		}
 	}
-	// Only run-self produced an edge: B -> A (A -> A is dropped).
+	// Only run-self, which completed, gives an edge: B -> A (A -> A is
+	// dropped). run-open (no end), run-stream and run-both (conflicting
+	// ends) would give A -> B, which closes a cycle with B -> A: left out,
+	// with a warning, since before v0.20.0 they gave no edge.
 	if len(g.Edges) != 1 || g.Edges[0].From != idB || g.Edges[0].To != idA {
 		t.Fatalf("edges %+v", g.Edges)
+	}
+	for _, o := range []string{"no_end", "streaming", "conflicting_end"} {
+		if !strings.Contains(msgs, "edge "+idA+" -> "+idB+" (outcome "+o+") not recorded: it would close a cycle") {
+			t.Errorf("no cycle warning for outcome %s:\n%s", o, msgs)
+		}
+	}
+	if countCode(issues, lineage.CodeCycle) != 3 {
+		t.Errorf("cycle warnings: %d", countCode(issues, lineage.CodeCycle))
 	}
 }
 
@@ -277,4 +317,51 @@ func messages(issues []lineage.Issue) string {
 		b.WriteString(i.String() + "\n")
 	}
 	return b.String()
+}
+
+// TestRunsNotCompleteRecordedWithOutcome: a run with no end, a streaming
+// job and a run with conflicting ends give their edges, each with its
+// outcome. A later import that sees the run complete clears the outcome; a
+// later import of only part of a completed run's events keeps it complete.
+func TestRunsNotCompleteRecordedWithOutcome(t *testing.T) {
+	in, out := []Dataset{ds("s3://in", "a", "")}, []Dataset{ds("s3://out", "b", "")}
+	open := complete("open", in, out)
+	open.EventType = "START"
+	stream := complete("stream", in, out)
+	stream.Job = &Job{Namespace: "ns", Name: "stream"}
+	stream.Job.Facets.JobType = &struct {
+		ProcessingType string `json:"processingType"`
+	}{ProcessingType: "STREAMING"}
+	both := complete("both", in, out)
+	bothFail := complete("both", nil, nil)
+	bothFail.EventType = Fail
+	g, issues, st := mustGraph(t, []Event{open, stream, both, bothFail}, nil)
+	got := map[string]lineage.Outcome{}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			got[ev.Ref] = ev.Outcome
+			if ev.ClaimedAt != "" {
+				t.Errorf("%s: claimed_at %q", ev.Ref, ev.ClaimedAt)
+			}
+		}
+	}
+	want := map[string]lineage.Outcome{"open": lineage.OutcomeNoEnd, "stream": lineage.OutcomeStreaming, "both": lineage.OutcomeConflictingEnd}
+	if fmt.Sprint(got) != fmt.Sprint(want) || st.Skipped != 3 || st.Complete != 0 || countCode(issues, lineage.CodeOLRunNotComplete) != 3 {
+		t.Fatalf("outcomes %v, stats %+v, issues %v", got, st, issues)
+	}
+
+	// The whole run later: COMPLETE replaces the record without an end.
+	done := complete("open", in, out)
+	g2, _, _ := mustGraph(t, []Event{open, done}, g)
+	// Then only its START again: the completed record stays.
+	g3, _, _ := mustGraph(t, []Event{open}, g2)
+	for i, gg := range []*lineage.Graph{g2, g3} {
+		for _, e := range gg.Edges {
+			for _, ev := range e.Evidence {
+				if ev.Ref == "open" && ev.Outcome != "" {
+					t.Errorf("graph %d: run open still has outcome %s", i+2, ev.Outcome)
+				}
+			}
+		}
+	}
 }

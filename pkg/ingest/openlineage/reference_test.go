@@ -42,6 +42,10 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 			imported[r.id] = true
 		}
 	}
+	attachNotComplete(g, m.pending, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+		func(p pendingEdge, from, to string) {
+			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
+		})
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
@@ -57,6 +61,7 @@ type refMerger struct {
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+	pending  []pendingEdge
 	examined int // edges and artifacts looked at by lookups
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
@@ -152,23 +157,34 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 			terminal = append(terminal, t)
 		}
 	}
+	var outcome lineage.Outcome
+	var why string
 	switch {
 	case r.streaming:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
-		return false
+		outcome, why = lineage.OutcomeStreaming, fmt.Sprintf("job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
 	case len(terminal) > 1:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: conflicting terminal events %v", terminal)
-		return false
+		outcome, why = lineage.OutcomeConflictingEnd, fmt.Sprintf("conflicting terminal events %v", terminal)
 	case len(terminal) == 0:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
-		return false
+		outcome, why = lineage.OutcomeNoEnd, "no COMPLETE, FAIL or ABORT event; import all events of a run together"
 	case terminal[0] != Complete:
 		st.Failed++
-		m.issue("warning", r.where, "skipped: run ended %s; no edges", terminal[0])
-		return false
+		outcome, why = lineage.OutcomeFailed, "run ended "+terminal[0]
+		if terminal[0] == Abort {
+			outcome = lineage.OutcomeAborted
+		}
+	}
+	if outcome != "" {
+		if len(r.conflicts) > 0 {
+			why += "; a dataset has two versions in this run: " + strings.Join(r.conflicts, "; ")
+		}
+		if len(r.inputs) == 0 || len(r.outputs) == 0 || len(r.conflicts) > 0 {
+			m.issue("warning", r.where, "skipped: %s; no edges", why)
+			return false
+		}
+		m.issue("warning", r.where, "%s: its edges are recorded with outcome %s, and impact counts them needs_review at most", why, outcome)
 	}
 	if len(r.conflicts) > 0 {
 		m.issue("error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
@@ -181,7 +197,9 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 	}
 
 	claimedAt := r.completeTime
-	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+	if outcome != "" {
+		claimedAt = ""
+	} else if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
 		m.issue("warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
@@ -202,9 +220,11 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	st.Complete++
+	if outcome == "" {
+		st.Complete++
+	}
 	relation := r.job.Namespace + "/" + r.job.Name
-	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt}
+	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome}
 	edges := false
 	for _, in := range ins {
 		for _, out := range outs {
@@ -212,7 +232,11 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 				m.issue("warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
 				continue
 			}
-			m.attach(in, out, relation, ev)
+			if outcome != "" {
+				m.pending = append(m.pending, pendingEdge{in, out, relation, ev, r.where})
+			} else {
+				m.attach(in, out, relation, ev)
+			}
 			edges = true
 		}
 	}

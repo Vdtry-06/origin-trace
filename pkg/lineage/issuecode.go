@@ -10,15 +10,18 @@ type IssueCode string
 // left out; the others mark a warning or an error about what it imported.
 const (
 	// OpenLineage.
-	CodeOLUnknownSpecVersion   IssueCode = "openlineage_unknown_spec_version"
-	CodeOLStaticDatasetEvent   IssueCode = "openlineage_dataset_event"
-	CodeOLStaticJobEvent       IssueCode = "openlineage_job_event"
-	CodeOLRunJobsDiffer        IssueCode = "openlineage_run_names_two_jobs"
-	CodeOLRunStreaming         IssueCode = "openlineage_run_streaming"
-	CodeOLRunConflictingEnd    IssueCode = "openlineage_run_conflicting_terminal_events"
-	CodeOLRunNoEnd             IssueCode = "openlineage_run_without_terminal_event"
-	CodeOLRunFailed            IssueCode = "openlineage_run_failed"
-	CodeOLRunAborted           IssueCode = "openlineage_run_aborted"
+	CodeOLUnknownSpecVersion IssueCode = "openlineage_unknown_spec_version"
+	CodeOLStaticDatasetEvent IssueCode = "openlineage_dataset_event"
+	CodeOLStaticJobEvent     IssueCode = "openlineage_job_event"
+	CodeOLRunJobsDiffer      IssueCode = "openlineage_run_names_two_jobs"
+	CodeOLRunStreaming       IssueCode = "openlineage_run_streaming"
+	CodeOLRunConflictingEnd  IssueCode = "openlineage_run_conflicting_terminal_events"
+	CodeOLRunNoEnd           IssueCode = "openlineage_run_without_terminal_event"
+	CodeOLRunFailed          IssueCode = "openlineage_run_failed"
+	CodeOLRunAborted         IssueCode = "openlineage_run_aborted"
+	// CodeOLRunNotComplete: a run that did not complete (the five codes
+	// above) whose edges are recorded with an outcome; not a skip.
+	CodeOLRunNotComplete       IssueCode = "openlineage_run_not_complete"
 	CodeOLRunTwoVersions       IssueCode = "openlineage_run_dataset_two_versions"
 	CodeOLRunNoInputsOrOutputs IssueCode = "openlineage_run_without_inputs_or_outputs"
 	CodeOLEmptyDatasetVersion  IssueCode = "openlineage_empty_dataset_version"
@@ -90,7 +93,7 @@ var skipCodes = map[IssueCode]bool{
 func IssueCodes() []IssueCode {
 	return []IssueCode{
 		CodeOLUnknownSpecVersion, CodeOLStaticDatasetEvent, CodeOLStaticJobEvent, CodeOLRunJobsDiffer,
-		CodeOLRunStreaming, CodeOLRunConflictingEnd, CodeOLRunNoEnd, CodeOLRunFailed, CodeOLRunAborted,
+		CodeOLRunStreaming, CodeOLRunConflictingEnd, CodeOLRunNoEnd, CodeOLRunFailed, CodeOLRunAborted, CodeOLRunNotComplete,
 		CodeOLRunTwoVersions, CodeOLRunNoInputsOrOutputs, CodeOLEmptyDatasetVersion, CodeOLLegacyNamespace,
 		CodeOLTableNameUnusable,
 		CodeNotProvenance, CodeProvenanceInvalid, CodeNoResolvedDependencies, CodeDependencySkipped,

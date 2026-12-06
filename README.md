@@ -157,7 +157,7 @@ The full list, with the evidence for each: [what it is, and what it is not](docs
 ## Roadmap
 
 - [x] Import in-toto / SLSA Provenance v1 (statements, DSSE envelopes, `.intoto.jsonl` bundles)
-- [x] Import OpenLineage RunEvents (merged per run, COMPLETE runs only); match in-toto artifacts through the `originTrace_digest` facet
+- [x] Import OpenLineage RunEvents (merged per run; runs that did not complete give edges marked with their outcome, needs review at most); match in-toto artifacts through the `originTrace_digest` facet
 - [x] Import influence reports (bare or signed); `influence_methods` on policies
 - [x] Verify DSSE signatures against a trust root (ECDSA P-256, Ed25519); `require_verified` policies
 - [x] Re-verify recorded evidence from its source attestation or report (`verify`, `impact -reverify`)
