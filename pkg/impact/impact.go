@@ -565,8 +565,9 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	}
 	kept, invalid := dropInvalid(e.Evidence)
 	e.Evidence = kept
-	byName := onlyByName(kept)
-	outcomes := notComplete(kept)
+	counted := countedEvidence(ix, e, p, opt)
+	byName := onlyByName(counted)
+	outcomes := notComplete(counted)
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
@@ -588,38 +589,65 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	return s, note
 }
 
-// onlyByName reports whether the edge has evidence other than influence,
-// all of it by name (Evidence.ByName). A record on the same edge that binds
-// the input by digest makes the input's content known again. The rule
-// depends on the evidence only, never on the edge's relation.
-func onlyByName(evs []lineage.Evidence) bool {
-	n := 0
-	for _, ev := range evs {
-		switch {
-		case ev.Type == lineage.Influence:
-		case !ev.ByName:
-			return false
-		default:
-			n++
+// countedEvidence returns the evidence decide counts on e: valid for the
+// edge (Index.ValidEvidence), of a type the policy accepts, and verified
+// when the policy requires it. The caps below look at this evidence only,
+// so a record the decision ignores can neither set nor lift them.
+func countedEvidence(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) []lineage.Evidence {
+	var out []lineage.Evidence
+	for _, ev := range e.Evidence {
+		if !ix.ValidEvidence(e, ev) || !p.Accepts(ev.Type) {
+			continue
 		}
+		if p.RequireVerified && effective(ev, opt.Trust, p) != lineage.SignatureValid {
+			continue
+		}
+		out = append(out, ev)
 	}
-	return n > 0
+	return out
 }
 
-// notComplete returns the outcomes, sorted, when every evidence on the edge
-// other than influence comes from a run that did not complete; otherwise
-// nil. A run that completed with the same input and output makes the edge
-// certain again. Influence evidence measures the data, not the run, and
-// may still clear the edge.
+// recordsRun reports whether ev is a record of the step itself (execution
+// or integrity), the only evidence that can say how the input was named
+// or whether the run completed. declared and influence cannot.
+func recordsRun(ev lineage.Evidence) bool {
+	return ev.Type == lineage.Execution || ev.Type == lineage.Integrity
+}
+
+// onlyByName reports whether the counted evidence names the input without
+// a digest (Evidence.ByName) and no counted execution or integrity record
+// binds it by digest. Only such a record makes the input's content known
+// again; declared or influence evidence does not. The rule depends on the
+// evidence only, never on the edge's relation.
+func onlyByName(evs []lineage.Evidence) bool {
+	named := false
+	for _, ev := range evs {
+		switch {
+		case ev.ByName:
+			named = true
+		case recordsRun(ev):
+			return false
+		}
+	}
+	return named
+}
+
+// notComplete returns the outcomes, sorted, when the counted evidence
+// includes records of runs that did not complete and no counted execution
+// or integrity record of a run that completed; otherwise nil. Only a
+// completed record makes the edge certain again; declared evidence does
+// not. Influence evidence measures the data, not the run, and may still
+// clear the edge.
 func notComplete(evs []lineage.Evidence) []string {
 	var out []string
 	for _, ev := range evs {
 		switch {
-		case ev.Type == lineage.Influence:
-		case ev.Outcome == "":
+		case ev.Outcome != "":
+			if !slices.Contains(out, string(ev.Outcome)) {
+				out = append(out, string(ev.Outcome))
+			}
+		case recordsRun(ev):
 			return nil
-		case !slices.Contains(out, string(ev.Outcome)):
-			out = append(out, string(ev.Outcome))
 		}
 	}
 	slices.Sort(out)
