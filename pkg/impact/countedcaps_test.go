@@ -59,6 +59,8 @@ func TestCapsCountOnlyCountedEvidence(t *testing.T) {
 	execInteg := &lineage.Policy{Trigger: use, AcceptEvidence: []lineage.EvidenceType{lineage.Execution, lineage.Integrity}}
 	onlyInfl := &lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05, AcceptEvidence: []lineage.EvidenceType{lineage.Influence}}
 	verifiedInfl := &lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05, RequireVerified: true}
+	invalidByName := lineage.Evidence{Type: lineage.Execution, Ref: "b", Verification: lineage.InvalidSignature, Signer: "k", ByName: true}
+	invalidFailed := lineage.Evidence{Type: lineage.Execution, Ref: "r", Verification: lineage.InvalidSignature, Signer: "k", Outcome: lineage.OutcomeFailed}
 	unsignedByName := lineage.Evidence{Type: lineage.Execution, Ref: "b", Verification: lineage.Unsigned, ByName: true}
 	measured := func(score float64, v lineage.Verification) lineage.Evidence {
 		return lineage.Evidence{Type: lineage.Influence, Ref: "m", Score: &score, Method: "ablation", Verification: v, Signer: "k"}
@@ -106,6 +108,14 @@ func TestCapsCountOnlyCountedEvidence(t *testing.T) {
 		// measurement does not clear.
 		{"by_name+failed digest record, influence 0.01", capGraph(&lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05}, byNameExec, failed, measured(0.01, lineage.SignatureValid)), NeedsReview, "input named without a digest"},
 		{"by_name+failed digest record", capGraph(nil, byNameExec, failed), NeedsReview, "input named without a digest"},
+
+		// Final review of #78: a by_name or outcome record with an invalid
+		// signature (verify -reverify, source moved) still blocks cleared,
+		// never blocks affected, and never lifts a cap.
+		{"by_name invalid, influence 0.01", capGraph(onlyInfl, invalidByName, measured(0.01, lineage.SignatureValid)), NeedsReview, "invalid signature names the input without a digest"},
+		{"failed invalid, influence 0.01", capGraph(onlyInfl, invalidFailed, measured(0.01, lineage.SignatureValid)), NeedsReview, "invalid signature"},
+		{"declared+by_name invalid", capGraph(nil, declared, invalidByName), Affected, ""},
+		{"by_name+invalid digest record", capGraph(nil, byNameExec, lineage.Evidence{Type: lineage.Execution, Ref: "d", Verification: lineage.InvalidSignature, Signer: "k"}), NeedsReview, "input named without a digest"},
 	}
 	for _, c := range cases {
 		f := capStatus(t, c.g)

@@ -563,11 +563,19 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
+	all := e.Evidence
 	kept, invalid := dropInvalid(e.Evidence)
 	e.Evidence = kept
 	counted := countedEvidence(ix, e, p, opt)
 	byName := onlyByName(kept, counted)
 	outcomes := notComplete(kept, counted)
+	// A record with an invalid signature never counts, but what it says
+	// about the input still keeps a measurement from clearing: a record
+	// that was moved or altered (verify -reverify reports it invalid) must
+	// not turn needs_review into cleared. It never blocks affected, and
+	// never lifts a cap (final review of #78).
+	invalidCap := onlyByName(all, counted) && !byName ||
+		len(notComplete(all, counted)) > 0 && len(outcomes) == 0
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
@@ -579,6 +587,10 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		// say which content was measured.
 		s = NeedsReview
 		note += "; input named without a digest (by table name or uri), so needs_review at most and never cleared"
+	}
+	if invalidCap && s == Cleared {
+		s = NeedsReview
+		note += "; a record with an invalid signature names the input without a digest or is of a run that did not complete, so never cleared"
 	}
 	if len(outcomes) > 0 && s != Cleared {
 		// Only runs that did not complete record the edge: the input was
@@ -622,8 +634,8 @@ func recordsRun(ev lineage.Evidence) bool {
 // It is lifted only by a counted execution or integrity record of a
 // completed run that binds the input by digest: a run that did not
 // complete says nothing about which content its output holds, so it would
-// let a measurement clear an input known by name only. The rule depends on the evidence only, never on the
-// edge's relation.
+// let a measurement clear an input known by name only. The rule depends
+// on the evidence only, never on the edge's relation.
 func onlyByName(kept, counted []lineage.Evidence) bool {
 	if !slices.ContainsFunc(kept, func(ev lineage.Evidence) bool { return ev.ByName }) {
 		return false

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 // TestVerifyByName: a dependency named by uri without a digest verifies
@@ -72,4 +75,52 @@ func TestVerifyByNameOnDigest(t *testing.T) {
 	if out := runOK(t, 4, "verify", "-g", g, "-trust", root); !strings.Contains(out, "by_name set, but the record names") {
 		t.Errorf("verify:\n%s", out)
 	}
+}
+
+// TestReverifyKeepsByNameCap (final review of #78): build B names
+// s3://bucket/data.csv without a digest, and an influence measurement of
+// 0.01 is on the same edge. impact gives needs_review: the input is known
+// by name only. With -reverify, a source file replaced by other content
+// makes B's records invalid_signature; they no longer count, but they
+// still keep the measurement from clearing. Before, impact -reverify
+// cleared the model and exited 0. A deleted source file makes them
+// unverified, which keeps the cap as before.
+func TestReverifyKeepsByNameCap(t *testing.T) {
+	dir := t.TempDir()
+	atts, root := signedBuilds(t, dir, map[string]string{"b": `{"name":"data","uri":"s3://bucket/data.csv"}`})
+	g := filepath.Join(dir, "graph.json")
+	runOK(t, 0, "import", "intoto", atts["b"], "-into", g, "-trust", root, "-subject-kind", "model")
+	b, err := os.ReadFile(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph lineage.Graph
+	if err := json.Unmarshal(b, &graph); err != nil {
+		t.Fatal(err)
+	}
+	if len(graph.Edges) != 1 {
+		t.Fatalf("edges: %d", len(graph.Edges))
+	}
+	score := 0.01
+	graph.Edges[0].Evidence = append(graph.Edges[0].Evidence, lineage.Evidence{Type: lineage.Influence, Ref: "m", Score: &score, Method: "ablation", Verification: lineage.Unsigned})
+	graph.Policies = append(graph.Policies, lineage.Policy{ID: "p", Source: "s3://bucket/data.csv", Trigger: lineage.TriggerInfluence, Threshold: 0.05})
+	out, _ := json.MarshalIndent(graph, "", "  ")
+	write(t, g, out)
+
+	const ev = "dataset_right_revoked:s3://bucket/data.csv"
+	const model = "sha256:626262626262"
+	check := func(what string, args ...string) {
+		t.Helper()
+		out := runOK(t, 3, append([]string{"impact", "-g", g, "-e", ev, "-trust", root}, args...)...)
+		if !strings.Contains(out, model) || !strings.Contains(out, "needs_review") {
+			t.Errorf("%s: %s is not needs_review:\n%s", what, model, out)
+		}
+	}
+	check("impact")
+	write(t, atts["b"], []byte(`{"payloadType":"application/vnd.in-toto+json","payload":"e30=","signatures":[]}`+"\n"))
+	check("impact -reverify, source replaced", "-reverify")
+	if err := os.Remove(atts["b"]); err != nil {
+		t.Fatal(err)
+	}
+	check("impact -reverify, source deleted", "-reverify")
 }
