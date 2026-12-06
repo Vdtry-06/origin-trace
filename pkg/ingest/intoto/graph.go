@@ -123,9 +123,6 @@ type merger struct {
 	// descriptor or edge (#34). Each gives what the scan it replaces found
 	// first.
 	edges map[edgeKey]int // edge -> index in g.Edges
-	// closesCycle, while a statement is added, reports whether joining
-	// artifact i by URI would close a cycle with the statement's edges.
-	closesCycle func(i int) bool
 	// byURI holds, for each URI, the artifacts that have had it, in no
 	// particular order; candidates are checked again when looked up. Built
 	// the first time a URI join is tried.
@@ -195,24 +192,6 @@ func (m *merger) add(st Statement) {
 		return
 	}
 
-	// A join by URI must not close a cycle with this record's own edges
-	// (dependency -> subject): a subject must not take a location that
-	// reaches one of its dependencies, nor a dependency one that a subject
-	// reaches (review of #78, final review). Only dependencies already in
-	// the graph by digest can have edges yet.
-	var deps []int
-	for _, d := range prov.ResolvedDependencies {
-		if dgs, err := lineage.AcceptedDigests(d.Digest); err == nil {
-			for _, dg := range dgs {
-				if j, ok := m.byDigest[dg]; ok {
-					deps = append(deps, j)
-					break
-				}
-			}
-		}
-	}
-	m.closesCycle = func(i int) bool { return reachesAny(m.g, []int{i}, deps) }
-	defer func() { m.closesCycle = nil }()
 	subjects := make([]int, 0, len(st.Subject))
 	for i, s := range st.Subject {
 		idx, err := m.resolve(s, m.subjectKind, st)
@@ -232,7 +211,6 @@ func (m *merger) add(st Statement) {
 			claimedAt = ""
 		}
 	}
-	m.closesCycle = func(i int) bool { return reachesAny(m.g, subjects, []int{i}) }
 	for i, d := range prov.ResolvedDependencies {
 		from, byName, err := m.dependency(i, d, st)
 		if err != nil {
@@ -578,11 +556,6 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 		return 0, false
 	}
 	i := cands[0]
-	if m.closesCycle != nil && m.closesCycle(i) {
-		m.issue(lineage.CodeCycle, "warning", st, "%s not joined to %s by uri %s: with this record's edges the join would close a cycle; recorded as an artifact of its own",
-			digest, m.g.Artifacts[i].ID, uri)
-		return 0, false
-	}
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
 	m.applyKind(a, kind, st)
@@ -671,39 +644,4 @@ func label(d ResourceDescriptor) string {
 		return fmt.Sprintf("%q", lineage.RedactURI(d.URI))
 	}
 	return "(unnamed)"
-}
-
-// reachesAny reports whether a path in g leads from one of the artifacts
-// from to one of to (indexes into g.Artifacts); an artifact reaches itself.
-// It walks the graph, so it is called only for a join by URI.
-func reachesAny(g *lineage.Graph, from, to []int) bool {
-	if len(from) == 0 || len(to) == 0 {
-		return false
-	}
-	want := map[string]bool{}
-	for _, i := range to {
-		want[g.Artifacts[i].ID] = true
-	}
-	adj := map[string][]string{}
-	for _, e := range g.Edges {
-		adj[e.From] = append(adj[e.From], e.To)
-	}
-	seen := map[string]bool{}
-	var stack []string
-	for _, i := range from {
-		stack = append(stack, g.Artifacts[i].ID)
-	}
-	for len(stack) > 0 {
-		n := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if want[n] {
-			return true
-		}
-		if seen[n] {
-			continue
-		}
-		seen[n] = true
-		stack = append(stack, adj[n]...)
-	}
-	return false
 }

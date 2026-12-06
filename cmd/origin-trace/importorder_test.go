@@ -192,14 +192,15 @@ func signedStatements(t *testing.T, dir string, stmts map[string][2]string) (map
 	return atts, root
 }
 
-// TestJoinByURINeverClosesACycle (review of #78, final review): B1 builds
-// model m1 from s3://b/data.csv, named without a digest; B3 builds the file
-// at s3://b/data.csv (digest d1) from m1. Joining d1 to B1's location would
-// close the cycle location -> m1 -> location, and the import failed with
-// "nothing written". Now the join is refused with a cycle warning and d1
-// gets its own artifact. In the other order nothing is joined. Both
+// TestJoinByURIOnACycle (review of #78, final review): B1 builds model m1
+// from s3://b/data.csv, named without a digest; B3 builds the file at
+// s3://b/data.csv (digest d1) from m1. The location takes d1, and B1's
+// by_name edge location -> m1 closes the cycle location -> m1 -> location:
+// the import failed with "nothing written". Refusing the join (0feb2f3)
+// lost lineage elsewhere; now the by_name edge yields, with a cycle
+// warning. In the other order nothing is joined and nothing yields. Both
 // orders exit 0, give a valid graph, and verify.
-func TestJoinByURINeverClosesACycle(t *testing.T) {
+func TestJoinByURIOnACycle(t *testing.T) {
 	m1 := strings.Repeat("1", 64)
 	dir := t.TempDir()
 	atts, root := signedStatements(t, dir, map[string][2]string{
@@ -216,9 +217,9 @@ func TestJoinByURINeverClosesACycle(t *testing.T) {
 			}
 			out = o.String() + e.String()
 		}
-		refused := strings.Contains(out, "not joined to s3://b/data.csv by uri s3://b/data.csv: with this record's edges the join would close a cycle")
-		if refused != (order[0] == "b1") {
-			t.Errorf("%v: cycle warning %v:\n%s", order, refused, out)
+		yielded := strings.Contains(out, "edge s3://b/data.csv -[built_from]-> sha256:111111111111 removed: recorded only by records that name the input without a digest (by_name)")
+		if yielded != (order[0] == "b1") {
+			t.Errorf("%v: cycle warning %v:\n%s", order, yielded, out)
 		}
 		runOK(t, 0, "validate", g)
 		runOK(t, 0, "verify", "-g", g, "-trust", root)

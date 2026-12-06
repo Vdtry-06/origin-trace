@@ -45,7 +45,6 @@ func refToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*l
 }
 
 type refMerger struct {
-	closesCycle                 func(i int) bool // merger.closesCycle
 	g                           *lineage.Graph
 	byID                        map[string]int
 	byDigest                    map[string]int
@@ -74,24 +73,6 @@ func (m *refMerger) add(st Statement) {
 		return
 	}
 
-	// A join by URI must not close a cycle with this record's own edges
-	// (dependency -> subject): a subject must not take a location that
-	// reaches one of its dependencies, nor a dependency one that a subject
-	// reaches (review of #78, final review). Only dependencies already in
-	// the graph by digest can have edges yet.
-	var deps []int
-	for _, d := range prov.ResolvedDependencies {
-		if dgs, err := lineage.AcceptedDigests(d.Digest); err == nil {
-			for _, dg := range dgs {
-				if j, ok := m.byDigest[dg]; ok {
-					deps = append(deps, j)
-					break
-				}
-			}
-		}
-	}
-	m.closesCycle = func(i int) bool { return reachesAny(m.g, []int{i}, deps) }
-	defer func() { m.closesCycle = nil }()
 	subjects := make([]int, 0, len(st.Subject))
 	for i, s := range st.Subject {
 		idx, err := m.resolve(s, m.subjectKind, st)
@@ -111,7 +92,6 @@ func (m *refMerger) add(st Statement) {
 			claimedAt = ""
 		}
 	}
-	m.closesCycle = func(i int) bool { return reachesAny(m.g, subjects, []int{i}) }
 	for i, d := range prov.ResolvedDependencies {
 		from, err := m.resolve(d, m.dependencyKind, st)
 		byName := false
@@ -258,11 +238,6 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 		return 0, false
 	}
 	i := cands[0]
-	if m.closesCycle != nil && m.closesCycle(i) {
-		m.issue("warning", st, "%s not joined to %s by uri %s: with this record's edges the join would close a cycle; recorded as an artifact of its own",
-			digest, m.g.Artifacts[i].ID, uri)
-		return 0, false
-	}
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
 	m.applyKind(a, kind, st)
