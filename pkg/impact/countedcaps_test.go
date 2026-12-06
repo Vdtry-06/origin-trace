@@ -57,6 +57,12 @@ func TestCapsCountOnlyCountedEvidence(t *testing.T) {
 	failed := lineage.Evidence{Type: lineage.Execution, Ref: "r", Verification: lineage.Unsigned, Outcome: lineage.OutcomeFailed}
 	use := lineage.TriggerUse
 	execInteg := &lineage.Policy{Trigger: use, AcceptEvidence: []lineage.EvidenceType{lineage.Execution, lineage.Integrity}}
+	onlyInfl := &lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05, AcceptEvidence: []lineage.EvidenceType{lineage.Influence}}
+	verifiedInfl := &lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05, RequireVerified: true}
+	unsignedByName := lineage.Evidence{Type: lineage.Execution, Ref: "b", Verification: lineage.Unsigned, ByName: true}
+	measured := func(score float64, v lineage.Verification) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Influence, Ref: "m", Score: &score, Method: "ablation", Verification: v, Signer: "k"}
+	}
 
 	cases := []struct {
 		name   string
@@ -82,6 +88,18 @@ func TestCapsCountOnlyCountedEvidence(t *testing.T) {
 		{"by_name+digest record", capGraph(nil, byNameExec, lineage.Evidence{Type: lineage.Execution, Ref: "d", Verification: lineage.SignatureValid, Signer: "k"}), Affected, ""},
 		// declared alone: no cap, as before.
 		{"declared only", capGraph(nil, declared), Affected, ""},
+
+		// Review of #78, round 3, P1: a cap is set by kept evidence even
+		// when the policy does not count it; only lifting reads counted
+		// evidence. by_name blocks cleared too.
+		{"by_name, accept influence, influence 0.01", capGraph(onlyInfl, byNameExec, byNameInteg, measured(0.01, lineage.SignatureValid)), NeedsReview, "input named without a digest"},
+		{"by_name unsigned, require_verified, signed influence 0.01", capGraph(verifiedInfl, unsignedByName, measured(0.01, lineage.SignatureValid)), NeedsReview, "input named without a digest"},
+		// The outcome cap blocks affected, not cleared (a measurement of
+		// the output still measures the input's influence).
+		{"failed, accept influence, influence 0.9", capGraph(onlyInfl, failed, measured(0.9, lineage.SignatureValid)), NeedsReview, "outcome failed"},
+		{"failed, accept influence, influence 0.01", capGraph(onlyInfl, failed, measured(0.01, lineage.SignatureValid)), Cleared, ""},
+		{"failed unsigned, require_verified, signed influence 0.9", capGraph(verifiedInfl, failed, measured(0.9, lineage.SignatureValid)), NeedsReview, "outcome failed"},
+		{"failed unsigned, require_verified, signed influence 0.01", capGraph(verifiedInfl, failed, measured(0.01, lineage.SignatureValid)), Cleared, ""},
 	}
 	for _, c := range cases {
 		f := capStatus(t, c.g)

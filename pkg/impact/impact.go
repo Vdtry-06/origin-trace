@@ -566,8 +566,8 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	kept, invalid := dropInvalid(e.Evidence)
 	e.Evidence = kept
 	counted := countedEvidence(ix, e, p, opt)
-	byName := onlyByName(counted)
-	outcomes := notComplete(counted)
+	byName := onlyByName(kept, counted)
+	outcomes := notComplete(kept, counted)
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
@@ -591,8 +591,8 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 
 // countedEvidence returns the evidence decide counts on e: valid for the
 // edge (Index.ValidEvidence), of a type the policy accepts, and verified
-// when the policy requires it. The caps below look at this evidence only,
-// so a record the decision ignores can neither set nor lift them.
+// when the policy requires it. Only this evidence can lift a cap below: a
+// record the decision ignores must not make the edge count as usual again.
 func countedEvidence(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) []lineage.Evidence {
 	var out []lineage.Evidence
 	for _, ev := range e.Evidence {
@@ -614,41 +614,35 @@ func recordsRun(ev lineage.Evidence) bool {
 	return ev.Type == lineage.Execution || ev.Type == lineage.Integrity
 }
 
-// onlyByName reports whether the counted evidence names the input without
-// a digest (Evidence.ByName) and no counted execution or integrity record
-// binds it by digest. Only such a record makes the input's content known
-// again; declared or influence evidence does not. The rule depends on the
-// evidence only, never on the edge's relation.
-func onlyByName(evs []lineage.Evidence) bool {
-	named := false
-	for _, ev := range evs {
-		switch {
-		case ev.ByName:
-			named = true
-		case recordsRun(ev):
-			return false
-		}
+// onlyByName reports whether the by_name cap applies. It is set by any
+// kept evidence (all but invalid signatures) that names the input without
+// a digest (Evidence.ByName), whether or not the policy counts it: what a
+// record says about the input does not depend on the policy, and a
+// measurement that cannot say which content it measured must not clear.
+// It is lifted only by a counted execution or integrity record that binds
+// the input by digest. The rule depends on the evidence only, never on the
+// edge's relation.
+func onlyByName(kept, counted []lineage.Evidence) bool {
+	if !slices.ContainsFunc(kept, func(ev lineage.Evidence) bool { return ev.ByName }) {
+		return false
 	}
-	return named
+	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && !ev.ByName })
 }
 
-// notComplete returns the outcomes, sorted, when the counted evidence
-// includes records of runs that did not complete and no counted execution
-// or integrity record of a run that completed; otherwise nil. Only a
-// completed record makes the edge certain again; declared evidence does
-// not. Influence evidence measures the data, not the run, and may still
-// clear the edge.
-func notComplete(evs []lineage.Evidence) []string {
+// notComplete returns the outcomes, sorted, when kept evidence includes
+// records of runs that did not complete and no counted execution or
+// integrity record is of a run that completed; otherwise nil. declared
+// evidence does not lift it. Influence evidence measures the data, not the
+// run, and may still clear the edge.
+func notComplete(kept, counted []lineage.Evidence) []string {
 	var out []string
-	for _, ev := range evs {
-		switch {
-		case ev.Outcome != "":
-			if !slices.Contains(out, string(ev.Outcome)) {
-				out = append(out, string(ev.Outcome))
-			}
-		case recordsRun(ev):
-			return nil
+	for _, ev := range kept {
+		if ev.Outcome != "" && !slices.Contains(out, string(ev.Outcome)) {
+			out = append(out, string(ev.Outcome))
 		}
+	}
+	if len(out) == 0 || slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && ev.Outcome == "" }) {
+		return nil
 	}
 	slices.Sort(out)
 	return out
