@@ -10,12 +10,11 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
-// TestVerifyByName: a dependency named by uri without a digest verifies
-// (since v0.20.0 import records it); a graph that drops by_name from its
-// evidence claims more than the record, and verify exits 4. The table join
-// is checked the same way.
+// TestVerifyByName: a dependency named by warehouse table without a
+// digest verifies; a graph that drops by_name from its evidence claims
+// more than the record, and verify exits 4.
 func TestVerifyByName(t *testing.T) {
-	for _, dep := range []string{`{"uri":"s3://bucket/labels.csv"}`, `{"uri":"` + whTable + `"}`} {
+	for _, dep := range []string{`{"uri":"` + whTable + `"}`} {
 		dir := t.TempDir()
 		att, root := signedTrain(t, dir, dep)
 		g := filepath.Join(dir, "graph.json")
@@ -77,8 +76,8 @@ func TestVerifyByNameOnDigest(t *testing.T) {
 	}
 }
 
-// TestReverifyKeepsByNameCap (final review of #78): build B names
-// s3://bucket/data.csv without a digest, and an influence measurement of
+// TestReverifyKeepsByNameCap (final review of #78): build B names the
+// warehouse table whTable without a digest, and an influence measurement of
 // 0.01 is on the same edge. impact gives needs_review: the input is known
 // by name only. With -reverify, a source file replaced by other content
 // makes B's records invalid_signature; they no longer count, but they
@@ -87,7 +86,7 @@ func TestVerifyByNameOnDigest(t *testing.T) {
 // unverified, which keeps the cap as before.
 func TestReverifyKeepsByNameCap(t *testing.T) {
 	dir := t.TempDir()
-	atts, root := signedBuilds(t, dir, map[string]string{"b": `{"name":"data","uri":"s3://bucket/data.csv"}`})
+	atts, root := signedBuilds(t, dir, map[string]string{"b": `{"name":"orders","uri":"` + whTable + `"}`})
 	g := filepath.Join(dir, "graph.json")
 	runOK(t, 0, "import", "intoto", atts["b"], "-into", g, "-trust", root, "-subject-kind", "model")
 	b, err := os.ReadFile(g)
@@ -103,11 +102,11 @@ func TestReverifyKeepsByNameCap(t *testing.T) {
 	}
 	score := 0.01
 	graph.Edges[0].Evidence = append(graph.Edges[0].Evidence, lineage.Evidence{Type: lineage.Influence, Ref: "m", Score: &score, Method: "ablation", Verification: lineage.Unsigned})
-	graph.Policies = append(graph.Policies, lineage.Policy{ID: "p", Source: "s3://bucket/data.csv", Trigger: lineage.TriggerInfluence, Threshold: 0.05})
+	graph.Policies = append(graph.Policies, lineage.Policy{ID: "p", Source: whTable, Trigger: lineage.TriggerInfluence, Threshold: 0.05})
 	out, _ := json.MarshalIndent(graph, "", "  ")
 	write(t, g, out)
 
-	const ev = "dataset_right_revoked:s3://bucket/data.csv"
+	ev := "dataset_right_revoked:" + whTable
 	const model = "sha256:626262626262"
 	check := func(what string, args ...string) {
 		t.Helper()

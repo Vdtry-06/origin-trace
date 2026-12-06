@@ -1,22 +1,17 @@
 package main
 
 import (
-	"encoding/json"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 )
 
-// Scenarios of the final review of #78: an edge recorded only by name
-// (by_name) closed a cycle and the import failed, or a join refused for a
-// cycle lost lineage. v0.19.1 imported every one of them.
+// Scenario F2 of the final review of #78: an edge recorded only by name
+// (by_name) closed a cycle and the import failed with "nothing written";
+// v0.19.1 imported it. F1 and F3 named a file without a digest, which
+// import intoto skips again (docs/limits.md).
 
-var (
-	hexM = strings.Repeat("1", 64) // model m1, sha256:111111111111
-	hexD = strings.Repeat("e", 64) // file d1, sha256:eeeeeeeeeeee
-	hexZ = strings.Repeat("2", 64) // input z
-)
+var hexD = strings.Repeat("e", 64) // content d1, sha256:eeeeeeeeeeee
 
 func desc(name, uri, hex string) string {
 	s := `{"name":"` + name + `"`
@@ -40,8 +35,8 @@ func olRun(t *testing.T, path, in, out string) {
 	write(t, path, []byte(ev("START")+"\n"+ev("COMPLETE")+"\n"))
 }
 
-func olDataset(name, hex string) string {
-	s := `{"namespace":"s3://b","name":"` + name + `"`
+func olDataset(ns, name, hex string) string {
+	s := `{"namespace":"` + ns + `","name":"` + name + `"`
 	if hex != "" {
 		s += `,"facets":{"originTrace_digest":{"_producer":"https://example.com","_schemaURL":"https://example.com/digest.json","sha256":"` + hex + `"}}`
 	}
@@ -69,58 +64,13 @@ func importAll(t *testing.T, g, root string, steps [][]string) string {
 	return all.String()
 }
 
-// reach is what an event on target reaches, sorted artifact IDs.
-func reach(t *testing.T, g, target string) string {
-	t.Helper()
-	var o, e strings.Builder
-	code := run([]string{"impact", "-g", g, "-e", "dataset_right_revoked:" + target, "-o", "json"}, &o, &e)
-	if code != 0 && code != 3 {
-		t.Fatalf("impact %s: exit %d\n%s", target, code, e.String())
-	}
-	var rep struct {
-		Results []struct{ Findings []struct{ Artifact string } }
-	}
-	if err := json.Unmarshal([]byte(o.String()), &rep); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, r := range rep.Results {
-		for _, f := range r.Findings {
-			got = append(got, f.Artifact)
-		}
-	}
-	sort.Strings(got)
-	return strings.Join(got, " ")
-}
-
-// TestCycleF1: B1 builds m1 from s3://b/data.csv named without a digest
-// (location L, edge L -> m1 by_name); B2 builds the file d1 at that uri
-// from z, so L takes d1; B3 builds d1 (no uri) from m1: m1 -> L closes the
-// cycle. B1, B2, B3 failed with "nothing written"; B1, B3, B2 worked.
-func TestCycleF1(t *testing.T) {
-	dir := t.TempDir()
-	atts, root := signedStatements(t, dir, map[string][2]string{
-		"b1": {desc("m1", "", hexM), desc("data", "s3://b/data.csv", "")},
-		"b2": {desc("data", "s3://b/data.csv", hexD), desc("z", "", hexZ)},
-		"b3": {desc("d1", "", hexD), desc("m1", "", hexM)},
-	})
-	for _, order := range []string{"b1 b2 b3", "b1 b3 b2"} {
-		var steps [][]string
-		for _, n := range strings.Fields(order) {
-			steps = append(steps, []string{"import", "intoto", atts[n]})
-		}
-		out := importAll(t, filepath.Join(dir, strings.ReplaceAll(order, " ", "")+".json"), root, steps)
-		if order == "b1 b2 b3" && !strings.Contains(out, "-[built_from]-> sha256:111111111111 removed: recorded only by records that name the input without a digest") {
-			t.Errorf("%s: no cycle warning:\n%s", order, out)
-		}
-	}
-}
-
-// TestCycleF2: an OpenLineage run reads s3://b/x and writes s3://b/y (edge
-// x -> y); a build of d1 from s3://b/y, named without a digest, gives the
-// by_name edge y -> x. (a) x carries the digest facet d1, and the build's
-// subject is d1 without a uri; (b) x has no facet, and the subject is d1 at
-// s3://b/x, joined by URI. Each in both importer orders.
+// TestCycleF2: an OpenLineage run reads s3://b/x and writes the warehouse
+// table T (edge x -> T); a build of d1 from T, named by table without a
+// digest, gives the by_name edge T -> x. (a) x carries the digest facet
+// d1, and the build's subject is d1 without a uri; (b) x has no facet, and
+// the subject is d1 at s3://b/x, joined by URI. Each in both importer
+// orders: the by_name edge yields with a cycle warning, and the import
+// exits 0.
 func TestCycleF2(t *testing.T) {
 	for _, c := range []struct {
 		name, facet, subject string
@@ -129,9 +79,9 @@ func TestCycleF2(t *testing.T) {
 		{"b", "", desc("x", "s3://b/x", hexD)},
 	} {
 		dir := t.TempDir()
-		atts, root := signedStatements(t, dir, map[string][2]string{"b": {c.subject, desc("y", "s3://b/y", "")}})
+		atts, root := signedStatements(t, dir, map[string][2]string{"b": {c.subject, desc("orders", whTable, "")}})
 		ol := filepath.Join(dir, "events.jsonl")
-		olRun(t, ol, olDataset("x", c.facet), olDataset("y", ""))
+		olRun(t, ol, olDataset("s3://b", "x", c.facet), olDataset("postgres://db.example.com:5432", "shop.public.orders", ""))
 		o := []string{"import", "openlineage", ol}
 		b := []string{"import", "intoto", atts["b"]}
 		for name, steps := range map[string][][]string{"OB": {o, b}, "BO": {b, o}} {
@@ -140,25 +90,5 @@ func TestCycleF2(t *testing.T) {
 				t.Errorf("F2%s %s: no cycle warning:\n%s", c.name, name, out)
 			}
 		}
-	}
-}
-
-// TestCycleF3: an OpenLineage run reads s3://b/x and writes s3://b/y; B1
-// builds m1 from s3://b/x named without a digest (x -> m1 by_name); B3
-// builds the file d1 at s3://b/x from m1. x takes d1, and B1's by_name
-// edge yields. An event on m1 reaches x and y, as with v0.19.1 (which
-// skipped B1); refusing the join (0feb2f3) reached neither.
-func TestCycleF3(t *testing.T) {
-	dir := t.TempDir()
-	atts, root := signedStatements(t, dir, map[string][2]string{
-		"b1": {desc("m1", "", hexM), desc("x", "s3://b/x", "")},
-		"b3": {desc("x", "s3://b/x", hexD), desc("m1", "", hexM)},
-	})
-	ol := filepath.Join(dir, "events.jsonl")
-	olRun(t, ol, olDataset("x", ""), olDataset("y", ""))
-	g := filepath.Join(dir, "graph.json")
-	importAll(t, g, root, [][]string{{"import", "openlineage", ol}, {"import", "intoto", atts["b1"]}, {"import", "intoto", atts["b3"]}})
-	if got, want := reach(t, g, "sha256:111111111111"), "s3://b/x s3://b/y"; got != want {
-		t.Errorf("event on m1 reaches %q, want %q", got, want)
 	}
 }

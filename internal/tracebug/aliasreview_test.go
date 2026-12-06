@@ -99,19 +99,6 @@ func TestReviewF2aVersionsAfterDigestJoin(t *testing.T) {
 	}
 }
 
-// F2(b): a build later names the same location by uri without a digest.
-func TestReviewF2bLocationAfterDigestJoin(t *testing.T) {
-	for _, version := range []string{"", "5"} {
-		g := subjectT(t)
-		g, _ = importOL(t, g, readsT("r1", "s3://b", "T", version))
-		g, _ = importIntoto(t, g, lineage.KindModel,
-			stmt(t, "m.intoto.jsonl", rd("M", "", map[string]string{"sha256": hex("3", 64)}), rd("T", "s3://b/T", nil)))
-		if !strings.Contains(edges(g), "s3://b/T->sha256:"+hex("3", 12)) {
-			t.Errorf("version=%q: the dependency is lost: edges %s", version, edges(g))
-		}
-	}
-}
-
 // F2(c): a build later names the warehouse table without a digest, with
 // and without the version.
 func TestReviewF2cTableAfterDigestJoin(t *testing.T) {

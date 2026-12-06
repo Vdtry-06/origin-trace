@@ -218,9 +218,16 @@ func TestTraceBug_1_1_UnversionedTableReachedVersionNotScoped(t *testing.T) {
 // 1.2 A resolvedDependencies entry with a uri and no digest, next to one
 // with a digest. The entry is skipped with an import warning; nothing in
 // the graph, coverage or audit shows that the model had another input.
+//
+// Fixed in v0.20.0 for a warehouse table (recorded by name, needs review
+// at most). Known limitation for a file or object: recording it by uri
+// was tried and withdrawn, because the location artifact shares its ID
+// with the OpenLineage dataset at that uri and the importers disagreed
+// (review of #78). It waits for the format v1 design.
 // =====================================================================
 
-func TestTraceBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
+func TestKnownBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
+	knownbug.Check(t, "1.2")
 	const dropped = "s3://bucket/extra/labels.csv"
 	data := rd("train.csv", "s3://bucket/train.csv", map[string]string{"sha256": hex("d", 64)})
 	g, issues := importIntoto(t, nil, lineage.KindModel,
