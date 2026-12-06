@@ -6,7 +6,7 @@ A pilot is one team trying origin-trace on one real case for about a week: a dat
 
 - **A case.** A dataset (a warehouse table, a file set) that feeds one or more models, with lineage you can import: OpenLineage events from the pipeline, SLSA provenance from the training build, or both. [Getting started](getting-started.md) shows both on Airflow and GitHub Actions.
 - **origin-trace v0.19.0 or later** on the machine where you import ([install](getting-started.md#part-a-a-verified-binary-and-a-first-audit-report)). `import -report` and `stats` are not in earlier releases. If your builds are signed with `actions/attest`, also `origin-trace-keyless`, from the same release ([below](#signed-with-actionsattest-keyless)).
-- **The GitHub Action**, pinned to the v0.19.0 commit, with `version: v0.19.0` ([GitHub Action](github-action.md)).
+- **The GitHub Action**, pinned to the v0.19.1 commit, with `version: v0.19.1` ([GitHub Action](github-action.md)).
 - **Someone to run the audit who is not an author of origin-trace.** The pilot tests whether a team can use the tool without its authors' help. Whether that person helped build the pipeline or the graph is up to you; the form asks.
 
 **Keep `graph.json` and `trust.json` private.** `graph.json` names your tables, files, models, jobs and hosts; `trust.json` names your repositories, workflows and keys. The action reads both from the repository its workflow runs in. If that repository is public, do not commit them there: run the pilot's workflow in a private repository instead.
@@ -46,7 +46,7 @@ Imports and the audit check signatures against a trust root, `trust.json`. What 
 origin-trace-keyless verify -g graph.json -trust trust.json -tuf -write
 ```
 
-`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). In Windows PowerShell 5.1, `>` writes UTF-16, which is refused; write the file with `gh attestation trusted-root | Out-File -Encoding utf8 trusted_root.jsonl` instead. v0.19.0 also refuses the byte order mark that `Out-File` adds; with it, use `cmd /c "gh attestation trusted-root > trusted_root.jsonl"` ([file encoding](importing.md#file-encoding)). The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
+`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). In Windows PowerShell 5.1, `>` writes UTF-16, which is refused; write the file with `gh attestation trusted-root | Out-File -Encoding utf8 trusted_root.jsonl` instead. Releases before v0.19.1 also refuse the byte order mark that `Out-File` adds; with them, use `cmd /c "gh attestation trusted-root > trusted_root.jsonl"` ([file encoding](importing.md#file-encoding)). The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
 
 ### Not tried yet
 
@@ -82,9 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: Vdtry-06/origin-trace@264020f85cd274cec18d338ce0feea17bae4f611 # v0.19.0
+      - uses: Vdtry-06/origin-trace@2cb8962d29579bbbc0a758fb8bdfe471575bb782 # v0.19.1
         with:
-          version: v0.19.0
+          version: v0.19.1
           graph: lineage/graph.json
           event: dataset_right_revoked:<dataset ID>
           trust: lineage/trust.json

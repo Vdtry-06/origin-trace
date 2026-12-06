@@ -6,7 +6,7 @@ description: Download and verify origin-trace, then audit what a dataset withdra
 author: Vdtry-06
 inputs:
   version:
-    description: Release of origin-trace to download, for example v0.19.0 (v0.18.0 or later). Required unless binary-path is set.
+    description: Release of origin-trace to download, for example v0.19.1 (v0.18.0 or later). Required unless binary-path is set.
     required: false
     default: ""
   binary-path:
