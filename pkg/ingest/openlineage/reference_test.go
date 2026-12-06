@@ -42,7 +42,16 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 			imported[r.id] = true
 		}
 	}
-	attachNotComplete(g, m.pending, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+	// The reference finds edges by scanning them.
+	edgeAt := func(k edgeKey) (int, bool) {
+		for i, e := range g.Edges {
+			if e.From == k.from && e.To == k.to && e.Relation == k.relation {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
 		func(p pendingEdge, from, to string) {
 			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
 		})

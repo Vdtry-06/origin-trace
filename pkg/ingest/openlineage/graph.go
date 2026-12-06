@@ -127,7 +127,8 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 			imported[r.id] = true
 		}
 	}
-	attachNotComplete(g, m.pending, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
+	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
 		func(p pendingEdge, from, to string) {
 			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
 		})
@@ -493,7 +494,9 @@ type pendingEdge struct {
 // a cycle error. warn is called for each edge left out. An edge that
 // already holds the same run's evidence without an outcome (an earlier
 // import saw it complete; this one only part of its events) is kept as is.
-func attachNotComplete(g *lineage.Graph, pending []pendingEdge, attach func(pendingEdge), warn func(p pendingEdge, from, to string)) {
+// edgeAt finds an edge by key, as attach does (merger.edges), so that each
+// pending edge looks up one edge rather than scanning them all.
+func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), warn func(p pendingEdge, from, to string)) {
 	if len(pending) == 0 {
 		return
 	}
@@ -520,13 +523,13 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, attach func(pend
 		return false
 	}
 	completed := func(from, to string, p pendingEdge) bool {
-		for _, e := range g.Edges {
-			if e.From == from && e.To == to && e.Relation == p.relation {
-				for _, ev := range e.Evidence {
-					if ev.Type == p.ev.Type && ev.Ref == p.ev.Ref && ev.Outcome == "" {
-						return true
-					}
-				}
+		i, ok := edgeAt(edgeKey{from, to, p.relation})
+		if !ok {
+			return false
+		}
+		for _, ev := range g.Edges[i].Evidence {
+			if ev.Type == p.ev.Type && ev.Ref == p.ev.Ref && ev.Outcome == "" {
+				return true
 			}
 		}
 		return false
