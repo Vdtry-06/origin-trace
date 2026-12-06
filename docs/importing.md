@@ -149,7 +149,7 @@ The import follows these rules:
   - If it is a version of **another table**, the two are different tables with the same content: the existing artifact is kept, with a warning.
 - `version` is self-reported. Only a digest binds content, so a version without a digest still appears under `artifacts_without_digest` in [coverage](coverage.md).
 
-**Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth, but they miss nothing. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
+**Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth. If the graph also holds versions of the same table, from events with the facet, the table and its versions are separate artifacts: when an event reaches one side, what derives from the other is needs review at least ([propagation](propagation.md#paths-that-reach-a-version-or-a-table)), the import warns, and `coverage` lists the table under `tables_with_and_without_version`. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
 
 ### Joining by URI
 

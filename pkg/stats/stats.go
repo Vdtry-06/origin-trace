@@ -43,7 +43,7 @@ var nameJoinSources = []string{"openlineage"}
 var metrics = []string{coverage.DeclaredOnlyEdges, coverage.EdgesWithoutValid, coverage.ArtifactsWithoutDigest,
 	coverage.DatasetsWithoutVersion, coverage.ModelsWithoutInputs, coverage.ModelsWithoutSignedProv,
 	coverage.JoinedByName, coverage.ProvenanceConflicts, coverage.ProvenanceUnchecked,
-	coverage.NameJoinsWithoutVersion, coverage.SameNameOtherNamespace}
+	coverage.NameJoinsWithoutVersion, coverage.SameNameOtherNamespace, coverage.MixedVersionTables}
 
 // Stats is the output of origin-trace stats.
 type Stats struct {

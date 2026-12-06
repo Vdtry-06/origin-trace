@@ -454,6 +454,12 @@ func limitations(r *Report) []string {
 		}
 	}
 	for _, g := range r.Coverage.OnPaths {
+		if g.Metric == coverage.MixedVersionTables {
+			out = append(out, "Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
+			break
+		}
+	}
+	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.NameJoinsWithoutVersion {
 			out = append(out, "Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs_review when the event is on one version; neither affected nor cleared can be decided from the records.")
 			break

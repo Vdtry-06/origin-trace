@@ -51,6 +51,7 @@
         "digest_matches_another_version",
         "valid_evidence_kept",
         "cycle",
+        "table_with_and_without_version",
         "graph_validation",
         "other"
       ]
@@ -320,7 +321,8 @@
           "provenance_conflicts",
           "provenance_unchecked_name_joins",
           "name_joins_without_version",
-          "datasets_same_name_different_namespace"
+          "datasets_same_name_different_namespace",
+          "tables_with_and_without_version"
         ]
       },
       "additionalProperties": {

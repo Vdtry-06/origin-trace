@@ -18,6 +18,7 @@ import (
 	"io"
 	"iter"
 	"math/bits"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -232,6 +233,9 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 type PolicyResult struct {
 	Policy   lineage.Policy `json:"policy"`
 	Findings []Finding      `json:"findings"`
+	// scopeNotes explain the table-scope roots that paths brought in;
+	// Analyze adds them to the report's notes.
+	scopeNotes []string
 }
 
 // Count returns how many findings have status s.
@@ -398,8 +402,16 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		}
 	}
 
+	seen := map[string]bool{}
 	for _, p := range policies {
-		rep.Results = append(rep.Results, propagate(ix, policySources(ix, p, ev.Target, sources), p, opt))
+		res := propagate(ix, policySources(ix, p, ev.Target, sources), p, opt)
+		for _, n := range res.scopeNotes {
+			if !seen[n] {
+				seen[n] = true
+				rep.Notes = append(rep.Notes, n)
+			}
+		}
+		rep.Results = append(rep.Results, res)
 	}
 	return rep, nil
 }
@@ -711,20 +723,124 @@ func sortedKeys(m map[string][]string) []string {
 	return out
 }
 
+// scopeRoot is where table scope starts: an artifact whose descendants are
+// needs_review at least, because which version of a table the event
+// concerns, or which one a descendant used, is not known.
+type scopeRoot struct {
+	kind scopeKind
+	// table is the table in the graph without a version.
+	table string
+	// on: for scopeEventOnVersion, the versions the event is on; for
+	// scopeReachedVersion, the reached versions of table.
+	on []string
+}
+
+type scopeKind int
+
+const (
+	// scopeEventOnVersion: the event is on a version of table, and table is
+	// in the graph without a version; the root is table (Phase 14).
+	scopeEventOnVersion scopeKind = iota
+	// scopeReachedVersion: a path reaches a version of table, and table is
+	// in the graph without a version; the root is table.
+	scopeReachedVersion
+	// scopeReachedTable: a path reaches table, in the graph without a
+	// version, and table has versions; each version is a root.
+	scopeReachedTable
+)
+
+// propagate computes the status of every artifact the event reaches. Table
+// scope can add roots as paths reach versions and tables (scopeReached*),
+// and a root can lift what a later pass reaches: the passes repeat until
+// the roots no longer change. Roots only grow and statuses only rise, so
+// this ends; each pass is a function of the roots alone, so the result does
+// not depend on how many passes it took.
 func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) PolicyResult {
-	const unreached Status = -1
-	status := map[string]Status{}
 	isSrc := map[string]bool{}
 	for _, s := range srcs {
-		status[s], isSrc[s] = Affected, true
+		isSrc[s] = true
+	}
+	roots := map[string]scopeRoot{}
+	for table, on := range tableRoots(ix, srcs) {
+		roots[table] = scopeRoot{kind: scopeEventOnVersion, table: table, on: on}
+	}
+	for {
+		status, nodes := propagatePass(ix, srcs, isSrc, roots, p, opt)
+		next := reachedRoots(ix, isSrc, roots, status)
+		if sameRoots(next, roots) {
+			return propagateResult(ix, isSrc, roots, status, nodes, p)
+		}
+		roots = next
+	}
+}
+
+// reachedRoots returns roots plus the roots that the reached artifacts
+// (needs_review or affected, not sources) bring in: the table of a reached
+// version, when the table is in the graph without a version, and the
+// versions of a reached table without a version. A root that is already
+// there keeps its kind; on lists the reached versions, in graph order.
+func reachedRoots(ix *lineage.Index, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status) map[string]scopeRoot {
+	next := make(map[string]scopeRoot, len(roots))
+	for id, r := range roots {
+		if r.kind != scopeReachedVersion {
+			next[id] = r
+		}
+	}
+	for _, id := range ix.Order() {
+		if s, ok := status[id]; !ok || s < NeedsReview || isSrc[id] {
+			continue
+		}
+		a, _ := ix.Artifact(id)
+		switch {
+		case a.Series != "":
+			t, ok := ix.Artifact(a.Series)
+			if !ok || t.Series != "" || t.Version != "" || isSrc[a.Series] {
+				continue
+			}
+			if r, ok := next[a.Series]; ok && r.kind != scopeReachedVersion {
+				continue
+			}
+			r := next[a.Series]
+			r.kind, r.table, r.on = scopeReachedVersion, a.Series, append(r.on, id)
+			next[a.Series] = r
+		case a.Version == "":
+			for _, v := range ix.Versions(id) {
+				if _, ok := next[v]; ok || isSrc[v] {
+					continue
+				}
+				next[v] = scopeRoot{kind: scopeReachedTable, table: id}
+			}
+		}
+	}
+	return next
+}
+
+func sameRoots(a, b map[string]scopeRoot) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, r := range a {
+		o, ok := b[id]
+		if !ok || o.kind != r.kind || o.table != r.table || !slices.Equal(o.on, r.on) {
+			return false
+		}
+	}
+	return true
+}
+
+// propagatePass is one pass over the graph in topological order, with the
+// given scope roots.
+func propagatePass(ix *lineage.Index, srcs []string, isSrc map[string]bool, roots map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]Status, map[string]*pathNode) {
+	const unreached Status = -1
+	status := map[string]Status{}
+	for _, s := range srcs {
+		status[s] = Affected
 	}
 	nodes := map[string]*pathNode{}
-	// Table scope: when a version is a source and its table is in the graph
-	// without a version, everything derived from the table needs review at
-	// least, whatever the evidence says (Phase 14). root[id] is the table
-	// id derives from (only for ids in scope); byScope[id]: id's status
-	// comes from the scope, not from the evidence.
-	roots := tableRoots(ix, srcs)
+	// Table scope: everything derived from a root needs review at least,
+	// whatever the evidence says. root[id] is the root id derives from (only
+	// for ids in scope); byScope[id]: id's status comes from the scope, not
+	// from the evidence.
 	var root map[string]string
 	var byScope map[string]bool
 	if len(roots) > 0 {
@@ -745,9 +861,9 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 		for _, j := range ix.InEdgeIndices(id) {
 			e := &ix.Graph.Edges[j]
 			if r, ok := root[e.From]; ok {
-				// Prefer an edge from the table, then one from an artifact
+				// Prefer an edge from the root, then one from an artifact
 				// whose own status comes from the scope: the path then
-				// starts at the table, and its first hop says why.
+				// starts at the root, and its first hop says why.
 				rank := 2
 				switch {
 				case e.From == r:
@@ -774,10 +890,7 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 			root[id] = scope
 			if best < NeedsReview {
 				e := &ix.Graph.Edges[scopeEdge]
-				note := fmt.Sprintf("derived from %s, which depends on %s without a version", e.From, scope)
-				if e.From == scope {
-					note = fmt.Sprintf("%s has no version: which version was used is not known (the event is on %s)", scope, strings.Join(roots[scope], ", "))
-				}
+				note := scopeNote(roots[scope], scope, e.From)
 				status[id], byScope[id] = NeedsReview, true
 				nodes[id] = newNode(Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: scopeEdge + 1}, e.From, id, nodes[e.From])
 				continue
@@ -788,7 +901,33 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 			nodes[id] = newNode(hop, via.From, id, nodes[via.From]) // nil parent: via leaves a source
 		}
 	}
+	return status, nodes
+}
 
+// scopeNote is the note of a hop that table scope decides: from the root
+// itself, or from an artifact derived from it.
+func scopeNote(r scopeRoot, root, from string) string {
+	switch r.kind {
+	case scopeReachedVersion:
+		if from == root {
+			return fmt.Sprintf("%s has no version: which version was used is not known (the event reaches %s)", root, strings.Join(r.on, ", "))
+		}
+	case scopeReachedTable:
+		if from == root {
+			return fmt.Sprintf("%s is a version of %s, which the event reaches without a version: which version the event concerns is not known", root, r.table)
+		}
+		return fmt.Sprintf("derived from %s, which depends on %s, a version of %s that the event reaches without a version", from, root, r.table)
+	default:
+		if from == root {
+			return fmt.Sprintf("%s has no version: which version was used is not known (the event is on %s)", root, strings.Join(r.on, ", "))
+		}
+	}
+	return fmt.Sprintf("derived from %s, which depends on %s without a version", from, root)
+}
+
+// propagateResult turns the statuses of the last pass into findings, and
+// notes the roots that paths brought in.
+func propagateResult(ix *lineage.Index, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status, nodes map[string]*pathNode, p lineage.Policy) PolicyResult {
 	res := PolicyResult{Policy: p}
 	var cleared []int
 	for _, id := range ix.Order() {
@@ -803,6 +942,23 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 	}
 	caveats(ix, res.Findings, cleared)
 	sortFindings(res.Findings)
+
+	versions := map[string][]string{} // table -> its versions that are roots
+	for id, r := range roots {
+		switch r.kind {
+		case scopeReachedVersion:
+			res.scopeNotes = append(res.scopeNotes, fmt.Sprintf("%s is in the graph without a version, and the event reaches its version %s; what was derived from %s is marked needs_review at least, since which version it used is not known",
+				id, strings.Join(r.on, ", "), id))
+		case scopeReachedTable:
+			versions[r.table] = append(versions[r.table], id)
+		}
+	}
+	for table, vs := range versions {
+		sort.Strings(vs)
+		res.scopeNotes = append(res.scopeNotes, fmt.Sprintf("the event reaches %s, which is in the graph without a version; what was derived from its versions (%s) is marked needs_review at least, since which version the event concerns is not known",
+			table, shortList(vs, 10)))
+	}
+	sort.Strings(res.scopeNotes)
 	return res
 }
 

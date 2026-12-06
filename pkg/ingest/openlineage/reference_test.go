@@ -45,6 +45,7 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
+	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
 	return g, m.issues, st, m.examined
 }
 

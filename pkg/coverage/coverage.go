@@ -174,6 +174,7 @@ const (
 	ProvenanceUnchecked      = "provenance_unchecked_name_joins"
 	NameJoinsWithoutVersion  = "name_joins_without_version"
 	SameNameOtherNamespace   = "datasets_same_name_different_namespace"
+	MixedVersionTables       = "tables_with_and_without_version"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -187,6 +188,7 @@ const (
 	descConflicts            = "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)"
 	descUnchecked            = "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared"
 	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"
+	descMixedVersionTables   = "tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version"
 	descSameNameOtherNS      = "Postgres datasets whose {database}.{schema}.{table} the graph also holds under another namespace (host or port): if both name one server, lineage recorded under the other is not followed (reported only, never merged)"
 )
 
@@ -313,8 +315,12 @@ func Compute(ix *lineage.Index, opt Options) Report {
 	}
 
 	sameName := sameNameOtherNamespace(g)
+	mixed := Metric{Name: MixedVersionTables, Description: descMixedVersionTables, Total: r.Datasets, Items: lineage.TablesWithAndWithoutVersion(g)}
+	if mixed.Items == nil {
+		mixed.Items = []string{}
+	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName} {
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName, &mixed} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
@@ -443,12 +449,13 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 
 // Shown returns the metrics a text report prints: every metric, except
 // provenance_conflicts, provenance_unchecked_name_joins,
-// name_joins_without_version and datasets_same_name_different_namespace when
-// they are empty (JSON always has them).
+// name_joins_without_version, datasets_same_name_different_namespace and
+// tables_with_and_without_version when they are empty (JSON always has
+// them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace) && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace || m.Name == MixedVersionTables) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)

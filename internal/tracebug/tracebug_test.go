@@ -177,8 +177,7 @@ const tbl = "iceberg://lake/sales.orders"
 // Forward: s3://raw/orders -> tbl@5 (new, versioned events), tbl -> m (an
 // older graph, without versions), as in openlineage's
 // TestOldGraphPlusVersionedEvents. m may have used version 5.
-func TestKnownBug_1_1_VersionReachedUnversionedTableNotScoped(t *testing.T) {
-	knownbug.Check(t, "1.1")
+func TestTraceBug_1_1_VersionReachedUnversionedTableNotScoped(t *testing.T) {
 	old := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{{ID: tbl, Kind: lineage.KindDataset}, {ID: "m", Kind: lineage.KindModel}},
 		Edges: []lineage.Edge{{From: tbl, To: "m", Relation: "train",
@@ -199,8 +198,7 @@ func TestKnownBug_1_1_VersionReachedUnversionedTableNotScoped(t *testing.T) {
 
 // Reverse: A -> T (unversioned), T@5 -> M. An event on A reaches T; M was
 // trained on version 5 of T, which may be what A produced.
-func TestKnownBug_1_1_UnversionedTableReachedVersionNotScoped(t *testing.T) {
-	knownbug.Check(t, "1.1")
+func TestTraceBug_1_1_UnversionedTableReachedVersionNotScoped(t *testing.T) {
 	g, _ := importOL(t, nil,
 		run("r1", openlineage.Complete,
 			[]openlineage.Dataset{ds("s3://raw", "a", "", nil)},

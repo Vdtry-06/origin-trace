@@ -45,6 +45,21 @@ A result with only `needs_review` exits 3, like any other result that needs acti
 
 *Changed in v0.14.0.* Before, an event on one version did not reach what derived from the table-level artifact. For example, in [`examples/openlineage-versions`](../examples/openlineage-versions/README.md) the event on `@103` exited 0; it now marks the weekly report needs review and exits 3.
 
+### Paths that reach a version or a table
+
+The same holds when a path, not the event, reaches a version or a table:
+
+- a path reaches `name@v1`, and the graph has `name` without a version: every descendant of `name` is **needs review at least**, with the note `name has no version: which version was used is not known (the event reaches name@v1)`;
+- a path reaches `name` without a version, and the graph has versions of it: every descendant of each version is **needs review at least**, since the event may concern any version. The note on the first hop is `name@v1 is a version of name, which the event reaches without a version: which version the event concerns is not known`.
+
+Further:
+
+- Only a version or table that is affected or needs review brings this in; a cleared one does not.
+- What this marks can reach another table that is in the graph both ways, so the analysis repeats until nothing more is brought in. The result does not depend on how many rounds it took, and the same graph and event always give the same report, byte for byte.
+- The report has a note for each such table. `coverage` lists them under `tables_with_and_without_version`, and an import warns (`table_with_and_without_version`) when it first puts a table in the graph both ways.
+
+*Changed in v0.20.0.* Before, only an event on a version did this. A path that reached a version, or the table, stopped there, and what derived from the other side was not reported. For example, an event on a raw export in the `examples/openlineage-versions` graph of v0.11.0 or v0.12.0, which holds `sales.orders` both ways, now also marks the weekly report needs review.
+
 ## Worked example
 
 [`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):
