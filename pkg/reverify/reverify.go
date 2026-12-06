@@ -620,8 +620,16 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	}
 	// by_name caps the edge at needs_review: a graph that drops it claims
 	// more than the record, which names the input without a digest.
-	if ev.ByName != byName {
-		m = append(m, fmt.Sprintf("by_name %v, record names %s %s", ev.ByName, e.From, map[bool]string{true: "without a digest", false: "by digest"}[byName]))
+	switch {
+	case byName && !ev.ByName:
+		// The usual cause is an import by a release that did not write the
+		// field yet; editing the graph gives the same result, so both are
+		// named.
+		m = append(m, fmt.Sprintf("by_name missing: the record names %s without a digest. Releases before v0.20.0 did not write by_name: "+
+			"if this graph was imported by one, import the attestation again with v0.20.0 or later (the graph is updated in place). "+
+			"If it was imported by v0.20.0 or later, the graph was changed after import", e.From))
+	case !byName && ev.ByName:
+		m = append(m, fmt.Sprintf("by_name set, but the record names %s by digest", e.From))
 	}
 	switch ev.Type {
 	case lineage.Execution:

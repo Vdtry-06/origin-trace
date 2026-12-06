@@ -30,8 +30,40 @@ func TestVerifyByName(t *testing.T) {
 		if err := os.WriteFile(g, []byte(stripped), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if out := runOK(t, 4, "verify", "-g", g, "-trust", root); !strings.Contains(out, "by_name false, record names") {
-			t.Errorf("%s: verify:\n%s", dep, out)
+		// As a graph imported before v0.20.0 looks: verify says why, and how
+		// to fix it, so the difference is not read as tampering only.
+		out := runOK(t, 4, "verify", "-g", g, "-trust", root)
+		for _, want := range []string{
+			"by_name missing: the record names",
+			"Releases before v0.20.0 did not write by_name",
+			"import the attestation again with v0.20.0 or later",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: verify lacks %q:\n%s", dep, want, out)
+			}
 		}
+		// Importing the attestation again restores it.
+		runOK(t, 0, "import", "intoto", att, "-into", g, "-trust", root, "-subject-kind", "model")
+		runOK(t, 0, "verify", "-g", g, "-trust", root)
+	}
+}
+
+// TestVerifyByNameOnDigest: by_name on a record that binds the input by
+// digest is a discrepancy too.
+func TestVerifyByNameOnDigest(t *testing.T) {
+	dir := t.TempDir()
+	att, root := signedTrain(t, dir, `{"name":"data","digest":{"sha256":"`+strings.Repeat("c", 64)+`"}}`)
+	g := filepath.Join(dir, "graph.json")
+	runOK(t, 0, "import", "intoto", att, "-into", g, "-trust", root, "-subject-kind", "model")
+	b, err := os.ReadFile(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := strings.Replace(string(b), `"type": "execution",`, `"type": "execution", "by_name": true,`, 1)
+	if err := os.WriteFile(g, []byte(marked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := runOK(t, 4, "verify", "-g", g, "-trust", root); !strings.Contains(out, "by_name set, but the record names") {
+		t.Errorf("verify:\n%s", out)
 	}
 }
