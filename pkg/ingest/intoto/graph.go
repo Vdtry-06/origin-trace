@@ -511,13 +511,13 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 
 // joinDatasetByURI looks for the one artifact with no digest, no version and this
 // normalized uri, and makes it this descriptor's artifact: it takes the
-// digest, keeps its ID, and records the join by name. An artifact import
-// intoto made for an entry without a digest (it has a name) does not
-// qualify: in-toto entries alone never join a digest to a location, so
-// their import order does not change the graph (review of #78, F5). An
-// OpenLineage dataset qualifies even when an entry already names it
-// without a digest: that entry's evidence is by_name, which keeps its cap,
-// and verify reads by_name from the evidence (round 3, P2).
+// digest, keeps its ID, and records the join by name. The candidate may
+// be a location that an entry without a digest named (made by import
+// intoto, or an OpenLineage dataset it joined): that entry's evidence is
+// by_name, which keeps its cap, and verify reads by_name from the
+// evidence. Refusing it made the graph miss lineage in some import orders
+// (review of #78, round 3, P2): a missed path is worse than a graph whose
+// shape depends on the order.
 func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, bool) {
 	if !m.joinByURI || uri == "" || lineage.IsWarehouseTable(uri) {
 		// A warehouse table names every version of a table, not content:
@@ -534,7 +534,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	var cands []int
 	for _, i := range m.byURI[uri] {
 		m.examined++
-		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" && a.Name == "" {
+		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" {
 			cands = append(cands, i)
 		}
 	}
@@ -553,7 +553,13 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
 	m.applyKind(a, kind, st)
-	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+	// The record joined by name: an OpenLineage dataset, or, for a location
+	// import intoto made (it has a name), the entry that named it.
+	source := "openlineage"
+	if a.Name != "" {
+		source = "in-toto"
+	}
+	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: source, Dataset: a.ID, URI: uri})
 	m.byDigest[digest] = i
 	m.issue(lineage.CodeJoinedByURI, "warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true

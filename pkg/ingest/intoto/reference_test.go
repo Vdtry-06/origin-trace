@@ -219,7 +219,7 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	var cands []int
 	for i, a := range m.g.Artifacts {
 		m.examined++
-		if a.URI == uri && a.Digest == "" && a.Version == "" && a.Name == "" {
+		if a.URI == uri && a.Digest == "" && a.Version == "" {
 			cands = append(cands, i)
 		}
 	}
@@ -237,7 +237,13 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	a := &m.g.Artifacts[i]
 	a.Digest = digest
 	m.applyKind(a, kind, st)
-	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+	// The record joined by name: an OpenLineage dataset, or, for a location
+	// import intoto made (it has a name), the entry that named it.
+	source := "openlineage"
+	if a.Name != "" {
+		source = "in-toto"
+	}
+	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: source, Dataset: a.ID, URI: uri})
 	m.byDigest[digest] = i
 	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true
@@ -248,10 +254,14 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 // is updated in place rather than repeated.
 func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string, byName bool) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
+	fromDigest := f.Digest
+	if byName {
+		fromDigest = "" // the entry binds no digest for its input
+	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
-		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
+		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	idx := -1

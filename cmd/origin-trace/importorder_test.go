@@ -52,31 +52,15 @@ func signedBuilds(t *testing.T, dir string, deps map[string]string) (atts map[st
 	return atts, root
 }
 
-// sortedGraph is the graph's artifacts and edges, sorted, as JSON.
-func sortedGraph(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var g lineage.Graph
-	if err := json.Unmarshal(b, &g); err != nil {
-		t.Fatal(err)
-	}
-	sort.Slice(g.Artifacts, func(i, j int) bool { return g.Artifacts[i].ID < g.Artifacts[j].ID })
-	sort.Slice(g.Edges, func(i, j int) bool { return g.Edges[i].Key() < g.Edges[j].Key() })
-	out, _ := json.MarshalIndent(struct {
-		A []lineage.Artifact
-		E []lineage.Edge
-	}{g.Artifacts, g.Edges}, "", " ")
-	return string(out)
-}
-
-// TestImportOrderByName (review of #78, F5): builds B and C name
-// s3://bucket/data.csv without a digest, build A with one. Importing B, A,
-// C gives the graph A, B, C gives, and verify exits 0 on both. Before, A
-// gave B's location artifact its digest: verify reported B's edge as a
-// wrong edge, and C was skipped ("ID already an artifact").
+// TestImportOrderByName (review of #78, F5; round 3, P2): builds B and C
+// name s3://bucket/data.csv without a digest, build A with one. In every
+// order verify exits 0 and B's and C's evidence is by_name (it binds no
+// from_digest). The graphs may differ in shape: in B, A, C the location
+// takes A's digest, in A, B, C it does not (an artifact keeps the ID it
+// had first). What an event reaches in each order is pinned in
+// internal/tracebug (TestImportOrderReach). Before F5, A gave B's location
+// its digest and verify then reported B's edge as a wrong edge, and C was
+// skipped ("ID already an artifact").
 func TestImportOrderByName(t *testing.T) {
 	const loc = `{"name":"data","uri":"s3://bucket/data.csv"}`
 	deps := map[string]string{
@@ -85,30 +69,42 @@ func TestImportOrderByName(t *testing.T) {
 	}
 	dir := t.TempDir()
 	atts, root := signedBuilds(t, dir, deps)
-	graphs := map[string]string{}
-	for _, order := range []string{"bac", "abc"} {
+	for _, order := range []string{"bac", "abc", "cba"} {
 		g := filepath.Join(dir, order+".json")
 		for _, name := range order {
 			runOK(t, 0, "import", "intoto", atts[string(name)], "-into", g, "-trust", root, "-subject-kind", "model")
 		}
-		if out := runOK(t, 0, "verify", "-g", g, "-trust", root); !strings.Contains(out, "0 discrepancies") && strings.Contains(out, "discrepanc") {
-			t.Errorf("%s: verify:\n%s", order, out)
+		runOK(t, 0, "verify", "-g", g, "-trust", root)
+		b, err := os.ReadFile(g)
+		if err != nil {
+			t.Fatal(err)
 		}
-		graphs[order] = sortedGraph(t, g)
-	}
-	if graphs["bac"] != graphs["abc"] {
-		t.Errorf("B,A,C:\n%s\nA,B,C:\n%s", graphs["bac"], graphs["abc"])
-	}
-	if n := strings.Count(graphs["abc"], `"ByName": true`) + strings.Count(graphs["abc"], `"by_name": true`); n != 4 {
-		t.Errorf("by_name evidence: %d, want 4 (B and C):\n%s", n, graphs["abc"])
+		var graph lineage.Graph
+		if err := json.Unmarshal(b, &graph); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range graph.Edges {
+			for _, ev := range e.Evidence {
+				if ev.ByName {
+					n++
+					if ev.FromDigest != "" {
+						t.Errorf("%s: by_name evidence binds %s", order, ev.FromDigest)
+					}
+				}
+			}
+		}
+		if n != 4 {
+			t.Errorf("%s: by_name evidence: %d, want 4 (B and C)", order, n)
+		}
 	}
 }
 
 // TestImportOrderWithOpenLineage (review of #78, round 3, P2): an
 // OpenLineage run reads s3://bucket/data.csv (O); build A names it with a
-// digest, build B without one. verify exits 0 in all four orders. With O
-// first, an event on the location reaches the same artifacts whichever of
-// A and B comes next; the other two orders are pinned as they are.
+// digest, build B without one. verify exits 0 in all four orders. An event
+// on the location reaches the same artifacts in three of them; A, O, B is
+// pinned as it is.
 func TestImportOrderWithOpenLineage(t *testing.T) {
 	dir := t.TempDir()
 	atts, root := signedBuilds(t, dir, map[string]string{
@@ -150,20 +146,16 @@ func TestImportOrderWithOpenLineage(t *testing.T) {
 		sort.Strings(got)
 		reached[order] = strings.Join(got, " ")
 	}
-	// O first: the dataset takes A's digest whether B comes before A or
-	// after, and the event reaches all three.
+	// The location takes A's digest unless A came first, and the event
+	// reaches all three.
 	all := "s3://bucket/report.csv=affected sha256:616161616161=affected sha256:626262626262=needs_review"
 	// Pinned, not wanted (docs/limits.md): an artifact keeps the ID it had
 	// first. A first: A's input is sha256:dddd…, which OpenLineage joins by
 	// uri, and B's entry gets its own location s3://bucket/data.csv; the
-	// event names only that one. B first: B's location is made by import
-	// intoto, which never takes a digest (so in-toto entries alone do not
-	// depend on order), and A's input is a second artifact. v0.19.1, which
-	// skipped B, reached A's model in the B, O, A order.
+	// event names only that one.
 	want := map[string]string{
-		"OAB": all, "OBA": all,
+		"OAB": all, "OBA": all, "BOA": all,
 		"AOB": "sha256:626262626262=needs_review",
-		"BOA": "s3://bucket/report.csv=affected sha256:626262626262=needs_review",
 	}
 	for order, w := range want {
 		if reached[order] != w {
