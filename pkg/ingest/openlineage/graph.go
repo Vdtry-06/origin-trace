@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -130,6 +131,11 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		func(p pendingEdge, from, to string) {
 			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
 		})
+	yieldNotComplete(g, func(e lineage.Edge) {
+		m.issue(lineage.CodeCycle, "warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs",
+			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","))
+	})
+	// m.edges is stale from here on; nothing below attaches edges.
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
@@ -537,6 +543,50 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, attach func(pend
 		attach(p)
 		adj[from] = append(adj[from], to)
 	}
+}
+
+// yieldNotComplete removes, while g has a cycle, an edge on it that only
+// runs that did not complete record (every evidence has an outcome), and
+// calls warn for each. attachNotComplete keeps a new such edge out of a
+// cycle; this covers the other order: one from an earlier import that a
+// completed run's edge now closes a cycle with (review of #78, F4). Before
+// v0.20.0 such a run gave no edge, so it must not make a later import
+// fail. A cycle with no such edge is left for checkCycle to report.
+func yieldNotComplete(g *lineage.Graph, warn func(lineage.Edge)) {
+	for {
+		cycle := findCycle(g)
+		if cycle == nil {
+			return
+		}
+		drop := -1
+		for _, ei := range cycle {
+			if len(edgeOutcomes(g.Edges[ei])) > 0 {
+				drop = ei
+				break
+			}
+		}
+		if drop < 0 {
+			return
+		}
+		warn(g.Edges[drop])
+		g.Edges = append(g.Edges[:drop], g.Edges[drop+1:]...)
+	}
+}
+
+// edgeOutcomes returns the outcomes on e, sorted, when every evidence on it
+// has one; otherwise nil.
+func edgeOutcomes(e lineage.Edge) []string {
+	var out []string
+	for _, ev := range e.Evidence {
+		if ev.Outcome == "" {
+			return nil
+		}
+		if !slices.Contains(out, string(ev.Outcome)) {
+			out = append(out, string(ev.Outcome))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // resolve returns the artifact for d, creating it if needed.

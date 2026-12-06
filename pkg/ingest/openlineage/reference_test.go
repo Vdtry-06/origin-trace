@@ -46,6 +46,10 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 		func(p pendingEdge, from, to string) {
 			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph", from, to, p.ev.Outcome)
 		})
+	yieldNotComplete(g, func(e lineage.Edge) {
+		m.issue("warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs",
+			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","))
+	})
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
