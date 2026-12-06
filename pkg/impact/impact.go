@@ -619,14 +619,16 @@ func recordsRun(ev lineage.Evidence) bool {
 // a digest (Evidence.ByName), whether or not the policy counts it: what a
 // record says about the input does not depend on the policy, and a
 // measurement that cannot say which content it measured must not clear.
-// It is lifted only by a counted execution or integrity record that binds
-// the input by digest. The rule depends on the evidence only, never on the
+// It is lifted only by a counted execution or integrity record of a
+// completed run that binds the input by digest: a run that did not
+// complete says nothing about which content its output holds, so it would
+// let a measurement clear an input known by name only. The rule depends on the evidence only, never on the
 // edge's relation.
 func onlyByName(kept, counted []lineage.Evidence) bool {
 	if !slices.ContainsFunc(kept, func(ev lineage.Evidence) bool { return ev.ByName }) {
 		return false
 	}
-	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && !ev.ByName })
+	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && !ev.ByName && ev.Outcome == "" })
 }
 
 // notComplete returns the outcomes, sorted, when kept evidence includes

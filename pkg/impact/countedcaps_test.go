@@ -100,6 +100,12 @@ func TestCapsCountOnlyCountedEvidence(t *testing.T) {
 		{"failed, accept influence, influence 0.01", capGraph(onlyInfl, failed, measured(0.01, lineage.SignatureValid)), Cleared, ""},
 		{"failed unsigned, require_verified, signed influence 0.9", capGraph(verifiedInfl, failed, measured(0.9, lineage.SignatureValid)), NeedsReview, "outcome failed"},
 		{"failed unsigned, require_verified, signed influence 0.01", capGraph(verifiedInfl, failed, measured(0.01, lineage.SignatureValid)), Cleared, ""},
+
+		// Round 3, P5: a record of a run that did not complete does not
+		// lift by_name, even when it binds the input by digest; so the
+		// measurement does not clear.
+		{"by_name+failed digest record, influence 0.01", capGraph(&lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.05}, byNameExec, failed, measured(0.01, lineage.SignatureValid)), NeedsReview, "input named without a digest"},
+		{"by_name+failed digest record", capGraph(nil, byNameExec, failed), NeedsReview, "input named without a digest"},
 	}
 	for _, c := range cases {
 		f := capStatus(t, c.g)
