@@ -680,9 +680,8 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		// This version was recorded as having the same content as another.
 		// A digest facet that says otherwise is refused, as for an ID
 		// (review of #78, F1): it is never merged into that content.
-		if a := m.g.Artifacts[i]; len(digests) > 0 && a.Digest != "" && a.Digest != digests[0] {
-			return 0, fmt.Errorf("%s has the content of %s (digest %s), facet says %s: the same version names different content",
-				id, a.ID, a.Digest, digests[0])
+		if err := m.checkFacet(id, m.g.Artifacts[i].Digest, digests, where); err != nil {
+			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
 		}
 		return i, nil
 	}
@@ -710,9 +709,8 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.joinTable(i, id, series, where)
 		m.joinLocation(i, id, uri, where)
 		if len(digests) > 0 {
-			if a.Digest != "" && a.Digest != digests[0] {
-				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
-					a.Digest, digests[0], VersionFacet)
+			if err := m.checkFacet(id, a.Digest, digests, where); err != nil {
+				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
 			}
 			if a.Digest == "" {
 				m.issue(lineage.CodeDigestNotRecorded, "warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
@@ -1027,4 +1025,29 @@ func runEndCode(terminal string) lineage.IssueCode {
 		return lineage.CodeOLRunAborted
 	}
 	return lineage.CodeOLRunFailed
+}
+
+// checkFacet compares the digests of a dataset's facet with have, the
+// digest of the artifact its ID already names. The same algorithm with
+// another value is an error: the same ID names different content. No
+// digest in have's algorithm: the two cannot be compared, so the facet is
+// neither checked nor joined, with a digest_algorithm_unmatched warning
+// (review of #78, round 3, P4c; docs/identity.md, one digest per
+// artifact).
+func (m *merger) checkFacet(id, have string, facet []string, where string) error {
+	if have == "" || len(facet) == 0 {
+		return nil
+	}
+	alg, _, _ := strings.Cut(have, ":")
+	for _, dg := range facet {
+		if a, _, _ := strings.Cut(dg, ":"); a == alg {
+			if dg != have {
+				return fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content", have, dg)
+			}
+			return nil
+		}
+	}
+	m.issue(lineage.CodeDigestAlgorithmUnmatched, "warning", where, "%s: the artifact has digest %s, the facet only %s; digests in different algorithms cannot be compared, so the facet is not checked and nothing is joined",
+		id, have, strings.Join(facet, ", "))
+	return nil
 }

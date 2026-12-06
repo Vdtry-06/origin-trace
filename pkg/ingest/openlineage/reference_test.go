@@ -325,9 +325,8 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 		// This version was recorded as having the same content as another.
 		// A digest facet that says otherwise is refused, as for an ID
 		// (review of #78, F1): it is never merged into that content.
-		if a := m.g.Artifacts[i]; len(digests) > 0 && a.Digest != "" && a.Digest != digests[0] {
-			return 0, fmt.Errorf("%s has the content of %s (digest %s), facet says %s: the same version names different content",
-				id, a.ID, a.Digest, digests[0])
+		if err := m.checkFacet(id, m.g.Artifacts[i].Digest, digests, where); err != nil {
+			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
 		}
 		return i, nil
 	}
@@ -352,9 +351,8 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 				id, a.Series, a.Version, ident)
 		}
 		if len(digests) > 0 {
-			if a.Digest != "" && a.Digest != digests[0] {
-				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
-					a.Digest, digests[0], VersionFacet)
+			if err := m.checkFacet(id, a.Digest, digests, where); err != nil {
+				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
 			}
 			if a.Digest == "" {
 				m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
@@ -515,4 +513,23 @@ func (m *refMerger) checkCycle(imported map[string]bool) {
 	m.issue("error", "openlineage",
 		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
+}
+
+// checkFacet is merger.checkFacet.
+func (m *refMerger) checkFacet(id, have string, facet []string, where string) error {
+	if have == "" || len(facet) == 0 {
+		return nil
+	}
+	alg, _, _ := strings.Cut(have, ":")
+	for _, dg := range facet {
+		if a, _, _ := strings.Cut(dg, ":"); a == alg {
+			if dg != have {
+				return fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content", have, dg)
+			}
+			return nil
+		}
+	}
+	m.issue("warning", where, "%s: the artifact has digest %s, the facet only %s; digests in different algorithms cannot be compared, so the facet is not checked and nothing is joined",
+		id, have, strings.Join(facet, ", "))
+	return nil
 }

@@ -70,7 +70,7 @@ Both caps apply **per edge**. An edge between the same two artifacts with anothe
 - **Another scheme.** `postgresql://` is not the scheme OpenLineage uses for Postgres, so it is not a warehouse origin-trace knows, and nothing joins it by table name. It gets no warning yet ([#58](https://github.com/Vdtry-06/origin-trace/issues/58)).
 - **Several candidates.** When one URI or table matches more than one artifact, nothing is joined, and the warning names every candidate. The entry is never joined to the first one.
 - **Content and name.** A dependency without a digest is never joined to an artifact that has one.
-- **Digests in two algorithms.** See *One digest per artifact* above: reported, never joined.
+- **Digests in two algorithms.** See *One digest per artifact* above: reported, never joined. An OpenLineage digest facet only in another algorithm than the digest of the artifact its ID names is not compared with it: a `digest_algorithm_unmatched` warning, not an error. The same algorithm with another value is an error: the same ID names different content.
 
 ## Kinds
 
