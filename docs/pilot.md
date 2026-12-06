@@ -46,7 +46,16 @@ Imports and the audit check signatures against a trust root, `trust.json`. What 
 origin-trace-keyless verify -g graph.json -trust trust.json -tuf -write
 ```
 
-`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
+`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). In Windows PowerShell 5.1, write that file through `cmd`: `cmd /c "gh attestation trusted-root > trusted_root.jsonl"`. There, `>` writes UTF-16 and `Out-File -Encoding utf8` adds a byte order mark, and `origin-trace-keyless` reads neither. The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
+
+### Not tried yet
+
+Two paths have not been through a trial like the one this page was checked with:
+
+- [Getting started](getting-started.md) Part B, on a real Airflow and real GitHub Actions;
+- the keyless path with attestations of a **private** repository (`-trusted-root` with `gh attestation trusted-root`).
+
+If your pilot takes either, please say in the form what worked and what did not.
 
 ## The week
 
@@ -106,6 +115,8 @@ For each model on your list or in the report, decide whether it really used the 
 ```sh
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
 ```
+
+In Windows PowerShell 5.1, `>` writes UTF-16. Use `| Out-File -Encoding utf8 stats.json` instead of `> stats.json`, here and in the example below. PowerShell 7 writes UTF-8 with `>`.
 
 ### Try it on the example first
 
