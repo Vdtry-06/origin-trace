@@ -42,9 +42,15 @@ func TestVerifyByName(t *testing.T) {
 				t.Errorf("%s: verify lacks %q:\n%s", dep, want, out)
 			}
 		}
-		// Importing the attestation again restores it.
-		runOK(t, 0, "import", "intoto", att, "-into", g, "-trust", root, "-subject-kind", "model")
-		runOK(t, 0, "verify", "-g", g, "-trust", root)
+		// Importing the attestation again restores it, with -trust or
+		// without (the valid evidence is kept and gets by_name).
+		for _, args := range [][]string{{"-trust", root}, nil} {
+			if err := os.WriteFile(g, []byte(stripped), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runOK(t, 0, append([]string{"import", "intoto", att, "-into", g, "-subject-kind", "model"}, args...)...)
+			runOK(t, 0, "verify", "-g", g, "-trust", root)
+		}
 	}
 }
 

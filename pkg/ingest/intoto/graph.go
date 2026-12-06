@@ -608,7 +608,11 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 			e.Evidence = append(e.Evidence, ev)
 		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
 			// A record that no longer verifies (altered, unknown key, or simply
-			// imported without -trust) never replaces a verified one.
+			// imported without -trust) never replaces a verified one. by_name
+			// is added to it all the same: it only caps the edge, so it is
+			// safe from any record, and a graph imported before v0.20.0 gets
+			// it without -trust (review of #78, F6).
+			e.Evidence[i].ByName = e.Evidence[i].ByName || ev.ByName
 			m.issue(lineage.CodeValidEvidenceKept, "warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
 				ev.Type, e.Key(), ev.Verification)
 		default:
