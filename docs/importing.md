@@ -2,6 +2,15 @@
 
 origin-trace builds and extends a lineage graph from three kinds of record. See the [graph format](graph-format.md) for the fields they produce.
 
+## File encoding
+
+Every JSON or JSON Lines file origin-trace and origin-trace-keyless read must be UTF-8: graphs, trust roots, trusted roots, OpenLineage events, attestations, influence reports, import reports and the source records `verify` reads again.
+
+- **A UTF-8 byte order mark** at the start of the file is ignored. Notepad and PowerShell's `Out-File -Encoding utf8` write one. In JSON Lines it can only be at the start of the first line. Digests are unaffected: an audit report records the sha256 of each input file as it is, mark included.
+- **A UTF-16 file** is refused, with exit 1 and `<file> is UTF-16; save it as UTF-8`. Windows PowerShell 5.1 writes UTF-16 with `>`; use `| Out-File -Encoding utf8 <file>` there, or PowerShell 7. A source record that `verify` reads again is the exception: like any record it cannot read, it is reported as `record_not_found`, with the same message.
+
+Files origin-trace writes are UTF-8 without a byte order mark.
+
 ## Repeating an import, and import order
 
 These hold for every importer and are checked in CI (`cmd/origin-trace/determinism_test.go`):
@@ -231,7 +240,7 @@ Two commands write the records the joins above read, so that nobody has to write
 
 **`origin-trace predicate slsa`** writes an [SLSA Provenance v1](https://github.com/slsa-framework/slsa/blob/v1.2/docs/spec/v1.2/build-provenance.md) predicate (read 2026-12-03, v1.2): `buildDefinition` (`buildType`, `externalParameters`, `resolvedDependencies`) and `runDetails` (`builder.id`, and `metadata` when a time is given). **It is only the predicate: no subject and no signature.** Sign it with [`actions/attest`](https://github.com/actions/attest) (`predicate-type: https://slsa.dev/provenance/v1`, `predicate-path:` the file `-o` wrote; at most 16 MB) or another in-toto signer, then import the attestation. See [getting started, step 6](getting-started.md#6-github-actions-attest-what-the-build-used).
 
-- `-build-type` and `-builder` are required, and must be URIs with a lowercase scheme and host (in-toto `TypeURI`).
+- `-build-type` and `-builder` are required, and must be URIs with a lowercase scheme and host (in-toto `TypeURI`). A URI with an empty segment, such as `https://github.com//.github/workflows/train.yml` from `${GITHUB_REPOSITORY}` left unset outside GitHub Actions, is refused (exit 1), and nothing is written.
 - `-dep <uri>[=<alg>:<hex>]` adds a dependency. The text after the **last** `=` is a digest only when it starts with an accepted algorithm and `:`; otherwise the `=` is part of the URI, as in a query string. A digest is checked for hex and length; `md5`, `sha1` and `sha224` are refused. A dependency without a digest is warned about unless it is a warehouse table named as above, since `import intoto` skips it.
 - `-dep-file <path>` hashes a file and adds `{"name": <path as typed>, "digest": {"sha256": …}}`. An absolute path is warned about: it is written as typed and, in a public attestation, may reveal host or user names. Use a path relative to the build directory.
 - `-dataset-version <table uri>=<version>` adds `originTrace_datasetVersion` to a `-dep` table without a digest.

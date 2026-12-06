@@ -180,7 +180,25 @@ func typeURI(flag, s string) error {
 	if err := resourceURI(s); err != nil {
 		return fmt.Errorf("%s %q: %v", flag, s, err)
 	}
+	if emptySegment(s) {
+		return fmt.Errorf("%s %q: the URI has an empty segment, as when a variable in it is unset (e.g. ${GITHUB_REPOSITORY} outside GitHub Actions); give %s the full URI", flag, s, flag)
+	}
 	return nil
+}
+
+// emptySegment reports whether s, an absolute URI, has an empty authority
+// after "//" or an empty path segment ("//" in the path). Neither is ever
+// meant in a build type or a builder ID; both come from a variable that
+// expanded to nothing.
+func emptySegment(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	if strings.HasPrefix(s, u.Scheme+"://") && u.Host == "" {
+		return true
+	}
+	return strings.Contains(u.EscapedPath(), "//")
 }
 
 // resourceURI checks what in-toto requires of a uri: absolute, with a

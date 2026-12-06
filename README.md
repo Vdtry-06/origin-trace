@@ -117,6 +117,8 @@ Pin the action to a commit SHA and set `version` to the same release. `keyless: 
 | `origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]` | Print the `originTrace_digest` facet of each file, keyed by path |
 | `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
 
+Input files are UTF-8 JSON or JSON Lines. A UTF-8 byte order mark at the start is ignored; a UTF-16 file is refused with exit 1 ([file encoding](docs/importing.md#file-encoding)).
+
 ## Advanced: influence evidence
 
 Edges can also carry **measured influence** (ablation, attribution), and policies can use an `influence` trigger with a threshold, so that a model whose measured dependence on the source is below it is `cleared` instead of flagged. This is a secondary feature: it helps only in narrow conditions, and the evidence for that is in the repository.
