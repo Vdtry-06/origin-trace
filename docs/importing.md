@@ -232,6 +232,8 @@ A `resolvedDependencies` entry with a file or object `uri` (`s3://`, `gs://`, `f
 
 - The URI is normalized as for [joining by URI](#joining-by-uri). If exactly one artifact without a digest, series or version has that URI (for example an OpenLineage dataset), the entry joins it, and the join is recorded in its `name_joins`, as for a warehouse table. Whichever import comes first, the result is the same: an OpenLineage dataset with the same ID and URI as an artifact recorded this way gets the same `name_joins` entry.
 - Otherwise the artifact is created, with the normalized URI as its ID and `uri`. `coverage` lists it under `artifacts_without_digest`.
+- If an OpenLineage dataset at that URI has since been joined to a digest by URI, the entry still joins it, by name.
+- A location that some entry names without a digest never takes a digest later: another build's entry with a digest and the same URI gets its own artifact. Giving the location a digest would claim that the first build read that content, and the graph would depend on the import order.
 - The edge to the subject is by name, like a warehouse table's: its evidence is marked `by_name`, and `impact` counts it as needs review at most, never affected and never cleared.
 - It is skipped, with a warning, when the URI cannot be recorded (user information, for example), when several artifacts are candidates, when its ID is already another kind of artifact, or with `-join-by-uri=false`.
 

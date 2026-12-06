@@ -172,8 +172,11 @@ func (m *refMerger) joinLocation(i int, d ResourceDescriptor, st Statement) (int
 	}
 	if j, ok := m.byID[uri]; ok && !slices.Contains(cands, j) {
 		a := m.g.Artifacts[j]
-		return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
-			uri, a.Digest, a.Series, a.Version, a.URI)
+		if len(cands) > 0 || a.URI != uri || a.Series != "" || a.Version != "" {
+			return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
+				uri, a.Digest, a.Series, a.Version, a.URI)
+		}
+		cands = append(cands, j)
 	}
 	switch len(cands) {
 	case 0:
@@ -216,7 +219,7 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	var cands []int
 	for i, a := range m.g.Artifacts {
 		m.examined++
-		if a.URI == uri && a.Digest == "" && a.Version == "" {
+		if a.URI == uri && a.Digest == "" && a.Version == "" && a.Name == "" && !m.namedFrom(a.ID) {
 			cands = append(cands, i)
 		}
 	}
@@ -238,6 +241,21 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	m.byDigest[digest] = i
 	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true
+}
+
+// namedFrom is merger.namedFrom, by a scan of the edges.
+func (m *refMerger) namedFrom(id string) bool {
+	for _, e := range m.g.Edges {
+		if e.From != id {
+			continue
+		}
+		for _, ev := range e.Evidence {
+			if ev.ByName {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // attach adds execution and integrity evidence to the built_from edge

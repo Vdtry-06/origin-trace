@@ -82,7 +82,7 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, edges: map[edgeKey]int{},
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, edges: map[edgeKey]int{}, namedFrom: map[string]bool{},
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
@@ -94,6 +94,11 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 		k := edgeKey{e.From, e.To, e.Relation}
 		if _, seen := m.edges[k]; !seen {
 			m.edges[k] = i // the first, as a scan of the edges finds
+		}
+		for _, ev := range e.Evidence {
+			if ev.ByName {
+				m.namedFrom[e.From] = true
+			}
 		}
 	}
 	m.examined = len(g.Artifacts) + len(g.Edges)
@@ -117,6 +122,9 @@ type merger struct {
 	// descriptor or edge (#34). Each gives what the scan it replaces found
 	// first.
 	edges map[edgeKey]int // edge -> index in g.Edges
+	// namedFrom holds the artifacts some record names without a digest
+	// (the from side of by_name evidence): they never take a digest.
+	namedFrom map[string]bool
 	// byURI holds, for each URI, the artifacts that have had it, in no
 	// particular order; candidates are checked again when looked up. Built
 	// the first time a URI join is tried.
@@ -414,9 +422,15 @@ func (m *merger) joinLocation(i int, d ResourceDescriptor, st Statement) (int, e
 		}
 	}
 	if j, ok := m.byID[uri]; ok && !slices.Contains(cands, j) {
+		// The artifact named by this location, an OpenLineage dataset that
+		// a digest was later joined to: the entry names it, by name (review
+		// of #78, F5). Anything else with that ID is not this location.
 		a := m.g.Artifacts[j]
-		return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
-			uri, a.Digest, a.Series, a.Version, a.URI)
+		if len(cands) > 0 || a.URI != uri || a.Series != "" || a.Version != "" {
+			return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
+				uri, a.Digest, a.Series, a.Version, a.URI)
+		}
+		cands = append(cands, j)
 	}
 	sort.Ints(cands)
 	switch len(cands) {
@@ -505,7 +519,12 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 
 // joinDatasetByURI looks for the one artifact with no digest, no version and this
 // normalized uri, and makes it this descriptor's artifact: it takes the
-// digest, keeps its ID, and records the join by name.
+// digest, keeps its ID, and records the join by name. Only an OpenLineage
+// dataset that no record names without a digest qualifies: giving a
+// location a record named by name (import intoto made it, or by_name
+// evidence starts at it) a digest would claim that record read this
+// content, and would make the graph depend on import order (review of
+// #78, F5).
 func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, bool) {
 	if !m.joinByURI || uri == "" || lineage.IsWarehouseTable(uri) {
 		// A warehouse table names every version of a table, not content:
@@ -522,7 +541,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	var cands []int
 	for _, i := range m.byURI[uri] {
 		m.examined++
-		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" {
+		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" && a.Name == "" && !m.namedFrom[a.ID] {
 			cands = append(cands, i)
 		}
 	}
@@ -565,6 +584,7 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 	fromDigest := f.Digest
 	if byName {
 		fromDigest = ""
+		m.namedFrom[f.ID] = true
 	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,

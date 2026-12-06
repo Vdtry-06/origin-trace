@@ -606,9 +606,13 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	var m []string
 	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
-	byName := from.Digest == "" && (namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from))
-	fromOK := from.Digest != "" && deps[normDigest(from.Digest)] || byName
-	if !fromOK || to.Digest == "" || !subj[normDigest(to.Digest)] {
+	// How the record names the input: by digest, or without one (a table or
+	// a location). The evidence's by_name flag says which the import used;
+	// the artifact's own digest does not, since a location named by name
+	// may be an OpenLineage dataset that a digest was joined to later.
+	byDigest := from.Digest != "" && deps[normDigest(from.Digest)]
+	named := namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from)
+	if !byDigest && !named || to.Digest == "" || !subj[normDigest(to.Digest)] {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn
@@ -621,14 +625,14 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	// by_name caps the edge at needs_review: a graph that drops it claims
 	// more than the record, which names the input without a digest.
 	switch {
-	case byName && !ev.ByName:
+	case !ev.ByName && !byDigest:
 		// The usual cause is an import by a release that did not write the
 		// field yet; editing the graph gives the same result, so both are
 		// named.
 		m = append(m, fmt.Sprintf("by_name missing: the record names %s without a digest. Releases before v0.20.0 did not write by_name: "+
 			"if this graph was imported by one, import the attestation again with v0.20.0 or later (the graph is updated in place). "+
 			"If it was imported by v0.20.0 or later, the graph was changed after import", e.From))
-	case !byName && ev.ByName:
+	case ev.ByName && !named:
 		m = append(m, fmt.Sprintf("by_name set, but the record names %s by digest", e.From))
 	}
 	switch ev.Type {
@@ -637,8 +641,12 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
 		}
 	case lineage.Integrity:
-		if ev.FromDigest != from.Digest || ev.ToDigest != to.Digest {
-			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, from.Digest, to.Digest))
+		wantFrom := from.Digest
+		if ev.ByName {
+			wantFrom = "" // the record binds no digest for this input
+		}
+		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest {
+			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest))
 		}
 	}
 	if s := signerMismatch(ev, actual, signer); s != "" {

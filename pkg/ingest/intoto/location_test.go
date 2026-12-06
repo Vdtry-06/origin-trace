@@ -101,3 +101,59 @@ func TestDependencyByURIRefusals(t *testing.T) {
 		}
 	}
 }
+
+// TestLocationAfterDigestJoin (review of #78, F5): an OpenLineage dataset
+// that a digest was joined to by uri is still the location: a later entry
+// naming that uri without a digest joins it by name (it was refused with
+// "ID already an artifact"). And a dataset some entry names by name never
+// takes a digest: that would claim the entry read this content.
+func TestLocationAfterDigestJoin(t *testing.T) {
+	withDigest := `{"name":"labels","uri":"s3://b/k","digest":{"sha256":"` + strings.Repeat("d", 64) + `"}}`
+	byName := `{"name":"labels","uri":"s3://b/k"}`
+	at := func(g *lineage.Graph, id string) lineage.Artifact {
+		for _, a := range g.Artifacts {
+			if a.ID == id {
+				return a
+			}
+		}
+		t.Fatalf("no %s in %+v", id, g.Artifacts)
+		return lineage.Artifact{}
+	}
+
+	// OpenLineage, then a digest, then a name.
+	g, issues := ToGraphWith(trainStatement(t, withDigest), olDataset(), Options{JoinByURI: true})
+	if lineage.HasErrors(issues) || at(g, "s3://b/k").Digest != "sha256:"+strings.Repeat("d", 64) {
+		t.Fatalf("digest join: %v %+v", issues, g.Artifacts)
+	}
+	g, issues = ToGraphWith(trainStatement(t, byName), g, Options{JoinByURI: true})
+	if lineage.HasErrors(issues) {
+		t.Fatalf("by name after the digest: %v", issues)
+	}
+	var named bool
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			if e.From == "s3://b/k" && ev.ByName {
+				named = true
+				if ev.Type == lineage.Integrity && ev.FromDigest != "" {
+					t.Errorf("by_name integrity binds %s", ev.FromDigest)
+				}
+			}
+		}
+	}
+	if !named {
+		t.Errorf("no by_name edge from s3://b/k: %+v", g.Edges)
+	}
+	if _, vi := lineage.Build(g); lineage.HasErrors(vi) {
+		t.Fatal(vi)
+	}
+
+	// OpenLineage, then a name, then a digest: the dataset keeps no digest.
+	g, issues = ToGraphWith(trainStatement(t, byName), olDataset(), Options{JoinByURI: true})
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	g, issues = ToGraphWith(trainStatement(t, withDigest), g, Options{JoinByURI: true})
+	if lineage.HasErrors(issues) || at(g, "s3://b/k").Digest != "" {
+		t.Errorf("a dataset named by name took a digest: %v %+v", issues, g.Artifacts)
+	}
+}
