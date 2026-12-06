@@ -7,7 +7,6 @@ import (
 	"iter"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -309,41 +308,17 @@ func (ix *Index) Order() []string { return ix.order }
 
 // PoliciesFor returns the policies attached to source.
 // Resolve returns the artifacts an event or policy target names: the artifact
-// with that ID or alias, if any, and every version whose series is target,
-// in graph order. When target names a version, every other artifact that is
-// the same version of the same series is added too: one version can be two
-// artifacts, one joined by digest and one by name, and an event on the
-// version must reach both (review of #78, round 3). It is empty when
-// target names nothing.
+// with that ID, if any, and every version whose series is target, in graph
+// order. It is empty when target names nothing.
 func (ix *Index) Resolve(target string) []string {
 	if id, ok := ix.aliases[target]; ok {
-		out := []string{id}
-		if a := ix.artifacts[id]; a.Series != "" {
-			if v, ok := strings.CutPrefix(target, a.Series+"@"); ok {
-				out = ix.sameVersion(out, a.Series, v)
-			}
-		}
-		return out
+		return []string{id}
 	}
 	var out []string
 	if a, ok := ix.artifacts[target]; ok && a.Series != target {
 		out = append(out, target)
-		if a.Version != "" {
-			out = ix.sameVersion(out, a.Series, a.Version)
-		}
 	}
 	return append(out, ix.series[target]...)
-}
-
-// sameVersion appends to out, in graph order, the artifacts that are
-// version v of series and are not in out yet.
-func (ix *Index) sameVersion(out []string, series, v string) []string {
-	for _, id := range ix.series[series] {
-		if ix.artifacts[id].Version == v && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // Versions returns the IDs of the versions of series, in graph order.
