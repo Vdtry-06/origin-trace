@@ -9,6 +9,7 @@
 - **It sees only the lineage the records join.** Where the records do not let it decide, it says so rather than guess, and never joins on doubt:
   - a table held both without a version and with versions, and an input a build names without a digest (a warehouse table, a file by URI): what derives from them is **needs review** at most ([propagation](propagation.md#inputs-named-without-a-digest));
   - an OpenLineage run that failed, was aborted, never ended or streams: its edges are recorded, and are **needs review** at most ([propagation](propagation.md#runs-that-did-not-complete)). An edge of such a run that would close a cycle with lineage already in the graph is left out, with a `cycle` warning at import: that lineage is missing from the graph;
+  - an OpenLineage dataset joined by its digest facet to an artifact that in-toto named by digest keeps that artifact's ID; its own name is not recorded. A later event that names the dataset without the facet gets another artifact, and lineage between the two is missing. Recording the name as an alias was tried and withdrawn: a table without a version changes content, so a name cannot stand for one digest;
   - one content named by `sha256` in one record and by `sha512` alone in another: two artifacts, not joined. `coverage` reports it (`digest_algorithm_unmatched`), and lineage between them is missing ([identity](identity.md#by-digest)).
 
   Run [`coverage`](coverage.md) and read its gaps before relying on a result.

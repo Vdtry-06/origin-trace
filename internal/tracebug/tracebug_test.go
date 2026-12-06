@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Vdtry-06/origin-trace/internal/knownbug"
 	"github.com/Vdtry-06/origin-trace/pkg/audit"
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
@@ -310,9 +311,17 @@ func TestTraceBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
 // then names it ns/T with the digest facet (joined by digest, to the
 // in-toto artifact); a later run names ns/T without the facet. The first
 // join records no name, so the second gets a new artifact ns/T.
+//
+// Known limitation in v0.20.0. Recording ns/T as an alias of the digest
+// was tried and withdrawn: a table without a version changes content, so
+// "this name is this content" is false, and the alias broke later imports
+// (review findings F1, F2; see aliasreview_test.go in
+// pkg/ingest/openlineage). It waits for the format v1 design (IDs that do
+// not depend on import order).
 // =====================================================================
 
-func TestTraceBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
+func TestKnownBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
+	knownbug.Check(t, "1.4")
 	d := map[string]string{"sha256": hex("e", 64)}
 	g, _ := importIntoto(t, nil, lineage.KindArtifact,
 		stmt(t, "t.intoto.jsonl", rd("T", "", d), rd("src", "", map[string]string{"sha256": hex("5", 64)})))

@@ -63,11 +63,8 @@ const (
 	CodeDigestFacetUnusable  IssueCode = "digest_without_accepted_algorithm"
 	CodeDigestNotRecorded    IssueCode = "digest_not_recorded"
 	CodeDigestOtherVersion   IssueCode = "digest_matches_another_version"
-	// CodeNameSplitFromDigest: a dataset joined by digest to an artifact,
-	// while its name already names another artifact; nothing is merged.
-	CodeNameSplitFromDigest IssueCode = "name_split_from_digest"
-	CodeValidEvidenceKept   IssueCode = "valid_evidence_kept"
-	CodeCycle               IssueCode = "cycle"
+	CodeValidEvidenceKept    IssueCode = "valid_evidence_kept"
+	CodeCycle                IssueCode = "cycle"
 	// CodeTableWithAndWithoutVersion: after the import, a table is in the
 	// graph both without a version and with versions.
 	CodeTableWithAndWithoutVersion IssueCode = "table_with_and_without_version"
@@ -102,7 +99,7 @@ func IssueCodes() []IssueCode {
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,
-		CodeDigestOtherVersion, CodeNameSplitFromDigest, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
+		CodeDigestOtherVersion, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
 	}
 }
 

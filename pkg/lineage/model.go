@@ -204,14 +204,10 @@ type Artifact struct {
 	// an edge: an event on the series applies to every version. Version and
 	// Series are set together or not at all.
 	Series string `json:"series,omitempty"`
-	// Aliases are other IDs of this artifact's content (digest): same
-	// content, same artifact, but every name a producer declared stays
-	// addressable. An alias is either another version of the same series
-	// (an OpenLineage dataset version with this digest), or, since v0.20.0,
-	// the ID an OpenLineage dataset would get (namespace/name, or
-	// namespace/name@version) when its originTrace_digest facet joined it to
-	// this artifact under another ID. An event on an alias applies to this
-	// artifact.
+	// Aliases are the IDs of other versions of the same series whose content
+	// (digest) is this artifact's: same content, same artifact, but every
+	// version a producer declared stays addressable. An event on an alias
+	// applies to this artifact.
 	Aliases []string `json:"aliases,omitempty"`
 	// URI is where a record says the artifact lives, normalized with
 	// NormalizeURI (e.g. an in-toto ResourceDescriptor uri). A location is a

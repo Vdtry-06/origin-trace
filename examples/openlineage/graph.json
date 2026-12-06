@@ -13,9 +13,6 @@
       "kind_assumed": true,
       "name": "s3://example-raw/photos-2026-10/",
       "digest": "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
-      "aliases": [
-        "s3://example-raw/photos-2026-10/"
-      ],
       "uri": "s3://example-raw/photos-2026-10"
     },
     {

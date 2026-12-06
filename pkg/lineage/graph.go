@@ -123,8 +123,8 @@ func Build(g *Graph) (*Index, []Issue) {
 				errf("artifact "+a.ID, "name join of %q is by uri %q, but the artifact's uri is %q", j.Dataset, j.URI, a.URI)
 			}
 		}
-		if len(a.Aliases) > 0 && a.Series == "" && a.Digest == "" {
-			errf("artifact "+a.ID, "aliases need a series or a digest: they are other versions of the same dataset, or other names of the same content")
+		if len(a.Aliases) > 0 && a.Series == "" {
+			errf("artifact "+a.ID, "aliases need a series: they are other versions of the same dataset")
 		}
 		for _, al := range a.Aliases {
 			switch {
