@@ -775,9 +775,6 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 	return i, true
 }
 
-// joinTable records, on artifact i, which an in-toto dependency created for
-// warehouse table series by name (its uri is that table), the join with
-// the OpenLineage dataset id. Idempotent; nothing for any other artifact.
 // joinLocation records, on an artifact that an in-toto dependency named by
 // uri without a digest (import intoto gives it a name; OpenLineage records
 // none), the join of the OpenLineage dataset id that has the same ID and
@@ -797,6 +794,9 @@ func (m *merger) joinLocation(i int, id, uri, where string) {
 	m.issue(lineage.CodeJoinedByURI, "warning", where, "%s joined to %s, which an in-toto dependency names by uri only (a name, not a digest)", id, a.ID)
 }
 
+// joinTable records, on artifact i, which an in-toto dependency created for
+// warehouse table series by name (its uri is that table), the join with
+// the OpenLineage dataset id. Idempotent; nothing for any other artifact.
 func (m *merger) joinTable(i int, id, series, where string) {
 	a := &m.g.Artifacts[i]
 	if !m.joinByURI || a.URI != series || a.Digest != "" || !lineage.IsWarehouseTable(series) {

@@ -61,6 +61,8 @@ A digest binds content; a name (a table, a uri) binds a place. Two caps in `impa
 
 So a by-name input is never `affected` and never `cleared`; an edge from a run that did not complete is never `affected`, and may be `cleared` by a measurement. Both caps read the evidence, never the edge's relation ([propagation](propagation.md#inputs-named-without-a-digest)).
 
+Both caps apply **per edge**. An edge between the same two artifacts with another relation, for example an OpenLineage run that reads the same table and writes the same model, has its own evidence and is not capped by the by-name records of the first. OpenLineage also knows a dataset without a version by its name only, but its execution evidence is not marked `by_name`, so such an edge can be `affected`.
+
 ## What is never merged
 
 - **Two namespaces that may name one server.** Another port (`:5432` and `:5433`), another host name for the same server, an IP address and a name: origin-trace cannot know that they reach one database. `coverage` lists Postgres tables that have the same `{database}.{schema}.{table}` under more than one namespace as `datasets_same_name_different_namespace`, and the audit includes it among the gaps on the event's paths.
