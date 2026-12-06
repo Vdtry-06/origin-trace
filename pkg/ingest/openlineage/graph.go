@@ -116,14 +116,10 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 			}
 		}
 	}
-	hadOutcome := false // the graph already has evidence of a run that did not complete
 	for i, e := range g.Edges {
 		k := edgeKey{e.From, e.To, e.Relation}
 		if _, seen := m.edges[k]; !seen {
 			m.edges[k] = i // the first, as a scan of the edges finds
-		}
-		for _, ev := range e.Evidence {
-			hadOutcome = hadOutcome || ev.Outcome != ""
 		}
 	}
 	m.examined = len(g.Artifacts) + len(g.Edges)
@@ -141,14 +137,13 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		func(p pendingEdge, from, to string) {
 			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
 		})
-	// Only an edge with an outcome can yield: without one, in the graph or
-	// in this import, the cycle search is left to checkCycle alone.
-	if hadOutcome || len(m.pending) > 0 {
-		yieldNotComplete(g, func(e lineage.Edge) {
-			m.issue(lineage.CodeCycle, "warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs. %s",
-				e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","), versionHint)
-		})
-	}
+	// An uncertain edge (by_name or outcome only) on a cycle yields, from
+	// this import or an earlier one, of either importer (review of #78, F4
+	// and the final review). YieldUncertain searches for cycles only when
+	// the graph has such an edge.
+	lineage.YieldUncertain(g, func(e lineage.Edge) {
+		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
+	})
 	// m.edges is stale from here on; nothing below attaches edges.
 	if len(imported) > 0 {
 		m.checkCycle(imported)
@@ -568,34 +563,6 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 const versionHint = "Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here; " +
 	"emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID"
 
-// yieldNotComplete removes, while g has a cycle, an edge on it that only
-// runs that did not complete record (every evidence has an outcome), and
-// calls warn for each. attachNotComplete keeps a new such edge out of a
-// cycle; this covers the other order: one from an earlier import that a
-// completed run's edge now closes a cycle with (review of #78, F4). Before
-// v0.20.0 such a run gave no edge, so it must not make a later import
-// fail. A cycle with no such edge is left for checkCycle to report.
-func yieldNotComplete(g *lineage.Graph, warn func(lineage.Edge)) {
-	for {
-		cycle := findCycle(g)
-		if cycle == nil {
-			return
-		}
-		drop := -1
-		for _, ei := range cycle {
-			if len(edgeOutcomes(g.Edges[ei])) > 0 {
-				drop = ei
-				break
-			}
-		}
-		if drop < 0 {
-			return
-		}
-		warn(g.Edges[drop])
-		g.Edges = append(g.Edges[:drop], g.Edges[drop+1:]...)
-	}
-}
-
 // edgeOutcomes returns the outcomes on e, sorted, when every evidence on it
 // has one; otherwise nil.
 func edgeOutcomes(e lineage.Edge) []string {
@@ -923,7 +890,7 @@ func (m *merger) attach(from, to int, relation string, ev lineage.Evidence) {
 // checkCycle reports a cycle that involves edges from the imported runs,
 // naming the runs and datasets and the likely cause.
 func (m *merger) checkCycle(imported map[string]bool) {
-	cycle := findCycle(m.g)
+	cycle := lineage.FindCycle(m.g)
 	if cycle == nil {
 		return
 	}
@@ -948,65 +915,6 @@ func (m *merger) checkCycle(imported map[string]bool) {
 	m.issue(lineage.CodeCycle, "error", "openlineage",
 		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
-}
-
-// findCycle returns the edge indices of one cycle, or nil. Deterministic:
-// nodes and edges are visited in sorted order.
-func findCycle(g *lineage.Graph) []int {
-	out := map[string][]int{}
-	nodes := map[string]bool{}
-	for i, e := range g.Edges {
-		out[e.From] = append(out[e.From], i)
-		nodes[e.From], nodes[e.To] = true, true
-	}
-	ids := make([]string, 0, len(nodes))
-	for id := range nodes {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, es := range out {
-		sort.Slice(es, func(a, b int) bool { return g.Edges[es[a]].To < g.Edges[es[b]].To })
-	}
-
-	const (
-		white = iota
-		grey
-		black
-	)
-	state := map[string]int{}
-	var stack []int
-	var visit func(n string) []int
-	visit = func(n string) []int {
-		state[n] = grey
-		for _, ei := range out[n] {
-			to := g.Edges[ei].To
-			switch state[to] {
-			case grey:
-				path := append(append([]int(nil), stack...), ei)
-				for k := range path {
-					if g.Edges[path[k]].From == to {
-						return path[k:]
-					}
-				}
-			case white:
-				stack = append(stack, ei)
-				if c := visit(to); c != nil {
-					return c
-				}
-				stack = stack[:len(stack)-1]
-			}
-		}
-		state[n] = black
-		return nil
-	}
-	for _, id := range ids {
-		if state[id] == white {
-			if c := visit(id); c != nil {
-				return c
-			}
-		}
-	}
-	return nil
 }
 
 // runOutcome is the outcome of a run that ended with terminal, FAIL or

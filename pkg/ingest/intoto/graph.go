@@ -100,6 +100,12 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 	for _, st := range stmts {
 		m.add(st)
 	}
+	// An edge recorded only by name (or by a run that did not complete)
+	// that closes a cycle yields, so that the import does not fail where
+	// v0.19.1, which did not record it, succeeded (final review of #78).
+	lineage.YieldUncertain(m.g, func(e lineage.Edge) {
+		m.issue(lineage.CodeCycle, "warning", Statement{}, "%s", lineage.YieldMessage(e))
+	})
 	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
 	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, m.examined

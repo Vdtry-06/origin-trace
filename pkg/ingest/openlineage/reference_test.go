@@ -55,10 +55,8 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 		func(p pendingEdge, from, to string) {
 			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
 		})
-	// The reference searches for cycles whether or not an edge can yield.
-	yieldNotComplete(g, func(e lineage.Edge) {
-		m.issue("warning", "openlineage", "edge %s -[%s]-> %s (outcome %s) removed: recorded only by runs that did not complete, it closes a cycle with lineage of completed runs. %s",
-			e.From, e.Relation, e.To, strings.Join(edgeOutcomes(e), ","), versionHint)
+	lineage.YieldUncertain(g, func(e lineage.Edge) {
+		m.issue("warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
 	})
 	if len(imported) > 0 {
 		m.checkCycle(imported)
@@ -488,7 +486,7 @@ func (m *refMerger) attach(from, to int, relation string, ev lineage.Evidence) {
 // checkCycle reports a cycle that involves edges from the imported runs,
 // naming the runs and datasets and the likely cause.
 func (m *refMerger) checkCycle(imported map[string]bool) {
-	cycle := findCycle(m.g)
+	cycle := lineage.FindCycle(m.g)
 	if cycle == nil {
 		return
 	}
