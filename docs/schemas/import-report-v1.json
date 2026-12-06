@@ -29,6 +29,7 @@
         "intoto_assumed_kind_changed",
         "intoto_declared_kind_kept",
         "intoto_dependency_recorded_as_table",
+        "intoto_dependency_recorded_by_uri",
         "influence_invalid_signature",
         "influence_signed_report_names_artifact_by_id",
         "influence_not_in_statement_subject",

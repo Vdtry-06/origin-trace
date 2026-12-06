@@ -563,13 +563,21 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
+	byName := ix.InputByName(e)
 	kept, invalid := dropInvalid(e.Evidence)
-	if len(invalid) == 0 {
-		return decide(ix, e, p, opt)
-	}
 	e.Evidence = kept
 	s, note := decide(ix, e, p, opt)
-	return s, fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
+	if len(invalid) > 0 {
+		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
+	}
+	if byName {
+		// The record names the input without a digest: it may be the same
+		// location or table with other content. Never affected, never
+		// cleared.
+		s = NeedsReview
+		note += "; input named without a digest (by table name or uri), so needs_review at most and never cleared"
+	}
+	return s, note
 }
 
 // dropInvalid splits evidence into what may count and the types of evidence

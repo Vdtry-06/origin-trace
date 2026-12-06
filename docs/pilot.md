@@ -141,7 +141,7 @@ origin-trace stats -g graph.json -trust trust.json -import-report import-openlin
 ```
 <!-- pilot-check:end -->
 
-The second import warns that the build names the table without a version. `audit.md` lists one affected model, and `stats.json` sums the two reports: 5 records read, 1 warning.
+The second import warns that the build names the table without a version. `audit.md` lists the model as needs review (the build names the table, not its content), and `stats.json` sums the two reports: 5 records read, 1 warning.
 
 ## The feedback form
 

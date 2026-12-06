@@ -174,9 +174,13 @@ func TestTableRefusals(t *testing.T) {
 	t.Run("join off", func(t *testing.T) {
 		skipped(t, dep, versionsGraph(), Options{}, `resolvedDependencies[0] "`+pgTable+`" skipped: no digest with an accepted algorithm`)
 	})
+	t.Run("not a warehouse, join off", func(t *testing.T) {
+		skipped(t, `{"uri":"s3://b/k"}`, nil, Options{}, `resolvedDependencies[0] "s3://b/k" skipped: no digest with an accepted algorithm`)
+	})
 	t.Run("not a warehouse", func(t *testing.T) {
-		// Unchanged from before Phase 14.
-		skipped(t, `{"uri":"s3://b/k"}`, nil, on, `resolvedDependencies[0] "s3://b/k" skipped: no digest with an accepted algorithm`)
+		// Since v0.20.0 a file or object without a digest is recorded by
+		// uri (dependency_test.go); a uri it cannot record is still skipped.
+		skipped(t, `{"uri":"s3://u:pw@b/k"}`, nil, on, `resolvedDependencies[0] "s3://b/k" skipped: no digest with an accepted algorithm; its uri cannot be recorded`)
 	})
 	t.Run("not named as OpenLineage does", func(t *testing.T) {
 		skipped(t, `{"uri":"postgres://db.example.com/shop.public.orders"}`, nil, on, "its uri is not a table named as OpenLineage names it: postgres: no port")

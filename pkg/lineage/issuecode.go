@@ -35,6 +35,7 @@ const (
 	CodeKindChanged            IssueCode = "intoto_assumed_kind_changed"
 	CodeKindKept               IssueCode = "intoto_declared_kind_kept"
 	CodeRecordedAsTable        IssueCode = "intoto_dependency_recorded_as_table"
+	CodeRecordedByURI          IssueCode = "intoto_dependency_recorded_by_uri"
 
 	// Influence reports.
 	CodeInvalidSignature     IssueCode = "influence_invalid_signature"
@@ -90,7 +91,7 @@ func IssueCodes() []IssueCode {
 		CodeOLRunTwoVersions, CodeOLRunNoInputsOrOutputs, CodeOLEmptyDatasetVersion, CodeOLLegacyNamespace,
 		CodeOLTableNameUnusable,
 		CodeNotProvenance, CodeProvenanceInvalid, CodeNoResolvedDependencies, CodeDependencySkipped,
-		CodeDependencyIsSubject, CodeVersionAnnotation, CodeKindChanged, CodeKindKept, CodeRecordedAsTable,
+		CodeDependencyIsSubject, CodeVersionAnnotation, CodeKindChanged, CodeKindKept, CodeRecordedAsTable, CodeRecordedByURI,
 		CodeInvalidSignature, CodeSignedNamesByID, CodeNotInSubject, CodeDuplicateMeasurement, CodeParseWarning,
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,

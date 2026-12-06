@@ -534,6 +534,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 				id, a.Series, a.Version, ident)
 		}
 		m.joinTable(i, id, series, where)
+		m.joinLocation(i, id, uri, where)
 		if len(digests) > 0 {
 			if a.Digest != "" && a.Digest != digests[0] {
 				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
@@ -624,6 +625,25 @@ func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int,
 // joinTable records, on artifact i, which an in-toto dependency created for
 // warehouse table series by name (its uri is that table), the join with
 // the OpenLineage dataset id. Idempotent; nothing for any other artifact.
+// joinLocation records, on an artifact that an in-toto dependency named by
+// uri without a digest (import intoto gives it a name; OpenLineage records
+// none), the join of the OpenLineage dataset id that has the same ID and
+// uri: the same name_joins entry, whichever import comes first.
+func (m *merger) joinLocation(i int, id, uri, where string) {
+	a := &m.g.Artifacts[i]
+	if !m.joinByURI || uri == "" || a.URI != uri || a.Digest != "" || a.Name == "" || a.Series != "" || lineage.IsWarehouseTable(uri) {
+		return
+	}
+	j := lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri}
+	for _, x := range a.NameJoins {
+		if x == j {
+			return
+		}
+	}
+	a.NameJoins = append(a.NameJoins, j)
+	m.issue(lineage.CodeJoinedByURI, "warning", where, "%s joined to %s, which an in-toto dependency names by uri only (a name, not a digest)", id, a.ID)
+}
+
 func (m *merger) joinTable(i int, id, series, where string) {
 	a := &m.g.Artifacts[i]
 	if !m.joinByURI || a.URI != series || a.Digest != "" || !lineage.IsWarehouseTable(series) {

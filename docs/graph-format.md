@@ -35,7 +35,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle is an error. |
-| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. Empty or missing → error. |
+| `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. A `built_from` edge whose `from` artifact has no `digest` is a build's input known by name only (a warehouse table, or a file or object named without a digest): since v0.20.0 `impact` counts it as needs review at most ([propagation](propagation.md#inputs-named-without-a-digest)). Empty or missing → error. |
 | `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 **Edge key.** Output names an edge by its key, `from -[relation]-> to`: the `edge` of each hop in `impact` and `audit`, coverage items, provenance conflicts, `verify` findings and validation messages. When `from`, `relation` or `to` contains ` -[`, `]-> ` or `"`, all three parts are written as Go-quoted strings instead, as in `"x -[r]-> y" -["r"]-> "z"`. A key in the plain form never starts with `"`, so each key stands for exactly one `(from, relation, to)`. Two edges with the same `from`, `relation` and `to` have the same key.

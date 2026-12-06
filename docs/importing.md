@@ -191,7 +191,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   - no user information, query or fragment;
   - only the scheme and host are lowercased, as RFC 3986 and in-toto's `ResourceURI` require. The database, schema and table keep their case: a quoted Postgres identifier is case-sensitive, and the conventions say nothing about case.
 
-  Any other URI without a digest is skipped as before, with the reason in the warning. An OpenLineage dataset whose `postgres://` namespace and name do not follow the convention gets a warning when imported, since a dependency cannot be joined to it.
+  A file or object URI without a digest is recorded by URI ([below](#dependencies-without-a-digest)). Any other URI without a digest is skipped, with the reason in the warning. An OpenLineage dataset whose `postgres://` namespace and name do not follow the convention gets a warning when imported, since a dependency cannot be joined to it.
 - **Host case in OpenLineage namespaces.** Integrations do not spell the host alike: Airflow's provider lowercases it, while dbt-ol copies it from the profile as written. So one table can arrive as `postgres://DB.Example.com:5432` and `postgres://db.example.com:5432`. `import openlineage` lowercases the scheme and host of every `postgres://` dataset namespace before building IDs, since RFC 3986 makes both case-insensitive. The port, database, schema and table are kept as written. Each rewritten namespace gets one warning: `namespace postgres://DB.Example.com:5432 normalized to postgres://db.example.com:5432`. Without this, the two spellings were two artifacts, and an event on the table did not reach what was derived under the other spelling, with nothing in the report to say so ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)).
   - `impact` and `audit` apply the same rule to an event target that names nothing as typed, with a note: `-e dataset_right_revoked:postgres://DB.Example.com:5432/shop.public.orders` finds the lowercase table.
   - A graph written by an earlier release may still hold the uppercase spelling. Importing into it warns (`the graph has datasets under namespace …, written by an older release`) and changes nothing in it; nothing is merged automatically. Import the OpenLineage events again into a new graph to merge them.
@@ -210,6 +210,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   Leaving the annotation out never makes a result less cautious: the fallback is the table, which every version's event reaches.
 - **The join.** If the graph already has the artifact (from OpenLineage, either order of import), the dependency becomes its edge. Otherwise the artifact is created with that ID, kind `dataset` and the table as its `uri`, and an OpenLineage import later finds it by the same ID. Either way, when an OpenLineage dataset and a dependency meet, the artifact's `name_joins` records it, as for [URI joins](#joining-by-uri). The import order gives the same artifacts and results; only their order in `graph.json` differs.
   - The integrity evidence of such an edge binds only the model's digest (`to_digest`); the dependency has none. `verify` checks that the signed record names the table, and the version when there is one.
+  - `impact` counts such an edge as **needs review at most**, never affected and never cleared, with the version or without: the build names the table, not its content ([propagation](propagation.md#inputs-named-without-a-digest)). *Changed in v0.20.0;* before, the edge could make the model affected.
 - **When it does not join:**
   - the artifact with that ID has a digest, or is another kind of record: a dependency without a digest is never joined to content, and the entry is skipped;
   - the version is an alias of another version (same content);
@@ -223,6 +224,15 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   - Names with `.`, a space or non-ASCII letters are reported as written and not joined by name, with a warning saying why.
 
 [`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.
+
+#### Dependencies without a digest
+
+A `resolvedDependencies` entry with a file or object `uri` (`s3://`, `gs://`, `file://`, …) and no digest is recorded, so the graph shows that the build had this input (`intoto_dependency_recorded_by_uri`). *Changed in v0.20.0;* before, it was skipped with a warning only, and nothing in the graph, `coverage` or the audit showed it.
+
+- The URI is normalized as for [joining by URI](#joining-by-uri). If exactly one artifact without a digest, series or version has that URI (for example an OpenLineage dataset), the entry joins it, and the join is recorded in its `name_joins`, as for a warehouse table. Whichever import comes first, the result is the same: an OpenLineage dataset with the same ID and URI as an artifact recorded this way gets the same `name_joins` entry.
+- Otherwise the artifact is created, with the normalized URI as its ID and `uri`. `coverage` lists it under `artifacts_without_digest`.
+- The edge to the subject is by name, like a warehouse table's: `impact` counts it as needs review at most, never affected and never cleared.
+- It is skipped, with a warning, when the URI cannot be recorded (user information, for example), when several artifacts are candidates, when its ID is already another kind of artifact, or with `-join-by-uri=false`.
 
 #### Adding a warehouse connector
 

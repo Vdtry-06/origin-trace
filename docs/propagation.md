@@ -45,6 +45,12 @@ A result with only `needs_review` exits 3, like any other result that needs acti
 
 *Changed in v0.14.0.* Before, an event on one version did not reach what derived from the table-level artifact. For example, in [`examples/openlineage-versions`](../examples/openlineage-versions/README.md) the event on `@103` exited 0; it now marks the weekly report needs review and exits 3.
 
+### Inputs named without a digest
+
+A build's input named without a digest, a `built_from` edge whose input has no digest, is known by name only: import intoto records such an edge for a warehouse table ([joining warehouse tables](importing.md#joining-warehouse-tables)) or a file or object without a digest ([dependencies without a digest](importing.md#dependencies-without-a-digest)). The name says where the build read; it does not say that the content it read is the content an event concerns. So `impact` counts such an edge as **needs review at most**: never affected and never cleared, whatever its evidence. The hop's note says `input named without a digest (by table name or uri), so needs_review at most and never cleared`. This depends on the graph only, not on the edge's evidence, and applies in evidence mode; ancestry mode reports every descendant affected, as always.
+
+*Changed in v0.20.0.* Before, such an edge counted like any other, so a model trained on a table named by a signed build was affected by an event on the table.
+
 ### Paths that reach a version or a table
 
 The same holds when a path, not the event, reaches a version or a table:

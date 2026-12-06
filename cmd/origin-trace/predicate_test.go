@@ -107,7 +107,7 @@ func TestPredicateAndFacetEndToEnd(t *testing.T) {
 		t.Errorf("file event:\n%s", out)
 	}
 	out = runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+table+"@2026-11-28")
-	if !strings.Contains(out, "AFFECTED") || !strings.Contains(out, "AFFECTED  sha256:aaaaaaaaaaaa") {
+	if !strings.Contains(out, "NEEDS_REVIEW  sha256:aaaaaaaaaaaa") || !strings.Contains(out, "input named without a digest") {
 		t.Errorf("table event:\n%s", out)
 	}
 }

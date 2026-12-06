@@ -11,6 +11,7 @@ package intoto
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,6 +89,9 @@ func (m *refMerger) add(st Statement) {
 	}
 	for i, d := range prov.ResolvedDependencies {
 		from, err := m.resolve(d, m.dependencyKind, st)
+		if errors.Is(err, errNoDigest) && m.joinByURI && d.URI != "" {
+			from, err = m.joinLocation(i, d, st)
+		}
 		if err != nil {
 			m.issue("warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
 			continue
@@ -148,6 +152,55 @@ func (m *refMerger) resolve(d ResourceDescriptor, kind string, st Statement) (in
 	m.byID[id] = i
 	m.byDigest[first] = i
 	return i, nil
+}
+
+// joinLocation is merger.joinLocation for a file or object, with linear
+// scans (the generator names no warehouse table).
+func (m *refMerger) joinLocation(i int, d ResourceDescriptor, st Statement) (int, error) {
+	uri, err := lineage.NormalizeURI(d.URI)
+	if err != nil {
+		return 0, fmt.Errorf("%w; its uri cannot be recorded: %v", errNoDigest, err)
+	}
+	var cands []int
+	for j, a := range m.g.Artifacts {
+		if a.URI == uri && a.Digest == "" && a.Series == "" && a.Version == "" {
+			cands = append(cands, j)
+		}
+	}
+	if j, ok := m.byID[uri]; ok && !slices.Contains(cands, j) {
+		a := m.g.Artifacts[j]
+		return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
+			uri, a.Digest, a.Series, a.Version, a.URI)
+	}
+	switch len(cands) {
+	case 0:
+		name := d.Name
+		if name == "" {
+			name = lineage.RedactURI(uri)
+		}
+		m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: uri, Kind: m.dependencyKind, Name: name, URI: uri})
+		m.byID[uri] = len(m.g.Artifacts) - 1
+		m.issue("warning", st, "resolvedDependencies[%d] %s has no digest; recorded as %s, by uri only: what it held is not known", i, label(d), uri)
+		return len(m.g.Artifacts) - 1, nil
+	case 1:
+	default:
+		var ids []string
+		for _, j := range cands {
+			ids = append(ids, m.g.Artifacts[j].ID)
+		}
+		return 0, fmt.Errorf("%w; uri %s matches %d artifacts (%s); not joined by name", errNoDigest, uri, len(cands), strings.Join(ids, ", "))
+	}
+	j := cands[0]
+	a := &m.g.Artifacts[j]
+	m.applyKind(a, m.dependencyKind, st)
+	if a.Name == "" {
+		j2 := lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri}
+		if !slices.Contains(a.NameJoins, j2) {
+			a.NameJoins = append(a.NameJoins, j2)
+		}
+		m.issue("warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by uri %s only (a name, not a digest)", i, label(d), a.ID, uri)
+	}
+	return j, nil
 }
 
 // joinDatasetByURI looks for the one artifact with no digest, no version and this

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,7 +13,7 @@ import (
 )
 
 // Relation names every edge the import creates.
-const Relation = "built_from"
+const Relation = lineage.RelationBuiltFrom
 
 // idHexLen is how many hex characters of the digest a generated artifact ID keeps.
 const idHexLen = 12
@@ -230,7 +231,8 @@ func (m *merger) dependency(i int, d ResourceDescriptor, st Statement) (idx int,
 	table, terr := lineage.WarehouseTable(d.URI)
 	switch {
 	case errors.Is(terr, lineage.ErrNotWarehouse):
-		return 0, false, err
+		idx, err = m.joinLocation(i, d, st)
+		return idx, err == nil, err
 	case terr != nil:
 		return 0, false, fmt.Errorf("%w; its uri is not a table named as OpenLineage names it: %v", errNoDigest, terr)
 	}
@@ -384,6 +386,67 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 		a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: table})
 	}
 	m.issue(lineage.CodeJoinedByTableName, "warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by table name only%s", i, label(d), a.ID, none)
+	return j, nil
+}
+
+// joinLocation returns the artifact for a resolvedDependencies entry that
+// has a uri but no digest, and names a file or object rather than a
+// warehouse table: the one artifact without a digest, series or version at
+// the same normalized uri (an OpenLineage dataset, or an entry another
+// statement named the same way), or else a new artifact with ID and uri
+// the normalized uri. A join to an OpenLineage dataset is recorded in its
+// name_joins. The entry is never joined to content, so the edge from it is
+// by name: its integrity evidence binds no from_digest, and impact counts
+// it as needs_review at most. Several candidates, or the ID already taken
+// by something else: an error, and the entry is skipped.
+func (m *merger) joinLocation(i int, d ResourceDescriptor, st Statement) (int, error) {
+	uri, err := lineage.NormalizeURI(d.URI)
+	if err != nil {
+		return 0, fmt.Errorf("%w; its uri cannot be recorded: %v", errNoDigest, err)
+	}
+	m.indexTables()
+	var cands []int
+	for _, j := range m.byURI[uri] {
+		m.examined++
+		if a := m.g.Artifacts[j]; a.URI == uri && a.Digest == "" && a.Series == "" && a.Version == "" {
+			cands = append(cands, j)
+		}
+	}
+	if j, ok := m.byID[uri]; ok && !slices.Contains(cands, j) {
+		a := m.g.Artifacts[j]
+		return 0, fmt.Errorf("ID %s is already an artifact that is not this location (digest %q, series %q, version %q, uri %q); not joined by name",
+			uri, a.Digest, a.Series, a.Version, a.URI)
+	}
+	sort.Ints(cands)
+	switch len(cands) {
+	case 0:
+		name := d.Name
+		if name == "" {
+			name = lineage.RedactURI(uri)
+		}
+		a := lineage.Artifact{ID: uri, Kind: m.dependencyKind, Name: name, URI: uri}
+		m.g.Artifacts = append(m.g.Artifacts, a)
+		j := len(m.g.Artifacts) - 1
+		m.byID[uri] = j
+		m.addURI(j)
+		m.issue(lineage.CodeRecordedByURI, "warning", st, "resolvedDependencies[%d] %s has no digest; recorded as %s, by uri only: what it held is not known", i, label(d), uri)
+		return j, nil
+	case 1:
+	default:
+		var ids []string
+		for _, j := range cands {
+			ids = append(ids, m.g.Artifacts[j].ID)
+		}
+		return 0, fmt.Errorf("%w; uri %s matches %d artifacts (%s); not joined by name", errNoDigest, uri, len(cands), strings.Join(ids, ", "))
+	}
+	j := cands[0]
+	a := &m.g.Artifacts[j]
+	m.applyKind(a, m.dependencyKind, st)
+	if a.Name == "" {
+		// An OpenLineage dataset (it records no name): record the join.
+		a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+		m.issue(lineage.CodeJoinedByURI, "warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by uri %s only (a name, not a digest)", i, label(d), a.ID, uri)
+	}
 	return j, nil
 }
 

@@ -504,6 +504,20 @@ func (e Edge) DeclaredOnly() bool {
 	return true
 }
 
+// RelationBuiltFrom is the relation import intoto gives the edge from a
+// resolvedDependencies entry to a subject.
+const RelationBuiltFrom = "built_from"
+
+// InputByName reports whether e is a build's input known by name only: a
+// built_from edge whose input has no digest, as import intoto records a
+// resolvedDependencies entry without one (joined to a warehouse table, or
+// recorded by uri). Which content the build used is then not known. It
+// depends on the graph, not on the edge's evidence, so adding or removing
+// evidence never changes it.
+func (ix *Index) InputByName(e Edge) bool {
+	return e.Relation == RelationBuiltFrom && ix.artifacts[e.From].Digest == ""
+}
+
 // ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no
 // incoming edge, in graph order. Their inputs are not recorded, so no
 // revocation can be traced to them.

@@ -116,7 +116,7 @@ func TestWarehouseJoin(t *testing.T) {
 
 			// On the table: both versions and the model.
 			out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+whTable)
-			if !strings.Contains(out, "the event applies to its 3 artifacts") || !strings.Contains(out, "AFFECTED  "+whModel) {
+			if !strings.Contains(out, "the event applies to its 3 artifacts") || !strings.Contains(out, "NEEDS_REVIEW  "+whModel) {
 				t.Errorf("event on the table:\n%s", out)
 			}
 
@@ -176,7 +176,7 @@ func TestWarehouseJoinWithVersion(t *testing.T) {
 	dep := `{"uri":"` + whTable + `","annotations":{"originTrace_datasetVersion":"v1"}}`
 	for _, intotoFirst := range []bool{false, true} {
 		g, _ := whGraph(t, dep, true, intotoFirst)
-		if out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+whTable+"@v1"); !strings.Contains(out, "AFFECTED  "+whModel) {
+		if out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+whTable+"@v1"); !strings.Contains(out, "NEEDS_REVIEW  "+whModel) {
 			t.Errorf("event on v1:\n%s", out)
 		}
 		if out := runOK(t, 0, "impact", "-g", g, "-e", "dataset_right_revoked:"+whTable+"@v2"); strings.Contains(out, whModel) {
@@ -208,7 +208,7 @@ func TestWarehouseJoinVersionWithoutFacet(t *testing.T) {
 			t.Fatalf("no %s@v9 in series %s: %+v", whTable, whTable, loaded.Artifacts)
 		}
 		out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+whTable)
-		if !strings.Contains(out, "AFFECTED  "+whModel) {
+		if !strings.Contains(out, "NEEDS_REVIEW  "+whModel) {
 			t.Errorf("the event on the table does not reach the model:\n%s", out)
 		}
 	}
@@ -225,7 +225,8 @@ func TestWarehouseJoinOff(t *testing.T) {
 // TestWarehouseJoinRealEvents: events recorded from real Airflow and dbt
 // runs with the host configured as DB.E2E.Internal (dbt-ol keeps the case,
 // #54), and an attestation that trains on the last table without a digest:
-// an event on the source table reaches the model.
+// an event on the source table reaches the model, which needs review
+// (it names the table without a digest).
 func TestWarehouseJoinRealEvents(t *testing.T) {
 	const real = "../../pkg/ingest/openlineage/testdata/real/"
 	dir := t.TempDir()
@@ -234,7 +235,7 @@ func TestWarehouseJoinRealEvents(t *testing.T) {
 	runOK(t, 0, "import", "openlineage", real+"airflow-load-orders-upper-host.jsonl", real+"dbt-run-upper-host.jsonl", "-into", g)
 	runOK(t, 0, "import", "intoto", att, "-into", g, "-trust", root, "-subject-kind", "model")
 	out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:postgres://DB.E2E.Internal:5432/shop.landing.orders")
-	if !strings.Contains(out, "AFFECTED  "+whModel) {
+	if !strings.Contains(out, "NEEDS_REVIEW  "+whModel) {
 		t.Errorf("landing.orders does not reach the model through raw, stg_orders and features:\n%s", out)
 	}
 	b, err := os.ReadFile(g)

@@ -220,8 +220,7 @@ func TestTraceBug_1_1_UnversionedTableReachedVersionNotScoped(t *testing.T) {
 // the graph, coverage or audit shows that the model had another input.
 // =====================================================================
 
-func TestKnownBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
-	knownbug.Check(t, "1.2")
+func TestTraceBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
 	const dropped = "s3://bucket/extra/labels.csv"
 	data := rd("train.csv", "s3://bucket/train.csv", map[string]string{"sha256": hex("d", 64)})
 	g, issues := importIntoto(t, nil, lineage.KindModel,
