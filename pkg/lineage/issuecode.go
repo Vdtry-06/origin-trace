@@ -63,8 +63,11 @@ const (
 	CodeDigestFacetUnusable  IssueCode = "digest_without_accepted_algorithm"
 	CodeDigestNotRecorded    IssueCode = "digest_not_recorded"
 	CodeDigestOtherVersion   IssueCode = "digest_matches_another_version"
-	CodeValidEvidenceKept    IssueCode = "valid_evidence_kept"
-	CodeCycle                IssueCode = "cycle"
+	// CodeVersionInTwoArtifacts: two artifacts are the same version of the
+	// same series (one joined by digest, one by name).
+	CodeVersionInTwoArtifacts IssueCode = "version_in_two_artifacts"
+	CodeValidEvidenceKept     IssueCode = "valid_evidence_kept"
+	CodeCycle                 IssueCode = "cycle"
 	// CodeTableWithAndWithoutVersion: after the import, a table is in the
 	// graph both without a version and with versions.
 	CodeTableWithAndWithoutVersion IssueCode = "table_with_and_without_version"
@@ -99,7 +102,7 @@ func IssueCodes() []IssueCode {
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,
-		CodeDigestOtherVersion, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
+		CodeDigestOtherVersion, CodeVersionInTwoArtifacts, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
 	}
 }
 

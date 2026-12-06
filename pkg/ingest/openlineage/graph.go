@@ -95,12 +95,17 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, st, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{},
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}, versions: map[[2]string]int{},
 		edges: map[edgeKey]int{}, joined: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		for _, al := range a.Aliases {
 			m.byAlias[al] = i
+		}
+		if k := [2]string{a.Series, a.Version}; a.Version != "" {
+			if _, seen := m.versions[k]; !seen {
+				m.versions[k] = i
+			}
 		}
 		if a.Digest != "" {
 			m.byDigest[a.Digest] = i
@@ -158,6 +163,7 @@ type merger struct {
 	byID     map[string]int
 	byDigest map[string]int
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
+	versions map[[2]string]int   // (series, version) -> the first artifact in graph order that is that version
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
 	pending  []pendingEdge // edges of runs that did not complete
@@ -649,6 +655,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.noteVersion(i, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -727,7 +734,28 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.byDigest[a.Digest] = i
 	}
 	m.addURI(i)
+	if versioned {
+		m.noteVersion(i, where)
+	}
 	return i, nil
+}
+
+// noteVersion records artifact i as its version of its series, and warns
+// when another artifact already is that version: a dataset version joined
+// by digest to an artifact named by its digest, and the same version named
+// without the facet, in either order (review of #78, round 3, P4).
+// Lineage through one does not reach the other.
+func (m *merger) noteVersion(i int, where string) {
+	a := m.g.Artifacts[i]
+	k := [2]string{a.Series, a.Version}
+	j, seen := m.versions[k]
+	if !seen || i < j {
+		m.versions[k] = i // the first in graph order, as the warning names it
+	}
+	if seen && j != i {
+		m.issue(lineage.CodeVersionInTwoArtifacts, "warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
+			m.g.Artifacts[j].ID, a.ID, a.Version, a.Series)
+	}
 }
 
 // addURI records artifact i under its URI once byURI is built.

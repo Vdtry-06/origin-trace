@@ -51,6 +51,7 @@
         "digest_without_accepted_algorithm",
         "digest_not_recorded",
         "digest_matches_another_version",
+        "version_in_two_artifacts",
         "valid_evidence_kept",
         "cycle",
         "table_with_and_without_version",

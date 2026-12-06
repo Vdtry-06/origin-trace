@@ -300,6 +300,7 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.noteVersion(i, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -371,7 +372,22 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 	if a.Digest != "" {
 		m.byDigest[a.Digest] = i
 	}
+	if versioned {
+		m.noteVersion(i, where)
+	}
 	return i, nil
+}
+
+// noteVersion is merger.noteVersion, with a linear search.
+func (m *refMerger) noteVersion(i int, where string) {
+	a := m.g.Artifacts[i]
+	for j, b := range m.g.Artifacts {
+		if j != i && b.Series == a.Series && b.Version == a.Version {
+			m.issue("warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
+				b.ID, a.ID, a.Version, a.Series)
+			return
+		}
+	}
 }
 
 // joinedByURI returns the artifact this dataset is joined to by URI: one
