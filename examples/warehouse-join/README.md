@@ -68,7 +68,7 @@ The dependency then joins `…orders@2026-11-29`. An event on `@2026-11-29` make
 
 ## Coverage and audit
 
-`coverage` lists the table under `name_joins_without_version`. The metric is printed only when it is not zero; `coverage -o json` always has it.
+`coverage` lists the table under `name_joins_without_version`, and, since OpenLineage records it both without a version and with versions, under `tables_with_and_without_version`. Both metrics are printed only when they are not zero; `coverage -o json` always has them.
 
 [`audit.md`](audit.md) and [`audit.html`](audit.html) are the report for the event on `@2026-11-28`:
 

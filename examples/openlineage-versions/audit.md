@@ -16,7 +16,7 @@
 
 - Under policy builtin:default-use (trigger use): 2 affected, 0 needs review, 0 cleared.
 - Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.
-- 13 coverage gaps lie on the paths of this event (see Coverage).
+- 14 coverage gaps lie on the paths of this event (see Coverage).
 - Note: iceberg://lake.example.com/sales.orders names a dataset; the event applies to its 4 artifacts: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103
 - Note: no policy attached to iceberg://lake.example.com/sales.orders; defaulting to use trigger
 
@@ -62,6 +62,7 @@ Valid means: stored, not re-verified.
 | datasets\_without\_version | s3://models/churn/v7 |
 | datasets\_without\_version | iceberg://lake.example.com/sales.orders |
 | datasets\_without\_version | s3://reports/weekly/2026-w48.parquet |
+| tables\_with\_and\_without\_version | iceberg://lake.example.com/sales.orders |
 
 ### Whole graph
 
@@ -76,6 +77,7 @@ Valid means: stored, not re-verified.
 | models\_without\_inputs | 0/0 | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/0 | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
+| tables\_with\_and\_without\_version | 1/9 (11.1%) | tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs\_review at least when an event reaches the table or a version |
 
 ## Verify
 
@@ -87,3 +89,4 @@ Did not run: no trust root was given.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
 - Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.
+- Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.

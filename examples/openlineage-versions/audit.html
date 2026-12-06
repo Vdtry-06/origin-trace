@@ -51,7 +51,7 @@
 <ul>
 <li>Under policy builtin:default-use (trigger use): 2 affected, 0 needs review, 0 cleared.</li>
 <li>Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.</li>
-<li>13 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>14 coverage gaps lie on the paths of this event (see Coverage).</li>
 <li>Note: iceberg://lake.example.com/sales.orders names a dataset; the event applies to its 4 artifacts: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103</li>
 <li>Note: no policy attached to iceberg://lake.example.com/sales.orders; defaulting to use trigger</li>
 </ul>
@@ -108,6 +108,7 @@
 <tr><td><code>datasets_without_version</code></td><td class="id">s3://models/churn/v7</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">s3://reports/weekly/2026-w48.parquet</td></tr>
+<tr><td><code>tables_with_and_without_version</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
 </table>
 <h3>Whole graph</h3>
 <p>9 artifacts (0 models, 9 datasets), 7 edges.</p>
@@ -120,6 +121,7 @@
 <tr><td><code>models_without_inputs</code></td><td>0/0</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/0</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
 <tr><td><code>artifacts_joined_by_name</code></td><td>0/9 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+<tr><td><code>tables_with_and_without_version</code></td><td>1/9 (11.1%)</td><td>tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version</td></tr>
 </table>
 
 <h2>Verify</h2>
@@ -131,6 +133,7 @@
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
 <li>Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.</li>
+<li>Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.</li>
 </ul>
 </body>
 </html>
