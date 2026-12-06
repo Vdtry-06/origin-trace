@@ -46,7 +46,7 @@ Imports and the audit check signatures against a trust root, `trust.json`. What 
 origin-trace-keyless verify -g graph.json -trust trust.json -tuf -write
 ```
 
-`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). In Windows PowerShell 5.1, write that file through `cmd`: `cmd /c "gh attestation trusted-root > trusted_root.jsonl"`. There, `>` writes UTF-16 and `Out-File -Encoding utf8` adds a byte order mark, and `origin-trace-keyless` reads neither. The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
+`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). In Windows PowerShell 5.1, `>` writes UTF-16, which is refused; write the file with `gh attestation trusted-root | Out-File -Encoding utf8 trusted_root.jsonl` instead. v0.19.0 also refuses the byte order mark that `Out-File` adds; with it, use `cmd /c "gh attestation trusted-root > trusted_root.jsonl"` ([file encoding](importing.md#file-encoding)). The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
 
 ### Not tried yet
 
