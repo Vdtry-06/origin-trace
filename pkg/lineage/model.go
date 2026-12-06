@@ -54,6 +54,20 @@ type Evidence struct {
 	// e.g. SLSA runDetails.metadata.finishedOn. It is self-reported and
 	// unverified: a holder of the signing key can choose any value.
 	ClaimedAt string `json:"claimed_at,omitempty"`
+	// Outcome is set on execution evidence from a run that did not complete
+	// (an OpenLineage run that ended FAIL or ABORT, had no terminal event,
+	// conflicting ones, or is a streaming job): the edge records that the run
+	// read the input and wrote the output, not that it finished. Empty means
+	// the run completed, or the record says nothing of the kind. Since
+	// v0.20.0; impact counts such an edge as needs_review at most.
+	Outcome Outcome `json:"outcome,omitempty"`
+	// ByName is set on execution and integrity evidence from a record that
+	// names the edge's input without a digest (a warehouse table, or a file
+	// or object by uri): the record says where the input was read, not what
+	// it held. Since v0.20.0; impact counts an edge whose evidence,
+	// influence aside, is all by name as needs_review at most, never
+	// affected and never cleared.
+	ByName bool `json:"by_name,omitempty"`
 	// Checks are the separate results of a Sigstore verification (signature,
 	// identity), written by origin-trace-keyless. Evidence that has them can
 	// only be re-verified by origin-trace-keyless.
@@ -348,4 +362,25 @@ type Graph struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Edges     []Edge     `json:"edges"`
 	Policies  []Policy   `json:"policies,omitempty"`
+}
+
+// Outcome is how a run that did not complete ended (Evidence.Outcome).
+type Outcome string
+
+// Outcomes of a run that did not complete.
+const (
+	OutcomeFailed         Outcome = "failed"          // ended FAIL
+	OutcomeAborted        Outcome = "aborted"         // ended ABORT
+	OutcomeNoEnd          Outcome = "no_end"          // no COMPLETE, FAIL or ABORT event
+	OutcomeConflictingEnd Outcome = "conflicting_end" // more than one of them
+	OutcomeStreaming      Outcome = "streaming"       // a STREAMING or SERVICE job
+)
+
+// Known reports whether o is one of the outcomes above.
+func (o Outcome) Known() bool {
+	switch o {
+	case OutcomeFailed, OutcomeAborted, OutcomeNoEnd, OutcomeConflictingEnd, OutcomeStreaming:
+		return true
+	}
+	return false
 }

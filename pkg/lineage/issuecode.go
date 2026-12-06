@@ -10,15 +10,18 @@ type IssueCode string
 // left out; the others mark a warning or an error about what it imported.
 const (
 	// OpenLineage.
-	CodeOLUnknownSpecVersion   IssueCode = "openlineage_unknown_spec_version"
-	CodeOLStaticDatasetEvent   IssueCode = "openlineage_dataset_event"
-	CodeOLStaticJobEvent       IssueCode = "openlineage_job_event"
-	CodeOLRunJobsDiffer        IssueCode = "openlineage_run_names_two_jobs"
-	CodeOLRunStreaming         IssueCode = "openlineage_run_streaming"
-	CodeOLRunConflictingEnd    IssueCode = "openlineage_run_conflicting_terminal_events"
-	CodeOLRunNoEnd             IssueCode = "openlineage_run_without_terminal_event"
-	CodeOLRunFailed            IssueCode = "openlineage_run_failed"
-	CodeOLRunAborted           IssueCode = "openlineage_run_aborted"
+	CodeOLUnknownSpecVersion IssueCode = "openlineage_unknown_spec_version"
+	CodeOLStaticDatasetEvent IssueCode = "openlineage_dataset_event"
+	CodeOLStaticJobEvent     IssueCode = "openlineage_job_event"
+	CodeOLRunJobsDiffer      IssueCode = "openlineage_run_names_two_jobs"
+	CodeOLRunStreaming       IssueCode = "openlineage_run_streaming"
+	CodeOLRunConflictingEnd  IssueCode = "openlineage_run_conflicting_terminal_events"
+	CodeOLRunNoEnd           IssueCode = "openlineage_run_without_terminal_event"
+	CodeOLRunFailed          IssueCode = "openlineage_run_failed"
+	CodeOLRunAborted         IssueCode = "openlineage_run_aborted"
+	// CodeOLRunNotComplete: a run that did not complete (the five codes
+	// above) whose edges are recorded with an outcome; not a skip.
+	CodeOLRunNotComplete       IssueCode = "openlineage_run_not_complete"
 	CodeOLRunTwoVersions       IssueCode = "openlineage_run_dataset_two_versions"
 	CodeOLRunNoInputsOrOutputs IssueCode = "openlineage_run_without_inputs_or_outputs"
 	CodeOLEmptyDatasetVersion  IssueCode = "openlineage_empty_dataset_version"
@@ -59,8 +62,17 @@ const (
 	CodeDigestFacetUnusable  IssueCode = "digest_without_accepted_algorithm"
 	CodeDigestNotRecorded    IssueCode = "digest_not_recorded"
 	CodeDigestOtherVersion   IssueCode = "digest_matches_another_version"
-	CodeValidEvidenceKept    IssueCode = "valid_evidence_kept"
-	CodeCycle                IssueCode = "cycle"
+	// CodeVersionInTwoArtifacts: two artifacts are the same version of the
+	// same series (one joined by digest, one by name).
+	CodeVersionInTwoArtifacts IssueCode = "version_in_two_artifacts"
+	CodeValidEvidenceKept     IssueCode = "valid_evidence_kept"
+	CodeCycle                 IssueCode = "cycle"
+	// CodeTableWithAndWithoutVersion: after the import, a table is in the
+	// graph both without a version and with versions.
+	CodeTableWithAndWithoutVersion IssueCode = "table_with_and_without_version"
+	// CodeDigestAlgorithmUnmatched: after the import, an artifact is known
+	// by a digest in another algorithm than the graph's main one.
+	CodeDigestAlgorithmUnmatched IssueCode = "digest_algorithm_unmatched"
 
 	// CodeGraphValidation is an issue found when the merged graph is
 	// validated before it is written.
@@ -80,7 +92,7 @@ var skipCodes = map[IssueCode]bool{
 func IssueCodes() []IssueCode {
 	return []IssueCode{
 		CodeOLUnknownSpecVersion, CodeOLStaticDatasetEvent, CodeOLStaticJobEvent, CodeOLRunJobsDiffer,
-		CodeOLRunStreaming, CodeOLRunConflictingEnd, CodeOLRunNoEnd, CodeOLRunFailed, CodeOLRunAborted,
+		CodeOLRunStreaming, CodeOLRunConflictingEnd, CodeOLRunNoEnd, CodeOLRunFailed, CodeOLRunAborted, CodeOLRunNotComplete,
 		CodeOLRunTwoVersions, CodeOLRunNoInputsOrOutputs, CodeOLEmptyDatasetVersion, CodeOLLegacyNamespace,
 		CodeOLTableNameUnusable,
 		CodeNotProvenance, CodeProvenanceInvalid, CodeNoResolvedDependencies, CodeDependencySkipped,
@@ -89,7 +101,7 @@ func IssueCodes() []IssueCode {
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,
-		CodeDigestOtherVersion, CodeValidEvidenceKept, CodeCycle, CodeGraphValidation,
+		CodeDigestOtherVersion, CodeVersionInTwoArtifacts, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,
 	}
 }
 

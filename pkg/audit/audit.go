@@ -454,6 +454,19 @@ func limitations(r *Report) []string {
 		}
 	}
 	for _, g := range r.Coverage.OnPaths {
+		if g.Metric == coverage.MixedVersionTables {
+			out = append(out, "Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
+			break
+		}
+	}
+	// Not only on paths: the artifact a record split off by its digest
+	// algorithm is, by definition, not on the event's paths.
+	for _, m := range r.Coverage.Graph.Metrics {
+		if m.Name == coverage.DigestAlgorithmUnmatched && m.N > 0 {
+			out = append(out, fmt.Sprintf("The graph holds %d artifact(s) known by a digest in another algorithm than the rest (coverage: digest_algorithm_unmatched). A record that names content by another algorithm than an earlier record is not joined to it: if they are one content, lineage stops there, and what derives from it is not reached. origin-trace cannot tell from the records whether they are one content.", m.N))
+		}
+	}
+	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.NameJoinsWithoutVersion {
 			out = append(out, "Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs_review when the event is on one version; neither affected nor cleared can be decided from the records.")
 			break

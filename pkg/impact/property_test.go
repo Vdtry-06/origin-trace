@@ -108,6 +108,16 @@ func genEvidence(r *rand.Rand, g *lineage.Graph, e lineage.Edge) lineage.Evidenc
 		if ev.FromDigest == "" && ev.ToDigest == "" {
 			ev.Type = lineage.Execution
 		}
+	case lineage.Execution:
+		if r.IntN(5) == 0 {
+			ev.Outcome = lineage.OutcomeFailed
+		}
+	}
+	// A record that names a digest-less input without a digest (by_name).
+	if (ev.Type == lineage.Execution || ev.Type == lineage.Integrity) && artifact(g, e.From).Digest == "" && r.IntN(3) == 0 {
+		ev.ByName = true
+	}
+	switch ev.Type {
 	case lineage.Influence:
 		s := float64(r.IntN(101)) / 100
 		ev.Score = &s
@@ -204,14 +214,16 @@ func TestPropertyAddEvidenceNeverClearsAffected(t *testing.T) {
 // TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared: removing one piece
 // of evidence that is not an influence measurement never increases the number
 // of cleared artifacts. (Removing an influence measurement may: see
-// TestRemovingHighestMeasurementMayClear.)
+// TestRemovingHighestMeasurementMayClear. So may removing the last by_name
+// record of an edge, which lifts the by-name cap: see
+// TestRemovingByNameRecordMayClear.)
 func TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared(t *testing.T) {
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
 		type pos struct{ e, v int }
 		var cands []pos
 		for i, e := range c.g.Edges {
 			for j, ev := range e.Evidence {
-				if ev.Type != lineage.Influence {
+				if ev.Type != lineage.Influence && !ev.ByName {
 					cands = append(cands, pos{i, j})
 				}
 			}
@@ -256,7 +268,9 @@ func TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared(t *testing.T) {
 // invalid_signature changes no status, whatever its type and content. For a
 // key_revoked event (#33) the same holds for every failed check
 // (invalid_signature, unknown_key, unsigned), also when the evidence names
-// the revoked key as its signer: that name is only a claim.
+// the revoked key as its signer: that name is only a claim. One exception
+// (final review of #78): an invalid record that names the input without a
+// digest may turn cleared into needs_review, and nothing else.
 func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 	keyCases := 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
@@ -271,10 +285,14 @@ func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 		}
 		before := propStatuses(t, c.g, c.event, ModeEvidence)
 		g := clone(t, c.g)
+		capping := false // an invalid record with by_name was added
 		for k := 1 + r.IntN(3); k > 0; k-- {
 			i := r.IntN(len(g.Edges))
 			ev := genEvidence(r, g, g.Edges[i])
 			ev.Verification = failed[r.IntN(len(failed))]
+			if ev.Verification == lineage.InvalidSignature && ev.ByName {
+				capping = true
+			}
 			if c.event.Type == lineage.KeyRevoked && r.IntN(2) == 0 {
 				ev.Signer = c.event.Target
 			}
@@ -285,7 +303,7 @@ func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 			return fmt.Sprintf("%s: reached %d artifacts, %d with failed evidence added", c.event.Type, len(before), len(after))
 		}
 		for id, s := range before {
-			if after[id] != s {
+			if after[id] != s && !(capping && s == Cleared && after[id] == NeedsReview) {
 				return fmt.Sprintf("%s: %s: %s -> %s after adding failed evidence", c.event.Type, id, s, after[id])
 			}
 		}

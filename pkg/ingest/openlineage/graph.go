@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,10 +16,12 @@ import (
 // Stats counts what an import did with the runs it saw.
 type Stats struct {
 	Runs     int // distinct runIds
-	Complete int // runs that produced edges
+	Complete int // runs that ended COMPLETE
 	Failed   int // runs that ended FAIL or ABORT
 	Skipped  int // runs without a usable terminal event, or streaming jobs
-	Static   int // DatasetEvents and JobEvents
+	// Since v0.20.0, Failed and Skipped runs with inputs and outputs still
+	// give edges, with an outcome on the evidence.
+	Static int // DatasetEvents and JobEvents
 }
 
 // run accumulates every event of one runId.
@@ -39,9 +42,10 @@ type run struct {
 // Mapping:
 //   - events are grouped by run.runId; inputs and outputs are the union over
 //     all events of the run (events are accumulative);
-//   - only runs that reached COMPLETE produce edges; FAIL / ABORT runs, runs
-//     without a terminal event, runs with conflicting terminal events and
-//     STREAMING / SERVICE jobs are skipped with a warning;
+//   - every run with inputs and outputs produces edges. A run that did not
+//     reach COMPLETE (FAIL / ABORT, no terminal event, conflicting terminal
+//     events, a STREAMING / SERVICE job) gets a warning, and its execution
+//     evidence an outcome; impact counts such edges needs_review at most;
 //   - each dataset becomes an artifact with ID namespace/name and kind
 //     dataset, or namespace/name@datasetVersion with version and series
 //     (= namespace/name) when it carries a version facet
@@ -91,12 +95,17 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, st, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{},
+	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}, versions: map[[2]string]int{},
 		edges: map[edgeKey]int{}, joined: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
 		for _, al := range a.Aliases {
 			m.byAlias[al] = i
+		}
+		if k := [2]string{a.Series, a.Version}; a.Version != "" {
+			if _, seen := m.versions[k]; !seen {
+				m.versions[k] = i
+			}
 		}
 		if a.Digest != "" {
 			m.byDigest[a.Digest] = i
@@ -123,9 +132,24 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 			imported[r.id] = true
 		}
 	}
+	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
+	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+		func(p pendingEdge, from, to string) {
+			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
+		})
+	// An uncertain edge (by_name or outcome only) on a cycle yields, from
+	// this import or an earlier one, of either importer (review of #78, F4
+	// and the final review). YieldUncertain searches for cycles only when
+	// the graph has such an edge.
+	lineage.YieldUncertain(g, func(e lineage.Edge) {
+		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
+	})
+	// m.edges is stale from here on; nothing below attaches edges.
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
+	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, st, m.examined
 }
 
@@ -134,8 +158,10 @@ type merger struct {
 	byID     map[string]int
 	byDigest map[string]int
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
+	versions map[[2]string]int   // (series, version) -> the first artifact in graph order that is that version
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+	pending  []pendingEdge // edges of runs that did not complete
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
 
@@ -371,23 +397,39 @@ func (m *merger) add(r *run, st *Stats) bool {
 			terminal = append(terminal, t)
 		}
 	}
+	// A run that did not complete still read its inputs and may have
+	// written its outputs: since v0.20.0 its edges are recorded, with the
+	// outcome on the evidence, and impact counts them needs_review at most.
+	var outcome lineage.Outcome
+	var code lineage.IssueCode
+	var why string
 	switch {
 	case r.streaming:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunStreaming, "warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
-		return false
+		outcome, code = lineage.OutcomeStreaming, lineage.CodeOLRunStreaming
+		why = fmt.Sprintf("job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
 	case len(terminal) > 1:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunConflictingEnd, "warning", r.where, "skipped: conflicting terminal events %v", terminal)
-		return false
+		outcome, code = lineage.OutcomeConflictingEnd, lineage.CodeOLRunConflictingEnd
+		why = fmt.Sprintf("conflicting terminal events %v", terminal)
 	case len(terminal) == 0:
 		st.Skipped++
-		m.issue(lineage.CodeOLRunNoEnd, "warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
-		return false
+		outcome, code = lineage.OutcomeNoEnd, lineage.CodeOLRunNoEnd
+		why = "no COMPLETE, FAIL or ABORT event; import all events of a run together"
 	case terminal[0] != Complete:
 		st.Failed++
-		m.issue(runEndCode(terminal[0]), "warning", r.where, "skipped: run ended %s; no edges", terminal[0])
-		return false
+		outcome, code = runOutcome(terminal[0]), runEndCode(terminal[0])
+		why = "run ended " + terminal[0]
+	}
+	if outcome != "" {
+		if len(r.conflicts) > 0 {
+			why += "; a dataset has two versions in this run: " + strings.Join(r.conflicts, "; ")
+		}
+		if len(r.inputs) == 0 || len(r.outputs) == 0 || len(r.conflicts) > 0 {
+			m.issue(code, "warning", r.where, "skipped: %s; no edges", why)
+			return false
+		}
+		m.issue(lineage.CodeOLRunNotComplete, "warning", r.where, "%s: its edges are recorded with outcome %s, and impact counts them needs_review at most", why, outcome)
 	}
 	if len(r.conflicts) > 0 {
 		m.issue(lineage.CodeOLRunTwoVersions, "error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
@@ -400,7 +442,9 @@ func (m *merger) add(r *run, st *Stats) bool {
 	}
 
 	claimedAt := r.completeTime
-	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+	if outcome != "" {
+		claimedAt = ""
+	} else if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
 		m.issue(lineage.CodeClaimedAtNotRFC3339, "warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
@@ -421,9 +465,11 @@ func (m *merger) add(r *run, st *Stats) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	st.Complete++
+	if outcome == "" {
+		st.Complete++
+	}
 	relation := r.job.Namespace + "/" + r.job.Name
-	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt}
+	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome}
 	edges := false
 	for _, in := range ins {
 		for _, out := range outs {
@@ -431,11 +477,106 @@ func (m *merger) add(r *run, st *Stats) bool {
 				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
 				continue
 			}
-			m.attach(in, out, relation, ev)
+			if outcome != "" {
+				m.pending = append(m.pending, pendingEdge{in, out, relation, ev, r.where})
+			} else {
+				m.attach(in, out, relation, ev)
+			}
 			edges = true
 		}
 	}
 	return edges
+}
+
+// pendingEdge is an edge of a run that did not complete, added after the
+// runs that did (attachNotComplete).
+type pendingEdge struct {
+	from, to int
+	relation string
+	ev       lineage.Evidence
+	where    string
+}
+
+// attachNotComplete attaches the pending edges in order, except one that
+// would close a cycle with the edges already in g: before v0.20.0 such a
+// run gave no edge, so its edges must not turn an import that worked into
+// a cycle error. warn is called for each edge left out. An edge that
+// already holds the same run's evidence without an outcome (an earlier
+// import saw it complete; this one only part of its events) is kept as is.
+// edgeAt finds an edge by key, as attach does (merger.edges), so that each
+// pending edge looks up one edge rather than scanning them all.
+func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), warn func(p pendingEdge, from, to string)) {
+	if len(pending) == 0 {
+		return
+	}
+	adj := map[string][]string{}
+	for _, e := range g.Edges {
+		adj[e.From] = append(adj[e.From], e.To)
+	}
+	reaches := func(from, to string) bool {
+		seen := map[string]bool{from: true}
+		stack := []string{from}
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if n == to {
+				return true
+			}
+			for _, x := range adj[n] {
+				if !seen[x] {
+					seen[x] = true
+					stack = append(stack, x)
+				}
+			}
+		}
+		return false
+	}
+	completed := func(from, to string, p pendingEdge) bool {
+		i, ok := edgeAt(edgeKey{from, to, p.relation})
+		if !ok {
+			return false
+		}
+		for _, ev := range g.Edges[i].Evidence {
+			if ev.Type == p.ev.Type && ev.Ref == p.ev.Ref && ev.Outcome == "" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range pending {
+		from, to := g.Artifacts[p.from].ID, g.Artifacts[p.to].ID
+		if completed(from, to, p) {
+			continue
+		}
+		if reaches(to, from) {
+			warn(p, from, to)
+			continue
+		}
+		attach(p)
+		adj[from] = append(adj[from], to)
+	}
+}
+
+// versionHint ends a warning about an edge left out for a cycle: such a
+// cycle usually comes from a table rewritten over time, which is one
+// artifact when the events give no version.
+const versionHint = "Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here; " +
+	"emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID"
+
+// edgeOutcomes returns the outcomes on e, sorted, when every evidence on it
+// has one; otherwise nil.
+func edgeOutcomes(e lineage.Edge) []string {
+	var out []string
+	for _, ev := range e.Evidence {
+		if ev.Outcome == "" {
+			return nil
+		}
+		if !slices.Contains(out, string(ev.Outcome)) {
+			out = append(out, string(ev.Outcome))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // resolve returns the artifact for d, creating it if needed.
@@ -481,6 +622,7 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.noteVersion(i, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -503,6 +645,11 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 	m.names[id] = ident
 	if i, ok := m.byAlias[id]; ok {
 		// This version was recorded as having the same content as another.
+		// A digest facet that says otherwise is refused, as for an ID
+		// (review of #78, F1): it is never merged into that content.
+		if err := m.checkFacet(id, m.g.Artifacts[i].Digest, digests, where); err != nil {
+			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
+		}
 		return i, nil
 	}
 	uri := ""
@@ -528,9 +675,8 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		}
 		m.joinTable(i, id, series, where)
 		if len(digests) > 0 {
-			if a.Digest != "" && a.Digest != digests[0] {
-				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
-					a.Digest, digests[0], VersionFacet)
+			if err := m.checkFacet(id, a.Digest, digests, where); err != nil {
+				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
 			}
 			if a.Digest == "" {
 				m.issue(lineage.CodeDigestNotRecorded, "warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
@@ -552,7 +698,28 @@ func (m *merger) resolve(d Dataset, where string) (int, error) {
 		m.byDigest[a.Digest] = i
 	}
 	m.addURI(i)
+	if versioned {
+		m.noteVersion(i, where)
+	}
 	return i, nil
+}
+
+// noteVersion records artifact i as its version of its series, and warns
+// when another artifact already is that version: a dataset version joined
+// by digest to an artifact named by its digest, and the same version named
+// without the facet, in either order (review of #78, round 3, P4).
+// Lineage through one does not reach the other.
+func (m *merger) noteVersion(i int, where string) {
+	a := m.g.Artifacts[i]
+	k := [2]string{a.Series, a.Version}
+	j, seen := m.versions[k]
+	if !seen || i < j {
+		m.versions[k] = i // the first in graph order, as the warning names it
+	}
+	if seen && j != i {
+		m.issue(lineage.CodeVersionInTwoArtifacts, "warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
+			m.g.Artifacts[j].ID, a.ID, a.Version, a.Series)
+	}
 }
 
 // addURI records artifact i under its URI once byURI is built.
@@ -703,7 +870,7 @@ func (m *merger) attach(from, to int, relation string, ev lineage.Evidence) {
 // checkCycle reports a cycle that involves edges from the imported runs,
 // naming the runs and datasets and the likely cause.
 func (m *merger) checkCycle(imported map[string]bool) {
-	cycle := findCycle(m.g)
+	cycle := lineage.FindCycle(m.g)
 	if cycle == nil {
 		return
 	}
@@ -730,63 +897,13 @@ func (m *merger) checkCycle(imported map[string]bool) {
 		strings.Join(path, " "), strings.Join(runs, ", "))
 }
 
-// findCycle returns the edge indices of one cycle, or nil. Deterministic:
-// nodes and edges are visited in sorted order.
-func findCycle(g *lineage.Graph) []int {
-	out := map[string][]int{}
-	nodes := map[string]bool{}
-	for i, e := range g.Edges {
-		out[e.From] = append(out[e.From], i)
-		nodes[e.From], nodes[e.To] = true, true
+// runOutcome is the outcome of a run that ended with terminal, FAIL or
+// ABORT.
+func runOutcome(terminal string) lineage.Outcome {
+	if terminal == Abort {
+		return lineage.OutcomeAborted
 	}
-	ids := make([]string, 0, len(nodes))
-	for id := range nodes {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, es := range out {
-		sort.Slice(es, func(a, b int) bool { return g.Edges[es[a]].To < g.Edges[es[b]].To })
-	}
-
-	const (
-		white = iota
-		grey
-		black
-	)
-	state := map[string]int{}
-	var stack []int
-	var visit func(n string) []int
-	visit = func(n string) []int {
-		state[n] = grey
-		for _, ei := range out[n] {
-			to := g.Edges[ei].To
-			switch state[to] {
-			case grey:
-				path := append(append([]int(nil), stack...), ei)
-				for k := range path {
-					if g.Edges[path[k]].From == to {
-						return path[k:]
-					}
-				}
-			case white:
-				stack = append(stack, ei)
-				if c := visit(to); c != nil {
-					return c
-				}
-				stack = stack[:len(stack)-1]
-			}
-		}
-		state[n] = black
-		return nil
-	}
-	for _, id := range ids {
-		if state[id] == white {
-			if c := visit(id); c != nil {
-				return c
-			}
-		}
-	}
-	return nil
+	return lineage.OutcomeFailed
 }
 
 // runEndCode is the issue code for a run that ended with terminal, FAIL or
@@ -796,4 +913,29 @@ func runEndCode(terminal string) lineage.IssueCode {
 		return lineage.CodeOLRunAborted
 	}
 	return lineage.CodeOLRunFailed
+}
+
+// checkFacet compares the digests of a dataset's facet with have, the
+// digest of the artifact its ID already names. The same algorithm with
+// another value is an error: the same ID names different content. No
+// digest in have's algorithm: the two cannot be compared, so the facet is
+// neither checked nor joined, with a digest_algorithm_unmatched warning
+// (review of #78, round 3, P4c; docs/identity.md, one digest per
+// artifact).
+func (m *merger) checkFacet(id, have string, facet []string, where string) error {
+	if have == "" || len(facet) == 0 {
+		return nil
+	}
+	alg, _, _ := strings.Cut(have, ":")
+	for _, dg := range facet {
+		if a, _, _ := strings.Cut(dg, ":"); a == alg {
+			if dg != have {
+				return fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content", have, dg)
+			}
+			return nil
+		}
+	}
+	m.issue(lineage.CodeDigestAlgorithmUnmatched, "warning", where, "%s: the artifact has digest %s, the facet only %s; digests in different algorithms cannot be compared, so the facet is not checked and nothing is joined",
+		id, have, strings.Join(facet, ", "))
+	return nil
 }

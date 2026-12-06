@@ -101,18 +101,20 @@ runs: complete=1 failed=1 skipped=0; static events skipped=0
 |---|---|
 | dataset `namespace` + `name` | artifact `namespace/name` (kind `dataset`, assumed: `"kind_assumed": true`), names kept exactly as sent, except user information in the namespace (see below). An artifact already in the graph keeps its kind, except `artifact`, which becomes an assumed `dataset` |
 | `version` dataset facet ([DatasetVersionDatasetFacet](https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json)) | artifact `namespace/name@<datasetVersion>`, with `version` = `datasetVersion` and `series` = `namespace/name` |
-| every input × output of a run that reached `COMPLETE` | edge input → output, relation `job.namespace/job.name` |
-| the run | `execution` evidence: `ref` = `runId`, `claimed_at` = the `COMPLETE` event's `eventTime`, `verification` = `unsigned` |
+| every input × output of a run | edge input → output, relation `job.namespace/job.name` |
+| the run | `execution` evidence: `ref` = `runId`, `verification` = `unsigned`, and `claimed_at` = the `COMPLETE` event's `eventTime`, or for a run that did not complete, `outcome` instead |
 | `originTrace_digest` dataset facet | match an artifact with the same digest, e.g. one imported from in-toto |
 
 The import follows these rules:
 
 - **Events are merged per run.** The [run cycle](https://openlineage.io/docs/spec/run-cycle) says events of one run are accumulative, so inputs and outputs are collected from every event with the same `runId` (`START`, `RUNNING`, `OTHER`, `COMPLETE`). Import all events of a run together.
-- **Only runs that reached `COMPLETE` create edges.** The following runs are skipped with a warning:
-  - runs that end in `FAIL` or `ABORT`;
-  - runs without a terminal event;
-  - runs with conflicting terminal events;
-  - `STREAMING` / `SERVICE` jobs, whose terminal events the spec says are not reliable.
+- **Runs that did not complete create edges too, marked.** A run with inputs and outputs that did not reach `COMPLETE` read its inputs and may have written part of its outputs. Its edges are recorded, the execution evidence gets an `outcome`, and the import warns (`openlineage_run_not_complete`). `impact` counts such an edge needs review at most ([propagation](propagation.md#runs-that-did-not-complete)). *Changed in v0.20.0;* before, these runs were skipped. The outcomes:
+  - `failed` and `aborted`: the run ended in `FAIL` or `ABORT`;
+  - `no_end`: no terminal event; import all events of a run together;
+  - `conflicting_end`: conflicting terminal events;
+  - `streaming`: a `STREAMING` / `SERVICE` job, whose terminal events the spec says are not reliable.
+
+  Such a run without an input or an output, or with a dataset in two versions, is still skipped, with its own code (`openlineage_run_failed`, `openlineage_run_no_end`, …). An edge of such a run that would close a cycle with lineage already in the graph is left out, with a warning (`cycle`), so an import that worked before still works. In the other order, when a completed run's edge closes a cycle with an edge that only runs that did not complete record (from this import or an earlier one), that edge is removed, with a `cycle` warning, and the completed run's edge is kept ([uncertain edges on a cycle](#uncertain-edges-on-a-cycle)). When an earlier import saw the run complete, a later import of part of its events keeps the completed record. The `runs:` line counts runs by how they ended: `failed` ended `FAIL` or `ABORT`, `skipped` has no usable end or is a streaming job, whether or not it gave edges.
 - **Static lineage is skipped:** `DatasetEvent` and `JobEvent`.
 - **User information is removed from namespaces before anything is built from them.** A namespace like `s3://<token>@bucket` or `postgres://user:password@host:5432` can carry a credential in its authority. It is removed from every dataset and job namespace before IDs, relations and messages are built, so the artifact is `s3://bucket/…` and the credential never reaches `graph.json`, a warning, or an audit report. For Azure's `wasbs`, `wasb`, `abfs` and `abfss`, the user part is the container name and is kept; a password is never kept. A warning names the cleaned namespace. A namespace without user information is used byte for byte, so IDs do not change.
 - **Every input × output pair becomes an edge.** This is true at the level of the run: the run read the input and wrote the output. `columnLineage` is not used to remove pairs, since it cannot show that an input did *not* contribute.
@@ -140,7 +142,7 @@ The import follows these rules:
 
 - The artifact ID is `namespace/name@<datasetVersion>`. The artifact also records `version` (the `datasetVersion`) and `series` (`namespace/name`). The facet is read on inputs and outputs alike, and from any event of the run.
 - **Versions of one table are grouped by `series`, not linked by an edge.** OpenLineage does not say whether a version was derived from the previous one (a table can be appended to, or overwritten). When a job reads `T@2` and writes `T@3`, that run is a real edge `T@2 → T@3` with its own evidence, so a table that updates itself no longer forms a cycle.
-- **An event on the table name applies to every version.** `-e dataset_right_revoked:namespace/name` reaches every version of the table, and an unversioned artifact of that name if the graph has one; a usage right covers every snapshot. `-e …:namespace/name@3` reaches that version only, and a version that is not in the graph is an error (exit 1), not an empty result. A policy whose `source` is the table name applies to every version.
+- **An event on the table name applies to every version.** `-e dataset_right_revoked:namespace/name` reaches every version of the table, and an unversioned artifact of that name if the graph has one; a usage right covers every snapshot. `-e …:namespace/name@3` reaches that version only, and a version that is not in the graph is an error (exit 1), not an empty result. When a version is two artifacts (warning `version_in_two_artifacts`, see [limits](limits.md)), it reaches only the one whose ID is `namespace/name@3`; name the other by its ID too, or use the table name. A policy whose `source` is the table name applies to every version.
 - A `datasetVersion` that is empty is treated as absent, with a warning. One that is missing, `null` or not a string is an error, since the spec requires a string. Two different versions of one dataset within one run are an error.
 - **One ID, one dataset.** `(ns, name "b@c", no version)` and `(ns, name "b", version "c")` would both get `ns/b@c`. Within one import, or against an artifact already in the graph with another `series` or `version`, that is an error that prints both.
 - With an `originTrace_digest` facet that matches an artifact already in the graph (for example from in-toto), that artifact is used: **same content, same artifact**.
@@ -149,7 +151,7 @@ The import follows these rules:
   - If it is a version of **another table**, the two are different tables with the same content: the existing artifact is kept, with a warning.
 - `version` is self-reported. Only a digest binds content, so a version without a digest still appears under `artifacts_without_digest` in [coverage](coverage.md).
 
-**Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth, but they miss nothing. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
+**Without the version facet**, every version of a rewritten table is the same artifact. Affected sets can then be larger than the truth. If the graph also holds versions of the same table, from events with the facet, the table and its versions are separate artifacts: when an event reaches one side, what derives from the other is needs review at least ([propagation](propagation.md#paths-that-reach-a-version-or-a-table)), the import warns, and `coverage` lists the table under `tables_with_and_without_version`. A run that writes a table an earlier run read can close a cycle; the import then fails, naming the runs and datasets involved and suggesting the version facet. A dataset already in the graph under its name with a different digest is also an error, for the same reason.
 
 ### Joining by URI
 
@@ -190,7 +192,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   - no user information, query or fragment;
   - only the scheme and host are lowercased, as RFC 3986 and in-toto's `ResourceURI` require. The database, schema and table keep their case: a quoted Postgres identifier is case-sensitive, and the conventions say nothing about case.
 
-  Any other URI without a digest is skipped as before, with the reason in the warning. An OpenLineage dataset whose `postgres://` namespace and name do not follow the convention gets a warning when imported, since a dependency cannot be joined to it.
+  Any other URI without a digest, a file or object for example, is skipped as before, with the reason in the warning ([below](#dependencies-without-a-digest)). An OpenLineage dataset whose `postgres://` namespace and name do not follow the convention gets a warning when imported, since a dependency cannot be joined to it.
 - **Host case in OpenLineage namespaces.** Integrations do not spell the host alike: Airflow's provider lowercases it, while dbt-ol copies it from the profile as written. So one table can arrive as `postgres://DB.Example.com:5432` and `postgres://db.example.com:5432`. `import openlineage` lowercases the scheme and host of every `postgres://` dataset namespace before building IDs, since RFC 3986 makes both case-insensitive. The port, database, schema and table are kept as written. Each rewritten namespace gets one warning: `namespace postgres://DB.Example.com:5432 normalized to postgres://db.example.com:5432`. Without this, the two spellings were two artifacts, and an event on the table did not reach what was derived under the other spelling, with nothing in the report to say so ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)).
   - `impact` and `audit` apply the same rule to an event target that names nothing as typed, with a note: `-e dataset_right_revoked:postgres://DB.Example.com:5432/shop.public.orders` finds the lowercase table.
   - A graph written by an earlier release may still hold the uppercase spelling. Importing into it warns (`the graph has datasets under namespace …, written by an older release`) and changes nothing in it; nothing is merged automatically. Import the OpenLineage events again into a new graph to merge them.
@@ -209,6 +211,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   Leaving the annotation out never makes a result less cautious: the fallback is the table, which every version's event reaches.
 - **The join.** If the graph already has the artifact (from OpenLineage, either order of import), the dependency becomes its edge. Otherwise the artifact is created with that ID, kind `dataset` and the table as its `uri`, and an OpenLineage import later finds it by the same ID. Either way, when an OpenLineage dataset and a dependency meet, the artifact's `name_joins` records it, as for [URI joins](#joining-by-uri). The import order gives the same artifacts and results; only their order in `graph.json` differs.
   - The integrity evidence of such an edge binds only the model's digest (`to_digest`); the dependency has none. `verify` checks that the signed record names the table, and the version when there is one.
+  - The edge's execution and integrity evidence is marked `by_name`, and `impact` counts such an edge as **needs review at most**, never affected and never cleared, with the version or without: the build names the table, not its content ([propagation](propagation.md#inputs-named-without-a-digest)). *Changed in v0.20.0;* before, the edge could make the model affected. A graph imported by an earlier release has no `by_name`: import the attestations again.
 - **When it does not join:**
   - the artifact with that ID has a digest, or is another kind of record: a dependency without a digest is never joined to content, and the entry is skipped;
   - the version is an alias of another version (same content);
@@ -222,6 +225,14 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   - Names with `.`, a space or non-ASCII letters are reported as written and not joined by name, with a warning saying why.
 
 [`examples/warehouse-join`](../examples/warehouse-join/README.md) shows a signed training run on a Postgres table with two versions.
+
+#### Dependencies without a digest
+
+A `resolvedDependencies` entry with a file or object `uri` (`s3://`, `gs://`, `file://`, …) and no digest is skipped, with a warning (`intoto_dependency_skipped`): what the file held is not known, and nothing in the graph, `coverage` or the audit shows that the build had this input ([limits](limits.md)). Name such an input with its digest, for example with `origin-trace predicate slsa -dep-file`. Only a warehouse table is recorded without a digest ([joining warehouse tables](#joining-warehouse-tables)).
+
+#### Uncertain edges on a cycle
+
+An edge is uncertain when every record on it names the input without a digest (`by_name`, a warehouse table) or is of a run that did not complete (`outcome`). Such an edge is not sure enough to make an import fail. When, after an import of either kind, the graph has a cycle with an uncertain edge on it, the uncertain edge of that cycle with the smallest key (`from -[relation]-> to`) is removed, with a `cycle` warning, and the search goes on until no such cycle is left. The lineage that edge recorded is then missing from the graph ([limits](limits.md)). A cycle whose edges are all bound by digest, or by completed runs, is still an error, and nothing is written.
 
 #### Adding a warehouse connector
 

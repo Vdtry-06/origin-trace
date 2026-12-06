@@ -164,7 +164,7 @@ origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json | Out-File -Encoding utf8 stats.json
 ```
 
-The second import warns that the build names the table without a version. `audit.md` lists one affected model, and `stats.json` sums the two reports: 5 records read, 1 warning.
+The second import warns that the build names the table without a version, and that the graph now holds the table both without a version and with versions. `audit.md` lists the model as needs review (the build names the table, not its content), and `stats.json` sums the two reports: 5 records read, 2 warnings.
 
 ## The feedback form
 

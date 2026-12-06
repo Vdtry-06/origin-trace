@@ -308,8 +308,8 @@ func Check(blocks []Block, system, transcript, work, home, latest string) []stri
 	pilot := filepath.Join(work, Section(Docs[1]), "pilot-try")
 	if b, err := os.ReadFile(filepath.Join(pilot, "audit.md")); err != nil {
 		add("pilot: %v", err)
-	} else if !bytes.Contains(b, []byte("1 affected")) {
-		add("pilot: audit.md does not say 1 affected")
+	} else if !bytes.Contains(b, []byte("0 affected, 1 needs review")) {
+		add("pilot: audit.md does not say 0 affected, 1 needs review")
 	}
 	var st struct {
 		Import *struct {
@@ -321,8 +321,9 @@ func Check(blocks []Block, system, transcript, work, home, latest string) []stri
 		add("pilot: %v", err)
 	} else if err := json.Unmarshal(bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF")), &st); err != nil {
 		add("pilot: stats.json: %v", err)
-	} else if st.Import == nil || st.Import.RecordsRead != 5 || st.Import.Warnings["intoto_dependency_recorded_as_table"] != 1 {
-		add("pilot: stats.json does not sum the two reports to 5 records read and 1 warning")
+	} else if st.Import == nil || st.Import.RecordsRead != 5 || st.Import.Warnings["intoto_dependency_recorded_as_table"] != 1 ||
+		st.Import.Warnings["table_with_and_without_version"] != 1 {
+		add("pilot: stats.json does not sum the two reports to 5 records read and 2 warnings")
 	}
 	return dev
 }

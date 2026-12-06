@@ -45,6 +45,37 @@ A result with only `needs_review` exits 3, like any other result that needs acti
 
 *Changed in v0.14.0.* Before, an event on one version did not reach what derived from the table-level artifact. For example, in [`examples/openlineage-versions`](../examples/openlineage-versions/README.md) the event on `@103` exited 0; it now marks the weekly report needs review and exits 3.
 
+### Runs that did not complete
+
+An OpenLineage run that ended `FAIL` or `ABORT`, that has no terminal event, conflicting ones, or that is a streaming job, read its inputs and may have written its outputs: the output may hold none, part or all of it. `import openlineage` records its edges with an `outcome` on the execution evidence ([importing](importing.md#importing-openlineage)). `impact` counts an edge as **needs review at most**, never affected, when its evidence includes a record with an `outcome` and no counted execution or integrity record of a completed run; the hop's note says `recorded only by runs that did not complete (outcome failed), so needs_review at most`. One completed run of the same job with the same input and output makes the edge count as usual again; `declared` evidence does not. An influence measurement still clears the edge: it measures the data, not the run. Ancestry mode reports every descendant affected, as always.
+
+*Changed in v0.20.0.* Before, such runs gave no edge: what derives from their outputs started from nothing, and an event on their inputs did not reach it.
+
+### Inputs named without a digest
+
+A build's input named without a digest is known by name only. Import intoto records it for a warehouse table ([joining warehouse tables](importing.md#joining-warehouse-tables)), and marks the execution and integrity evidence of the edge `by_name`. The name says where the build read; it does not say that the content it read is the content an event concerns. So `impact` counts an edge as **needs review at most**, never affected and never cleared, when its evidence includes a `by_name` record and no counted execution or integrity record of a completed run that binds the input by digest. The hop's note says `input named without a digest (by table name or uri), so needs_review at most and never cleared`. An execution or integrity record of a completed run on the same edge that binds the input by digest lifts the cap; a run that did not complete, or `declared` evidence, does not. The rule reads the evidence only; the edge's `relation` plays no part. It applies in evidence mode; ancestry mode reports every descendant affected, as always. `verify` checks `by_name` against the source record: a graph that drops it claims more than the record, and verify exits 4. A graph imported before v0.20.0 has no `by_name`: `verify` exits 4 with `by_name missing`, says that releases before v0.20.0 did not write the field, and that importing the attestation again with v0.20.0 or later fixes it (the graph is updated in place, with or without `-trust`: `by_name` is added to evidence an import keeps).
+
+Any evidence on the edge sets a cap, whether or not the policy counts it. Evidence with an invalid signature does not set it, and never lifts one; but a record with an invalid signature that names the input without a digest still keeps the edge from being `cleared` (it does not make `affected` less). A record is never stronger invalid than valid: one of a run that did not complete, which does not block `cleared` when valid, has no effect when invalid. So `impact -reverify`, which marks a record whose source file was replaced as `invalid_signature`, does not clear what plain `impact` reports as `needs_review`. A cap is lifted only by **counted** evidence, the evidence the decision itself counts: valid for the edge (an integrity record whose digests do not match is not), of a type the policy accepts, and verified when the policy sets `require_verified`. So a policy that counts only influence measurements still sees that the input was named without a digest, and does not clear the edge.
+
+Why this cap also blocks **cleared**, and the one for [runs that did not complete](#runs-that-did-not-complete) does not: a measurement says how much some content influenced the output. On an input known by name only, nothing says which content was measured, nor that it is the content the event concerns, so it cannot clear. A run that did not complete read inputs whose content is known as on any edge; what is uncertain is only whether its output holds what it wrote, so a measurement of that output still means what it says. More in [identity](identity.md#what-a-name-cannot-show).
+
+*Changed in v0.20.0.* Before, such an edge counted like any other, so a model trained on a table named by a signed build was affected by an event on the table.
+
+### Paths that reach a version or a table
+
+The same holds when a path, not the event, reaches a version or a table:
+
+- a path reaches `name@v1`, and the graph has `name` without a version: every descendant of `name` is **needs review at least**, with the note `name has no version: which version was used is not known (the event reaches name@v1)`;
+- a path reaches `name` without a version, and the graph has versions of it: every descendant of each version is **needs review at least**, since the event may concern any version. The note on the first hop is `name@v1 is a version of name, which the event reaches without a version: which version the event concerns is not known`.
+
+Further:
+
+- Only a version or table that is affected or needs review brings this in; a cleared one does not.
+- What this marks can reach another table that is in the graph both ways, so the analysis repeats until nothing more is brought in. The result does not depend on how many rounds it took, and the same graph and event always give the same report, byte for byte.
+- The report has a note for each such table. `coverage` lists them under `tables_with_and_without_version`, and an import warns (`table_with_and_without_version`) when it first puts a table in the graph both ways.
+
+*Changed in v0.20.0.* Before, only an event on a version did this. A path that reached a version, or the table, stopped there, and what derived from the other side was not reported. For example, an event on a raw export in the `examples/openlineage-versions` graph of v0.11.0 or v0.12.0, which holds `sales.orders` both ways, now also marks the weekly report needs review.
+
 ## Worked example
 
 [`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):

@@ -15,6 +15,7 @@
         "openlineage_run_without_terminal_event",
         "openlineage_run_failed",
         "openlineage_run_aborted",
+        "openlineage_run_not_complete",
         "openlineage_run_dataset_two_versions",
         "openlineage_run_without_inputs_or_outputs",
         "openlineage_empty_dataset_version",
@@ -49,8 +50,11 @@
         "digest_without_accepted_algorithm",
         "digest_not_recorded",
         "digest_matches_another_version",
+        "version_in_two_artifacts",
         "valid_evidence_kept",
         "cycle",
+        "table_with_and_without_version",
+        "digest_algorithm_unmatched",
         "graph_validation"
       ]
     },

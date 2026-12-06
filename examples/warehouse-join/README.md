@@ -43,8 +43,8 @@ Importing in the other order gives the same artifacts and the same results. CI r
 ```console
 $ origin-trace impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders"
 note:  …shop.public.orders names a dataset; the event applies to its 3 artifacts: …orders, …orders@2026-11-28, …orders@2026-11-29
-policy builtin:default-use (trigger=use)  affected=1 needs_review=0 cleared=0      # exit 3
-  AFFECTED  sha256:e72a7bee38a9  use trigger; backed by [execution,integrity]
+policy builtin:default-use (trigger=use)  affected=0 needs_review=1 cleared=0      # exit 3
+  NEEDS_REVIEW  sha256:e72a7bee38a9  use trigger; backed by [execution,integrity]; input named without a digest (by table name or uri), so needs_review at most and never cleared
 
 $ origin-trace impact -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28"
 note:  …shop.public.orders is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known
@@ -55,18 +55,20 @@ $ origin-trace impact -g graph.json -e "dataset_right_revoked:postgres://db.exam
 error: dataset "…shop.public.orders" has no version "2026-12-01" in the graph; its versions: …@2026-11-28, …@2026-11-29   # exit 1
 ```
 
-A right withdrawn on the table reaches the model. A right withdrawn on one version may or may not concern it: the model is **needs review**, never affected and never cleared. To make the answer exact, the producer of the attestation adds the version it read:
+A right withdrawn on the table reaches the model, which is **needs review**: the build names the table, not its content, so the records cannot say that the content it read is the content withdrawn. A right withdrawn on one version may or may not concern it: needs review too. Neither is ever affected or cleared. *Changed in v0.20.0;* before, the event on the table made the model affected.
+
+The producer of the attestation can add the version it read:
 
 ```json
 {"uri": "postgres://db.example.com:5432/shop.public.orders",
  "annotations": {"originTrace_datasetVersion": "2026-11-29"}}
 ```
 
-The dependency then joins `…orders@2026-11-29`. An event on `@2026-11-29` makes the model affected, and an event on `@2026-11-28` does not reach it.
+The dependency then joins `…orders@2026-11-29`. An event on `@2026-11-29` makes the model needs review, still by name, and an event on `@2026-11-28` does not reach it. Only a digest binds content: a table has none, so a join by table name never makes a model affected.
 
 ## Coverage and audit
 
-`coverage` lists the table under `name_joins_without_version`. The metric is printed only when it is not zero; `coverage -o json` always has it.
+`coverage` lists the table under `name_joins_without_version`, and, since OpenLineage records it both without a version and with versions, under `tables_with_and_without_version`. Both metrics are printed only when they are not zero; `coverage -o json` always has them.
 
 [`audit.md`](audit.md) and [`audit.html`](audit.html) are the report for the event on `@2026-11-28`:
 

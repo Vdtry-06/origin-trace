@@ -166,7 +166,7 @@ jobs:
             if [ "$order" = ol-first ]; then expect 0 "${ol[@]}"; expect 0 "${it[@]}"; else expect 0 "${it[@]}"; expect 0 "${ol[@]}"; fi
             expect 0 validate ci-graph.json
             expect 3 impact -g ci-graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders"
-            grep -q "AFFECTED  sha256:e72a7bee38a9" ci-out.txt
+            grep -q "NEEDS_REVIEW  sha256:e72a7bee38a9" ci-out.txt
             expect 3 impact -g ci-graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28"
             grep -q "NEEDS_REVIEW  sha256:e72a7bee38a9" ci-out.txt
           done

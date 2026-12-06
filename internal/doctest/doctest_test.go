@@ -131,8 +131,8 @@ func TestCheckDeviations(t *testing.T) {
 		}
 	}
 	write(filepath.Join(home, "audit.html"), "<p>3 affected, 0 needs review</p>")
-	write(filepath.Join(pilot, "audit.md"), "1 affected")
-	write(filepath.Join(pilot, "stats.json"), "\xEF\xBB\xBF"+`{"import":{"records_read":5,"warnings":{"intoto_dependency_recorded_as_table":1}}}`)
+	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review")
+	write(filepath.Join(pilot, "stats.json"), "\xEF\xBB\xBF"+`{"import":{"records_read":5,"warnings":{"intoto_dependency_recorded_as_table":1,"table_with_and_without_version":1}}}`)
 	good := strings.Join([]string{
 		"doc-test: page docs/getting-started.md", "doc-test: block docs/getting-started.md:3",
 		"origin-trace_v1.2.3_linux_amd64: OK", "SPDX-2.3", "github.com/Vdtry-06/origin-trace v1.2.3", "stdlib go1.27.4",

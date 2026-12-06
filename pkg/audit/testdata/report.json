@@ -632,6 +632,20 @@
           "n": 0,
           "total": 0,
           "items": []
+        },
+        {
+          "name": "tables_with_and_without_version",
+          "description": "tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version",
+          "n": 0,
+          "total": 1,
+          "items": []
+        },
+        {
+          "name": "digest_algorithm_unmatched",
+          "description": "artifacts known by a content digest (git object IDs left out) in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)",
+          "n": 0,
+          "total": 8,
+          "items": []
         }
       ],
       "provenance_conflicts": [],

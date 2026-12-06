@@ -36,3 +36,31 @@ go test -run '^$' -bench Import -benchtime 1x -benchmem ./pkg/ingest/intoto ./pk
 | influence | 99,996 | 50.3 s | 0.27 s | 191 → 208 MiB |
 
 From 10K to 100K edges, the time before #34 grows ×118 (intoto) and ×99 (influence), close to the square. After #34 it grows ×9.4 and ×12. The indexes add about 8–11% to the memory allocated.
+
+## import openlineage, v0.19.1 and v0.20.0 (#78)
+
+`import openlineage` of the 100,000-node events of `performance.md` (no evidence, seed 1) was run with three binaries, alternately, five rounds of A, B, C, one process per run (`origin-perf -sizes 100000 -reps 1`). A is v0.19.1; B is #78 before its edge-index change (58bfdb2); C is #78 with it (0ee84e7). All three were built from source with go1.27.4 before the runs, and nothing was built or run during them. Before every run, `free -m` showed 2.7–3.1 GiB free, 3.3–3.5 GiB available and no swap in use. Times in seconds, peak RSS in MiB.
+
+Density 1.5 (150,218 edges):
+
+| Round | A v0.19.1 | B 58bfdb2 | C 0ee84e7 | C / A | B / A |
+|---|---:|---:|---:|---:|---:|
+| 1 | 3.02 s, 553 MiB | 3.21 s, 434 MiB | 3.45 s, 434 MiB | 1.14 | 1.06 |
+| 2 | 3.05 s, 450 MiB | 3.24 s, 471 MiB | 3.32 s, 549 MiB | 1.09 | 1.06 |
+| 3 | 3.45 s, 490 MiB | 3.67 s, 453 MiB | 3.54 s, 476 MiB | 1.03 | 1.07 |
+| 4 | 3.12 s, 560 MiB | 3.47 s, 455 MiB | 3.79 s, 512 MiB | 1.21 | 1.11 |
+| 5 | 3.28 s, 408 MiB | 3.41 s, 495 MiB | 3.39 s, 523 MiB | 1.03 | 1.04 |
+| Median | 3.12 s | 3.41 s | 3.45 s | | |
+
+Density 5 (499,985 edges), time only; peak RSS was 1.04–1.33 GiB for all three:
+
+| Round | A | B | C |
+|---|---:|---:|---:|
+| 1 | 6.19 s | 7.27 s | 7.24 s |
+| 2 | 8.07 s | 8.79 s | 8.10 s |
+| 3 | 24.10 s | 10.41 s | 6.92 s |
+| 4 | 6.59 s | 6.43 s | 6.59 s |
+| 5 | 6.43 s | 6.89 s | 6.71 s |
+| Median | 6.59 s | 7.27 s | 6.92 s |
+
+At density 1.5, v0.20.0 is slower than v0.19.1 in every round, by 3–21% (medians: about 10%). The cause was not measured. At density 5 the spread between runs is larger than that difference; the 24.10 s run of v0.19.1 is not explained. The edge-index change (B to C) shows no difference. An earlier single measurement the same day gave 6.5–7.1 s at density 1.5 for C; alternating runs did not reproduce it.

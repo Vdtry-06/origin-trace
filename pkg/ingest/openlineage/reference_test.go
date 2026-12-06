@@ -42,9 +42,27 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 			imported[r.id] = true
 		}
 	}
+	// The reference finds edges by scanning them.
+	edgeAt := func(k edgeKey) (int, bool) {
+		for i, e := range g.Edges {
+			if e.From == k.from && e.To == k.to && e.Relation == k.relation {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+		func(p pendingEdge, from, to string) {
+			m.issue("warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
+		})
+	lineage.YieldUncertain(g, func(e lineage.Edge) {
+		m.issue("warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
+	})
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
+	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, st, m.examined
 }
 
@@ -55,6 +73,7 @@ type refMerger struct {
 	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
 	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
 	issues   []lineage.Issue
+	pending  []pendingEdge
 	examined int // edges and artifacts looked at by lookups
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
@@ -150,23 +169,34 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 			terminal = append(terminal, t)
 		}
 	}
+	var outcome lineage.Outcome
+	var why string
 	switch {
 	case r.streaming:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
-		return false
+		outcome, why = lineage.OutcomeStreaming, fmt.Sprintf("job %s/%s is STREAMING or SERVICE; its terminal events are not reliable", r.job.Namespace, r.job.Name)
 	case len(terminal) > 1:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: conflicting terminal events %v", terminal)
-		return false
+		outcome, why = lineage.OutcomeConflictingEnd, fmt.Sprintf("conflicting terminal events %v", terminal)
 	case len(terminal) == 0:
 		st.Skipped++
-		m.issue("warning", r.where, "skipped: no COMPLETE, FAIL or ABORT event; import all events of a run together")
-		return false
+		outcome, why = lineage.OutcomeNoEnd, "no COMPLETE, FAIL or ABORT event; import all events of a run together"
 	case terminal[0] != Complete:
 		st.Failed++
-		m.issue("warning", r.where, "skipped: run ended %s; no edges", terminal[0])
-		return false
+		outcome, why = lineage.OutcomeFailed, "run ended "+terminal[0]
+		if terminal[0] == Abort {
+			outcome = lineage.OutcomeAborted
+		}
+	}
+	if outcome != "" {
+		if len(r.conflicts) > 0 {
+			why += "; a dataset has two versions in this run: " + strings.Join(r.conflicts, "; ")
+		}
+		if len(r.inputs) == 0 || len(r.outputs) == 0 || len(r.conflicts) > 0 {
+			m.issue("warning", r.where, "skipped: %s; no edges", why)
+			return false
+		}
+		m.issue("warning", r.where, "%s: its edges are recorded with outcome %s, and impact counts them needs_review at most", why, outcome)
 	}
 	if len(r.conflicts) > 0 {
 		m.issue("error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
@@ -179,7 +209,9 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 	}
 
 	claimedAt := r.completeTime
-	if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
+	if outcome != "" {
+		claimedAt = ""
+	} else if _, err := time.Parse(time.RFC3339, claimedAt); err != nil {
 		m.issue("warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
@@ -200,9 +232,11 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	st.Complete++
+	if outcome == "" {
+		st.Complete++
+	}
 	relation := r.job.Namespace + "/" + r.job.Name
-	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt}
+	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome}
 	edges := false
 	for _, in := range ins {
 		for _, out := range outs {
@@ -210,7 +244,11 @@ func (m *refMerger) add(r *run, st *Stats) bool {
 				m.issue("warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
 				continue
 			}
-			m.attach(in, out, relation, ev)
+			if outcome != "" {
+				m.pending = append(m.pending, pendingEdge{in, out, relation, ev, r.where})
+			} else {
+				m.attach(in, out, relation, ev)
+			}
 			edges = true
 		}
 	}
@@ -260,6 +298,7 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
 			case a.Series == "" && a.Version == "":
 				a.Series, a.Version = wantSeries, wantVersion
+				m.noteVersion(i, where)
 			case a.Series == wantSeries:
 				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
 					return 0, err
@@ -282,6 +321,11 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 	m.names[id] = ident
 	if i, ok := m.byAlias[id]; ok {
 		// This version was recorded as having the same content as another.
+		// A digest facet that says otherwise is refused, as for an ID
+		// (review of #78, F1): it is never merged into that content.
+		if err := m.checkFacet(id, m.g.Artifacts[i].Digest, digests, where); err != nil {
+			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
+		}
 		return i, nil
 	}
 	uri := ""
@@ -305,9 +349,8 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 				id, a.Series, a.Version, ident)
 		}
 		if len(digests) > 0 {
-			if a.Digest != "" && a.Digest != digests[0] {
-				return 0, fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID",
-					a.Digest, digests[0], VersionFacet)
+			if err := m.checkFacet(id, a.Digest, digests, where); err != nil {
+				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
 			}
 			if a.Digest == "" {
 				m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
@@ -325,7 +368,22 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 	if a.Digest != "" {
 		m.byDigest[a.Digest] = i
 	}
+	if versioned {
+		m.noteVersion(i, where)
+	}
 	return i, nil
+}
+
+// noteVersion is merger.noteVersion, with a linear search.
+func (m *refMerger) noteVersion(i int, where string) {
+	a := m.g.Artifacts[i]
+	for j, b := range m.g.Artifacts {
+		if j != i && b.Series == a.Series && b.Version == a.Version {
+			m.issue("warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
+				b.ID, a.ID, a.Version, a.Series)
+			return
+		}
+	}
 }
 
 // joinedByURI returns the artifact this dataset is joined to by URI: one
@@ -428,7 +486,7 @@ func (m *refMerger) attach(from, to int, relation string, ev lineage.Evidence) {
 // checkCycle reports a cycle that involves edges from the imported runs,
 // naming the runs and datasets and the likely cause.
 func (m *refMerger) checkCycle(imported map[string]bool) {
-	cycle := findCycle(m.g)
+	cycle := lineage.FindCycle(m.g)
 	if cycle == nil {
 		return
 	}
@@ -453,4 +511,23 @@ func (m *refMerger) checkCycle(imported map[string]bool) {
 	m.issue("error", "openlineage",
 		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
+}
+
+// checkFacet is merger.checkFacet.
+func (m *refMerger) checkFacet(id, have string, facet []string, where string) error {
+	if have == "" || len(facet) == 0 {
+		return nil
+	}
+	alg, _, _ := strings.Cut(have, ":")
+	for _, dg := range facet {
+		if a, _, _ := strings.Cut(dg, ":"); a == alg {
+			if dg != have {
+				return fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content", have, dg)
+			}
+			return nil
+		}
+	}
+	m.issue("warning", where, "%s: the artifact has digest %s, the facet only %s; digests in different algorithms cannot be compared, so the facet is not checked and nothing is joined",
+		id, have, strings.Join(facet, ", "))
+	return nil
 }

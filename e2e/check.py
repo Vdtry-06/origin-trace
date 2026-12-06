@@ -1,7 +1,7 @@
 """Check the output of the e2e test.
 
 Usage:
-  python3 -I e2e/check.py chain <dir> --model affected|not-reached [--same-name] [--report-only]
+  python3 -I e2e/check.py chain <dir> --model affected|needs_review|not-reached [--same-name] [--report-only]
   python3 -I e2e/check.py names <dir>
   python3 -I e2e/check.py tampered <dir>
   python3 -I e2e/check.py version <dir>
@@ -231,8 +231,9 @@ def version(d):
         print("  %-12s %s" % (f["status"], i))
     if code(d, "impact") != 3:
         problems.append("impact exited %s, want 3" % code(d, "impact"))
-    if len(model) != 1 or found.get(model[0], {}).get("status") != "affected":
-        problems.append("the model, built from version v1, is not affected")
+    # The build names v1 by table name, not digest: needs review at most.
+    if len(model) != 1 or found.get(model[0], {}).get("status") != "needs_review":
+        problems.append("the model, built from version v1 named without a digest, is not needs_review")
     if len(csv) != 1 or found.get(csv[0], {}).get("status") != "needs_review":
         problems.append("features.csv, exported from the table without a version, is not needs_review")
     elif "no version" not in json.dumps(found[csv[0]]):

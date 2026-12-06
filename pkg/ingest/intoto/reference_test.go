@@ -34,6 +34,12 @@ func refToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*l
 	for _, st := range stmts {
 		m.add(st)
 	}
+	// An edge recorded only by name (or by a run that did not complete)
+	// that closes a cycle yields, so that the import does not fail where
+	// v0.19.1, which did not record it, succeeded (final review of #78).
+	lineage.YieldUncertain(m.g, func(e lineage.Edge) { m.issue("warning", Statement{}, "%s", lineage.YieldMessage(e)) })
+	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, m.examined
 }
 
@@ -87,6 +93,7 @@ func (m *refMerger) add(st Statement) {
 	}
 	for i, d := range prov.ResolvedDependencies {
 		from, err := m.resolve(d, m.dependencyKind, st)
+		byName := false // the generator names no warehouse table
 		if err != nil {
 			m.issue("warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
 			continue
@@ -96,7 +103,7 @@ func (m *refMerger) add(st Statement) {
 				m.issue("warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
 				continue
 			}
-			m.attach(from, to, st, prov.BuilderID, claimedAt)
+			m.attach(from, to, st, prov.BuilderID, claimedAt, byName)
 		}
 	}
 }
@@ -186,13 +193,17 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 // attach adds execution and integrity evidence to the built_from edge
 // from -> to, creating the edge if needed. Evidence from the same attestation
 // is updated in place rather than repeated.
-func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string) {
+func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string, byName bool) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
+	fromDigest := f.Digest
+	if byName {
+		fromDigest = "" // the entry binds no digest for its input
+	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
-		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
+		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	idx := -1
 	for i, e := range m.g.Edges {
@@ -214,7 +225,11 @@ func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string
 			e.Evidence = append(e.Evidence, ev)
 		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
 			// A record that no longer verifies (altered, unknown key, or simply
-			// imported without -trust) never replaces a verified one.
+			// imported without -trust) never replaces a verified one. by_name
+			// is added to it all the same: it only caps the edge, so it is
+			// safe from any record, and a graph imported before v0.20.0 gets
+			// it without -trust (review of #78, F6).
+			e.Evidence[i].ByName = e.Evidence[i].ByName || ev.ByName
 			m.issue("warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
 				ev.Type, e.Key(), ev.Verification)
 		default:

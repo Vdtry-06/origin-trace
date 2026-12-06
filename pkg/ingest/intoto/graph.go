@@ -99,6 +99,14 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 	for _, st := range stmts {
 		m.add(st)
 	}
+	// An edge recorded only by name (or by a run that did not complete)
+	// that closes a cycle yields, so that the import does not fail where
+	// v0.19.1, which did not record it, succeeded (final review of #78).
+	lineage.YieldUncertain(m.g, func(e lineage.Edge) {
+		m.issue(lineage.CodeCycle, "warning", Statement{}, "%s", lineage.YieldMessage(e))
+	})
+	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
+	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, m.examined
 }
 
@@ -229,6 +237,11 @@ func (m *merger) dependency(i int, d ResourceDescriptor, st Statement) (idx int,
 	table, terr := lineage.WarehouseTable(d.URI)
 	switch {
 	case errors.Is(terr, lineage.ErrNotWarehouse):
+		// A file or object without a digest: what it held is not known,
+		// and it is skipped, as in v0.19.1. Recording it by uri was tried
+		// in v0.20.0 development and withdrawn: a location artifact shares
+		// its ID with the OpenLineage dataset at that uri, and the two
+		// importers then disagreed about it (docs/limits.md).
 		return 0, false, err
 	case terr != nil:
 		return 0, false, fmt.Errorf("%w; its uri is not a table named as OpenLineage names it: %v", errNoDigest, terr)
@@ -503,9 +516,9 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	m.examined++
 	k := edgeKey{f.ID, t.ID, Relation}
@@ -523,7 +536,11 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 			e.Evidence = append(e.Evidence, ev)
 		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
 			// A record that no longer verifies (altered, unknown key, or simply
-			// imported without -trust) never replaces a verified one.
+			// imported without -trust) never replaces a verified one. by_name
+			// is added to it all the same: it only caps the edge, so it is
+			// safe from any record, and a graph imported before v0.20.0 gets
+			// it without -trust (review of #78, F6).
+			e.Evidence[i].ByName = e.Evidence[i].ByName || ev.ByName
 			m.issue(lineage.CodeValidEvidenceKept, "warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
 				ev.Type, e.Key(), ev.Verification)
 		default:

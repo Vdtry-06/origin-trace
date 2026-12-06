@@ -50,7 +50,8 @@ func tableStatuses(t *testing.T, g *lineage.Graph, target string) (*Report, map[
 }
 
 func TestEventOnVersionReachesTableDescendants(t *testing.T) {
-	// On the table: the event covers T and both versions; M is affected.
+	// On the table: the event covers T and both versions; M is affected
+	// (its evidence is not by_name, see byname_test.go for the cap).
 	_, fs := tableStatuses(t, tableGraph(), "T")
 	if fs["M"].Status != Affected || fs["X"].Status != Affected || fs["R"].Status != Affected {
 		t.Errorf("event on T: %+v", fs)
@@ -101,7 +102,7 @@ func TestEventOnVersionReachesTableDescendants(t *testing.T) {
 func TestTableScopeNeverClears(t *testing.T) {
 	g := tableGraph()
 	zero := 0.0
-	g.Edges = append(g.Edges, lineage.Edge{From: "T@v1", To: "M", Relation: "built_from", Evidence: []lineage.Evidence{
+	g.Edges = append(g.Edges, lineage.Edge{From: "T@v1", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{
 		{Type: lineage.Influence, Verification: lineage.SignatureValid, Signer: "k", Method: "ablation", Score: &zero}}})
 	g.Policies = []lineage.Policy{{ID: "p", Source: "T", Trigger: lineage.TriggerInfluence, Threshold: 0.5}}
 	_, fs := tableStatuses(t, g, "T@v1")
