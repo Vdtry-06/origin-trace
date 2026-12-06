@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -161,5 +162,65 @@ func TestImportOrderWithOpenLineage(t *testing.T) {
 		if reached[order] != w {
 			t.Errorf("%s reached %s, want %s", order, reached[order], w)
 		}
+	}
+}
+
+// signedStatements writes one signed SLSA statement per entry (subject and
+// dependency JSON), and one trust root for all of them.
+func signedStatements(t *testing.T, dir string, stmts map[string][2]string) (map[string]string, string) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	atts := map[string]string{}
+	for name, sd := range stmts {
+		st := fmt.Sprintf(`{"_type":"https://in-toto.io/Statement/v1","subject":[%s],"predicateType":"https://slsa.dev/provenance/v1",
+	 "predicate":{"buildDefinition":{"buildType":"https://example.com/b/v1","externalParameters":{},"resolvedDependencies":[%s]},
+	  "runDetails":{"builder":{"id":"https://ci.example.com"},"metadata":{"finishedOn":"2026-12-01T00:00:00Z"}}}}`, sd[0], sd[1])
+		sig := ed25519.Sign(priv, trust.PAE("application/vnd.in-toto+json", []byte(st)))
+		env, _ := json.Marshal(map[string]any{"payloadType": "application/vnd.in-toto+json", "payload": base64.StdEncoding.EncodeToString([]byte(st)),
+			"signatures": []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(sig)}}})
+		atts[name] = filepath.Join(dir, name+".intoto.jsonl")
+		write(t, atts[name], env)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	b, _ := json.Marshal(map[string]any{"keys": []map[string]string{{"keyid": "ci", "algorithm": "ed25519",
+		"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "status": "trusted"}}})
+	root := filepath.Join(dir, "trust.json")
+	write(t, root, b)
+	return atts, root
+}
+
+// TestJoinByURINeverClosesACycle (review of #78, final review): B1 builds
+// model m1 from s3://b/data.csv, named without a digest; B3 builds the file
+// at s3://b/data.csv (digest d1) from m1. Joining d1 to B1's location would
+// close the cycle location -> m1 -> location, and the import failed with
+// "nothing written". Now the join is refused with a cycle warning and d1
+// gets its own artifact. In the other order nothing is joined. Both
+// orders exit 0, give a valid graph, and verify.
+func TestJoinByURINeverClosesACycle(t *testing.T) {
+	m1 := strings.Repeat("1", 64)
+	dir := t.TempDir()
+	atts, root := signedStatements(t, dir, map[string][2]string{
+		"b1": {`{"name":"m1","digest":{"sha256":"` + m1 + `"}}`, `{"name":"data","uri":"s3://b/data.csv"}`},
+		"b3": {`{"name":"data","uri":"s3://b/data.csv","digest":{"sha256":"` + strings.Repeat("e", 64) + `"}}`, `{"name":"m1","digest":{"sha256":"` + m1 + `"}}`},
+	})
+	for _, order := range [][]string{{"b1", "b3"}, {"b3", "b1"}} {
+		g := filepath.Join(dir, strings.Join(order, "-")+".json")
+		var out string
+		for _, name := range order {
+			var o, e bytes.Buffer
+			if code := run([]string{"import", "intoto", atts[name], "-into", g, "-trust", root}, &o, &e); code != 0 {
+				t.Fatalf("%v: import %s: exit %d\n%s%s", order, name, code, o.String(), e.String())
+			}
+			out = o.String() + e.String()
+		}
+		refused := strings.Contains(out, "not joined to s3://b/data.csv by uri s3://b/data.csv: with this record's edges the join would close a cycle")
+		if refused != (order[0] == "b1") {
+			t.Errorf("%v: cycle warning %v:\n%s", order, refused, out)
+		}
+		runOK(t, 0, "validate", g)
+		runOK(t, 0, "verify", "-g", g, "-trust", root)
 	}
 }
