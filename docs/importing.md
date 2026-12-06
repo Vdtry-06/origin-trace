@@ -212,7 +212,7 @@ Name-based provenance can establish a dependency claim, but cannot establish con
   Leaving the annotation out never makes a result less cautious: the fallback is the table, which every version's event reaches.
 - **The join.** If the graph already has the artifact (from OpenLineage, either order of import), the dependency becomes its edge. Otherwise the artifact is created with that ID, kind `dataset` and the table as its `uri`, and an OpenLineage import later finds it by the same ID. Either way, when an OpenLineage dataset and a dependency meet, the artifact's `name_joins` records it, as for [URI joins](#joining-by-uri). The import order gives the same artifacts and results; only their order in `graph.json` differs.
   - The integrity evidence of such an edge binds only the model's digest (`to_digest`); the dependency has none. `verify` checks that the signed record names the table, and the version when there is one.
-  - `impact` counts such an edge as **needs review at most**, never affected and never cleared, with the version or without: the build names the table, not its content ([propagation](propagation.md#inputs-named-without-a-digest)). *Changed in v0.20.0;* before, the edge could make the model affected.
+  - The edge's execution and integrity evidence is marked `by_name`, and `impact` counts such an edge as **needs review at most**, never affected and never cleared, with the version or without: the build names the table, not its content ([propagation](propagation.md#inputs-named-without-a-digest)). *Changed in v0.20.0;* before, the edge could make the model affected. A graph imported by an earlier release has no `by_name`: import the attestations again.
 - **When it does not join:**
   - the artifact with that ID has a digest, or is another kind of record: a dependency without a digest is never joined to content, and the entry is skipped;
   - the version is an alias of another version (same content);
@@ -233,7 +233,7 @@ A `resolvedDependencies` entry with a file or object `uri` (`s3://`, `gs://`, `f
 
 - The URI is normalized as for [joining by URI](#joining-by-uri). If exactly one artifact without a digest, series or version has that URI (for example an OpenLineage dataset), the entry joins it, and the join is recorded in its `name_joins`, as for a warehouse table. Whichever import comes first, the result is the same: an OpenLineage dataset with the same ID and URI as an artifact recorded this way gets the same `name_joins` entry.
 - Otherwise the artifact is created, with the normalized URI as its ID and `uri`. `coverage` lists it under `artifacts_without_digest`.
-- The edge to the subject is by name, like a warehouse table's: `impact` counts it as needs review at most, never affected and never cleared.
+- The edge to the subject is by name, like a warehouse table's: its evidence is marked `by_name`, and `impact` counts it as needs review at most, never affected and never cleared.
 - It is skipped, with a warning, when the URI cannot be recorded (user information, for example), when several artifacts are candidates, when its ID is already another kind of artifact, or with `-join-by-uri=false`.
 
 #### Adding a warehouse connector

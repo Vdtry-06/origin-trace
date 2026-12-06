@@ -50,6 +50,17 @@ Only Postgres, and only for names exactly as the OpenLineage [naming conventions
 
 Each warehouse is its own function with its own tests. The [connector checklist](importing.md#adding-a-warehouse-connector) lists what must be settled before another warehouse is joined. Every rule on this page applies to it.
 
+## What a name cannot show
+
+A digest binds content; a name (a table, a uri) binds a place. Two caps in `impact` follow from what each record leaves unknown, and they differ on purpose:
+
+| Record | What is unknown | Cap | Can an influence measurement clear it? |
+|---|---|---|---|
+| a build names its input without a digest (`by_name` evidence) | which content the build read: the place may have held other content before or after | needs review at most | **no**: nothing says which content was measured, nor that it is the content the event concerns |
+| an OpenLineage run did not complete (`outcome`) | whether the output holds none, part or all of what the run wrote | needs review at most | **yes**: the input's content is known as on any edge, and a measurement of the output still measures that input's influence on what the output holds |
+
+So a by-name input is never `affected` and never `cleared`; an edge from a run that did not complete is never `affected`, and may be `cleared` by a measurement. Both caps read the evidence, never the edge's relation ([propagation](propagation.md#inputs-named-without-a-digest)).
+
 ## What is never merged
 
 - **Two namespaces that may name one server.** Another port (`:5432` and `:5433`), another host name for the same server, an IP address and a name: origin-trace cannot know that they reach one database. `coverage` lists Postgres tables that have the same `{database}.{schema}.{table}` under more than one namespace as `datasets_same_name_different_namespace`, and the audit includes it among the gaps on the event's paths.

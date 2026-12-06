@@ -13,7 +13,7 @@ import (
 )
 
 // Relation names every edge the import creates.
-const Relation = lineage.RelationBuiltFrom
+const Relation = "built_from"
 
 // idHexLen is how many hex characters of the digest a generated artifact ID keeps.
 const idHexLen = 12
@@ -568,9 +568,9 @@ func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, b
 	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	m.examined++
 	k := edgeKey{f.ID, t.ID, Relation}

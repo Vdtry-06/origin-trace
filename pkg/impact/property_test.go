@@ -108,6 +108,16 @@ func genEvidence(r *rand.Rand, g *lineage.Graph, e lineage.Edge) lineage.Evidenc
 		if ev.FromDigest == "" && ev.ToDigest == "" {
 			ev.Type = lineage.Execution
 		}
+	case lineage.Execution:
+		if r.IntN(5) == 0 {
+			ev.Outcome = lineage.OutcomeFailed
+		}
+	}
+	// A record that names a digest-less input without a digest (by_name).
+	if (ev.Type == lineage.Execution || ev.Type == lineage.Integrity) && artifact(g, e.From).Digest == "" && r.IntN(3) == 0 {
+		ev.ByName = true
+	}
+	switch ev.Type {
 	case lineage.Influence:
 		s := float64(r.IntN(101)) / 100
 		ev.Score = &s
@@ -204,14 +214,16 @@ func TestPropertyAddEvidenceNeverClearsAffected(t *testing.T) {
 // TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared: removing one piece
 // of evidence that is not an influence measurement never increases the number
 // of cleared artifacts. (Removing an influence measurement may: see
-// TestRemovingHighestMeasurementMayClear.)
+// TestRemovingHighestMeasurementMayClear. So may removing the last by_name
+// record of an edge, which lifts the by-name cap: see
+// TestRemovingByNameRecordMayClear.)
 func TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared(t *testing.T) {
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
 		type pos struct{ e, v int }
 		var cands []pos
 		for i, e := range c.g.Edges {
 			for j, ev := range e.Evidence {
-				if ev.Type != lineage.Influence {
+				if ev.Type != lineage.Influence && !ev.ByName {
 					cands = append(cands, pos{i, j})
 				}
 			}

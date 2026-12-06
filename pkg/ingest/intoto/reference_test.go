@@ -90,8 +90,10 @@ func (m *refMerger) add(st Statement) {
 	}
 	for i, d := range prov.ResolvedDependencies {
 		from, err := m.resolve(d, m.dependencyKind, st)
+		byName := false
 		if errors.Is(err, errNoDigest) && m.joinByURI && d.URI != "" {
 			from, err = m.joinLocation(i, d, st)
+			byName = err == nil
 		}
 		if err != nil {
 			m.issue("warning", st, "resolvedDependencies[%d] %s skipped: %v", i, label(d), err)
@@ -102,7 +104,7 @@ func (m *refMerger) add(st Statement) {
 				m.issue("warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
 				continue
 			}
-			m.attach(from, to, st, prov.BuilderID, claimedAt)
+			m.attach(from, to, st, prov.BuilderID, claimedAt, byName)
 		}
 	}
 }
@@ -241,13 +243,13 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 // attach adds execution and integrity evidence to the built_from edge
 // from -> to, creating the edge if needed. Evidence from the same attestation
 // is updated in place rather than repeated.
-func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string) {
+func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string, byName bool) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: f.Digest, ToDigest: t.Digest,
-			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest},
+			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	idx := -1
 	for i, e := range m.g.Edges {

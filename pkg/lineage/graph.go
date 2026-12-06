@@ -195,6 +195,12 @@ func Build(g *Graph) (*Index, []Issue) {
 			if ev.Builder != "" && ev.Type != Execution {
 				warnf(where, "builder set on %s evidence is ignored", ev.Type)
 			}
+			if ev.ByName && ev.Type != Execution && ev.Type != Integrity {
+				errf(where, "by_name set on %s evidence; only execution and integrity evidence have it", ev.Type)
+			}
+			if ev.ByName && ev.FromDigest != "" {
+				errf(where, "by_name set on evidence that commits to from_digest %s", ev.FromDigest)
+			}
 			switch {
 			case ev.Outcome == "":
 			case !ev.Outcome.Known():
@@ -509,20 +515,6 @@ func (e Edge) DeclaredOnly() bool {
 		}
 	}
 	return true
-}
-
-// RelationBuiltFrom is the relation import intoto gives the edge from a
-// resolvedDependencies entry to a subject.
-const RelationBuiltFrom = "built_from"
-
-// InputByName reports whether e is a build's input known by name only: a
-// built_from edge whose input has no digest, as import intoto records a
-// resolvedDependencies entry without one (joined to a warehouse table, or
-// recorded by uri). Which content the build used is then not known. It
-// depends on the graph, not on the edge's evidence, so adding or removing
-// evidence never changes it.
-func (ix *Index) InputByName(e Edge) bool {
-	return e.Relation == RelationBuiltFrom && ix.artifacts[e.From].Digest == ""
 }
 
 // ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no

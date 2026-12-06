@@ -550,6 +550,24 @@ func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
 	return out
 }
 
+// namesLocation reports whether a dependency without a digest names the
+// file or object artifact a stands for, as import intoto records it since
+// v0.20.0: its uri, normalized, is a's uri, and a is not a table.
+func namesLocation(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
+	if a.URI == "" || a.Series != "" || a.Version != "" || lineage.IsWarehouseTable(a.URI) {
+		return false
+	}
+	for _, d := range deps {
+		if dgs, _ := lineage.AcceptedDigests(d.Digest); len(dgs) > 0 || d.URI == "" {
+			continue
+		}
+		if u, err := lineage.NormalizeURI(d.URI); err == nil && u == a.URI {
+			return true
+		}
+	}
+	return false
+}
+
 // namesTable reports whether a dependency without a digest names the
 // warehouse table artifact a stands for, as import intoto joins it: its
 // uri is the table (a's uri) and its originTrace_datasetVersion
@@ -588,7 +606,8 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	var m []string
 	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
-	fromOK := from.Digest != "" && deps[normDigest(from.Digest)] || from.Digest == "" && namesTable(prov.ResolvedDependencies, from)
+	byName := from.Digest == "" && (namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from))
+	fromOK := from.Digest != "" && deps[normDigest(from.Digest)] || byName
 	if !fromOK || to.Digest == "" || !subj[normDigest(to.Digest)] {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
@@ -598,6 +617,11 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	}
 	if ev.ClaimedAt != claimed {
 		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, claimed))
+	}
+	// by_name caps the edge at needs_review: a graph that drops it claims
+	// more than the record, which names the input without a digest.
+	if ev.ByName != byName {
+		m = append(m, fmt.Sprintf("by_name %v, record names %s %s", ev.ByName, e.From, map[bool]string{true: "without a digest", false: "by digest"}[byName]))
 	}
 	switch ev.Type {
 	case lineage.Execution:

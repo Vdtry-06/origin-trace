@@ -50,11 +50,10 @@ func tableStatuses(t *testing.T, g *lineage.Graph, target string) (*Report, map[
 }
 
 func TestEventOnVersionReachesTableDescendants(t *testing.T) {
-	// On the table: the event covers T and both versions; R is affected.
-	// M names T without a digest (by name), so it needs review at most, and
-	// so does X after it.
+	// On the table: the event covers T and both versions; M is affected
+	// (its evidence is not by_name, see byname_test.go for the cap).
 	_, fs := tableStatuses(t, tableGraph(), "T")
-	if fs["M"].Status != NeedsReview || fs["X"].Status != NeedsReview || fs["R"].Status != Affected {
+	if fs["M"].Status != Affected || fs["X"].Status != Affected || fs["R"].Status != Affected {
 		t.Errorf("event on T: %+v", fs)
 	}
 

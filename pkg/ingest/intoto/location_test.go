@@ -34,16 +34,14 @@ func TestDependencyRecordedByURI(t *testing.T) {
 	if !strings.Contains(messages(issues), `resolvedDependencies[0] "labels" has no digest; recorded as s3://b/k, by uri only`) {
 		t.Errorf("issues %v", issues)
 	}
-	ix, vi := lineage.Build(g)
-	if lineage.HasErrors(vi) {
+	if _, vi := lineage.Build(g); lineage.HasErrors(vi) {
 		t.Fatal(vi)
 	}
 	for _, e := range g.Edges {
-		if e.From == "s3://b/k" && !ix.InputByName(e) {
-			t.Errorf("edge %s is not by name", e.Key())
-		}
-		if e.From != "s3://b/k" && ix.InputByName(e) {
-			t.Errorf("edge %s, from a digest, is by name", e.Key())
+		for _, ev := range e.Evidence {
+			if ev.ByName != (e.From == "s3://b/k") {
+				t.Errorf("edge %s: %s evidence by_name %v", e.Key(), ev.Type, ev.ByName)
+			}
 		}
 	}
 }

@@ -61,6 +61,13 @@ type Evidence struct {
 	// the run completed, or the record says nothing of the kind. Since
 	// v0.20.0; impact counts such an edge as needs_review at most.
 	Outcome Outcome `json:"outcome,omitempty"`
+	// ByName is set on execution and integrity evidence from a record that
+	// names the edge's input without a digest (a warehouse table, or a file
+	// or object by uri): the record says where the input was read, not what
+	// it held. Since v0.20.0; impact counts an edge whose evidence,
+	// influence aside, is all by name as needs_review at most, never
+	// affected and never cleared.
+	ByName bool `json:"by_name,omitempty"`
 	// Checks are the separate results of a Sigstore verification (signature,
 	// identity), written by origin-trace-keyless. Evidence that has them can
 	// only be re-verified by origin-trace-keyless.

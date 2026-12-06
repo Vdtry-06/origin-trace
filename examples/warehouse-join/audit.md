@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 3a75ad0eb54e4f3d68784d0fc0f68e479db473834cabedae69c70543dad728b9) |
+| Graph | graph.json (sha256 fe7407359d1990d20766983df6aada1916bde83f1214597c73be7056d2b0123e) |
 | Trust root | trust.json (sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | Settings | mode evidence, reverify true |

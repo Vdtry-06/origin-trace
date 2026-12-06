@@ -563,18 +563,19 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if opt.Mode == ModeAncestry {
 		return Affected, "ancestry baseline: every derivation propagates"
 	}
-	byName := ix.InputByName(e)
 	kept, invalid := dropInvalid(e.Evidence)
 	e.Evidence = kept
+	byName := onlyByName(kept)
 	outcomes := notComplete(kept)
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
 	}
 	if byName {
-		// The record names the input without a digest: it may be the same
-		// location or table with other content. Never affected, never
-		// cleared.
+		// The records name the input without a digest: it may be the same
+		// location or table with other content. Never affected, and never
+		// cleared: a measurement on an input known only by name does not
+		// say which content was measured.
 		s = NeedsReview
 		note += "; input named without a digest (by table name or uri), so needs_review at most and never cleared"
 	}
@@ -585,6 +586,24 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		note += fmt.Sprintf("; recorded only by runs that did not complete (outcome %s), so needs_review at most", strings.Join(outcomes, ","))
 	}
 	return s, note
+}
+
+// onlyByName reports whether the edge has evidence other than influence,
+// all of it by name (Evidence.ByName). A record on the same edge that binds
+// the input by digest makes the input's content known again. The rule
+// depends on the evidence only, never on the edge's relation.
+func onlyByName(evs []lineage.Evidence) bool {
+	n := 0
+	for _, ev := range evs {
+		switch {
+		case ev.Type == lineage.Influence:
+		case !ev.ByName:
+			return false
+		default:
+			n++
+		}
+	}
+	return n > 0
 }
 
 // notComplete returns the outcomes, sorted, when every evidence on the edge
