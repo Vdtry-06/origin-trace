@@ -5,46 +5,100 @@ A pilot is one team trying origin-trace on one real case for about a week: a dat
 ## Before you start
 
 - **A case.** A dataset (a warehouse table, a file set) that feeds one or more models, with lineage you can import: OpenLineage events from the pipeline, SLSA provenance from the training build, or both. [Getting started](getting-started.md) shows both on Airflow and GitHub Actions.
-- **origin-trace v0.19.0 or later** on the machine where you import. `import -report` and `stats` are not in earlier releases.
+- **origin-trace v0.19.0 or later** on the machine where you import ([install](getting-started.md#part-a-a-verified-binary-and-a-first-audit-report)). `import -report` and `stats` are not in earlier releases. If your builds are signed with `actions/attest`, also `origin-trace-keyless`, from the same release ([below](#signed-with-actionsattest-keyless)).
 - **The GitHub Action**, pinned to the v0.19.0 commit, with `version: v0.19.0` ([GitHub Action](github-action.md)).
 - **Someone to run the audit who is not an author of origin-trace.** The pilot tests whether a team can use the tool without its authors' help. Whether that person helped build the pipeline or the graph is up to you; the form asks.
 
+**Keep `graph.json` and `trust.json` private.** `graph.json` names your tables, files, models, jobs and hosts; `trust.json` names your repositories, workflows and keys. The action reads both from the repository its workflow runs in. If that repository is public, do not commit them there: run the pilot's workflow in a private repository instead.
+
+### The trust root
+
+Imports and the audit check signatures against a trust root, `trust.json`. What goes in it depends on how your builds are signed; a file may hold both kinds.
+
+- **Signed with your own key** (a DSSE envelope signed with an ECDSA P-256 or Ed25519 key): list the public key under `keys`. `import intoto -trust trust.json` then checks each signature ([trust root with keys](verification.md#verifying-signatures)).
+- **Signed with `actions/attest`** (GitHub artifact attestations): there is no long-lived key. List the workflow that signs under `identities` ([trusted identities](verification.md#trusted-identities)):
+
+  ```json
+  {
+    "identities": [
+      {
+        "id": "train-workflow",
+        "issuer": "https://token.actions.githubusercontent.com",
+        "source_repository": "https://github.com/my-org/my-repo",
+        "source_repository_id": "<repository ID>",
+        "source_repository_owner_id": "<owner ID>",
+        "signer_workflow": "my-org/my-repo/.github/workflows/train.yml",
+        "ref": "refs/heads/main",
+        "deny_self_hosted_runners": true,
+        "status": "trusted"
+      }
+    ]
+  }
+  ```
+
+  `gh api repos/my-org/my-repo -q '.id, .owner.id'` prints the two IDs. `ref` is a regular expression the whole ref must match.
+
+### Signed with `actions/attest` (keyless)
+
+`origin-trace` imports keyless attestations but cannot check their certificates: it records them as `unverified`. `origin-trace-keyless` checks them and writes the result into the graph. It is in every release, as `origin-trace-keyless_<tag>_<os>_<arch>` (`.exe` on Windows), listed in the same `checksums.txt` and checked the same way ([the keyless verifier](verification.md#the-keyless-verifier)). After each `import intoto`, run:
+
+```sh
+origin-trace-keyless verify -g graph.json -trust trust.json -tuf -write
+```
+
+`-tuf` fetches Sigstore's public trusted root, which covers attestations of public repositories. For a private repository, use `gh attestation trusted-root > trusted_root.jsonl` and `-trusted-root trusted_root.jsonl` instead ([trusted roots](verification.md#trusted-roots)). The import report keeps the status at import time, `unverified`; `stats` counts the graph as it is after `-write`. In the action, set `keyless: true` instead of `reverify: true` (Day 2).
+
 ## The week
 
-**Day 1. Import, with reports.** Import your records as usual, adding `-report` to each import, and keep the reports:
+**Day 1. Write down what you expect, before any audit.** For the dataset you withdraw, list every model you know used it, from documentation, training configs, or by asking the people who trained them. For each, note how sure you are: **sure**, **likely** or **unsure**, and where you learned it. Do this before anyone runs an audit, so the report cannot shape the list.
+
+**Day 1. Import, with reports.** Import your records, adding `-report` to each import, and keep the reports. Start from no `graph.json` (move an old one aside): a report counts what its import added to the graph it was given, so importing into a graph that already holds the same records reports `created: 0`.
 
 ```sh
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 ```
 
-**Day 1–2. Look at the gaps.** Run `coverage`. It lists what the graph does not back with evidence: missing digests, datasets without versions, joins by name only. Fix what you can at the source (for example the OpenLineage version facet), then import again. Note what you could not fix; that is useful feedback.
+With `actions/attest`, run `origin-trace-keyless verify … -write` after the second import ([above](#signed-with-actionsattest-keyless)).
 
-**Day 2. Run the audit in CI.** Add the action to a workflow, with `fail-on: discrepancy`:
+**Day 1–2. Look at the gaps.** Run `coverage -g graph.json`. It lists what the graph does not back with evidence: missing digests, datasets without versions, joins by name only. Fix what you can at the source (for example the OpenLineage version facet), then import again, from no `graph.json`. Note what you could not fix; that is useful feedback.
+
+**Day 2. Run the audit in CI.** Add a workflow, with `fail-on: discrepancy`, in a repository that holds `lineage/graph.json` and `lineage/trust.json` (keep it private; see [above](#before-you-start)). With your own keys:
 
 ```yaml
-- uses: Vdtry-06/origin-trace@264020f85cd274cec18d338ce0feea17bae4f611 # v0.19.0
-  with:
-    version: v0.19.0
-    graph: lineage/graph.json
-    event: dataset_right_revoked:<your dataset>
-    trust: lineage/trust.json
-    reverify: true
-    fail-on: discrepancy
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: Vdtry-06/origin-trace@264020f85cd274cec18d338ce0feea17bae4f611 # v0.19.0
+        with:
+          version: v0.19.0
+          graph: lineage/graph.json
+          event: dataset_right_revoked:<dataset ID>
+          trust: lineage/trust.json
+          reverify: true
+          fail-on: discrepancy
 ```
 
-**Day 3. Write down what you expect, before you look.** For the dataset you withdraw, list every model you know used it, from documentation, training configs, or by asking the people who trained them. For each, note how sure you are: **sure**, **likely** or **unsure**, and where you learned it. Do this before you read the audit report, so the report cannot shape the list.
+With `actions/attest`, replace `reverify: true` with `keyless: true`; the two cannot be used together ([why](github-action.md#keyless-signatures)).
 
-**Day 3–4. Audit and review.** Run the audit for the withdrawal, then review its result by hand. Time the review.
+`<dataset ID>` is the dataset's ID in `graph.json`. A dataset from OpenLineage has the ID `<namespace>/<name>`, as its events name it, for example `postgres://db.example.com:5432/shop.public.orders`. `jq -r '.artifacts[] | select(.kind == "dataset") | .id' graph.json` lists them.
+
+**Day 3–4. Audit and review.** Run the audit for the withdrawal, then review its result by hand. Time the review. The report of the Day 2 workflow, in its job summary and artifact, will do as well.
 
 ```sh
-origin-trace audit -g graph.json -e dataset_right_revoked:<your dataset> -trust trust.json -o md -out audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:<dataset ID> -trust trust.json -reverify -o md -out audit.md
 ```
+
+With `-reverify`, the audit first reads the source records again and uses what they show, as the action does with `reverify: true`. With `actions/attest`, leave out `-reverify`: after `origin-trace-keyless verify -write`, the graph holds the checked results, and `-reverify` would count every keyless record as `unverified`, because only `origin-trace-keyless` can check it.
 
 For each model on your list or in the report, decide whether it really used the dataset, and count:
 
 - a **false positive**: the report says affected or needs review, and the review finds it did not use the dataset;
-- a **miss**: the model used the dataset, and the report does not say affected or needs review. Count misses from your list from Day 3, and from anything else the review finds;
+- a **miss**: the model used the dataset, and the report does not say affected or needs review. Count misses from your list from Day 1, and from anything else the review finds;
 - the **manual review time**, in minutes, from opening the report to the last decision.
 
 **Day 5. Counts and the form.** Run `stats` with the import reports, fill in the form below, read every file you will send, and send it.
@@ -55,17 +109,28 @@ origin-trace stats -g graph.json -trust trust.json -import-report import-openlin
 
 ### Try it on the example first
 
-The commands below run the whole week on [`examples/warehouse-join`](../examples/warehouse-join/README.md), from a copy of that directory without `graph.json`. CI runs them. `audit` exits 3 here: the event affects the model.
+The commands below run the whole week on [`examples/warehouse-join`](../examples/warehouse-join/README.md), in a new directory that holds the example's three input files and no `graph.json`. CI runs them. `audit` exits 3 here: the event affects the model.
+
+```sh
+git clone --depth 1 https://github.com/Vdtry-06/origin-trace
+mkdir pilot-try
+cp origin-trace/examples/warehouse-join/events.jsonl origin-trace/examples/warehouse-join/train.intoto.jsonl origin-trace/examples/warehouse-join/trust.json pilot-try/
+cd pilot-try
+```
+
+In PowerShell, use `Copy-Item` with the same three paths (separated by commas) instead of `cp`.
 
 <!-- pilot-check:begin -->
 ```sh
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -o md -out audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
 ```
 <!-- pilot-check:end -->
+
+The second import warns that the build names the table without a version. `audit.md` lists one affected model, and `stats.json` sums the two reports: 5 records read, 1 warning.
 
 ## The feedback form
 
@@ -78,11 +143,12 @@ Copy this, fill it in, and leave out anything you do not want to share. Name mod
 - Dates:
 - origin-trace version (`origin-trace version`):
 - Ran the audit with the GitHub Action: yes / no
+- Builds signed with: own key / actions/attest / not signed
 - The person who ran the audit is not an author of origin-trace: yes
 - That person helped build the pipeline or the graph (optional): yes / no
 - Event type (for example dataset_right_revoked):
 
-| Model | On the Day 3 list | How sure (sure / likely / unsure) | Audit status | Review verdict (used / not used) | False positive | Miss |
+| Model | On the Day 1 list | How sure (sure / likely / unsure) | Audit status | Review verdict (used / not used) | False positive | Miss |
 |---|---|---|---|---|---|---|
 | M1 | | | | | | |
 
