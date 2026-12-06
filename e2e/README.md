@@ -33,7 +33,7 @@ The chain runs three times. Each run has its own output directory and graph.
 
 | Chain | Configuration | Expected |
 |---|---|---|
-| `main` | Airflow and dbt on `db.e2e.internal:5432` | the model needs review: the build names `analytics.features` by table name, not digest (affected before v0.20.0); `verify` 0, `impact` and `audit` 3 |
+| `main` | Airflow and dbt on `db.e2e.internal:5432` | the model is affected through `features.csv`, which the build names by digest (the `analytics.features` table it also names, by table name only, would give needs review alone); `verify` 0, `impact` and `audit` 3 |
 | `upper-host` | both configured as `DB.E2E.Internal:5432` | the same. Airflow's provider lowercases the host, dbt-ol copies it as written. origin-trace lowercases scheme and host ([#54](https://github.com/Vdtry-06/origin-trace/issues/54)) |
 | `two-ports` | Airflow on 5432, dbt on 5433, one server | the chain splits at `raw.orders`: origin-trace cannot know that two ports reach one server, and never merges them. The model is not reached; `datasets_same_name_different_namespace` lists `raw.orders` and is among the audit's gaps on the event's path, with its limitation |
 

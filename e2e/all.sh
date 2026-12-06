@@ -58,12 +58,12 @@ stage() {
     ;;
   main)
     bash e2e/run.sh main db.e2e.internal 5432 db.e2e.internal 5432
-    "$PY" -I e2e/check.py chain "$OUT/main" --model needs_review
+    "$PY" -I e2e/check.py chain "$OUT/main" --model affected
     ;;
   upper)
     # Airflow's provider lowercases the host, dbt-ol copies it (#54).
     bash e2e/run.sh upper-host DB.E2E.Internal 5432 DB.E2E.Internal 5432
-    "$PY" -I e2e/check.py chain "$OUT/upper-host" --model needs_review
+    "$PY" -I e2e/check.py chain "$OUT/upper-host" --model affected
     ;;
   ports)
     # One server through two ports: origin-trace cannot know they are one,
