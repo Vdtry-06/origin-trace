@@ -78,8 +78,8 @@ check_inputs() {
 		fi
 		return 0
 	fi
-	[[ -n ${OT_VERSION:-} ]] || die "input version is required (for example v0.18.0), unless binary-path is set"
-	valid_version "$OT_VERSION" || die "input version must look like v0.18.0, not \"$OT_VERSION\""
+	[[ -n ${OT_VERSION:-} ]] || die "input version is required (for example v0.19.0), unless binary-path is set"
+	valid_version "$OT_VERSION" || die "input version must look like v0.19.0, not \"$OT_VERSION\""
 	version_at_least "$OT_VERSION" "$MIN_VERSION" || die "input version $OT_VERSION is older than $MIN_VERSION, the first release this action supports"
 }
 
