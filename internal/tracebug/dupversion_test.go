@@ -12,7 +12,8 @@ import (
 // with the digest facet joins the in-toto artifact sha256:e…, and gets
 // that version; ns/T@5 without the facet gets an artifact of its own. In
 // either order the graph holds two artifacts that are version 5 of ns/T,
-// and the import that makes the second one warns. The split itself is
+// the import that makes the second one warns, and an event on ns/T@5
+// reaches both. The split itself is
 // trace bug 1.4 in its versioned form (docs/limits.md).
 func TestVersionInTwoArtifactsWarned(t *testing.T) {
 	for _, digestFirst := range []bool{false, true} {
@@ -40,6 +41,14 @@ func TestVersionInTwoArtifactsWarned(t *testing.T) {
 		for _, is := range issues {
 			if is.Code == lineage.CodeVersionInTwoArtifacts && !strings.Contains(is.Message, `are both version "5" of "ns/T"`) {
 				t.Errorf("message: %s", is.Message)
+			}
+		}
+		// An event on the version reaches what derives from both artifacts
+		// (Index.Resolve returns every artifact of the version).
+		r := analyze(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "ns/T@5"})
+		for _, want := range []string{"s3://o/x-r1", "s3://o/y"} {
+			if !has(r, want) {
+				t.Errorf("digestFirst=%v: event on ns/T@5 does not reach %s: %s", digestFirst, want, r.findings())
 			}
 		}
 	}
