@@ -2,54 +2,96 @@
 
 Part A takes about 15 minutes. It installs a verified binary and produces an audit report on a bundled example. Part B connects your own pipeline (Airflow through OpenLineage, builds through GitHub artifact attestations); it takes longer, and it says plainly which joins are automatic and which are not.
 
-Versions this guide was checked against (2026-12-01; Part B steps 5–7 on 2026-12-03): GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1, OpenLineage 1.55.0, origin-trace v0.11.0.
+Part A was last run on 2026-12-06 with origin-trace v0.19.0, on Linux and Windows. Part B steps 5–7 were checked on 2026-12-03 against GitHub CLI 2.106.0, `actions/attest` v4.2.2, `apache-airflow-providers-openlineage` 2.21.1 and OpenLineage 1.55.0.
+
+**You need:** `curl` and `git`; the [GitHub CLI](https://cli.github.com/) (`gh`), to check who built the binary; and, for the SBOM in step 2 and for listing IDs in step 7, [`jq`](https://jqlang.org/) (optional). On Windows, PowerShell has what `curl` and `sha256sum` do here; you still need `git` and `gh`.
 
 ## Part A: a verified binary and a first audit report
 
 ### 1. Download and check the binary (about 3 minutes)
 
-Pick your platform from the [latest release](https://github.com/Vdtry-06/origin-trace/releases/latest). On Linux (amd64):
+The commands use the current release, v0.19.0; any [later release](https://github.com/Vdtry-06/origin-trace/releases/latest) works the same way. On Linux, amd64 (on arm64, write `arm64` for `ARCH`):
 
 ```sh
-TAG=v0.11.0
+TAG=v0.19.0
+OS=linux ARCH=amd64
+FILE="origin-trace_${TAG}_${OS}_${ARCH}"
 BASE=https://github.com/Vdtry-06/origin-trace/releases/download/$TAG
-curl -sSfLO "$BASE/origin-trace_${TAG}_linux_amd64"
+curl -sSfLO "$BASE/$FILE"
 curl -sSfLO "$BASE/checksums.txt"
 sha256sum -c checksums.txt --ignore-missing
 ```
 
-`sha256sum` only shows the download is intact: `checksums.txt` comes from the same release. To check **who built it**, verify the build provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify):
+Expect `origin-trace_v0.19.0_linux_amd64: OK`. On macOS, set `OS=darwin` (`ARCH=arm64` on Apple silicon) and check the one line with `shasum`, which macOS has instead of `sha256sum`:
 
 ```sh
-gh attestation verify "origin-trace_${TAG}_linux_amd64" \
+grep "  $FILE\$" checksums.txt | shasum -a 256 -c
+```
+
+On Windows, in PowerShell (on arm64, write `arm64`):
+
+```powershell
+$TAG = "v0.19.0"
+$FILE = "origin-trace_${TAG}_windows_amd64.exe"
+$BASE = "https://github.com/Vdtry-06/origin-trace/releases/download/$TAG"
+Invoke-WebRequest "$BASE/$FILE" -OutFile $FILE
+Invoke-WebRequest "$BASE/checksums.txt" -OutFile checksums.txt
+$want = (Select-String -Path checksums.txt -Pattern "  $([regex]::Escape($FILE))$").Line.Split(" ")[0]
+if ((Get-FileHash $FILE -Algorithm SHA256).Hash.ToLower() -eq $want) { "${FILE}: OK" } else { "${FILE}: FAILED" }
+```
+
+The checksum only shows the download is intact: `checksums.txt` comes from the same release. To check **who built it**, verify the build provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). The command is the same on every platform (in PowerShell, put it on one line, without the `\`):
+
+```sh
+gh attestation verify "$FILE" \
   --repo Vdtry-06/origin-trace \
   --signer-workflow Vdtry-06/origin-trace/.github/workflows/release.yml
 ```
 
-This checks the Sigstore signature, that the file's digest is a subject of the attestation, and that the attestation was produced by this repository's release workflow. `--signer-workflow` takes `[host/]<owner>/<repo>/<path to workflow>`.
+This checks the Sigstore signature, that the file's digest is a subject of the attestation, and that the attestation was produced by this repository's release workflow. `--signer-workflow` takes `[host/]<owner>/<repo>/<path to workflow>`. It passed if it exits 0: in a terminal it also says so, but when its output goes to a file or a pipe it prints nothing. On failure it prints why and exits 1.
 
-### 2. Check the SBOM (about 1 minute; releases after v0.11.0)
+### 2. Check the SBOM (about 1 minute)
 
-Releases after v0.11.0 ship an SBOM for each binary, `origin-trace_<tag>_<os>_<arch>.spdx.json`, in **SPDX 2.3 JSON**. It is listed in `checksums.txt` and is a subject of the same provenance:
+Each binary comes with an SBOM, `<binary name>.spdx.json`, in **SPDX 2.3 JSON**. It is listed in `checksums.txt` and is a subject of the same provenance:
 
 ```sh
-curl -sSfLO "$BASE/origin-trace_${TAG}_linux_amd64.spdx.json"
-gh attestation verify "origin-trace_${TAG}_linux_amd64.spdx.json" --repo Vdtry-06/origin-trace
-jq -r '.spdxVersion, (.packages[] | "\(.name) \(.versionInfo)")' "origin-trace_${TAG}_linux_amd64.spdx.json"
+curl -sSfLO "$BASE/$FILE.spdx.json"
+gh attestation verify "$FILE.spdx.json" --repo Vdtry-06/origin-trace
+jq -r '.spdxVersion, (.packages[] | "\(.name) \(.versionInfo)")' "$FILE.spdx.json"
 ```
 
-Expect `SPDX-2.3`, the module `github.com/Vdtry-06/origin-trace`, and `stdlib` with the Go version. The SBOM covers the Go binary only; see [verification](verification.md#sbom).
+In PowerShell, download it with `Invoke-WebRequest "$BASE/$FILE.spdx.json" -OutFile "$FILE.spdx.json"`, and read it without `jq`:
+
+```powershell
+$s = Get-Content "$FILE.spdx.json" -Raw | ConvertFrom-Json
+$s.spdxVersion; $s.packages | ForEach-Object { "$($_.name) $($_.versionInfo)" }
+```
+
+Expect `SPDX-2.3`, the module `github.com/Vdtry-06/origin-trace` at the release's version, and `stdlib` with the Go version; the other lines name the binary itself. The SBOM covers the Go binary only; see [verification](verification.md#sbom).
 
 ### 3. Install (about 1 minute)
 
+On Linux and macOS, into `~/.local/bin`:
+
 ```sh
-install -m 0755 "origin-trace_${TAG}_linux_amd64" ~/.local/bin/origin-trace
+mkdir -p ~/.local/bin
+install -m 0755 "$FILE" ~/.local/bin/origin-trace
+export PATH="$HOME/.local/bin:$PATH"   # if it is not on your PATH yet
+origin-trace version
+```
+
+Expect `v0.19.0`. The `export` lasts for this shell; to keep it, add the line to your shell's profile (`~/.bashrc`, `~/.zshrc`). On Windows:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
+Copy-Item $FILE "$HOME\bin\origin-trace.exe"
+$env:PATH = "$HOME\bin;$env:PATH"   # this session; add it in Settings > Environment Variables to keep it
 origin-trace version
 ```
 
 ### 4. A first audit report (about 5 minutes)
 
-The repository's [OpenLineage example](../examples/openlineage/README.md) joins an Airflow export from Postgres to a signed preprocessing and training build:
+The repository's [OpenLineage example](../examples/openlineage/README.md) joins an Airflow export from Postgres to a signed preprocessing and training build. The report is written to your home directory, outside the clone, so the example's own `audit.html` stays as it is:
 
 ```sh
 git clone --depth 1 https://github.com/Vdtry-06/origin-trace
@@ -58,11 +100,19 @@ origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
 origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
 origin-trace audit -g graph.json \
   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-  -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
+  -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
 echo $?   # 3: something is affected
 ```
 
-Open `audit.html`. It lists the three affected artifacts, each path hop by hop with its evidence and re-verified status, the coverage gaps on those paths (an unsigned OpenLineage edge, a table with no digest), and the report's limits. [Audit](audit.md) explains every section and the exit codes.
+In PowerShell, the commands are the same on one line each, and the exit code is in `$LASTEXITCODE` instead of `$?`.
+
+What to expect:
+
+- `verify` prints `verified 12 evidence: ok=10 skipped=2` and exits 0. `ok` means the source record was read again and matches the graph. The two `skipped` are the OpenLineage edges: OpenLineage events are not signed, so there is no signed record to check again ([what each result means](verification.md#re-verifying-recorded-evidence)).
+- `coverage` prints a table of gaps, then the items behind each: the two OpenLineage edges have no valid signed evidence, and the two Postgres tables have neither a digest nor a recorded version.
+- `audit` exits 3: something is affected.
+
+Open `audit.html` in your home directory. It lists the three affected artifacts, each path hop by hop with its evidence and re-verified status. It also lists the three coverage gaps on those paths: the OpenLineage edge from `photo_uploads` is unsigned, and the table has neither a digest nor a recorded version. Last come the report's limits. [Audit](audit.md) explains every section and the exit codes.
 
 ## Part B: your own pipeline
 
@@ -149,11 +199,16 @@ Limits that apply here:
 
 ### 7. Join, check and audit
 
+Run these where you ran the imports of steps 5 and 6: `graph.json` is the file their `-into graph.json` created, and both imports added to the same one.
+
 ```sh
 origin-trace validate graph.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e "dataset_right_revoked:<namespace>/<name>" -o html -out audit.html
+jq -r '.artifacts[] | select(.kind == "dataset") | .id' graph.json
+origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -o html -out audit.html
 ```
+
+`<dataset ID>` is the dataset's ID in `graph.json`, which the `jq` line lists. A dataset from OpenLineage has the ID `<namespace>/<name>`, as its events name it, for example `postgres://db.example.com:5432/shop.public.orders`; a versioned one ends in `@<version>`. Without `jq`, look for `"id"` in `graph.json`.
 
 **How the OpenLineage part and the attested part join.**
 
@@ -163,3 +218,7 @@ origin-trace audit -g graph.json -e "dataset_right_revoked:<namespace>/<name>" -
 - **Not at all** otherwise, for example for another warehouse. The graph then has two disconnected parts, and an event on the table will not reach the model. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.
 
 For the whole path on real tools, see the [end-to-end test](../e2e/README.md). It runs Airflow, dbt and Postgres on GitHub Actions, from a source table to a signed model and an audit, and lists what the real integrations do with host names, ports and special table names.
+
+## Next
+
+To try origin-trace on one real case of your own for a week, see [running a pilot](pilot.md). It adds `import -report` and `origin-trace stats`, which write counts you can share without sharing your graph.
