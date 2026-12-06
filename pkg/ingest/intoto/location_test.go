@@ -105,8 +105,8 @@ func TestDependencyByURIRefusals(t *testing.T) {
 // TestLocationAfterDigestJoin (review of #78, F5): an OpenLineage dataset
 // that a digest was joined to by uri is still the location: a later entry
 // naming that uri without a digest joins it by name (it was refused with
-// "ID already an artifact"). And a dataset some entry names by name never
-// takes a digest: that would claim the entry read this content.
+// "ID already an artifact"). And the reverse order gives the dataset the
+// digest too.
 func TestLocationAfterDigestJoin(t *testing.T) {
 	withDigest := `{"name":"labels","uri":"s3://b/k","digest":{"sha256":"` + strings.Repeat("d", 64) + `"}}`
 	byName := `{"name":"labels","uri":"s3://b/k"}`
@@ -147,13 +147,25 @@ func TestLocationAfterDigestJoin(t *testing.T) {
 		t.Fatal(vi)
 	}
 
-	// OpenLineage, then a name, then a digest: the dataset keeps no digest.
+	// OpenLineage, then a name, then a digest: the dataset takes the digest
+	// as in the other order (round 3, P2); the by-name entry keeps by_name
+	// and binds no from_digest.
 	g, issues = ToGraphWith(trainStatement(t, byName), olDataset(), Options{JoinByURI: true})
 	if lineage.HasErrors(issues) {
 		t.Fatal(issues)
 	}
 	g, issues = ToGraphWith(trainStatement(t, withDigest), g, Options{JoinByURI: true})
-	if lineage.HasErrors(issues) || at(g, "s3://b/k").Digest != "" {
-		t.Errorf("a dataset named by name took a digest: %v %+v", issues, g.Artifacts)
+	if lineage.HasErrors(issues) || at(g, "s3://b/k").Digest != "sha256:"+strings.Repeat("d", 64) {
+		t.Errorf("the dataset did not take the digest: %v %+v", issues, g.Artifacts)
+	}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			if e.From == "s3://b/k" && ev.Type == lineage.Integrity && ev.ByName && ev.FromDigest != "" {
+				t.Errorf("by_name integrity binds %s", ev.FromDigest)
+			}
+		}
+	}
+	if _, vi := lineage.Build(g); lineage.HasErrors(vi) {
+		t.Fatal(vi)
 	}
 }

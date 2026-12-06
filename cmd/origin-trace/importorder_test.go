@@ -103,3 +103,71 @@ func TestImportOrderByName(t *testing.T) {
 		t.Errorf("by_name evidence: %d, want 4 (B and C):\n%s", n, graphs["abc"])
 	}
 }
+
+// TestImportOrderWithOpenLineage (review of #78, round 3, P2): an
+// OpenLineage run reads s3://bucket/data.csv (O); build A names it with a
+// digest, build B without one. verify exits 0 in all four orders. With O
+// first, an event on the location reaches the same artifacts whichever of
+// A and B comes next; the other two orders are pinned as they are.
+func TestImportOrderWithOpenLineage(t *testing.T) {
+	dir := t.TempDir()
+	atts, root := signedBuilds(t, dir, map[string]string{
+		"a": `{"name":"data","uri":"s3://bucket/data.csv","digest":{"sha256":"` + strings.Repeat("d", 64) + `"}}`,
+		"b": `{"name":"data","uri":"s3://bucket/data.csv"}`,
+	})
+	ol := filepath.Join(dir, "events.jsonl")
+	ev := func(typ string) string {
+		return `{"eventType":"` + typ + `","eventTime":"2026-12-01T00:00:00Z","producer":"https://example.com/p","schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",` +
+			`"run":{"runId":"0190a000-0000-7000-8000-000000000001"},"job":{"namespace":"jobs","name":"report"},` +
+			`"inputs":[{"namespace":"s3://bucket","name":"data.csv"}],"outputs":[{"namespace":"s3://bucket","name":"report.csv"}]}`
+	}
+	write(t, ol, []byte(ev("START")+"\n"+ev("COMPLETE")+"\n"))
+	imports := map[byte][]string{
+		'O': {"import", "openlineage", ol},
+		'A': {"import", "intoto", atts["a"], "-trust", root, "-subject-kind", "model"},
+		'B': {"import", "intoto", atts["b"], "-trust", root, "-subject-kind", "model"},
+	}
+	reached := map[string]string{}
+	for _, order := range []string{"OAB", "OBA", "AOB", "BOA"} {
+		g := filepath.Join(dir, order+".json")
+		for i := range order {
+			runOK(t, 0, append(imports[order[i]], "-into", g)...)
+		}
+		runOK(t, 0, "verify", "-g", g, "-trust", root)
+		out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:s3://bucket/data.csv", "-o", "json")
+		var rep struct {
+			Results []struct {
+				Findings []struct{ Artifact, Status string }
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Results) != 1 {
+			t.Fatalf("%s: %v\n%s", order, err, out)
+		}
+		var got []string
+		for _, f := range rep.Results[0].Findings {
+			got = append(got, f.Artifact+"="+f.Status)
+		}
+		sort.Strings(got)
+		reached[order] = strings.Join(got, " ")
+	}
+	// O first: the dataset takes A's digest whether B comes before A or
+	// after, and the event reaches all three.
+	all := "s3://bucket/report.csv=affected sha256:616161616161=affected sha256:626262626262=needs_review"
+	// Pinned, not wanted (docs/limits.md): an artifact keeps the ID it had
+	// first. A first: A's input is sha256:dddd…, which OpenLineage joins by
+	// uri, and B's entry gets its own location s3://bucket/data.csv; the
+	// event names only that one. B first: B's location is made by import
+	// intoto, which never takes a digest (so in-toto entries alone do not
+	// depend on order), and A's input is a second artifact. v0.19.1, which
+	// skipped B, reached A's model in the B, O, A order.
+	want := map[string]string{
+		"OAB": all, "OBA": all,
+		"AOB": "sha256:626262626262=needs_review",
+		"BOA": "s3://bucket/report.csv=affected sha256:626262626262=needs_review",
+	}
+	for order, w := range want {
+		if reached[order] != w {
+			t.Errorf("%s reached %s, want %s", order, reached[order], w)
+		}
+	}
+}
