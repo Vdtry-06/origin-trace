@@ -188,6 +188,7 @@ Later, only when a pilot needs it: one AI-metadata integration (MLflow or Huggin
 
 - A graph written by any release (`"version": "origin-trace/v0"`) stays readable by every later release.
 - Every change in behavior is listed in the release notes, under **Behavior changes**.
+- A graph or trust root with a field or value that a release does not know is refused by that release, with a message that says to upgrade, never read in part (from v0.21.0; earlier releases print only the JSON error).
 
 Commands, flags and JSON output may still change before 1.0; `docs/compatibility.md` will fix what 1.0 commits to.
 

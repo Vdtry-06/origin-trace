@@ -33,6 +33,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 )
 
@@ -137,11 +138,11 @@ func checkStatus(noun string, status Status, revokedAt string, reason Reason) (t
 		switch reason {
 		case "", Compromised, Rotated:
 		default:
-			return time.Time{}, fmt.Errorf("unknown revocation_reason %q (want %s or %s)", reason, Compromised, Rotated)
+			return time.Time{}, fmt.Errorf("unknown revocation_reason %q (want %s or %s); %s", reason, Compromised, Rotated, lineage.NewerHint)
 		}
 		return t, nil
 	}
-	return time.Time{}, fmt.Errorf("unknown status %q (want trusted or revoked)", status)
+	return time.Time{}, fmt.Errorf("unknown status %q (want trusted or revoked); %s", status, lineage.NewerHint)
 }
 
 // Load reads and validates a trust root file.
@@ -166,7 +167,7 @@ func Parse(b []byte) (*Root, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return nil, fmt.Errorf("parse trust root: %w", err)
+		return nil, fmt.Errorf("parse trust root: %w", lineage.UnknownField(err))
 	}
 	if len(r.Keys) == 0 && len(r.Identities) == 0 {
 		return nil, fmt.Errorf("trust root has no keys and no identities")
@@ -233,7 +234,7 @@ func (k *Key) init() error {
 		}
 		k.pub = ek
 	default:
-		return fmt.Errorf("unknown algorithm %q (want %s or %s)", k.Algorithm, ECDSAP256SHA256, Ed25519)
+		return fmt.Errorf("unknown algorithm %q (want %s or %s); %s", k.Algorithm, ECDSAP256SHA256, Ed25519, lineage.NewerHint)
 	}
 	return nil
 }

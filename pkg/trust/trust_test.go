@@ -193,7 +193,7 @@ func TestParseErrors(t *testing.T) {
 		"empty.json":                "no keys",
 		"duplicate-keyid.json":      "duplicate keyid",
 		"empty-keyid.json":          "empty keyid",
-		"unknown-field.json":        "unknown field",
+		"unknown-field.json":        "upgrade origin-trace",
 		"bad-algorithm.json":        "unknown algorithm",
 		"algorithm-mismatch.json":   "needs an Ed25519",
 		"wrong-curve.json":          "P-256",

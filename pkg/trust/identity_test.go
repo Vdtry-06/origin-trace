@@ -199,7 +199,7 @@ func TestIdentityParseErrors(t *testing.T) {
 		{map[string]any{"status": "revoked"}, "revoked identity needs revoked_at"},
 		{map[string]any{"status": "revoked", "revoked_at": "2026-12-03T00:00:00Z", "revocation_reason": "lost"}, "revocation_reason"},
 		{map[string]any{"revocation_reason": "rotated"}, "revocation_reason set on a trusted identity"},
-		{map[string]any{"unknown": true}, "unknown field"},
+		{map[string]any{"unknown": true}, `field "unknown" is not known to this release; a newer release`},
 	} {
 		if _, err := identityRoot(t, c.change); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: error %v, want %q", c.change, err, c.want)
