@@ -16,7 +16,7 @@ body:
     attributes:
       label: Version
       description: Output of `origin-trace version` (and `origin-trace-keyless version` if it is involved), or the action's `version` input.
-      placeholder: v0.19.1
+      placeholder: v0.20.0
     validations:
       required: true
   - type: dropdown
