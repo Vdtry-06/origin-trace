@@ -63,13 +63,13 @@ Inputs reach the action's script as environment variables, never inside the scri
 
 ## Exit codes and `fail-on`
 
-| `fail-on` | exit 0 | exit 3 (affected) | exit 4 (discrepancy) | exit 1 or 2 (error) |
+| `fail-on` | exit 0 | exit 3 (affected or needs review) | exit 4 (discrepancy) | exit 1 or 2 (error) |
 |---|---|---|---|---|
 | `discrepancy` (default) | passes | passes | fails | fails |
 | `affected` | passes | fails | fails | fails |
 | `never` | passes | passes | passes | fails |
 
-Exit 3 also covers artifacts that need review. The [exit codes](audit.md) are those of `audit`; with `keyless`, a discrepancy found by `origin-trace-keyless verify` is exit 4 too.
+The [exit codes](audit.md) are those of `audit`; with `keyless`, a discrepancy found by `origin-trace-keyless verify` is exit 4 too.
 
 ## Outputs
 

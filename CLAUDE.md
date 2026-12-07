@@ -40,7 +40,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 5. **Xác minh đặc tả từ nguồn gốc** (in-toto, SLSA, DSSE, OpenLineage, ODRL) trước khi viết parser. Không viết theo trí nhớ. Ghi URL và phiên bản đặc tả vào comment đầu file parser.
 6. **Không phá định dạng `graph.json` hiện có.** Field mới phải `omitempty` và tương thích ngược. Nếu buộc phải đổi, tăng `version` và viết code migrate.
 7. **Không tuyên bố quá khả năng thật.** Chưa xác minh chữ ký thì không ghi "verified". README phải phản ánh đúng những gì code đang làm.
-8. **Exit code của CLI:** 0 = ok, 1 = lỗi, 2 = sai cách dùng, 3 = có ảnh hưởng, 4 = `verify` phát hiện sai lệch giữa graph và bản ghi gốc. Không đổi ý nghĩa các mã này.
+8. **Exit code của CLI:** 0 = ok, 1 = lỗi, 2 = sai cách dùng, 3 = có artifact `affected` hoặc `needs_review`, 4 = `verify` phát hiện sai lệch giữa graph và bản ghi gốc. Không đổi ý nghĩa các mã này.
 9. Cập nhật README và `docs/graph-format.md` trong cùng PR với thay đổi tương ứng.
 10. **Mỗi giai đoạn phải gửi thiết kế và chờ duyệt trước khi code.** Bản thiết kế (tối đa khoảng 1 trang) gửi người dùng; chưa được duyệt thì không viết code.
 11. **Commit có chữ ký** (`git commit -S`).

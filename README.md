@@ -62,7 +62,7 @@ $ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.examp
     -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
 ```
 
-The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
+The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means something is affected or needs review, `0` neither. See [audit](docs/audit.md).
 
 ## GitHub Action
 
@@ -76,7 +76,7 @@ Run the audit in CI. The action downloads the release you name, checks its check
     event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
     trust: lineage/trust.json
     reverify: true
-    fail-on: discrepancy   # fail on exit 4; "affected" also fails on exit 3
+    fail-on: discrepancy   # fail on exit 4; "affected" also fails on exit 3 (affected or needs review)
 ```
 
 Pin the action to a commit SHA and set `version` to the same release. `keyless: true` also checks keyless signatures (GitHub artifact attestations). See [GitHub Action](docs/github-action.md).
@@ -142,7 +142,7 @@ The full list, with the evidence for each: [what it is, and what it is not](docs
 - [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
 - [GitHub Action](docs/github-action.md): the audit in CI, with the binaries' checksum and provenance checked first
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
-- [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
+- [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports, and the [issue codes](docs/importing.md#issue-codes) of import warnings and errors
 - [Identity and joins](docs/identity.md): when two records name one artifact, what is normalized, what is never merged, how import order affects IDs, and what real Airflow and dbt runs showed
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
