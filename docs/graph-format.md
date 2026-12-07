@@ -13,6 +13,15 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 
 `version` is the format. This release reads `origin-trace/v0`, and every import writes it. A missing `version` is read as `origin-trace/v0` with a warning. Any other value (another major version such as `origin-trace/v1`, or an unknown string) is an error: the graph is not analysed, and `import` does not rewrite it, because reading another format as v0 could misread its fields. New fields of v0 are always optional (`omitempty`), so a graph written by an older release still reads; the graphs of every earlier release's examples are kept in [`pkg/impact/testdata/compat`](../pkg/impact/testdata/compat) and checked in CI.
 
+**Canonical order.** Every write (`import`, `origin-trace-keyless verify -write`) puts the graph in one order, so the file depends on what the graph holds, not on the order it was imported in:
+
+- artifacts by `id`; in each artifact, `aliases` as strings and `name_joins` by `source`, `dataset`, `uri`;
+- edges by `from`, then `relation`, then `to`;
+- the evidence of each edge by `type`, `ref`, `source_digest`, `from_digest`, `to_digest`, `method`;
+- policies by `id`; a policy's own lists stay as written.
+
+Two entries with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. An artifact keeps the `name`, `uri` and declared `kind` of the first record that gave one, so records that disagree on them, and joins by name, can still give a graph that depends on import order ([limits](limits.md)).
+
 ## Artifact
 
 | Field | Type | Required | Meaning |

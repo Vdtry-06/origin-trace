@@ -671,9 +671,9 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, existing *lineage.Graph
 		fmt.Fprintln(stderr, "error: nothing written")
 		return false
 	}
-	b, err := json.MarshalIndent(g, "", "  ")
+	b, err := lineage.Marshal(g)
 	if err == nil {
-		err = writeFileAtomic(dest, append(b, '\n'))
+		err = writeFileAtomic(dest, b)
 	}
 	if err != nil {
 		rep.Fail(importreport.ErrWrite)

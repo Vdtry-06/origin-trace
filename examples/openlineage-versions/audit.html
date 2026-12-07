@@ -38,7 +38,7 @@
 
 <h2>Inputs</h2>
 <table>
-<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 33b373dc66c7a04cc23b1388d6670f13b5f8db47f5b0c44bab9f05046fcdf97a)</span></td></tr>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 7c3708c12e68e433daff2c0b0c369b602d0d00f043bb6e34e8a9e27c0455a18c)</span></td></tr>
 <tr><th>Trust root</th><td>none: signatures not re-checked</td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked iceberg://lake.example.com/sales.orders</span></td></tr>
 <tr><th>Applies to</th><td class="id">4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103</td></tr>
@@ -95,18 +95,18 @@
 <h3>On the paths of this event</h3>
 <table>
 <tr><th>Gap</th><th>Item</th></tr>
-<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@101 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@102</td></tr>
-<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@103</td></tr>
-<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/ml.train_churn]-&gt; s3://models/churn/v7</td></tr>
 <tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders -[airflow://scheduler.example.com/bi.weekly_report]-&gt; s3://reports/weekly/2026-w48.parquet</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@101 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@102</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/ml.train_churn]-&gt; s3://models/churn/v7</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">iceberg://lake.example.com/sales.orders@102 -[airflow://scheduler.example.com/orders.daily_merge]-&gt; iceberg://lake.example.com/sales.orders@103</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@101</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@102</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders@103</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">s3://models/churn/v7</td></tr>
-<tr><td><code>artifacts_without_digest</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">s3://reports/weekly/2026-w48.parquet</td></tr>
-<tr><td><code>datasets_without_version</code></td><td class="id">s3://models/churn/v7</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">s3://models/churn/v7</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">s3://reports/weekly/2026-w48.parquet</td></tr>
 <tr><td><code>tables_with_and_without_version</code></td><td class="id">iceberg://lake.example.com/sales.orders</td></tr>
 </table>

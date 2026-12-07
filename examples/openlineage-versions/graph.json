@@ -2,10 +2,9 @@
   "version": "origin-trace/v0",
   "artifacts": [
     {
-      "id": "s3://raw-orders/exports/2026-11-28",
+      "id": "iceberg://lake.example.com/sales.orders",
       "kind": "dataset",
-      "kind_assumed": true,
-      "uri": "s3://raw-orders/exports/2026-11-28"
+      "kind_assumed": true
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@101",
@@ -15,23 +14,11 @@
       "series": "iceberg://lake.example.com/sales.orders"
     },
     {
-      "id": "s3://raw-orders/exports/2026-11-29",
-      "kind": "dataset",
-      "kind_assumed": true,
-      "uri": "s3://raw-orders/exports/2026-11-29"
-    },
-    {
       "id": "iceberg://lake.example.com/sales.orders@102",
       "kind": "dataset",
       "kind_assumed": true,
       "version": "102",
       "series": "iceberg://lake.example.com/sales.orders"
-    },
-    {
-      "id": "s3://raw-orders/exports/2026-11-30",
-      "kind": "dataset",
-      "kind_assumed": true,
-      "uri": "s3://raw-orders/exports/2026-11-30"
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@103",
@@ -47,9 +34,22 @@
       "uri": "s3://models/churn/v7"
     },
     {
-      "id": "iceberg://lake.example.com/sales.orders",
+      "id": "s3://raw-orders/exports/2026-11-28",
       "kind": "dataset",
-      "kind_assumed": true
+      "kind_assumed": true,
+      "uri": "s3://raw-orders/exports/2026-11-28"
+    },
+    {
+      "id": "s3://raw-orders/exports/2026-11-29",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://raw-orders/exports/2026-11-29"
+    },
+    {
+      "id": "s3://raw-orders/exports/2026-11-30",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://raw-orders/exports/2026-11-30"
     },
     {
       "id": "s3://reports/weekly/2026-w48.parquet",
@@ -60,15 +60,15 @@
   ],
   "edges": [
     {
-      "from": "s3://raw-orders/exports/2026-11-28",
-      "to": "iceberg://lake.example.com/sales.orders@101",
-      "relation": "airflow://scheduler.example.com/orders.daily_merge",
+      "from": "iceberg://lake.example.com/sales.orders",
+      "to": "s3://reports/weekly/2026-w48.parquet",
+      "relation": "airflow://scheduler.example.com/bi.weekly_report",
       "evidence": [
         {
           "type": "execution",
-          "ref": "0193b2d0-6a1f-7c40-8e00-000000000001",
+          "ref": "0193b2d0-6a1f-7c40-8e00-000000000005",
           "verification": "unsigned",
-          "claimed_at": "2026-11-28T03:10:00Z"
+          "claimed_at": "2026-11-30T06:00:00Z"
         }
       ]
     },
@@ -86,45 +86,6 @@
       ]
     },
     {
-      "from": "s3://raw-orders/exports/2026-11-29",
-      "to": "iceberg://lake.example.com/sales.orders@102",
-      "relation": "airflow://scheduler.example.com/orders.daily_merge",
-      "evidence": [
-        {
-          "type": "execution",
-          "ref": "0193b2d0-6a1f-7c40-8e00-000000000002",
-          "verification": "unsigned",
-          "claimed_at": "2026-11-29T03:11:00Z"
-        }
-      ]
-    },
-    {
-      "from": "iceberg://lake.example.com/sales.orders@102",
-      "to": "iceberg://lake.example.com/sales.orders@103",
-      "relation": "airflow://scheduler.example.com/orders.daily_merge",
-      "evidence": [
-        {
-          "type": "execution",
-          "ref": "0193b2d0-6a1f-7c40-8e00-000000000003",
-          "verification": "unsigned",
-          "claimed_at": "2026-11-30T03:09:00Z"
-        }
-      ]
-    },
-    {
-      "from": "s3://raw-orders/exports/2026-11-30",
-      "to": "iceberg://lake.example.com/sales.orders@103",
-      "relation": "airflow://scheduler.example.com/orders.daily_merge",
-      "evidence": [
-        {
-          "type": "execution",
-          "ref": "0193b2d0-6a1f-7c40-8e00-000000000003",
-          "verification": "unsigned",
-          "claimed_at": "2026-11-30T03:09:00Z"
-        }
-      ]
-    },
-    {
       "from": "iceberg://lake.example.com/sales.orders@102",
       "to": "s3://models/churn/v7",
       "relation": "airflow://scheduler.example.com/ml.train_churn",
@@ -138,15 +99,54 @@
       ]
     },
     {
-      "from": "iceberg://lake.example.com/sales.orders",
-      "to": "s3://reports/weekly/2026-w48.parquet",
-      "relation": "airflow://scheduler.example.com/bi.weekly_report",
+      "from": "iceberg://lake.example.com/sales.orders@102",
+      "to": "iceberg://lake.example.com/sales.orders@103",
+      "relation": "airflow://scheduler.example.com/orders.daily_merge",
       "evidence": [
         {
           "type": "execution",
-          "ref": "0193b2d0-6a1f-7c40-8e00-000000000005",
+          "ref": "0193b2d0-6a1f-7c40-8e00-000000000003",
           "verification": "unsigned",
-          "claimed_at": "2026-11-30T06:00:00Z"
+          "claimed_at": "2026-11-30T03:09:00Z"
+        }
+      ]
+    },
+    {
+      "from": "s3://raw-orders/exports/2026-11-28",
+      "to": "iceberg://lake.example.com/sales.orders@101",
+      "relation": "airflow://scheduler.example.com/orders.daily_merge",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "0193b2d0-6a1f-7c40-8e00-000000000001",
+          "verification": "unsigned",
+          "claimed_at": "2026-11-28T03:10:00Z"
+        }
+      ]
+    },
+    {
+      "from": "s3://raw-orders/exports/2026-11-29",
+      "to": "iceberg://lake.example.com/sales.orders@102",
+      "relation": "airflow://scheduler.example.com/orders.daily_merge",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "0193b2d0-6a1f-7c40-8e00-000000000002",
+          "verification": "unsigned",
+          "claimed_at": "2026-11-29T03:11:00Z"
+        }
+      ]
+    },
+    {
+      "from": "s3://raw-orders/exports/2026-11-30",
+      "to": "iceberg://lake.example.com/sales.orders@103",
+      "relation": "airflow://scheduler.example.com/orders.daily_merge",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "0193b2d0-6a1f-7c40-8e00-000000000003",
+          "verification": "unsigned",
+          "claimed_at": "2026-11-30T03:09:00Z"
         }
       ]
     }

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 33b373dc66c7a04cc23b1388d6670f13b5f8db47f5b0c44bab9f05046fcdf97a) |
+| Graph | graph.json (sha256 7c3708c12e68e433daff2c0b0c369b602d0d00f043bb6e34e8a9e27c0455a18c) |
 | Trust root | none: signatures not re-checked |
 | Event | dataset\_right\_revoked iceberg://lake.example.com/sales.orders |
 | Applies to | 4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103 |
@@ -49,18 +49,18 @@ Valid means: stored, not re-verified.
 
 | Gap | Item |
 |---|---|
-| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@101 -\[airflow://scheduler.example.com/orders.daily\_merge\]-&gt; iceberg://lake.example.com/sales.orders@102 |
-| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@102 -\[airflow://scheduler.example.com/orders.daily\_merge\]-&gt; iceberg://lake.example.com/sales.orders@103 |
-| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@102 -\[airflow://scheduler.example.com/ml.train\_churn\]-&gt; s3://models/churn/v7 |
 | edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders -\[airflow://scheduler.example.com/bi.weekly\_report\]-&gt; s3://reports/weekly/2026-w48.parquet |
+| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@101 -\[airflow://scheduler.example.com/orders.daily\_merge\]-&gt; iceberg://lake.example.com/sales.orders@102 |
+| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@102 -\[airflow://scheduler.example.com/ml.train\_churn\]-&gt; s3://models/churn/v7 |
+| edges\_without\_valid\_signed\_evidence | iceberg://lake.example.com/sales.orders@102 -\[airflow://scheduler.example.com/orders.daily\_merge\]-&gt; iceberg://lake.example.com/sales.orders@103 |
+| artifacts\_without\_digest | iceberg://lake.example.com/sales.orders |
 | artifacts\_without\_digest | iceberg://lake.example.com/sales.orders@101 |
 | artifacts\_without\_digest | iceberg://lake.example.com/sales.orders@102 |
 | artifacts\_without\_digest | iceberg://lake.example.com/sales.orders@103 |
 | artifacts\_without\_digest | s3://models/churn/v7 |
-| artifacts\_without\_digest | iceberg://lake.example.com/sales.orders |
 | artifacts\_without\_digest | s3://reports/weekly/2026-w48.parquet |
-| datasets\_without\_version | s3://models/churn/v7 |
 | datasets\_without\_version | iceberg://lake.example.com/sales.orders |
+| datasets\_without\_version | s3://models/churn/v7 |
 | datasets\_without\_version | s3://reports/weekly/2026-w48.parquet |
 | tables\_with\_and\_without\_version | iceberg://lake.example.com/sales.orders |
 
