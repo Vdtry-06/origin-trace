@@ -257,6 +257,14 @@ Phải dừng và hỏi người dùng khi:
 - một tiêu chí hoàn thành không đạt được nếu không làm sai tinh thần của giai đoạn;
 - phát hiện bug trong hành vi đã phát hành. Trường hợp này mở issue hoặc ghi vào PR, không tự đổi ngữ nghĩa.
 
+## Khi người dùng tạo tag release
+
+- Tag là tag annotated, không phải lightweight:
+
+  ```sh
+  git tag -a vX.Y.Z -m vX.Y.Z
+  ```
+
 ## Sau khi người dùng tạo tag release
 
 Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước khi soạn release notes:
