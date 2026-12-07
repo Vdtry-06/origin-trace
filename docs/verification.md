@@ -17,7 +17,7 @@ A trust root lists the public keys you accept:
 }
 ```
 
-A field this release does not know, or an unknown `status`, `revocation_reason` or `algorithm`, is an error that names it and says to upgrade origin-trace.
+An optional `version` names the format, `origin-trace/trust/v0`; a trust root without it is read as that version, and another version is an error that says to upgrade. A field this release does not know, or an unknown `status`, `revocation_reason` or `algorithm`, is an error that names it and says to upgrade origin-trace.
 
 With `import intoto -trust trust.json`, each DSSE envelope is verified as specified by [DSSE v1.0.2](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md): the signature is checked over `PAE(payloadType, payload)`. Each imported evidence gets one `verification` status:
 

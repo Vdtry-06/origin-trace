@@ -87,8 +87,14 @@ func (k *Key) RevocationTime() (t time.Time, ok bool) {
 	return k.revokedAt, k.Status == Revoked
 }
 
+// Version is the trust root format this release reads. The field is
+// optional: a trust root without it is read as this version.
+const Version = "origin-trace/trust/v0"
+
 // Root is a validated trust root.
 type Root struct {
+	// Version is the format, Version or empty.
+	Version    string     `json:"version,omitempty"`
 	Keys       []Key      `json:"keys"`
 	Identities []Identity `json:"identities,omitempty"`
 	byID       map[string]int
@@ -168,6 +174,9 @@ func Parse(b []byte) (*Root, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("parse trust root: %w", lineage.UnknownField(err))
+	}
+	if r.Version != "" && r.Version != Version {
+		return nil, fmt.Errorf("trust root format %q is not read by this release, which reads %s; %s", r.Version, Version, lineage.NewerHint)
 	}
 	if len(r.Keys) == 0 && len(r.Identities) == 0 {
 		return nil, fmt.Errorf("trust root has no keys and no identities")

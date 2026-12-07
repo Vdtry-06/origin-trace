@@ -202,6 +202,7 @@ func TestParseErrors(t *testing.T) {
 		"revoked-without-time.json": "needs revoked_at",
 		"revoked-bad-time.json":     "RFC 3339",
 		"trusted-with-time.json":    "revoked_at set on a trusted key",
+		"newer-version.json":        `trust root format "origin-trace/trust/v1" is not read by this release, which reads origin-trace/trust/v0; a newer release`,
 	}
 	for file, want := range cases {
 		_, err := Load(filepath.Join("testdata", file))
@@ -214,5 +215,17 @@ func TestParseErrors(t *testing.T) {
 	}
 	if _, err := Parse([]byte("{")); err == nil {
 		t.Error("syntax error accepted")
+	}
+}
+
+// TestParseVersion: version is optional; origin-trace/trust/v0 is read like
+// a trust root without it.
+func TestParseVersion(t *testing.T) {
+	r, err := Load(filepath.Join("testdata", "version-v0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Version != Version || len(r.Keys) != 1 {
+		t.Errorf("version %q, %d keys", r.Version, len(r.Keys))
 	}
 }

@@ -1,0 +1,11 @@
+{
+  "version": "origin-trace/trust/v0",
+  "keys": [
+    {
+      "algorithm": "ed25519",
+      "keyid": "k",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMlkItoSzRJFc5/KzOw0puDAWeRxGDr+eXlV7tvl0rwM=\n-----END PUBLIC KEY-----\n",
+      "status": "trusted"
+    }
+  ]
+}
