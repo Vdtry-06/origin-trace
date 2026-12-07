@@ -64,3 +64,37 @@ Density 5 (499,985 edges), time only; peak RSS was 1.04–1.33 GiB for all three
 | Median | 6.59 s | 7.27 s | 6.92 s |
 
 At density 1.5, v0.20.0 is slower than v0.19.1 in every round, by 3–21% (medians: about 10%). The cause was not measured. At density 5 the spread between runs is larger than that difference; the 24.10 s run of v0.19.1 is not explained. The edge-index change (B to C) shows no difference. An earlier single measurement the same day gave 6.5–7.1 s at density 1.5 for C; alternating runs did not reproduce it.
+
+## import openlineage and the canonical order (#82)
+
+From #82, every write puts the graph in one canonical order (graph-format.md), so `import` sorts the graph before writing it. The same 100,000-node events (density 1.5, no evidence, seed 1) were imported into an empty graph with v0.20.0 and with #82, alternately, one process per run. All binaries were built from source with go1.27.4 before the runs, and nothing was built or run during them. `read + write graph.json` in `performance.md` does not include this sort: `origin-perf -roundtrip` writes the graph itself.
+
+The first version of the sort (8275e70) took 3.2 times as long as v0.20.0: four rounds with `origin-perf -reps 1`, medians 3.18 s and 10.12 s, every round of #82 between 10.05 and 10.15 s. Its tie-break encoded both entries as JSON on every comparison, not only for equal keys. 531cdc9 encodes only on equal keys; ee1fe74 also uses an unstable sort and skips lists that are already in order. The runs below are the binaries run directly, timed with `/usr/bin/time`. Times in seconds, peak RSS in MiB.
+
+531cdc9; before every run `free -m` showed 2.7–2.9 GiB free, 3.3–3.4 GiB available and no swap in use:
+
+| Round | A v0.20.0 | B 531cdc9 | B / A |
+|---|---:|---:|---:|
+| 1 | 3.42 s, 505 MiB | 3.59 s, 459 MiB | 1.05 |
+| 2 | 3.31 s, 475 MiB | 3.92 s, 433 MiB | 1.18 |
+| 3 | 3.73 s, 518 MiB | 4.26 s, 442 MiB | 1.14 |
+| 4 | 7.47 s, 484 MiB | 8.10 s, 489 MiB | 1.08 |
+| 5 | 6.51 s, 474 MiB | 7.67 s, 446 MiB | 1.18 |
+| Median | 3.73 s | 4.26 s | |
+
+Rounds 4 and 5 took about twice as long for both binaries; the cause is not known.
+
+ee1fe74; before every run `free -m` showed 2.9–3.0 GiB free, 3.4 GiB available and no swap in use:
+
+| Round | A v0.20.0 | C ee1fe74 | C / A |
+|---|---:|---:|---:|
+| 1 | 3.44 s, 455 MiB | 3.51 s, 434 MiB | 1.02 |
+| 2 | 3.28 s, 519 MiB | 3.54 s, 442 MiB | 1.08 |
+| 3 | 3.29 s, 463 MiB | 3.87 s, 476 MiB | 1.17 |
+| 4 | 3.69 s, 459 MiB | 3.60 s, 543 MiB | 0.98 |
+| 5 | 2.75 s, 476 MiB | 3.58 s, 423 MiB | 1.30 |
+| Median | 3.29 s | 3.58 s | |
+
+With ee1fe74, import is about 9% slower than v0.20.0 at the medians (−2% to +30% by round); peak RSS does not differ beyond the usual spread. One CPU profile of each gave 3.49 s and 3.70 s of CPU; of the 0.21 s more, 0.12 s is the sort and 0.05 s the JSON encoding of the graph, and the rest is spread across functions by a few hundredths each, in both directions. Importing into a graph already in canonical order checks each list once and does not sort it.
+
+`verify` of the signed 100,000-node graph was run once with each binary: 323 s with v0.20.0 and 480 s with 531cdc9, and earlier 5.1–8.8 min for the same binary across rounds. Verify does not sort or write the graph; nearly all its time is in re-checking each evidence record against the statements of its file, which has not changed since v0.20.0.
