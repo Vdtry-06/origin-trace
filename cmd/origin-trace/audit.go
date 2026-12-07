@@ -60,8 +60,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "with -trust: directory source files may be read from (default: the graph's directory)")
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
-	format := fs.String("o", "md", "md | html | json")
-	outPath := fs.String("out", "", "write the report to this file (default: standard output)")
+	outFlags := addOutputFlags(fs, "audit", []string{"md", "html", "json"}, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -70,8 +69,8 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	if *format != "md" && *format != "html" && *format != "json" {
-		fmt.Fprintf(stderr, "audit: unknown output %q (md | html | json)\n", *format)
+	format, outPath, ok := outFlags.resolve(fs, stderr)
+	if !ok {
 		return 2
 	}
 	if *trustPath == "" && (*reverifyFlag || *base != "") {
@@ -155,7 +154,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	write := func(w io.Writer) error {
 		bw := bufio.NewWriter(w)
 		var err error
-		switch *format {
+		switch format {
 		case "md":
 			err = rep.Markdown(bw)
 		case "html":
@@ -168,11 +167,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		}
 		return bw.Flush()
 	}
-	if *outPath != "" {
-		err = writeFileAtomicWith(*outPath, write)
-	} else {
-		err = write(stdout)
-	}
+	err = emit(outPath, stdout, write)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

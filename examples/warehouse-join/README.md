@@ -75,7 +75,7 @@ The dependency then joins `…orders@2026-11-29`. An event on `@2026-11-29` make
 ```sh
 SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json \
   -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28" \
-  -trust trust.json -reverify -o md -out audit.md      # exit 3
+  -trust trust.json -reverify -format md -o audit.md      # exit 3
 ```
 
 The finding gives the reason. The coverage gaps on the event's paths include `name_joins_without_version`, and a limitation explains it. `verify` re-reads the signed record and confirms the edge from the table: the record names the table and no version.

@@ -44,7 +44,7 @@ Imported with `-join-by-uri=false`, the export is a separate artifact, `s3://exa
 ```sh
 SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json \
   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-  -trust ../slsa-build/trust.json -reverify -base .. -o md -out audit.md      # exit 3
+  -trust ../slsa-build/trust.json -reverify -base .. -format md -o audit.md      # exit 3
 ```
 
 The report marks the weak link in three places:

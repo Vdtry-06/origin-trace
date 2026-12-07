@@ -9,7 +9,7 @@
 ```sh
 origin-trace audit -g graph.json -e <event_type>:<target> \
   [-trust trust.json [-reverify] [-base dir]] \
-  [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
+  [-mode evidence|ancestry] [-policy ID] [-format md|html|json] [-o file]
 ```
 
 | Flag | Meaning |
@@ -19,8 +19,10 @@ origin-trace audit -g graph.json -e <event_type>:<target> \
 | `-reverify` | Analyse with the re-verified statuses instead of the recorded ones (needs `-trust`), as `impact -reverify` does. |
 | `-base` | The only directory verify may read source records from (needs `-trust`); default: the graph's directory. |
 | `-mode`, `-policy` | As for `impact`. |
-| `-o` | `md` (default), `html` or `json`. |
-| `-out` | Write the report to this file, atomically; default: standard output. |
+| `-format` | `md` (default), `html` or `json`. |
+| `-o` | Write the report to this file, atomically; default: standard output. |
+
+Changed in v0.21.0: `-o` was the format and `-out` the file. `impact` and `coverage` changed the same way (`-format text|json`, `-o file`). For one minor release the old form still works and prints a warning: `-o md`, `-o html` or `-o json` without `-format` is read as the format, and `-out` as `-o`. With `-format` given, `-o` is always a file name.
 
 The example [`examples/openlineage`](../examples/openlineage/README.md#audit-report) audits the withdrawal of a Postgres table that feeds a signed in-toto build of a model: [audit.md](../examples/openlineage/audit.md), [audit.html](../examples/openlineage/audit.html).
 

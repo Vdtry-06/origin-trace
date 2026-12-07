@@ -60,7 +60,7 @@ The weekly report is different: its job did not say which version it read, so it
 
 ```sh
 SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json \
-  -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -o md -out audit.md      # exit 3
+  -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -format md -o audit.md      # exit 3
 ```
 
 Its **Applies to** row lists the four artifacts the event covers. The findings table has a **Version** column. Coverage shows what the events do not establish: no edge is signed (OpenLineage has no signatures), no artifact has a digest, and the unversioned `sales.orders` and the raw exports have no version either. There is no trust root, so the report says that signatures were not re-checked.
