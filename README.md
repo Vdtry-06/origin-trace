@@ -156,7 +156,7 @@ Every command and flag: [commands](docs/commands.md).
 
 ## Stability before 1.0
 
-- A graph written by any release (`"version": "origin-trace/v0"`) stays readable by every later release. If a later release changes the graph format, importing into an older graph may first need `origin-trace migrate`, which writes the graph in the new format to a new file.
+- A graph written by any release (`"version": "origin-trace/v0"`) stays readable by every later release. If a later release changes the graph format, importing into an older graph may first need a conversion, described in that release's notes.
 - Every change in behavior is listed in the release notes, under **Behavior changes**.
 - A graph or trust root with a field or value that a release does not know is refused by that release, with a message that says to upgrade.
 - JSON output names its layout in a `schema` field. A release may add fields under the same name; a change that is not compatible gets a new name. Issue codes, coverage metrics and verification statuses are open lists, so a reader should accept values it does not know.
