@@ -136,8 +136,15 @@ type Count struct {
 	N      int    `json:"n"`
 }
 
+// Schema names the layout of Report as JSON, as verify -o writes it. A
+// release may add fields to it under the same name; a change that is not
+// compatible gets a new name.
+const Schema = "origin-trace/verify-report/v1"
+
 // Report is the outcome of Verify.
 type Report struct {
+	// Schema names the JSON layout: Schema.
+	Schema        string    `json:"schema"`
 	Base          string    `json:"base"`
 	Evidence      int       `json:"evidence"`
 	Discrepancies int       `json:"discrepancies"`
@@ -186,7 +193,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 			v.byDigest[normDigest(a.Digest)] = a
 		}
 	}
-	rep := &Report{Base: filepath.ToSlash(opt.Base)}
+	rep := &Report{Schema: Schema, Base: filepath.ToSlash(opt.Base)}
 	for ei, e := range g.Edges {
 		for vi, ev := range e.Evidence {
 			f := v.check(e, ev)

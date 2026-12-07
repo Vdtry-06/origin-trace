@@ -1,8 +1,9 @@
 // Package schemacheck validates a JSON document against the subset of JSON
 // Schema 2020-12 (https://json-schema.org/draft/2020-12/json-schema-validation,
-// read 2026-12-04) that docs/schemas/import-report-v1.json and stats-v1.json
-// use: type, const, enum, properties, required, additionalProperties,
-// propertyNames, minimum, oneOf, pattern, and $ref to "#/$defs/...". Any other keyword
+// read 2026-12-04) that docs/schemas/import-report-v1.json, stats-v1.json and
+// audit-report-v1.json use: type, const, enum, properties, required,
+// additionalProperties, propertyNames, minimum, oneOf, pattern, items, and
+// $ref to "#/$defs/...". Any other keyword
 // is an error, so a schema cannot rely on one this package ignores. For tests.
 package schemacheck
 
@@ -19,7 +20,7 @@ import (
 
 var keywords = map[string]bool{"$schema": true, "$id": true, "title": true, "description": true, "$defs": true,
 	"type": true, "const": true, "enum": true, "properties": true, "required": true, "additionalProperties": true,
-	"propertyNames": true, "minimum": true, "oneOf": true, "pattern": true, "$ref": true}
+	"propertyNames": true, "minimum": true, "oneOf": true, "pattern": true, "items": true, "$ref": true}
 
 // Validate checks doc against schema; both are JSON.
 func Validate(schema, doc []byte) error {
@@ -110,6 +111,16 @@ func check(root, s map[string]any, v any, at string) error {
 			return fmt.Errorf("%s: matches %d of oneOf", at, matches)
 		}
 	}
+	if arr, isArr := v.([]any); isArr {
+		if it, ok := s["items"].(map[string]any); ok {
+			for i, x := range arr {
+				if err := check(root, it, x, fmt.Sprintf("%s[%d]", at, i)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	obj, isObj := v.(map[string]any)
 	if !isObj {
 		return nil
@@ -162,6 +173,12 @@ func checkType(t string, v any, at string) error {
 		_, ok = v.(string)
 	case "null":
 		ok = v == nil
+	case "boolean":
+		_, ok = v.(bool)
+	case "array":
+		_, ok = v.([]any)
+	case "number":
+		_, ok = v.(json.Number)
 	case "integer":
 		if n, isNum := v.(json.Number); isNum {
 			f, err := n.Float64()

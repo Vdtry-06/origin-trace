@@ -1,0 +1,856 @@
+{
+  "$defs": {
+    "audit.Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "graph": {
+          "$ref": "#/$defs/coverage.Report"
+        },
+        "on_paths": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/audit.Gap"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "on_paths",
+        "graph"
+      ],
+      "type": "object"
+    },
+    "audit.EvidenceRow": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "type": "string"
+        },
+        "checks": {
+          "$ref": "#/$defs/lineage.Checks"
+        },
+        "discrepancy": {
+          "type": "boolean"
+        },
+        "method": {
+          "type": "string"
+        },
+        "recorded": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "reverified": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "signed_at": {
+          "type": "string"
+        },
+        "signer": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "audit.File": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "audit.Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "artifact": {
+          "type": "string"
+        },
+        "caveat": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_joins": {
+          "items": {
+            "$ref": "#/$defs/lineage.NameJoin"
+          },
+          "type": "array"
+        },
+        "path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/audit.Hop"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "series": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact",
+        "status",
+        "reason",
+        "path"
+      ],
+      "type": "object"
+    },
+    "audit.Gap": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "item"
+      ],
+      "type": "object"
+    },
+    "audit.Hop": {
+      "additionalProperties": false,
+      "properties": {
+        "edge": {
+          "type": "string"
+        },
+        "evidence": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/audit.EvidenceRow"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "edge",
+        "verdict",
+        "note",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "audit.PolicyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "affected": {
+          "type": "integer"
+        },
+        "cleared": {
+          "type": "integer"
+        },
+        "findings": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/audit.Finding"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "needs_review": {
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/lineage.Policy"
+        }
+      },
+      "required": [
+        "policy",
+        "affected",
+        "needs_review",
+        "cleared",
+        "findings"
+      ],
+      "type": "object"
+    },
+    "audit.Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "reverify": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "reverify"
+      ],
+      "type": "object"
+    },
+    "audit.Summary": {
+      "additionalProperties": false,
+      "properties": {
+        "affected": {
+          "type": "integer"
+        },
+        "cleared": {
+          "type": "integer"
+        },
+        "discrepancies": {
+          "type": "integer"
+        },
+        "needs_review": {
+          "type": "integer"
+        },
+        "text": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "verify_ran": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "affected",
+        "needs_review",
+        "cleared",
+        "verify_ran",
+        "discrepancies",
+        "text"
+      ],
+      "type": "object"
+    },
+    "audit.Verify": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/reverify.Count"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "discrepancies": {
+          "type": "integer"
+        },
+        "evidence": {
+          "type": "integer"
+        },
+        "findings": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/reverify.Finding"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "evidence",
+        "discrepancies",
+        "counts",
+        "findings"
+      ],
+      "type": "object"
+    },
+    "coverage.EvidenceSource": {
+      "additionalProperties": false,
+      "properties": {
+        "identifies_output_by_digest": {
+          "type": "boolean"
+        },
+        "inferred_source": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "verification": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "inferred_source",
+        "identifies_output_by_digest"
+      ],
+      "type": "object"
+    },
+    "coverage.KindCount": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "n": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "n"
+      ],
+      "type": "object"
+    },
+    "coverage.Metric": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "items": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "n": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "n",
+        "total",
+        "items"
+      ],
+      "type": "object"
+    },
+    "coverage.ProvenanceConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "edge": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "not_mentioned_by": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/coverage.SignedRecord"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "supported_by": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/coverage.EvidenceSource"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "edge",
+        "input",
+        "output",
+        "supported_by",
+        "not_mentioned_by"
+      ],
+      "type": "object"
+    },
+    "coverage.Report": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "type": "integer"
+        },
+        "datasets": {
+          "type": "integer"
+        },
+        "edges": {
+          "type": "integer"
+        },
+        "metrics": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/coverage.Metric"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "models": {
+          "type": "integer"
+        },
+        "other_kinds": {
+          "items": {
+            "$ref": "#/$defs/coverage.KindCount"
+          },
+          "type": "array"
+        },
+        "provenance_conflicts": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/coverage.ProvenanceConflict"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "provenance_unchecked_name_joins": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/coverage.ProvenanceConflict"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "schema": {
+          "type": "string"
+        },
+        "verification": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifacts",
+        "edges",
+        "models",
+        "datasets",
+        "verification",
+        "metrics",
+        "provenance_conflicts",
+        "provenance_unchecked_name_joins"
+      ],
+      "type": "object"
+    },
+    "coverage.SignedRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "signer": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "source_digest": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "lineage.Checks": {
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "signature"
+      ],
+      "type": "object"
+    },
+    "lineage.Event": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "target"
+      ],
+      "type": "object"
+    },
+    "lineage.NameJoin": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "dataset",
+        "uri"
+      ],
+      "type": "object"
+    },
+    "lineage.Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "accept_evidence": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "accept_signed_before_revocation": {
+          "type": "boolean"
+        },
+        "clear_margin": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "influence_methods": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "obligations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "require_verified": {
+          "type": "boolean"
+        },
+        "restrictions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "reverify.Count": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "n"
+      ],
+      "type": "object"
+    },
+    "reverify.Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "type": "string"
+        },
+        "checks": {
+          "$ref": "#/$defs/lineage.Checks"
+        },
+        "discrepancy": {
+          "type": "boolean"
+        },
+        "edge": {
+          "type": "string"
+        },
+        "edge_index": {
+          "type": "integer"
+        },
+        "evidence_index": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "signed_at": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "stored": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "edge",
+        "edge_index",
+        "evidence_index",
+        "type",
+        "stored",
+        "result",
+        "discrepancy"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The JSON of origin-trace audit -format json, schema origin-trace/audit-report/v1. Generated from the Go types by pkg/audit's TestSchemaFile; do not edit by hand. A release may add fields under the same schema name; a change that is not compatible gets a new name.",
+  "properties": {
+    "coverage": {
+      "$ref": "#/$defs/audit.Coverage"
+    },
+    "event": {
+      "$ref": "#/$defs/lineage.Event"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "graph": {
+      "$ref": "#/$defs/audit.File"
+    },
+    "limitations": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ]
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "policies": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/audit.PolicyResult"
+          },
+          "type": "array"
+        }
+      ]
+    },
+    "schema": {
+      "const": "origin-trace/audit-report/v1",
+      "type": "string"
+    },
+    "settings": {
+      "$ref": "#/$defs/audit.Settings"
+    },
+    "sources": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "summary": {
+      "$ref": "#/$defs/audit.Summary"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "trust": {
+      "$ref": "#/$defs/audit.File"
+    },
+    "verify": {
+      "$ref": "#/$defs/audit.Verify"
+    },
+    "version": {
+      "const": "origin-trace/audit-report/v0",
+      "description": "The name of the layout before schema; kept, unchanged.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "version",
+    "tool_version",
+    "generated_at",
+    "graph",
+    "settings",
+    "event",
+    "summary",
+    "policies",
+    "coverage",
+    "limitations"
+  ],
+  "title": "origin-trace audit report",
+  "type": "object"
+}

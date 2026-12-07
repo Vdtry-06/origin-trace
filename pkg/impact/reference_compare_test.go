@@ -59,7 +59,7 @@ func genGapCase(r *rand.Rand) *propCase {
 // rep, policy by policy, with the same sources and policies as rep.
 func reference(t *testing.T, ix *lineage.Index, rep *Report, opt Options) refReport {
 	t.Helper()
-	out := refReport{Event: rep.Event, Sources: rep.Sources, Mode: rep.Mode, Notes: rep.Notes}
+	out := refReport{Schema: Schema, Event: rep.Event, Sources: rep.Sources, Mode: rep.Mode, Notes: rep.Notes}
 	if rep.Results != nil {
 		out.Results = []refPolicyResult{}
 	}

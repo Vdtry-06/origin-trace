@@ -9,6 +9,8 @@ const schema = `{
     "n": {"type": "integer", "minimum": 0},
     "s": {"const": "x"},
     "p": {"type": "string", "pattern": "^[a-z]+$"},
+    "a": {"type": "array", "items": {"type": "number"}},
+    "b": {"type": "boolean"},
     "m": {"type": "object", "propertyNames": {"$ref": "#/$defs/code"}, "additionalProperties": {"type": "integer"}},
     "o": {"oneOf": [{"type": "null"}, {"type": "object", "properties": {}, "additionalProperties": false}]}
   },
@@ -32,6 +34,11 @@ func TestValidate(t *testing.T) {
 		`{"n": 1, "p": "abc"}`:                         true,
 		`{"n": 1, "p": "aBc"}`:                         false,
 		`{"n": 1, "p": 1}`:                             false,
+		`{"n": 1, "a": [1, 2.5], "b": true}`:           true,
+		`{"n": 1, "a": []}`:                            true,
+		`{"n": 1, "a": [1, "x"]}`:                      false,
+		`{"n": 1, "a": {}}`:                            false,
+		`{"n": 1, "b": 0}`:                             false,
 		`{"n": 1, "o": {"k": 1}}`:                      false,
 		`{"n": 1, "o": 3}`:                             false,
 	} {
