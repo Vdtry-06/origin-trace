@@ -41,6 +41,23 @@ func TestReadValid(t *testing.T) {
 	}
 }
 
+// TestReadNewerCodes: codes and statuses are open lists, as in the schema:
+// a report with ones this release does not know, from a newer release, is
+// read.
+func TestReadNewerCodes(t *testing.T) {
+	m := valid()
+	m["skipped"] = map[string]any{"openlineage_run_failed": 1, "a_newer_code": 2}
+	m["warnings"] = map[string]any{"another_newer_code_2": 1}
+	m["verification"] = map[string]any{"a_newer_status": 1}
+	r, err := Read(encode(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Skipped["a_newer_code"] != 2 || r.Warnings["another_newer_code_2"] != 1 || r.Verification["a_newer_status"] != 1 {
+		t.Errorf("read %+v", r)
+	}
+}
+
 // TestReadRefuses: anything outside the schema is refused, and the error
 // never quotes the report.
 func TestReadRefuses(t *testing.T) {
@@ -53,10 +70,10 @@ func TestReadRefuses(t *testing.T) {
 		"error kind without error": func(m map[string]any) { m["error_kind"] = ErrParse },
 		"error without kind":       func(m map[string]any) { m["outcome"] = Error },
 		"unknown error kind":       func(m map[string]any) { m["outcome"], m["error_kind"] = Error, secret },
-		"unknown skip code":        func(m map[string]any) { m["skipped"] = map[string]any{secret: 1} },
-		"unknown warning code":     func(m map[string]any) { m["warnings"] = map[string]any{secret: 1} },
-		"unknown error code":       func(m map[string]any) { m["errors"] = map[string]any{secret: 1} },
-		"unknown status":           func(m map[string]any) { m["verification"] = map[string]any{secret: 1} },
+		"malformed skip code":      func(m map[string]any) { m["skipped"] = map[string]any{secret + "-X": 1} },
+		"malformed warning code":   func(m map[string]any) { m["warnings"] = map[string]any{secret + "-X": 1} },
+		"malformed error code":     func(m map[string]any) { m["errors"] = map[string]any{"Code " + secret: 1} },
+		"malformed status":         func(m map[string]any) { m["verification"] = map[string]any{secret + ".": 1} },
 		"negative count":           func(m map[string]any) { m["files"] = -1 },
 		"negative code count":      func(m map[string]any) { m["warnings"] = map[string]any{"joined_by_uri": -1} },
 		"negative run count":       func(m map[string]any) { m["runs"] = map[string]any{"total": -1} },

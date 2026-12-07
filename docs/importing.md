@@ -37,7 +37,7 @@ The reason codes are listed in [Issue codes](#issue-codes) below; for example `o
 
 The report is written even when the import fails, with `"outcome": "error"` and an `error_kind`: `read`, `parse`, `trust`, `invalid_graph`, `write` or `lock`. The error message is not in it. Nothing changes in the graph then, and the exit code is the import's. `-report` may not name the graph or an input (exit 2).
 
-`origin-trace stats -import-report <file>...` adds reports up. See [running a pilot](pilot.md#import-reports-and-stats), including why counts are not anonymization.
+`origin-trace stats -import-report <file>...` adds reports up. A code it does not know, from a report written by a newer release, is counted under `other` (since v0.21.0; earlier releases refuse the report). See [running a pilot](pilot.md#import-reports-and-stats), including why counts are not anonymization.
 
 ## Importing in-toto / SLSA provenance
 
