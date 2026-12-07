@@ -33,7 +33,7 @@ func TestJoinByURIFlag(t *testing.T) {
 	}
 	joined := false
 	for _, a := range loaded.Artifacts {
-		joined = joined || (a.ID == "sha256:840bef319f51" && len(a.NameJoins) == 1)
+		joined = joined || (a.ID == "sha256:840bef319f51" && len(a.NameJoins()) == 1)
 	}
 	if !joined {
 		t.Fatal("the export is not joined by URI")

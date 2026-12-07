@@ -9,6 +9,7 @@
 package stats
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 
@@ -23,7 +24,7 @@ import (
 const Schema = "origin-trace/stats/v1"
 
 // graphVersions are the graph versions named in the output.
-var graphVersions = []string{"origin-trace/v0"}
+var graphVersions = []string{lineage.VersionV0, lineage.Version}
 
 // kinds are the artifact kinds named in the output; others are counted.
 var kinds = []string{lineage.KindModel, lineage.KindDataset, lineage.KindArtifact}
@@ -134,7 +135,7 @@ type Import struct {
 // may be nil: then Import is nil.
 func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report, toolVersion string) Stats {
 	g := ix.Graph
-	s := Stats{Schema: Schema, ToolVersion: toolVersion, GraphVersion: named(g.Version, graphVersions), Verification: "stored"}
+	s := Stats{Schema: Schema, ToolVersion: toolVersion, GraphVersion: named(cmp.Or(g.ReadFrom, g.Version), graphVersions), Verification: "stored"}
 	if root != nil {
 		s.Verification = "trust_applied"
 	}
@@ -149,12 +150,13 @@ func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report
 			s.Artifacts.OtherKinds.Count++
 			otherKinds[a.Kind] = true
 		}
-		count(&s.Artifacts.WithDigest, a.Digest != "")
-		count(&s.Artifacts.WithVersion, a.Version != "")
+		count(&s.Artifacts.WithDigest, a.Digest() != "")
+		count(&s.Artifacts.WithVersion, a.HasVersion())
 		count(&s.Artifacts.WithURI, a.URI != "")
 		count(&s.Artifacts.KindAssumed, a.KindAssumed)
-		count(&s.NameJoins.Artifacts, len(a.NameJoins) > 0)
-		for _, j := range a.NameJoins {
+		joins := a.NameJoins()
+		count(&s.NameJoins.Artifacts, len(joins) > 0)
+		for _, j := range joins {
 			s.NameJoins.Total++
 			s.NameJoins.BySource[named(j.Source, nameJoinSources)]++
 		}

@@ -2,6 +2,7 @@ package openlineage
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func sameContentEvents() []Event {
 func TestSameContentVersionsBecomeAliases(t *testing.T) {
 	g, issues, _ := mustGraph(t, sameContentEvents(), nil)
 	a := artifact(g, "iceberg://lake/t@1")
-	if a == nil || a.Version != "1" || a.Series != "iceberg://lake/t" || strings.Join(a.Aliases, " ") != "iceberg://lake/t@2" {
+	if a == nil || !slices.Equal(refs(a), []string{"iceberg://lake/t@1", "iceberg://lake/t@2"}) {
 		t.Fatalf("artifact %+v", a)
 	}
 	if artifact(g, "iceberg://lake/t@2") != nil {
@@ -74,7 +75,7 @@ func TestSameContentOtherSeriesStillWarns(t *testing.T) {
 		complete("r2", []Dataset{withDigest(ds("iceberg://lake", "u", "9"), sameDigest)}, []Dataset{ds("s3://models", "modelB", "")}),
 	}
 	g, issues, _ := mustGraph(t, events, nil)
-	if a := artifact(g, "iceberg://lake/t@1"); a == nil || len(a.Aliases) != 0 {
+	if a := artifact(g, "iceberg://lake/t@1"); a == nil || len(a.Series) != 1 {
 		t.Fatalf("another table must not become an alias: %+v", a)
 	}
 	if !strings.Contains(messages(issues), `matches iceberg://lake/t@1 by digest, which is already version "1" of "iceberg://lake/t"; kept`) {

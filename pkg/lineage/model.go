@@ -3,7 +3,9 @@
 package lineage
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -194,31 +196,85 @@ type Artifact struct {
 	// as declared.
 	KindAssumed bool   `json:"kind_assumed,omitempty"`
 	Name        string `json:"name,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-	// Version is one version of a dataset that changes over time (e.g. an
-	// OpenLineage datasetVersion: a table snapshot). It is self-reported:
-	// only Digest binds content.
-	Version string `json:"version,omitempty"`
-	// Series identifies the dataset across its versions (for OpenLineage,
-	// namespace/name). Versions of one series are grouped, never linked by
-	// an edge: an event on the series applies to every version. Version and
-	// Series are set together or not at all.
-	Series string `json:"series,omitempty"`
-	// Aliases are the IDs of other versions of the same series whose content
-	// (digest) is this artifact's: same content, same artifact, but every
-	// version a producer declared stays addressable. An event on an alias
-	// applies to this artifact.
-	Aliases []string `json:"aliases,omitempty"`
+	// Digests are the artifact's content digests, by algorithm (in-toto
+	// DigestSet names: sha256, gitCommit, ...), hex in lowercase. Digest
+	// returns the one matching and IDs use.
+	Digests map[string]string `json:"digests,omitempty"`
 	// URI is where a record says the artifact lives, normalized with
 	// NormalizeURI (e.g. an in-toto ResourceDescriptor uri). A location is a
-	// name, not content: only Digest binds content.
+	// name, not content: only a digest binds content.
 	URI string `json:"uri,omitempty"`
-	// NameJoins lists the records joined to this artifact by URI alone,
-	// without a digest: a join by name, weaker than a join by digest.
-	NameJoins []NameJoin `json:"name_joins,omitempty"`
+	// Names are the names other records know the artifact by, when they
+	// join it by something other than its ID: each with the basis of the
+	// join and the kind of record.
+	Names []Name `json:"names,omitempty"`
+	// Series lists the datasets the artifact is a version of: a dataset
+	// that changes over time (for OpenLineage, namespace/name), and the
+	// version a record names (an OpenLineage datasetVersion: a table
+	// snapshot), if any. Versions of one series are grouped, never linked
+	// by an edge: an event on the series applies to every version. A
+	// version is self-reported: only a digest binds content. Several
+	// labelled versions of one series on one artifact are versions a
+	// producer declared with the same content (digest): same content, same
+	// artifact, and every version stays addressable as series@version.
+	Series []Membership `json:"series,omitempty"`
 }
 
-// NameJoin is one record joined to an artifact by its URI alone.
+// Bases of a Name or a Membership: what joined the record to the artifact.
+const (
+	// BasisDigest: the record gives the artifact's content digest (an
+	// OpenLineage digest facet, an in-toto descriptor digest).
+	BasisDigest = "digest"
+	// BasisURI: the record names a URI that another record gives the
+	// artifact; a join by name, weaker than a join by digest.
+	BasisURI = "uri"
+	// BasisName: the record names the artifact (a dataset, a version)
+	// without a digest or a URI another record shares.
+	BasisName = "name"
+)
+
+// Kinds of record a Name or a Membership comes from.
+const (
+	SourceOpenLineage = "openlineage"
+	SourceInToto      = "intoto"
+	// SourceGraphV0: carried over from a graph in format origin-trace/v0,
+	// which did not record the kind of record.
+	SourceGraphV0 = "graph_v0"
+)
+
+// Name is a name a record knows an artifact by.
+type Name struct {
+	// Name is the record's own name for it, e.g. OpenLineage namespace/name.
+	Name string `json:"name"`
+	// Basis is BasisDigest, BasisURI or BasisName; other values are kept
+	// and read as BasisName.
+	Basis string `json:"basis"`
+	// Source is the kind of record (SourceOpenLineage, SourceInToto, ...).
+	Source string `json:"source"`
+	// URI is, for BasisURI, the normalized URI both records share.
+	URI string `json:"uri,omitempty"`
+}
+
+// Membership says that an artifact is a version of a series.
+type Membership struct {
+	Series string `json:"series"`
+	// Version is the version a record names; empty when the record gives
+	// the series and the content, but no version.
+	Version string `json:"version,omitempty"`
+	Basis   string `json:"basis"`
+	Source  string `json:"source"`
+}
+
+// Ref is series@version, or the series when there is no version.
+func (m Membership) Ref() string {
+	if m.Version == "" {
+		return m.Series
+	}
+	return m.Series + "@" + m.Version
+}
+
+// NameJoin is one record joined to an artifact by its URI alone: a Name
+// with BasisURI, as reports list it.
 type NameJoin struct {
 	// Source is the kind of record, e.g. "openlineage".
 	Source string `json:"source"`
@@ -226,6 +282,160 @@ type NameJoin struct {
 	Dataset string `json:"dataset"`
 	// URI is the normalized URI both sides share.
 	URI string `json:"uri"`
+}
+
+// NameJoins returns the names of a joined by URI alone, in order.
+func (a Artifact) NameJoins() []NameJoin {
+	var out []NameJoin
+	for _, n := range a.Names {
+		if n.Basis == BasisURI {
+			out = append(out, NameJoin{Source: n.Source, Dataset: n.Name, URI: n.URI})
+		}
+	}
+	return out
+}
+
+// AddName adds n to a's names, unless a has it.
+func (a *Artifact) AddName(n Name) {
+	if !slices.Contains(a.Names, n) {
+		a.Names = append(a.Names, n)
+	}
+}
+
+// AddVersion adds m to a's memberships, unless a has it.
+func (a *Artifact) AddVersion(m Membership) {
+	if !slices.Contains(a.Series, m) {
+		a.Series = append(a.Series, m)
+	}
+}
+
+// Digest returns the artifact's digest as "<alg>:<hex>" in the first
+// algorithm of AcceptedDigestAlgorithms it has, or else in the first of its
+// algorithms by name; "" when it has none.
+func (a Artifact) Digest() string {
+	if len(a.Digests) == 0 {
+		return ""
+	}
+	for _, alg := range AcceptedDigestAlgorithms {
+		if v, ok := a.Digests[alg]; ok {
+			return alg + ":" + v
+		}
+	}
+	algs := make([]string, 0, len(a.Digests))
+	for alg := range a.Digests {
+		algs = append(algs, alg)
+	}
+	slices.Sort(algs)
+	return joinDigest(algs[0], a.Digests[algs[0]])
+}
+
+// joinDigest is "<alg>:<hex>", or the value alone for a digest that has no
+// algorithm (format v0 allowed one, with a warning).
+func joinDigest(alg, v string) string {
+	if alg == "" {
+		return v
+	}
+	return alg + ":" + v
+}
+
+// DigestSet returns the digest set of the digests given as "<alg>:<hex>"
+// (one without ":" is kept under "", as format v0 allowed).
+func DigestSet(ds ...string) map[string]string {
+	out := map[string]string{}
+	for _, d := range ds {
+		alg, v, ok := strings.Cut(d, ":")
+		if !ok {
+			alg, v = "", d
+		}
+		out[alg] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// HasDigest reports whether d ("<alg>:<hex>") is one of a's digests.
+func (a Artifact) HasDigest(d string) bool {
+	alg, v, ok := strings.Cut(d, ":")
+	if !ok {
+		alg, v = "", d
+	}
+	got, has := a.Digests[alg]
+	return has && v != "" && got == v
+}
+
+// SetDigest makes d ("<alg>:<hex>") a's only digest; "" removes them.
+func (a *Artifact) SetDigest(d string) {
+	if d == "" {
+		a.Digests = nil
+		return
+	}
+	a.Digests = DigestSet(d)
+}
+
+// Version returns the first membership of a, by series and version, and
+// whether a has one: for reports that show one version.
+func (a Artifact) Version() (Membership, bool) {
+	if len(a.Series) == 0 {
+		return Membership{}, false
+	}
+	return slices.MinFunc(a.Series, compareMembership), true
+}
+
+// Aliases returns the versions of a that are aliases: other versions of a
+// series with a's content. Each artifact has its own version of a series:
+// the one that is its ID, else the first by version; the other versions of
+// that series are aliases.
+func (a Artifact) Aliases() []string {
+	own := map[string]string{} // series -> own version
+	for _, v := range a.Series {
+		if v.Version != "" && v.Ref() == a.ID {
+			own[v.Series] = v.Version
+		}
+	}
+	for _, v := range a.Series {
+		if o, ok := own[v.Series]; v.Version != "" && (!ok || v.Version < o && v.Series+"@"+o != a.ID) {
+			own[v.Series] = v.Version
+		}
+	}
+	var out []string
+	for _, v := range a.Series {
+		if v.Version != "" && v.Version != own[v.Series] && !slices.Contains(out, v.Ref()) {
+			out = append(out, v.Ref())
+		}
+	}
+	return out
+}
+
+// HasVersion reports whether a record names a version of a.
+func (a Artifact) HasVersion() bool {
+	for _, m := range a.Series {
+		if m.Version != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// InSeries reports whether a is a version of series.
+func (a Artifact) InSeries(series string) bool {
+	for _, m := range a.Series {
+		if m.Series == series {
+			return true
+		}
+	}
+	return false
+}
+
+func compareMembership(x, y Membership) int {
+	return cmp.Or(cmp.Compare(x.Series, y.Series), cmp.Compare(x.Version, y.Version),
+		cmp.Compare(x.Basis, y.Basis), cmp.Compare(x.Source, y.Source))
+}
+
+func compareName(x, y Name) int {
+	return cmp.Or(cmp.Compare(x.Name, y.Name), cmp.Compare(x.Basis, y.Basis),
+		cmp.Compare(x.Source, y.Source), cmp.Compare(x.URI, y.URI))
 }
 
 // Edge states that To was derived (at least in part) from From.
@@ -362,6 +572,10 @@ type Graph struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Edges     []Edge     `json:"edges"`
 	Policies  []Policy   `json:"policies,omitempty"`
+	// ReadFrom is the format Parse read the graph in, when it was an older
+	// one converted in memory (VersionV0); empty otherwise. It is not
+	// written.
+	ReadFrom string `json:"-"`
 }
 
 // Outcome is how a run that did not complete ended (Evidence.Outcome).

@@ -324,7 +324,7 @@ func TestImportedBack(t *testing.T) {
 	}
 	stmts[0].Source = "train.json"
 	existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: table + "@v1", Kind: "dataset", Series: table, Version: "v1"},
+		{ID: table + "@v1", Kind: "dataset", Series: []lineage.Membership{{Series: table, Version: "v1", Basis: "name", Source: "graph_v0"}}},
 	}}
 	g, issues := intoto.ToGraphWith(stmts, existing, intoto.Options{JoinByURI: true})
 	if lineage.HasErrors(issues) {

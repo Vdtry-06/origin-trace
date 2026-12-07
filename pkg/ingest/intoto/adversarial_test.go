@@ -73,7 +73,7 @@ func TestAdversarialDifferentDigestAlgorithmsNotMerged(t *testing.T) {
 	}
 	var ids []string
 	for _, a := range g.Artifacts {
-		ids = append(ids, a.ID+"="+a.Digest)
+		ids = append(ids, a.ID+"="+a.Digest())
 	}
 	want := []string{ // subjects are created before dependencies
 		"sha256:aaaaaaaaaaaa=sha256:" + sha,

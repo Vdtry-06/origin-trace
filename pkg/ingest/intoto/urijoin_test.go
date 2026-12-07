@@ -50,8 +50,8 @@ func TestJoinByURIAdoptsTheDataset(t *testing.T) {
 		}
 	}
 	// The dataset keeps its ID, takes the digest, and records the join.
-	if a == nil || a.Digest != "sha256:"+strings.Repeat("2", 64) ||
-		len(a.NameJoins) != 1 || a.NameJoins[0] != (lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: exportURI}) {
+	if a == nil || a.Digest() != "sha256:"+strings.Repeat("2", 64) ||
+		len(a.NameJoins()) != 1 || a.NameJoins()[0] != (lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: exportURI}) {
 		t.Fatalf("artifact %+v", a)
 	}
 	for _, x := range g.Artifacts {
@@ -68,7 +68,7 @@ func TestJoinByURIAdoptsTheDataset(t *testing.T) {
 
 	// Idempotent: the digest now matches, so nothing changes.
 	again, _ := ToGraphWith(stmts, g, Options{JoinByURI: true})
-	if len(again.Artifacts) != len(g.Artifacts) || len(again.Artifacts[0].NameJoins) != 1 {
+	if len(again.Artifacts) != len(g.Artifacts) || len(again.Artifacts[0].NameJoins()) != 1 {
 		t.Fatalf("re-import changed the graph: %+v", again.Artifacts)
 	}
 }
@@ -96,13 +96,13 @@ func TestJoinByURIRefusals(t *testing.T) {
 	}
 	// A versioned dataset is never joined by name.
 	ver := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "s3://example-raw/photos-2026-10@3", Kind: "dataset", URI: exportURI, Version: "3", Series: "s3://example-raw/photos-2026-10"}}}
+		{ID: "s3://example-raw/photos-2026-10@3", Kind: "dataset", URI: exportURI, Series: []lineage.Membership{{Series: "s3://example-raw/photos-2026-10", Version: "3", Basis: "name", Source: "graph_v0"}}}}}
 	if g, _ := ToGraphWith(stmts, ver, Options{JoinByURI: true}); !created(g) {
 		t.Error("joined a versioned dataset")
 	}
 	// An artifact that already has a digest is not taken over.
 	hashed := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "x", Kind: "dataset", URI: exportURI, Digest: "sha256:" + strings.Repeat("9", 64)}}}
+		{ID: "x", Kind: "dataset", URI: exportURI, Digests: lineage.DigestSet("sha256:" + strings.Repeat("9", 64))}}}
 	if g, _ := ToGraphWith(stmts, hashed, Options{JoinByURI: true}); !created(g) {
 		t.Error("took over an artifact with another digest")
 	}

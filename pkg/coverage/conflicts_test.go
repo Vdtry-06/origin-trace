@@ -22,8 +22,8 @@ func conflictGraph() *lineage.Graph {
 	r1 := "sha256:" + strings.Repeat("a", 64)
 	return &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
-			{ID: "X", Kind: "dataset", Digest: d("1")}, {ID: "Y", Kind: "dataset"}, {ID: "Z", Kind: "dataset"},
-			{ID: "W", Kind: "dataset"}, {ID: "M", Kind: "model", Digest: d("9")},
+			{ID: "X", Kind: "dataset", Digests: lineage.DigestSet(d("1"))}, {ID: "Y", Kind: "dataset"}, {ID: "Z", Kind: "dataset"},
+			{ID: "W", Kind: "dataset"}, {ID: "M", Kind: "model", Digests: lineage.DigestSet(d("9"))},
 		},
 		Edges: []lineage.Edge{
 			// The signed record R1 says M was built from X.
@@ -113,9 +113,9 @@ func TestProvenanceConflictsNeedValidSignedRecord(t *testing.T) {
 func TestProvenanceConflictsTwoSignedRecords(t *testing.T) {
 	g := conflictGraph()
 	g.Edges = g.Edges[:1]
-	g.Artifacts[1].Digest = "sha256:" + strings.Repeat("2", 64)
+	g.Artifacts[1].SetDigest("sha256:" + strings.Repeat("2", 64))
 	ev := signedEvidence("sha256:"+strings.Repeat("b", 64), lineage.SignatureValid, "ci")
-	ev[1].FromDigest = g.Artifacts[1].Digest
+	ev[1].FromDigest = g.Artifacts[1].Digest()
 	g.Edges = append(g.Edges, lineage.Edge{From: "Y", To: "M", Relation: "built_from", Evidence: ev})
 	r := conflictsOf(t, g, Options{})
 	if len(r.ProvenanceConflicts) != 2 {
@@ -144,7 +144,7 @@ func edgesOf(cs []ProvenanceConflict) string {
 func TestProvenanceNameJoinOnlyIsUnchecked(t *testing.T) {
 	g := conflictGraph()
 	g.Artifacts[4].URI = "s3://b/m"
-	g.Artifacts[4].NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/m", URI: "s3://b/m"}}
+	g.Artifacts[4].Names = []lineage.Name{{Name: "s3://b/m", Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: "s3://b/m"}}
 	r := conflictsOf(t, g, Options{})
 	if got := edgesOf(r.ProvenanceConflicts); got != "" {
 		t.Errorf("conflicts %s, want none", got)
@@ -183,10 +183,10 @@ func TestProvenanceNameJoinOnlyIsUnchecked(t *testing.T) {
 func TestProvenanceTwoAttestationsDespiteNameJoin(t *testing.T) {
 	g := conflictGraph()
 	g.Artifacts[4].URI = "s3://b/m"
-	g.Artifacts[4].NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/m", URI: "s3://b/m"}}
-	g.Artifacts[1].Digest = "sha256:" + strings.Repeat("2", 64)
+	g.Artifacts[4].Names = []lineage.Name{{Name: "s3://b/m", Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: "s3://b/m"}}
+	g.Artifacts[1].SetDigest("sha256:" + strings.Repeat("2", 64))
 	ev := signedEvidence("sha256:"+strings.Repeat("b", 64), lineage.SignatureValid, "ci2")
-	ev[1].FromDigest = g.Artifacts[1].Digest
+	ev[1].FromDigest = g.Artifacts[1].Digest()
 	g.Edges = append(g.Edges, lineage.Edge{From: "Y", To: "M", Relation: "built_from", Evidence: ev})
 	r := conflictsOf(t, g, Options{})
 	if got := edgesOf(r.ProvenanceConflicts); got != "X -[built_from]-> M,Y -[built_from]-> M" {
@@ -224,7 +224,7 @@ func TestProvenanceDeclaredIsConflict(t *testing.T) {
 	}
 	// Without a digest on the output, the same declaration is unchecked.
 	g := conflictGraph()
-	g.Artifacts[4].Digest = ""
+	g.Artifacts[4].SetDigest("")
 	g.Edges[0].Evidence = g.Edges[0].Evidence[:1] // integrity evidence needs the digest
 	if r := conflictsOf(t, g, Options{}); strings.Contains(edgesOf(r.ProvenanceConflicts), "declared") || !strings.Contains(edgesOf(r.ProvenanceUnchecked), "Z -[declared]-> M") {
 		t.Errorf("no digest: conflicts %s, unchecked %s", edgesOf(r.ProvenanceConflicts), edgesOf(r.ProvenanceUnchecked))
@@ -232,9 +232,10 @@ func TestProvenanceDeclaredIsConflict(t *testing.T) {
 }
 
 func TestInferredSource(t *testing.T) {
-	out := lineage.Artifact{ID: "M", Digest: "sha256:" + strings.Repeat("9", 64)}
+	out := lineage.Artifact{ID: "M", Digests: lineage.DigestSet("sha256:" + strings.Repeat("9", 64))}
 	joined := out
-	joined.NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: "d", URI: "s3://b/m"}}
+	joined.URI = "s3://b/m"
+	joined.Names = []lineage.Name{{Name: "d", Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: "s3://b/m"}}
 	for _, c := range []struct {
 		ev     lineage.Evidence
 		out    lineage.Artifact
@@ -251,7 +252,7 @@ func TestInferredSource(t *testing.T) {
 		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Source: "f.json"}, out, SourceUnknown, false},
 	} {
 		if k, d := InferredSource(c.ev, c.out); k != c.kind || d != c.digest {
-			t.Errorf("%+v on %d joins: %s %v, want %s %v", c.ev, len(c.out.NameJoins), k, d, c.kind, c.digest)
+			t.Errorf("%+v on %d joins: %s %v, want %s %v", c.ev, len(c.out.NameJoins()), k, d, c.kind, c.digest)
 		}
 	}
 }

@@ -32,7 +32,7 @@ func TestValidationErrors(t *testing.T) {
 		"influence without threshold": `{"artifacts":[{"id":"A"}],"edges":[],
 			"policies":[{"id":"p","source":"A","trigger":"influence"}]}`,
 		"duplicate id":        `{"artifacts":[{"id":"A"},{"id":"A"}],"edges":[]}`,
-		"other major version": `{"version":"origin-trace/v1","artifacts":[{"id":"A"}],"edges":[]}`,
+		"other major version": `{"version":"origin-trace/v2","artifacts":[{"id":"A"}],"edges":[]}`,
 		"unknown version":     `{"version":"something-else","artifacts":[{"id":"A"}],"edges":[]}`,
 		"empty relation": `{"artifacts":[{"id":"A"},{"id":"B"}],
 			"edges":[{"from":"A","to":"B","relation":"","evidence":[{"type":"declared"}]}]}`,
@@ -251,9 +251,9 @@ func TestDeclaredOnlyAndModelsWithoutInputs(t *testing.T) {
 func TestVersionsAndSeries(t *testing.T) {
 	g := &Graph{Version: Version, Artifacts: []Artifact{
 		{ID: "db/t", Kind: "dataset"}, // an unversioned artifact named like the series
-		{ID: "db/t@1", Kind: "dataset", Version: "1", Series: "db/t"},
-		{ID: "db/t@2", Kind: "dataset", Version: "2", Series: "db/t"},
-		{ID: "db/u@1", Kind: "dataset", Version: "1", Series: "db/u"},
+		{ID: "db/t@1", Kind: "dataset", Series: []Membership{{Series: "db/t", Version: "1", Basis: "name", Source: "graph_v0"}}},
+		{ID: "db/t@2", Kind: "dataset", Series: []Membership{{Series: "db/t", Version: "2", Basis: "name", Source: "graph_v0"}}},
+		{ID: "db/u@1", Kind: "dataset", Series: []Membership{{Series: "db/u", Version: "1", Basis: "name", Source: "graph_v0"}}},
 		{ID: "m", Kind: "model"},
 	}}
 	ix, issues := Build(g)
@@ -279,12 +279,19 @@ func TestVersionsAndSeries(t *testing.T) {
 
 func TestVersionSeriesValidation(t *testing.T) {
 	for name, arts := range map[string][]Artifact{
-		"version without series": {{ID: "a", Kind: "dataset", Version: "1"}},
-		"series without version": {{ID: "a", Kind: "dataset", Series: "s"}},
-		"series is a version":    {{ID: "s@1", Kind: "dataset", Version: "1", Series: "s"}, {ID: "x", Kind: "dataset", Version: "2", Series: "s@1"}},
+		"version without series":  {{ID: "a", Kind: "dataset", Series: []Membership{{Series: "", Version: "1", Basis: "name", Source: "graph_v0"}}}},
+		"no basis":                {{ID: "a", Kind: "dataset", Series: []Membership{{Series: "s", Version: "1", Source: "graph_v0"}}}},
+		"basis not an enum value": {{ID: "a", Kind: "dataset", Series: []Membership{{Series: "s", Version: "1", Basis: "By Name", Source: "graph_v0"}}}},
+		"series is a version":     {{ID: "s@1", Kind: "dataset", Series: []Membership{{Series: "s", Version: "1", Basis: "name", Source: "graph_v0"}}}, {ID: "x", Kind: "dataset", Series: []Membership{{Series: "s@1", Version: "2", Basis: "name", Source: "graph_v0"}}}},
 	} {
 		if _, issues := Build(&Graph{Version: Version, Artifacts: arts}); !HasErrors(issues) {
 			t.Errorf("%s: no error", name)
 		}
+	}
+	// A series without a version: content a record places in a dataset
+	// without naming a version.
+	ok := []Artifact{{ID: "a", Kind: "dataset", Series: []Membership{{Series: "s", Basis: BasisDigest, Source: SourceOpenLineage}}}}
+	if _, issues := Build(&Graph{Version: Version, Artifacts: ok}); HasErrors(issues) {
+		t.Errorf("series without version: %v", issues)
 	}
 }

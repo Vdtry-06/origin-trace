@@ -10,8 +10,7 @@ import (
 // The model as import openlineage records it from an event whose output has
 // the digest facet: kind dataset, assumed (#56).
 func olModel(assumed bool) lineage.Artifact {
-	return lineage.Artifact{ID: "file:///work/model.bin", Kind: lineage.KindDataset, KindAssumed: assumed,
-		Digest: "sha256:" + strings.Repeat("a", 64)}
+	return lineage.Artifact{ID: "file:///work/model.bin", Kind: lineage.KindDataset, KindAssumed: assumed, Digests: lineage.DigestSet("sha256:" + strings.Repeat("a", 64))}
 }
 
 func importKinds(t *testing.T, g *lineage.Graph, opt Options) (*lineage.Graph, string) {

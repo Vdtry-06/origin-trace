@@ -45,7 +45,7 @@ func TestClaimedSignerSignedByAnother(t *testing.T) {
 		stmts := f.parseIntoto(t, tc.file)
 		intoto.Verify(stmts, nil)
 		g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-			{ID: "D", Kind: "dataset", Digest: dD}, {ID: "M1", Kind: "model", Digest: dM1}}}
+			{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(dD)}, {ID: "M1", Kind: "model", Digests: lineage.DigestSet(dM1)}}}
 		g, issues := intoto.ToGraph(stmts, g)
 		if lineage.HasErrors(issues) {
 			t.Fatal(issues)

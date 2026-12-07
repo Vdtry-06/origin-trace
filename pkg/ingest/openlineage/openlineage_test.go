@@ -71,7 +71,7 @@ func TestChainAcrossEvents(t *testing.T) {
 		t.Fatalf("artifacts %+v edges %+v", g.Artifacts, g.Edges)
 	}
 	for _, a := range g.Artifacts {
-		if a.Kind != "dataset" || a.Digest != "" {
+		if a.Kind != "dataset" || a.Digest() != "" {
 			t.Errorf("artifact %+v", a)
 		}
 	}
@@ -221,7 +221,7 @@ func TestCycleIsAnErrorNamingRunsAndDatasets(t *testing.T) {
 func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("aa", 32)
 	existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "sha256:aaaaaaaaaaaa", Kind: "artifact", Name: "from in-toto", Digest: digest},
+		{ID: "sha256:aaaaaaaaaaaa", Kind: "artifact", Name: "from in-toto", Digests: lineage.DigestSet(digest)},
 	}}
 	g, _, _ := mustGraph(t, load(t, "digest.jsonl"), existing)
 	if len(g.Artifacts) != 2 || edge(g, idA, "sha256:aaaaaaaaaaaa") == nil {
@@ -231,12 +231,12 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 	// No match: the dataset is created under namespace/name, with the digest.
 	g, _, _ = mustGraph(t, load(t, "digest.jsonl"), nil)
 	b := artifact(g, idB)
-	if b == nil || b.Digest != digest {
+	if b == nil || b.Digest() != digest {
 		t.Fatalf("artifact %+v", b)
 	}
 
 	// Same namespace/name already present with another digest: error.
-	other := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset", Digest: "sha256:bb"}}}
+	other := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset", Digests: lineage.DigestSet("sha256:bb")}}}
 	if _, issues, _ := ToGraph(load(t, "digest.jsonl"), other); !lineage.HasErrors(issues) ||
 		!strings.Contains(messages(issues), "add a version facet (DatasetVersionDatasetFacet)") {
 		t.Fatalf("issues %v", issues)
@@ -245,7 +245,7 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 	// Same namespace/name present without a digest: reused, with a warning.
 	plain := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset"}}}
 	g, issues, _ := mustGraph(t, load(t, "digest.jsonl"), plain)
-	if artifact(g, idB).Digest != "" || !strings.Contains(messages(issues), "is not recorded") {
+	if artifact(g, idB).Digest() != "" || !strings.Contains(messages(issues), "is not recorded") {
 		t.Fatalf("issues %v", issues)
 	}
 
@@ -364,4 +364,13 @@ func TestRunsNotCompleteRecordedWithOutcome(t *testing.T) {
 			}
 		}
 	}
+}
+
+// refs returns the series@version of each membership of a, in order.
+func refs(a *lineage.Artifact) []string {
+	var out []string
+	for _, m := range a.Series {
+		out = append(out, m.Ref())
+	}
+	return out
 }

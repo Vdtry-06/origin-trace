@@ -51,7 +51,7 @@ func TestDigestMatchKinds(t *testing.T) {
 		{lineage.KindDataset, lineage.KindDataset, false, false},
 	} {
 		g := importKind(t, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-			{ID: "sha256:4c05a3b5c87e", Kind: c.kind, KindAssumed: c.assumed, Digest: "sha256:" + modelHex}}})
+			{ID: "sha256:4c05a3b5c87e", Kind: c.kind, KindAssumed: c.assumed, Digests: lineage.DigestSet("sha256:" + modelHex)}}})
 		a := artifact(g, "sha256:4c05a3b5c87e")
 		if a == nil || a.Kind != c.want || a.KindAssumed != c.wantAs {
 			t.Errorf("kind %q: %+v", c.kind, a)
@@ -69,7 +69,7 @@ func TestURIJoinKinds(t *testing.T) {
 	if a := artifact(g, "sha256:840bef319f51"); a.Kind != lineage.KindDataset || !a.KindAssumed {
 		t.Errorf("artifact %+v", a)
 	}
-	model := lineage.Artifact{ID: "sha256:840bef319f51", Kind: lineage.KindModel, Digest: "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4", URI: "s3://example-raw/photos-2026-10"}
+	model := lineage.Artifact{ID: "sha256:840bef319f51", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"), URI: "s3://example-raw/photos-2026-10"}
 	g, _, _ = ToGraphWith(exportEvents(), &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{model}}, Options{JoinByURI: true})
 	if a := artifact(g, "sha256:840bef319f51"); a.Kind != lineage.KindModel || a.KindAssumed {
 		t.Errorf("declared model changed: %+v", a)

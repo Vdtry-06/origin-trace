@@ -17,7 +17,7 @@ func TestNamesTable(t *testing.T) {
 		return map[string]json.RawMessage{intoto.DatasetVersionAnnotation: json.RawMessage(s)}
 	}
 	tableArt := lineage.Artifact{ID: table, URI: table}
-	v1 := lineage.Artifact{ID: table + "@v1", URI: table, Series: table, Version: "v1"}
+	v1 := lineage.Artifact{ID: table + "@v1", URI: table, Series: []lineage.Membership{{Series: table, Version: "v1", Basis: "name", Source: "graph_v0"}}}
 	for _, c := range []struct {
 		name string
 		deps []intoto.ResourceDescriptor

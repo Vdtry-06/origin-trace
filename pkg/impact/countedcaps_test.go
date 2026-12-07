@@ -20,7 +20,7 @@ func capGraph(p *lineage.Policy, evs ...lineage.Evidence) *lineage.Graph {
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "T", Kind: lineage.KindDataset, URI: "s3://b/t"},
-			{ID: "M", Kind: lineage.KindModel, Digest: digM},
+			{ID: "M", Kind: lineage.KindModel, Digests: lineage.DigestSet(digM)},
 		},
 		Edges: []lineage.Edge{{From: "T", To: "M", Relation: "built_from", Evidence: evs}},
 	}

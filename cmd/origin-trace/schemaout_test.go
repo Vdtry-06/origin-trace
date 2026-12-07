@@ -47,8 +47,8 @@ func TestAuditJSONMatchesSchema(t *testing.T) {
 			if a.Kind == lineage.KindDataset {
 				targets[a.ID] = true
 			}
-			if a.Series != "" {
-				targets[a.Series] = true
+			for _, m := range a.Series {
+				targets[m.Series] = true
 			}
 		}
 		for target := range targets {

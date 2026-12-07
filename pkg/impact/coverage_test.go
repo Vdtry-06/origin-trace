@@ -17,7 +17,7 @@ func TestClearedCaveat(t *testing.T) {
 	// but C has no digest.
 	g := &lineage.Graph{
 		Version: lineage.Version,
-		Artifacts: []lineage.Artifact{{ID: "S", Digest: "sha256:01"}, {ID: "A", Digest: "sha256:02"}, {ID: "B", Digest: "sha256:03"},
+		Artifacts: []lineage.Artifact{{ID: "S", Digests: lineage.DigestSet("sha256:01")}, {ID: "A", Digests: lineage.DigestSet("sha256:02")}, {ID: "B", Digests: lineage.DigestSet("sha256:03")},
 			{ID: "X"}, {ID: "C"}},
 		Edges: []lineage.Edge{
 			{From: "S", To: "A", Relation: "r", Evidence: low()},

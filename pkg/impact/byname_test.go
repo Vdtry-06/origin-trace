@@ -26,8 +26,8 @@ func byNameGraphWith(relation string, extra ...lineage.Evidence) *lineage.Graph 
 	return &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "D", Kind: lineage.KindDataset, URI: "s3://b/d"},
-			{ID: "W", Kind: lineage.KindDataset, Digest: "sha256:" + strings.Repeat("2", 64)},
-			{ID: "M", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("1", 64)},
+			{ID: "W", Kind: lineage.KindDataset, Digests: lineage.DigestSet("sha256:" + strings.Repeat("2", 64))},
+			{ID: "M", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("1", 64))},
 			{ID: "X", Kind: lineage.KindModel},
 		},
 		Edges: []lineage.Edge{

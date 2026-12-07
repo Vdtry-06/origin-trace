@@ -1,11 +1,13 @@
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [
     {
       "id": "gitCommit:6b2b768deb1c",
       "kind": "artifact",
       "name": "git+https://github.com/example/churn-train@refs/heads/main",
-      "digest": "gitCommit:6b2b768deb1cfd044c8b8304b4405f57b7267703",
+      "digests": {
+        "gitCommit": "6b2b768deb1cfd044c8b8304b4405f57b7267703"
+      },
       "uri": "git+https://github.com/example/churn-train@refs/heads/main"
     },
     {
@@ -18,15 +20,27 @@
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
       "kind": "dataset",
       "kind_assumed": true,
-      "version": "2026-11-28",
-      "series": "postgres://db.example.com:5432/shop.public.orders"
+      "series": [
+        {
+          "series": "postgres://db.example.com:5432/shop.public.orders",
+          "version": "2026-11-28",
+          "basis": "name",
+          "source": "openlineage"
+        }
+      ]
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-29",
       "kind": "dataset",
       "kind_assumed": true,
-      "version": "2026-11-29",
-      "series": "postgres://db.example.com:5432/shop.public.orders"
+      "series": [
+        {
+          "series": "postgres://db.example.com:5432/shop.public.orders",
+          "version": "2026-11-29",
+          "basis": "name",
+          "source": "openlineage"
+        }
+      ]
     },
     {
       "id": "s3://raw-orders/exports/2026-11-28",
@@ -44,7 +58,9 @@
       "id": "sha256:e72a7bee38a9",
       "kind": "model",
       "name": "churn-gbm.onnx",
-      "digest": "sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f"
+      "digests": {
+        "sha256": "e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f"
+      }
     }
   ],
   "edges": [

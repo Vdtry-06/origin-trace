@@ -35,20 +35,21 @@ func genExisting(rng *rand.Rand) *lineage.Graph {
 		case 0:
 			a.ID = olPick(rng, "s3://b/d", "s3://b/e", "file:///p/q") // the ID an import would give
 		case 1:
-			a.Digest = olDigest(rng)
+			a.SetDigest(olDigest(rng))
 		}
 		if rng.Intn(2) == 0 {
 			a.URI = olPick(rng, "s3://b/d", "s3://b/e", "file:///p/q", "s3://b/f")
 		}
 		if rng.Intn(5) == 0 {
-			a.Series, a.Version = olPick(rng, "s3://b/d", "s3://b/e"), olPick(rng, "v1", "v2")
+			a.Series = []lineage.Membership{{Series: olPick(rng, "s3://b/d", "s3://b/e"), Version: olPick(rng, "v1", "v2"), Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
 		}
 		if rng.Intn(5) == 0 {
-			a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: olPick(rng, "openlineage", "other"),
-				Dataset: olPick(rng, "s3://b/d", "s3://b/e", "file:///p/q"), URI: a.URI})
+			a.Names = append(a.Names, lineage.Name{Name: olPick(rng, "s3://b/d", "s3://b/e", "file:///p/q"), Basis: lineage.BasisURI,
+				Source: olPick(rng, "openlineage", "other"), URI: a.URI})
 		}
 		if rng.Intn(8) == 0 {
-			a.Aliases = []string{olPick(rng, "s3://b/d@v3", "s3://b/e@v1")}
+			series, version, _ := strings.Cut(olPick(rng, "s3://b/d@v3", "s3://b/e@v1"), "@")
+			a.Series = append(a.Series, lineage.Membership{Series: series, Version: version, Basis: lineage.BasisDigest, Source: lineage.SourceGraphV0})
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}
@@ -161,7 +162,7 @@ func TestMatchesReference(t *testing.T) {
 				t.Fatalf("seed %d round %d: issues or stats differ:\n%v %+v\nwant:\n%v %+v", seed, round, issues, st, rissues, rst)
 			}
 			for _, a := range g.Artifacts {
-				joined += len(a.NameJoins)
+				joined += len(a.NameJoins())
 			}
 			if g == nil || lineage.HasErrors(issues) {
 				break

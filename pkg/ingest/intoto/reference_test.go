@@ -27,8 +27,8 @@ func refToGraphWith(stmts []Statement, existing *lineage.Graph, opt Options) (*l
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
-		if a.Digest != "" {
-			m.byDigest[a.Digest] = i
+		if a.Digest() != "" {
+			m.byDigest[a.Digest()] = i
 		}
 	}
 	for _, st := range stmts {
@@ -149,7 +149,7 @@ func (m *refMerger) resolve(d ResourceDescriptor, kind string, st Statement) (in
 	if name == "" {
 		name = lineage.RedactURI(d.URI) // a URI may carry a credential
 	}
-	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first, URI: uri})
+	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digests: lineage.DigestSet(first), URI: uri})
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
 	m.byDigest[first] = i
@@ -166,7 +166,7 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	var cands []int
 	for i, a := range m.g.Artifacts {
 		m.examined++
-		if a.URI == uri && a.Digest == "" && a.Version == "" {
+		if a.URI == uri && a.Digest() == "" && len(a.Series) == 0 {
 			cands = append(cands, i)
 		}
 	}
@@ -182,9 +182,9 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 	}
 	i := cands[0]
 	a := &m.g.Artifacts[i]
-	a.Digest = digest
+	a.SetDigest(digest)
 	m.applyKind(a, kind, st)
-	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+	a.AddName(lineage.Name{Name: a.ID, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: uri})
 	m.byDigest[digest] = i
 	m.issue("warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true
@@ -195,14 +195,14 @@ func (m *refMerger) joinDatasetByURI(uri, digest, kind string, st Statement) (in
 // is updated in place rather than repeated.
 func (m *refMerger) attach(from, to int, st Statement, builder, claimedAt string, byName bool) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
-	fromDigest := f.Digest
+	fromDigest := f.Digest()
 	if byName {
 		fromDigest = "" // the entry binds no digest for its input
 	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
-		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
+		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest(),
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	idx := -1

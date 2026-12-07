@@ -15,8 +15,7 @@ func canonicalFixture() *Graph {
 	return &Graph{
 		Version: Version,
 		Artifacts: []Artifact{
-			{ID: "m", Kind: KindDataset, URI: "u", Series: "s", Version: "1", Aliases: []string{"s@9", "s@2"},
-				NameJoins: []NameJoin{{Source: "openlineage", Dataset: "y", URI: "u"}, {Source: "in-toto", Dataset: "x", URI: "u"}}},
+			{ID: "m", Kind: KindDataset, URI: "u", Series: []Membership{{Series: "s", Version: "1", Basis: "name", Source: "graph_v0"}, {Series: "s", Version: "9", Basis: "digest", Source: "graph_v0"}, {Series: "s", Version: "2", Basis: "digest", Source: "graph_v0"}}, Names: []Name{{Name: "y", Basis: "uri", Source: "openlineage", URI: "u"}, {Name: "x", Basis: "uri", Source: "intoto", URI: "u"}}},
 			{ID: "b", Kind: KindDataset},
 			{ID: "a", Kind: KindDataset},
 		},
@@ -57,16 +56,16 @@ func TestCanonicalizeOrder(t *testing.T) {
 		"edges":     {"a -[derived]-> b", "a -[trained_on]-> m", "a -[z]-> b", "b -[trained_on]-> m"},
 		"evidence":  {"declared/same//2026-01-01T00:00:00Z", "declared/same//", "execution/r1//", "influence/r2/m1/", "influence/r2/m2/"},
 		"policies":  {"p1", "p2"},
-		"aliases":   {"s@2", "s@9"},
+		"series":    {"s@1", "s@2", "s@9"},
 	}
-	got := map[string][]string{"artifacts": ids, "edges": edges, "evidence": evs, "policies": pols, "aliases": g.Artifacts[2].Aliases}
+	got := map[string][]string{"artifacts": ids, "edges": edges, "evidence": evs, "policies": pols, "series": refs(g.Artifacts[2].Series)}
 	for k, w := range want {
 		if !slices.Equal(got[k], w) {
 			t.Errorf("%s: %v, want %v", k, got[k], w)
 		}
 	}
-	if j := g.Artifacts[2].NameJoins; j[0].Source != "in-toto" || j[1].Source != "openlineage" {
-		t.Errorf("name_joins: %+v", j)
+	if n := g.Artifacts[2].Names; n[0].Name != "x" || n[1].Name != "y" {
+		t.Errorf("names: %+v", n)
 	}
 }
 
@@ -89,8 +88,8 @@ func TestCanonicalizeAnyOrder(t *testing.T) {
 		for k := range g.Edges {
 			shuffle(r, g.Edges[k].Evidence)
 		}
-		shuffle(r, g.Artifacts[0].Aliases)
-		shuffle(r, g.Artifacts[0].NameJoins)
+		shuffle(r, g.Artifacts[0].Series)
+		shuffle(r, g.Artifacts[0].Names)
 		got, err := Marshal(g)
 		if err != nil {
 			t.Fatal(err)
@@ -217,4 +216,13 @@ func TestCanonicalizeSkipsSortedLists(t *testing.T) {
 	if _, err := Marshal(&back); err != nil || n != 0 {
 		t.Errorf("rewriting a written graph: %d sorts (%v), want 0", n, err)
 	}
+}
+
+// refs returns the series@version of each membership, in order.
+func refs(ms []Membership) []string {
+	var out []string
+	for _, m := range ms {
+		out = append(out, m.Ref())
+	}
+	return out
 }

@@ -176,15 +176,15 @@ func lostReach(from, to *lineage.Graph) string {
 	byDigest, byID := map[string]string{}, map[string]string{}
 	for _, a := range to.Artifacts {
 		byID[a.ID] = a.ID
-		if a.Digest != "" {
-			byDigest[a.Digest] = a.ID
+		if d := a.Digest(); d != "" {
+			byDigest[d] = a.ID
 		}
 	}
 	match := func(a lineage.Artifact) string {
 		if id, ok := byID[a.ID]; ok {
 			return id
 		}
-		if id, ok := byDigest[a.Digest]; ok && a.Digest != "" {
+		if id, ok := byDigest[a.Digest()]; ok && a.Digest() != "" {
 			return id
 		}
 		return "missing " + a.ID

@@ -121,7 +121,7 @@ func TestToGraphNew(t *testing.T) {
 	}
 	m := g.Artifacts[0]
 	if !strings.HasPrefix(m.ID, "sha256:") || len(m.ID) != len("sha256:")+12 || m.Name != "model.safetensors" ||
-		!strings.HasPrefix(m.Digest, m.ID) || len(m.Digest) != len("sha256:")+64 {
+		!strings.HasPrefix(m.Digest(), m.ID) || len(m.Digest()) != len("sha256:")+64 {
 		t.Errorf("subject artifact %+v", m)
 	}
 	if code := g.Artifacts[2]; !strings.HasPrefix(code.ID, "gitCommit:") || code.Name != "git+https://example.com/train@refs/heads/main" {
@@ -132,7 +132,7 @@ func TestToGraphNew(t *testing.T) {
 		{Type: lineage.Execution, Ref: "envelope.json", Signer: "ci-runner-2026",
 			Builder: "https://ci.example.com/runners/gpu-a100", Verification: lineage.Unverified,
 			Source: "testdata/envelope.json", SourceDigest: stmts[0].Digest},
-		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest, ToDigest: m.Digest,
+		{Type: lineage.Integrity, Ref: "envelope.json", Signer: "ci-runner-2026", FromDigest: g.Artifacts[1].Digest(), ToDigest: m.Digest(),
 			Verification: lineage.Unverified, Source: "testdata/envelope.json", SourceDigest: stmts[0].Digest},
 	}
 	if e.From != g.Artifacts[1].ID || e.To != m.ID || e.Relation != Relation || !reflect.DeepEqual(e.Evidence, want) {
@@ -147,10 +147,10 @@ func TestToGraphMatchesByDigestNotName(t *testing.T) {
 	stmts := mustParse(t, "statement.json")
 	modelDigest := "sha256:" + stmts[0].Subject[0].Digest["sha256"]
 	existing := &lineage.Graph{
-		Version: "origin-trace/v0",
+		Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
-			{ID: "M", Kind: "model", Digest: modelDigest},
-			{ID: "dataset.tar", Kind: "dataset", Digest: "sha256:ffff"}, // same name, other digest
+			{ID: "M", Kind: "model", Digests: lineage.DigestSet(modelDigest)},
+			{ID: "dataset.tar", Kind: "dataset", Digests: lineage.DigestSet("sha256:ffff")}, // same name, other digest
 		},
 	}
 	g, issues := ToGraph(stmts, existing)
@@ -215,7 +215,7 @@ func TestToGraphErrors(t *testing.T) {
 	// A generated ID that collides with an existing artifact of another digest.
 	st := mustParse(t, "statement.json")[0]
 	hex := st.Subject[0].Digest["sha256"]
-	existing := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "sha256:" + hex[:12], Digest: "sha256:other"}}}
+	existing := &lineage.Graph{Artifacts: []lineage.Artifact{{ID: "sha256:" + hex[:12], Digests: lineage.DigestSet("sha256:other")}}}
 	if _, issues := ToGraph([]Statement{st}, existing); !lineage.HasErrors(issues) {
 		t.Errorf("id collision: expected an error, got %v", issues)
 	}

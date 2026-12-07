@@ -99,7 +99,7 @@ func TestRealPostgresChain(t *testing.T) {
 		t.Errorf("stats %+v", st)
 	}
 	for _, a := range g.Artifacts {
-		if !lineage.IsWarehouseTable(a.ID) || a.Kind != lineage.KindDataset || a.Version != "" {
+		if !lineage.IsWarehouseTable(a.ID) || a.Kind != lineage.KindDataset || len(a.Series) > 0 {
 			t.Errorf("artifact %+v", a)
 		}
 	}

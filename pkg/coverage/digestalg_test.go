@@ -9,9 +9,9 @@ import (
 
 func TestDigestAlgorithmUnmatchedMetric(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "a", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("1", 64)},
-		{ID: "b", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("3", 64)},
-		{ID: "c", Kind: lineage.KindModel, Digest: "sha512:" + strings.Repeat("2", 128)},
+		{ID: "a", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("1", 64))},
+		{ID: "b", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("3", 64))},
+		{ID: "c", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha512:" + strings.Repeat("2", 128))},
 		{ID: "d", Kind: lineage.KindDataset},
 	}}
 	ix, issues := lineage.Build(g)

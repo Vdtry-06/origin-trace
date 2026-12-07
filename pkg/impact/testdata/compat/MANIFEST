@@ -19,3 +19,10 @@ v0.12.0	examples/openlineage-versions/graph.json	95289d334792f4f739391152f540e8f
 v0.12.0	examples/openlineage/graph.json	4975f870275e44b14c1285c67132ec7484c15903
 v0.12.0	examples/slsa-build/graph.json	580c1ecaee188155a675a7fb22c1561e2cde8d35
 v0.12.0	examples/uri-join/graph.json	723ba3c4e163c7114a8e39d6155541844a51dfa7
+v0.21.0	examples/influence/graph.json	16ff1df7fd0b2896f2ff2ef89390b9fb17f67efa
+v0.21.0	examples/keyless/graph.json	f1431de3d2defc7fb4cc2f70c62d2c10cda8d175
+v0.21.0	examples/openlineage-versions/graph.json	8fe3bd25ccd9da1ad56250f5de87cd7966570506
+v0.21.0	examples/openlineage/graph.json	309caaed1babc65a768a3d4f0025151dcea42aab
+v0.21.0	examples/slsa-build/graph.json	eba3029be0d7ae3db7f17febd7c80d79263bebc2
+v0.21.0	examples/uri-join/graph.json	71bdcd48a48a018bb35bcb7d77bbf076993ec26e
+v0.21.0	examples/warehouse-join/graph.json	6ee81dfa723bc7cf9b56ad6bf0cf22d71f882c9e

@@ -14,7 +14,11 @@ func intotoTable(id, series, version string) lineage.Artifact {
 	if series != "" {
 		uri = series
 	}
-	return lineage.Artifact{ID: id, Kind: "dataset", URI: uri, Series: series, Version: version}
+	a := lineage.Artifact{ID: id, Kind: "dataset", URI: uri}
+	if series != "" {
+		a.Series = []lineage.Membership{{Series: series, Version: version, Basis: lineage.BasisName, Source: lineage.SourceInToto}}
+	}
+	return a
 }
 
 func tableEvent(ns, name, version string) []Event {
@@ -50,7 +54,7 @@ func TestJoinTableCreatedByInToto(t *testing.T) {
 		}
 		a := g.Artifacts[0]
 		want := lineage.NameJoin{Source: "openlineage", Dataset: c.art.ID, URI: table}
-		if len(g.Artifacts) != 2 || len(a.NameJoins) != 1 || a.NameJoins[0] != want || g.Edges[0].From != c.art.ID {
+		if len(g.Artifacts) != 2 || len(a.NameJoins()) != 1 || a.NameJoins()[0] != want || g.Edges[0].From != c.art.ID {
 			t.Fatalf("version %q: %+v %+v", c.version, g.Artifacts, g.Edges)
 		}
 		var msgs []string
@@ -61,12 +65,12 @@ func TestJoinTableCreatedByInToto(t *testing.T) {
 			t.Errorf("no warning: %v", msgs)
 		}
 		again, _, _ := ToGraphWith(events, g, Options{JoinByURI: true})
-		if len(again.Artifacts[0].NameJoins) != 1 {
+		if len(again.Artifacts[0].NameJoins()) != 1 {
 			t.Error("a second import records the join again")
 		}
 		// Off: same ID, so the same artifact, but no join is recorded.
 		off, _, _ := ToGraphWith(events, existing, Options{})
-		if len(off.Artifacts[0].NameJoins) != 0 {
+		if len(off.Artifacts[0].NameJoins()) != 0 {
 			t.Error("join recorded with JoinByURI off")
 		}
 	}

@@ -201,7 +201,7 @@ func TestWarehouseJoinVersionWithoutFacet(t *testing.T) {
 		found := false
 		for _, a := range loaded.Artifacts {
 			if a.ID == whTable+"@v9" {
-				found = a.Series == whTable && a.Version == "v9"
+				found = len(a.Series) == 1 && a.Series[0].Ref() == whTable+"@v9"
 			}
 		}
 		if !found {
@@ -242,8 +242,8 @@ func TestWarehouseJoinRealEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"dataset": "postgres://db.e2e.internal:5432/shop.analytics.features"`) {
-		t.Error("the join is not recorded in name_joins")
+	if !strings.Contains(string(b), `"name": "postgres://db.e2e.internal:5432/shop.analytics.features"`) {
+		t.Error("the join is not recorded in names")
 	}
 	if strings.Contains(string(b), "DB.E2E.Internal") {
 		t.Error("the uppercase host reached graph.json")

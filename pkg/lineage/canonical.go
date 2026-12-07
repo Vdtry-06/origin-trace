@@ -11,7 +11,7 @@ import (
 // Canonicalize puts g in the canonical order that every graph is written
 // in (docs/graph-format.md, "Canonical order"):
 //
-//   - artifacts by id, and in each artifact its aliases and name_joins;
+//   - artifacts by id, and in each artifact its names and series;
 //   - edges by (from, relation, to), and the evidence on each edge by
 //     (type, ref, source_digest, from_digest, to_digest, method);
 //   - policies by id.
@@ -25,10 +25,8 @@ import (
 func Canonicalize(g *Graph) {
 	for i := range g.Artifacts {
 		a := &g.Artifacts[i]
-		sortFunc(a.Aliases, cmp.Compare[string])
-		sortFunc(a.NameJoins, func(x, y NameJoin) int {
-			return cmp.Or(cmp.Compare(x.Source, y.Source), cmp.Compare(x.Dataset, y.Dataset), cmp.Compare(x.URI, y.URI))
-		})
+		sortFunc(a.Names, compareName)
+		sortFunc(a.Series, compareMembership)
 	}
 	sortFunc(g.Artifacts, func(x, y Artifact) int { return cmp.Compare(x.ID, y.ID) })
 	for i := range g.Edges {

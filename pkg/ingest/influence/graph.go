@@ -32,8 +32,8 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[measurement]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
-		if a.Digest != "" {
-			m.byDigest[strings.ToLower(a.Digest)] = i
+		if d := a.Digest(); d != "" {
+			m.byDigest[strings.ToLower(d)] = i
 		}
 	}
 	for i, e := range g.Edges {

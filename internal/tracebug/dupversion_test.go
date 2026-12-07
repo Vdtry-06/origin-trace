@@ -1,6 +1,7 @@
 package tracebug
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestVersionInTwoArtifactsWarned(t *testing.T) {
 		g, issues = importOL(t, g, second)
 		var versions []string
 		for _, a := range g.Artifacts {
-			if a.Series == "ns/T" && a.Version == "5" {
+			if slices.ContainsFunc(a.Series, func(m lineage.Membership) bool { return m.Ref() == "ns/T@5" }) {
 				versions = append(versions, a.ID)
 			}
 		}

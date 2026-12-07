@@ -49,16 +49,16 @@ func genExisting(rng *rand.Rand) *lineage.Graph {
 	for i := 0; i < n; i++ {
 		a := lineage.Artifact{ID: itPick(rng, "ds", "x -[built_from]-> y", "a|b") + fmt.Sprint(i), Kind: itPick(rng, "dataset", DefaultKind, "model")}
 		if rng.Intn(3) == 0 {
-			a.Digest = "sha256:" + itHex(rng, 64)
+			a.SetDigest("sha256:" + itHex(rng, 64))
 		}
 		if rng.Intn(3) > 0 {
 			a.URI = itPick(rng, "s3://b/d", "s3://b/e", "file:///p/q")
 		}
 		if rng.Intn(6) == 0 {
-			a.Version = "v1"
+			a.Series = []lineage.Membership{{Version: "v1", Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
 		}
 		if rng.Intn(5) == 0 {
-			a.NameJoins = []lineage.NameJoin{{Source: "openlineage", Dataset: a.ID, URI: a.URI}}
+			a.Names = []lineage.Name{{Name: a.ID, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: a.URI}}
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}

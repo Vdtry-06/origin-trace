@@ -55,7 +55,7 @@ func genCase(r *rand.Rand) *propCase {
 		}
 		a := lineage.Artifact{ID: fmt.Sprintf("N%02d", i), Kind: kind}
 		if r.IntN(4) > 0 {
-			a.Digest = fmt.Sprintf("sha256:%064x", i+1)
+			a.SetDigest(fmt.Sprintf("sha256:%064x", i+1))
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}
@@ -104,7 +104,7 @@ func genEvidence(r *rand.Rand, g *lineage.Graph, e lineage.Edge) lineage.Evidenc
 	switch ev.Type {
 	case lineage.Integrity:
 		from, to := artifact(g, e.From), artifact(g, e.To)
-		ev.FromDigest, ev.ToDigest = from.Digest, to.Digest
+		ev.FromDigest, ev.ToDigest = from.Digest(), to.Digest()
 		if ev.FromDigest == "" && ev.ToDigest == "" {
 			ev.Type = lineage.Execution
 		}
@@ -114,7 +114,7 @@ func genEvidence(r *rand.Rand, g *lineage.Graph, e lineage.Edge) lineage.Evidenc
 		}
 	}
 	// A record that names a digest-less input without a digest (by_name).
-	if (ev.Type == lineage.Execution || ev.Type == lineage.Integrity) && artifact(g, e.From).Digest == "" && r.IntN(3) == 0 {
+	if (ev.Type == lineage.Execution || ev.Type == lineage.Integrity) && artifact(g, e.From).Digest() == "" && r.IntN(3) == 0 {
 		ev.ByName = true
 	}
 	switch ev.Type {

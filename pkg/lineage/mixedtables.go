@@ -13,13 +13,13 @@ func TablesWithAndWithoutVersion(g *Graph) []string {
 	}
 	versioned := map[string]bool{}
 	for _, a := range g.Artifacts {
-		if a.Series != "" {
-			versioned[a.Series] = true
+		for _, m := range a.Series {
+			versioned[m.Series] = true
 		}
 	}
 	var out []string
 	for _, a := range g.Artifacts {
-		if a.Series == "" && a.Version == "" && versioned[a.ID] {
+		if len(a.Series) == 0 && versioned[a.ID] {
 			out = append(out, a.ID)
 		}
 	}

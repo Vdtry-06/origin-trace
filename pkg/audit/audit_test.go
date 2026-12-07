@@ -218,7 +218,7 @@ func TestHTMLSelfContained(t *testing.T) {
 const hostile = "evil|id`code`\nnext\r\tbell\x07<script>alert(1)</script>*x*_y_[l](u)#h~s~‮dir​zw\\nliteral"
 
 func hostileReport() *Report {
-	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: "dataset"}, {ID: hostile, Name: hostile, Kind: hostile, Version: hostile, Series: hostile}}}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: "dataset"}, {ID: hostile, Name: hostile, Kind: hostile, Series: []lineage.Membership{{Series: hostile, Version: hostile, Basis: "name", Source: "graph_v0"}}}}}
 	edge := lineage.Edge{From: "S", To: hostile, Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: hostile}}}
 	g.Edges = []lineage.Edge{edge}
 	imp := &impact.Report{Event: lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Mode: impact.ModeEvidence,
@@ -312,8 +312,8 @@ func TestJSONIsStable(t *testing.T) {
 func TestVersionsInReport(t *testing.T) {
 	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "T@1", Kind: "dataset", Version: "1", Series: "T"},
-		{ID: "T@2", Kind: "dataset", Version: "2", Series: "T"},
+		{ID: "T@1", Kind: "dataset", Series: []lineage.Membership{{Series: "T", Version: "1", Basis: "name", Source: "graph_v0"}}},
+		{ID: "T@2", Kind: "dataset", Series: []lineage.Membership{{Series: "T", Version: "2", Basis: "name", Source: "graph_v0"}}},
 		{ID: "M", Kind: "model"},
 	}, Edges: []lineage.Edge{
 		{From: "T@1", To: "T@2", Relation: "daily", Evidence: exec},
@@ -370,7 +370,7 @@ func TestNameJoinsInReport(t *testing.T) {
 	join := lineage.NameJoin{Source: "openlineage", Dataset: "s3://raw/export", URI: "s3://raw/export"}
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
 		{ID: "pg/photos", Kind: "dataset"},
-		{ID: "sha256:aa", Kind: "dataset", Digest: "sha256:aa", URI: "s3://raw/export", NameJoins: []lineage.NameJoin{join}},
+		{ID: "sha256:aa", Kind: "dataset", Digests: lineage.DigestSet("sha256:aa"), URI: "s3://raw/export", Names: []lineage.Name{{Name: join.Dataset, Basis: lineage.BasisURI, Source: join.Source, URI: join.URI}}},
 		{ID: "M", Kind: "model"},
 	}, Edges: []lineage.Edge{
 		{From: "pg/photos", To: "sha256:aa", Relation: "export", Evidence: exec},

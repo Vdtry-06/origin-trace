@@ -1,53 +1,69 @@
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [
     {
       "id": "D",
       "kind": "dataset",
       "name": "user-photos-v2",
-      "digest": "sha256:1d9f0c7a"
+      "digests": {
+        "sha256": "1d9f0c7a"
+      }
     },
     {
       "id": "M0",
       "kind": "model",
       "name": "base-vit-b16",
-      "digest": "sha256:0a11e3b2"
+      "digests": {
+        "sha256": "0a11e3b2"
+      }
     },
     {
       "id": "M1",
       "kind": "model",
       "name": "vit-ft-photos",
-      "digest": "sha256:51c0de77"
+      "digests": {
+        "sha256": "51c0de77"
+      }
     },
     {
       "id": "M2",
       "kind": "model",
       "name": "vit-merged",
-      "digest": "sha256:2b8a6f40"
+      "digests": {
+        "sha256": "2b8a6f40"
+      }
     },
     {
       "id": "M3",
       "kind": "model",
       "name": "vit-ft-medical",
-      "digest": "sha256:3e3e9a01"
+      "digests": {
+        "sha256": "3e3e9a01"
+      }
     },
     {
       "id": "M4",
       "kind": "model",
       "name": "vit-tiny-distill",
-      "digest": "sha256:4f4d2c19"
+      "digests": {
+        "sha256": "4f4d2c19"
+      }
     },
     {
       "id": "M6",
       "kind": "model",
       "name": "nsfw-filter",
-      "digest": "sha256:6c61a0d5"
+      "digests": {
+        "sha256": "6c61a0d5"
+      }
     },
     {
       "id": "M7",
       "kind": "model",
       "name": "partner-model",
-      "digest": "sha256:7a7b7c7d"
+      "digests": {
+        "sha256": "7a7b7c7d"
+      }
     }
   ],
   "edges": [

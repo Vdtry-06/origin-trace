@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,8 +35,8 @@ type Options struct {
 	// JoinByURI joins a descriptor that matches no digest to an artifact
 	// that has no digest and no version but the same normalized uri (for
 	// example an OpenLineage dataset imported earlier): the artifact takes
-	// the digest, and the join is recorded in its name_joins as a join by
-	// name, weaker than one by digest. Several candidates: no join, a warning.
+	// the digest, and the join is recorded in its names (basis uri) as a
+	// join by name, weaker than one by digest. Several candidates: no join, a warning.
 	//
 	// It also joins a resolvedDependencies entry that has no digest and
 	// whose uri names a warehouse table exactly as the OpenLineage naming
@@ -85,8 +86,8 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
-		if a.Digest != "" {
-			m.byDigest[a.Digest] = i
+		if d := a.Digest(); d != "" {
+			m.byDigest[d] = i
 		}
 	}
 	for i, e := range g.Edges {
@@ -279,11 +280,13 @@ func (m *merger) indexTables() {
 	m.tables = true
 	m.bySeries, m.byAlias = map[string][]int{}, map[string]int{}
 	for i, a := range m.g.Artifacts {
-		if a.Series != "" {
-			m.bySeries[a.Series] = append(m.bySeries[a.Series], i)
+		for _, v := range a.Series {
+			if !slices.Contains(m.bySeries[v.Series], i) {
+				m.bySeries[v.Series] = append(m.bySeries[v.Series], i)
+			}
 		}
-		for _, al := range a.Aliases {
-			m.byAlias[al] = i
+		for _, ref := range a.Aliases() {
+			m.byAlias[ref] = i
 		}
 	}
 	m.examined += len(m.g.Artifacts)
@@ -307,7 +310,7 @@ func (m *merger) indexTables() {
 // with ID table or table@version, kind dataset and uri table; several, or
 // an ID or alias already given to something else: an error, and the entry
 // is skipped. Joining an OpenLineage dataset (an artifact without uri)
-// records it in name_joins.
+// records it in its names, with basis uri.
 func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, st Statement) (int, error) {
 	m.indexTables()
 	id := table
@@ -328,12 +331,12 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 		a := m.g.Artifacts[j]
 		var fits bool
 		switch {
-		case a.Digest != "" || a.URI != "" && a.URI != table:
+		case a.Digest() != "" || a.URI != "" && a.URI != table:
 		case version == "":
 			// The table itself: by ID, or an artifact already joined to it.
-			fits = a.Version == "" && a.Series == "" && (a.ID == table || a.URI == table)
+			fits = len(a.Series) == 0 && (a.ID == table || a.URI == table)
 		default:
-			fits = a.Series == table && a.Version == version
+			fits = slices.ContainsFunc(a.Series, func(v lineage.Membership) bool { return v.Series == table && v.Version == version })
 		}
 		if fits {
 			cands = append(cands, j)
@@ -366,14 +369,15 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 	case len(cands) == 0:
 		if j, taken := m.byID[id]; taken {
 			a := m.g.Artifacts[j]
+			v, _ := a.Version()
 			return 0, fmt.Errorf("ID %s is already an artifact that is not this table (digest %q, series %q, version %q, uri %q); not joined by name",
-				id, a.Digest, a.Series, a.Version, a.URI)
+				id, a.Digest(), v.Series, v.Version, a.URI)
 		}
 		// A table is a dataset, whatever -dependency-kind says; the kind is
 		// declared only when -dependency-kind says dataset.
 		a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: m.dependencyKind != lineage.KindDataset, URI: table}
 		if version != "" {
-			a.Series, a.Version = table, version
+			a.Series = []lineage.Membership{{Series: table, Version: version, Basis: lineage.BasisName, Source: lineage.SourceInToto}}
 		}
 		m.g.Artifacts = append(m.g.Artifacts, a)
 		j := len(m.g.Artifacts) - 1
@@ -393,7 +397,7 @@ func (m *merger) joinTable(i int, d ResourceDescriptor, table, version string, s
 	if a.URI == "" { // an OpenLineage dataset: record the join
 		a.URI = table
 		m.addURI(j)
-		a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: table})
+		a.AddName(lineage.Name{Name: a.ID, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: table})
 	}
 	m.issue(lineage.CodeJoinedByTableName, "warning", st, "resolvedDependencies[%d] %s has no digest; joined to %s by table name only%s", i, label(d), a.ID, none)
 	return j, nil
@@ -443,7 +447,8 @@ func (m *merger) resolve(d ResourceDescriptor, kind string, st Statement) (int, 
 	if name == "" {
 		name = lineage.RedactURI(d.URI) // a URI may carry a credential
 	}
-	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, Digest: first, URI: uri})
+	m.g.Artifacts = append(m.g.Artifacts, lineage.Artifact{ID: id, Kind: kind, Name: name, URI: uri})
+	m.g.Artifacts[len(m.g.Artifacts)-1].SetDigest(first)
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
 	m.byDigest[first] = i
@@ -470,7 +475,7 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	var cands []int
 	for _, i := range m.byURI[uri] {
 		m.examined++
-		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest == "" && a.Version == "" {
+		if a := m.g.Artifacts[i]; a.URI == uri && a.Digest() == "" && len(a.Series) == 0 {
 			cands = append(cands, i)
 		}
 	}
@@ -487,21 +492,12 @@ func (m *merger) joinDatasetByURI(uri, digest, kind string, st Statement) (int, 
 	}
 	i := cands[0]
 	a := &m.g.Artifacts[i]
-	a.Digest = digest
+	a.SetDigest(digest)
 	m.applyKind(a, kind, st)
-	a.NameJoins = appendJoin(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: uri})
+	a.AddName(lineage.Name{Name: a.ID, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: uri})
 	m.byDigest[digest] = i
 	m.issue(lineage.CodeJoinedByURI, "warning", st, "%s joined to %s by uri %s only (a name, not a digest)", digest, a.ID, uri)
 	return i, true
-}
-
-func appendJoin(js []lineage.NameJoin, j lineage.NameJoin) []lineage.NameJoin {
-	for _, x := range js {
-		if x == j {
-			return js
-		}
-	}
-	return append(js, j)
 }
 
 // attach adds execution and integrity evidence to the built_from edge
@@ -510,14 +506,14 @@ func appendJoin(js []lineage.NameJoin, j lineage.NameJoin) []lineage.NameJoin {
 // named without a digest, so the integrity evidence binds to_digest only.
 func (m *merger) attach(from, to int, st Statement, builder, claimedAt string, byName bool) {
 	f, t := m.g.Artifacts[from], m.g.Artifacts[to]
-	fromDigest := f.Digest
+	fromDigest := f.Digest()
 	if byName {
 		fromDigest = ""
 	}
 	evs := []lineage.Evidence{
 		{Type: lineage.Execution, Ref: st.Source, Signer: st.Signer, Builder: builder,
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
-		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest,
+		{Type: lineage.Integrity, Ref: st.Source, Signer: st.Signer, FromDigest: fromDigest, ToDigest: t.Digest(),
 			Verification: st.Verification, ClaimedAt: claimedAt, Source: st.SourceFile, SourceDigest: st.Digest, ByName: byName},
 	}
 	m.examined++

@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -189,8 +190,8 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
-		if a.Digest != "" {
-			v.byDigest[normDigest(a.Digest)] = a
+		if a.Digest() != "" {
+			v.byDigest[normDigest(a.Digest())] = a
 		}
 	}
 	rep := &Report{Schema: Schema, Base: filepath.ToSlash(opt.Base)}
@@ -373,7 +374,7 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			var a lineage.Verification
 			var signer string
 			if v.sigstore != nil && s.Bundle != nil {
-				out := v.sigstore.VerifyBundle(s.Bundle, ev, v.byID[e.To].Digest)
+				out := v.sigstore.VerifyBundle(s.Bundle, ev, v.byID[e.To].Digest())
 				o, a, signer = &out, out.Status, out.Signer
 			} else {
 				a, signer = v.verifyStatement(s)
@@ -579,7 +580,9 @@ func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 				version = ""
 			}
 		}
-		if version == a.Version && (version == "" || a.Series == table) {
+		if version == "" && len(a.Series) == 0 || version != "" && slices.ContainsFunc(a.Series, func(m lineage.Membership) bool {
+			return m.Series == table && m.Version == version
+		}) {
 			return true
 		}
 	}
@@ -598,9 +601,9 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	// How the record names the input: by digest, or without one (a
 	// warehouse table). The evidence's by_name flag says which the import
 	// used.
-	byDigest := from.Digest != "" && deps[normDigest(from.Digest)]
+	byDigest := from.Digest() != "" && deps[normDigest(from.Digest())]
 	named := namesTable(prov.ResolvedDependencies, from)
-	if !byDigest && !named || to.Digest == "" || !subj[normDigest(to.Digest)] {
+	if !byDigest && !named || to.Digest() == "" || !subj[normDigest(to.Digest())] {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn
@@ -629,12 +632,12 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
 		}
 	case lineage.Integrity:
-		wantFrom := from.Digest
+		wantFrom := from.Digest()
 		if ev.ByName {
 			wantFrom = "" // the record binds no digest for this input
 		}
-		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest {
-			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest))
+		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest() {
+			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest()))
 		}
 	}
 	if s := signerMismatch(ev, actual, signer); s != "" {

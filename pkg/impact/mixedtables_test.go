@@ -20,10 +20,10 @@ func mixedChain(t *testing.T) *lineage.Index {
 		Artifacts: []lineage.Artifact{
 			{ID: "S", Kind: lineage.KindDataset},
 			{ID: "T", Kind: lineage.KindDataset},
-			{ID: "T@1", Kind: lineage.KindDataset, Series: "T", Version: "1"},
+			{ID: "T@1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "1", Basis: "name", Source: "graph_v0"}}},
 			{ID: "M1", Kind: lineage.KindModel},
 			{ID: "U", Kind: lineage.KindDataset},
-			{ID: "U@1", Kind: lineage.KindDataset, Series: "U", Version: "1"},
+			{ID: "U@1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "U", Version: "1", Basis: "name", Source: "graph_v0"}}},
 			{ID: "M2", Kind: lineage.KindModel},
 			{ID: "other", Kind: lineage.KindModel},
 		},
@@ -112,7 +112,7 @@ func TestScopeFromReachedVersionOnlyWhenNotCleared(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "S", Kind: lineage.KindDataset},
-			{ID: "T@1", Kind: lineage.KindDataset, Series: "T", Version: "1"},
+			{ID: "T@1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "1", Basis: "name", Source: "graph_v0"}}},
 			{ID: "T", Kind: lineage.KindDataset},
 			{ID: "M", Kind: lineage.KindModel},
 			{ID: "plain", Kind: lineage.KindDataset},
@@ -148,8 +148,8 @@ func TestTableScopeNeverLowersAffected(t *testing.T) {
 	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run", Verification: lineage.Unsigned}}
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
-			{ID: "T@5", Kind: lineage.KindDataset, Series: "T", Version: "5"},
-			{ID: "T@6", Kind: lineage.KindDataset, Series: "T", Version: "6"},
+			{ID: "T@5", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "5", Basis: "name", Source: "graph_v0"}}},
+			{ID: "T@6", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "6", Basis: "name", Source: "graph_v0"}}},
 			{ID: "T", Kind: lineage.KindDataset},
 			{ID: "M", Kind: lineage.KindModel},
 			{ID: "N", Kind: lineage.KindModel},

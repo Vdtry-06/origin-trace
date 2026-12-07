@@ -93,7 +93,7 @@ func TestWriteFindingsOnRandomGraphs(t *testing.T) {
 				a.Kind = lineage.KindDataset
 			}
 			if r.IntN(3) > 0 {
-				a.Digest = fmt.Sprintf("sha256:%064x", i+1)
+				a.SetDigest(fmt.Sprintf("sha256:%064x", i+1))
 			}
 			g.Artifacts = append(g.Artifacts, a)
 		}

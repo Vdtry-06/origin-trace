@@ -39,8 +39,7 @@ func TestDatasetURI(t *testing.T) {
 // uri of the export.
 func attested(extra ...lineage.Artifact) *lineage.Graph {
 	return &lineage.Graph{Version: lineage.Version, Artifacts: append([]lineage.Artifact{
-		{ID: "sha256:840bef319f51", Kind: "artifact", Digest: "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
-			URI: "s3://example-raw/photos-2026-10"}}, extra...)}
+		{ID: "sha256:840bef319f51", Kind: "artifact", Digests: lineage.DigestSet("sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"), URI: "s3://example-raw/photos-2026-10"}}, extra...)}
 }
 
 func exportEvents() []Event {
@@ -54,7 +53,7 @@ func TestJoinByURI(t *testing.T) {
 	}
 	a := artifact(g, "sha256:840bef319f51")
 	want := lineage.NameJoin{Source: "openlineage", Dataset: "s3://example-raw/photos-2026-10", URI: "s3://example-raw/photos-2026-10"}
-	if a == nil || len(a.NameJoins) != 1 || a.NameJoins[0] != want {
+	if a == nil || len(a.NameJoins()) != 1 || a.NameJoins()[0] != want {
 		t.Fatalf("artifact %+v", a)
 	}
 	if artifact(g, "s3://example-raw/photos-2026-10") != nil {
@@ -101,7 +100,7 @@ func TestJoinByURIRefusals(t *testing.T) {
 	// A versioned dataset is never joined by name.
 	ver := []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", "photos-2026-10", "7")})}
 	g, _, _ = ToGraphWith(ver, attested(), Options{JoinByURI: true})
-	if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins) != 0 || artifact(g, "s3://example-raw/photos-2026-10@7") == nil {
+	if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins()) != 0 || artifact(g, "s3://example-raw/photos-2026-10@7") == nil {
 		t.Error("joined a versioned dataset")
 	}
 	// Issue #32: a name whose "/" is escaped, or that ends in "//", is another
@@ -114,7 +113,7 @@ func TestJoinByURIRefusals(t *testing.T) {
 		}
 		ev := []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", name, "")})}
 		g, _, _ = ToGraphWith(ev, g, Options{JoinByURI: true})
-		if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins) != 0 {
+		if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins()) != 0 {
 			t.Errorf("%s joined to %s", name, a.URI)
 		}
 	}

@@ -18,9 +18,9 @@ func tableGraph() *lineage.Graph {
 	return &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "T", Kind: lineage.KindDataset},
-			{ID: "T@v1", Kind: lineage.KindDataset, Series: "T", Version: "v1"},
-			{ID: "T@v2", Kind: lineage.KindDataset, Series: "T", Version: "v2"},
-			{ID: "M", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("1", 64)},
+			{ID: "T@v1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "v1", Basis: "name", Source: "graph_v0"}}},
+			{ID: "T@v2", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "v2", Basis: "name", Source: "graph_v0"}}},
+			{ID: "M", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("1", 64))},
 			{ID: "R", Kind: lineage.KindDataset},
 			{ID: "X", Kind: lineage.KindModel},
 		},
@@ -130,7 +130,7 @@ func TestPropertyTableScope(t *testing.T) {
 		k := 1 + r.IntN(n-1)
 		table := c.g.Artifacts[k].ID
 		plain := clone(t, c.g)
-		c.g.Artifacts[0].Series, c.g.Artifacts[0].Version = table, "v1"
+		c.g.Artifacts[0].Series = []lineage.Membership{{Series: table, Version: "v1", Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
 		c.g.Policies[0].Source = table // a table's policy applies to its versions
 		plain.Policies[0].Source = "N00"
 		ev := lineage.Event{Type: c.event.Type, Target: "N00"}

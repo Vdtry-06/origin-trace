@@ -78,7 +78,7 @@ func newFixture(t *testing.T, withTrust bool) *fixture {
 		importRoot = root
 	}
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "D", Kind: "dataset", Digest: dD}, {ID: "M1", Kind: "model", Digest: dM1}, {ID: "M7", Kind: "model", Digest: dM7}},
+		{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(dD)}, {ID: "M1", Kind: "model", Digests: lineage.DigestSet(dM1)}, {ID: "M7", Kind: "model", Digests: lineage.DigestSet(dM7)}},
 		Edges: []lineage.Edge{{From: "D", To: "M7", Relation: "trained_on", Evidence: []lineage.Evidence{{Type: lineage.Declared}}}}}
 
 	stmts := f.parseIntoto(t, "att.intoto.jsonl")

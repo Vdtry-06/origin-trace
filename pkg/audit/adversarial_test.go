@@ -44,7 +44,7 @@ func TestAdversarialMissingEdgeSignals(t *testing.T) {
 			// Truth: D -> M. The edge is missing, so M has no recorded input.
 			name: "model left without inputs",
 			g: &lineage.Graph{Version: lineage.Version,
-				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digest: digest(0)}, {ID: "X", Kind: "dataset", Digest: digest(1)}, {ID: "M", Kind: "model", Digest: digest(2)}},
+				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(digest(0))}, {ID: "X", Kind: "dataset", Digests: lineage.DigestSet(digest(1))}, {ID: "M", Kind: "model", Digests: lineage.DigestSet(digest(2))}},
 				Edges:     []lineage.Edge{measured("D", "X")},
 				Policies:  []lineage.Policy{policy}},
 			orphanNote: true,
@@ -55,7 +55,7 @@ func TestAdversarialMissingEdgeSignals(t *testing.T) {
 			// is recorded, and X -> M is backed by a declaration only.
 			name: "path through a declared-only edge",
 			g: &lineage.Graph{Version: lineage.Version,
-				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digest: digest(0)}, {ID: "X", Kind: "dataset", Digest: digest(1)}, {ID: "M", Kind: "model", Digest: digest(2)}},
+				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(digest(0))}, {ID: "X", Kind: "dataset", Digests: lineage.DigestSet(digest(1))}, {ID: "M", Kind: "model", Digests: lineage.DigestSet(digest(2))}},
 				Edges: []lineage.Edge{measured("D", "X"),
 					{From: "X", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{{Type: lineage.Declared}}}},
 				Policies: []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerInfluence, Threshold: 0.1, ClearMargin: 0.01,
@@ -68,7 +68,7 @@ func TestAdversarialMissingEdgeSignals(t *testing.T) {
 			// Truth: D -> M directly. Recorded: D -> X -> M, X without a digest.
 			name: "path through an artifact without digest",
 			g: &lineage.Graph{Version: lineage.Version,
-				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digest: digest(0)}, {ID: "X", Kind: "dataset"}, {ID: "M", Kind: "model", Digest: digest(2)}},
+				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(digest(0))}, {ID: "X", Kind: "dataset"}, {ID: "M", Kind: "model", Digests: lineage.DigestSet(digest(2))}},
 				Edges:     []lineage.Edge{measured("D", "X"), measured("X", "M")},
 				Policies:  []lineage.Policy{policy}},
 			coverage: map[string]string{coverage.ArtifactsWithoutDigest: "X"},
@@ -80,7 +80,7 @@ func TestAdversarialMissingEdgeSignals(t *testing.T) {
 			// missing and the rest is fully evidenced: not detectable.
 			name: "missing edge, rest fully evidenced (undetectable)",
 			g: &lineage.Graph{Version: lineage.Version,
-				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digest: digest(0)}, {ID: "X", Kind: "dataset", Digest: digest(1)}, {ID: "M", Kind: "model", Digest: digest(2)}},
+				Artifacts: []lineage.Artifact{{ID: "D", Kind: "dataset", Digests: lineage.DigestSet(digest(0))}, {ID: "X", Kind: "dataset", Digests: lineage.DigestSet(digest(1))}, {ID: "M", Kind: "model", Digests: lineage.DigestSet(digest(2))}},
 				Edges:     []lineage.Edge{measured("D", "X"), measured("X", "M")},
 				Policies:  []lineage.Policy{policy}},
 			status: impact.Cleared,

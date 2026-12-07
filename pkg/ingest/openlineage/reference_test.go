@@ -27,11 +27,13 @@ func refToGraphWith(events []Event, existing *lineage.Graph, opt Options) (*line
 		joinByURI: opt.JoinByURI}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
-		for _, al := range a.Aliases {
-			m.byAlias[al] = i
+		if d := a.Digest(); d != "" {
+			m.byDigest[d] = i
 		}
-		if a.Digest != "" {
-			m.byDigest[a.Digest] = i
+	}
+	for i, a := range g.Artifacts {
+		for _, ref := range a.Aliases() {
+			m.byAlias[ref] = i
 		}
 	}
 
@@ -294,18 +296,20 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			// content, and only warned about.
 			a := &m.g.Artifacts[i]
 			lineage.ApplyKind(a, lineage.KindDataset, false)
+			want := lineage.Membership{Series: wantSeries, Version: wantVersion, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}
 			switch {
-			case !versioned || (a.Series == wantSeries && a.Version == wantVersion):
-			case a.Series == "" && a.Version == "":
-				a.Series, a.Version = wantSeries, wantVersion
-				m.noteVersion(i, where)
-			case a.Series == wantSeries:
-				if err := m.alias(i, wantSeries+"@"+wantVersion, ident); err != nil {
+			case !versioned || hasVersion(*a, wantSeries, wantVersion):
+			case len(a.Series) == 0:
+				a.AddVersion(want)
+				m.noteVersion(i, wantSeries, wantVersion, where)
+			case a.InSeries(wantSeries):
+				if err := m.alias(i, want, ident); err != nil {
 					return 0, err
 				}
 			default:
+				v, _ := a.Version()
 				m.issue("warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
-					d.ID(), ident, a.ID, a.Version, a.Series)
+					d.ID(), ident, a.ID, v.Version, v.Series)
 			}
 			return i, nil
 		}
@@ -323,7 +327,7 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 		// This version was recorded as having the same content as another.
 		// A digest facet that says otherwise is refused, as for an ID
 		// (review of #78, F1): it is never merged into that content.
-		if err := m.checkFacet(id, m.g.Artifacts[i].Digest, digests, where); err != nil {
+		if err := m.checkFacet(id, m.g.Artifacts[i].Digest(), digests, where); err != nil {
 			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
 		}
 		return i, nil
@@ -344,43 +348,49 @@ func (m *refMerger) resolve(d Dataset, where string) (int, error) {
 			m.g.Artifacts[i].URI = uri
 		}
 		a := m.g.Artifacts[i]
-		if a.Series != wantSeries || a.Version != wantVersion {
+		if versioned && !hasVersion(a, wantSeries, wantVersion) || !versioned && len(a.Series) > 0 {
+			v, _ := a.Version()
 			return 0, fmt.Errorf("ID %q is already in the graph with series %q and version %q; this dataset is %s, which would get the same ID",
-				id, a.Series, a.Version, ident)
+				id, v.Series, v.Version, ident)
 		}
 		if len(digests) > 0 {
-			if err := m.checkFacet(id, a.Digest, digests, where); err != nil {
+			if err := m.checkFacet(id, a.Digest(), digests, where); err != nil {
 				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
 			}
-			if a.Digest == "" {
+			if a.Digest() == "" {
 				m.issue("warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
 			}
 		}
 		return i, nil
 	}
-	a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: true, Version: wantVersion, Series: wantSeries, URI: uri}
+	a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: true, URI: uri}
+	if versioned {
+		basis := lineage.BasisName
+		if len(digests) > 0 {
+			basis = lineage.BasisDigest
+		}
+		a.Series = []lineage.Membership{{Series: wantSeries, Version: wantVersion, Basis: basis, Source: lineage.SourceOpenLineage}}
+	}
 	if len(digests) > 0 {
-		a.Digest = digests[0]
+		a.SetDigest(digests[0])
+		m.byDigest[digests[0]] = len(m.g.Artifacts)
 	}
 	m.g.Artifacts = append(m.g.Artifacts, a)
 	i := len(m.g.Artifacts) - 1
 	m.byID[id] = i
-	if a.Digest != "" {
-		m.byDigest[a.Digest] = i
-	}
 	if versioned {
-		m.noteVersion(i, where)
+		m.noteVersion(i, wantSeries, wantVersion, where)
 	}
 	return i, nil
 }
 
 // noteVersion is merger.noteVersion, with a linear search.
-func (m *refMerger) noteVersion(i int, where string) {
+func (m *refMerger) noteVersion(i int, series, version, where string) {
 	a := m.g.Artifacts[i]
 	for j, b := range m.g.Artifacts {
-		if j != i && b.Series == a.Series && b.Version == a.Version {
+		if j != i && hasVersion(b, series, version) {
 			m.issue("warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
-				b.ID, a.ID, a.Version, a.Series)
+				b.ID, a.ID, version, series)
 			return
 		}
 	}
@@ -396,7 +406,7 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 	}
 	for i, a := range m.g.Artifacts {
 		m.examined++
-		for _, j := range a.NameJoins {
+		for _, j := range a.NameJoins() {
 			if j.Source == "openlineage" && j.Dataset == id {
 				return i, true
 			}
@@ -411,7 +421,7 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 	var cands []int
 	for i, a := range m.g.Artifacts {
 		m.examined++
-		if a.URI == uri && a.Version == "" {
+		if a.URI == uri && len(a.Series) == 0 {
 			cands = append(cands, i)
 		}
 	}
@@ -427,7 +437,7 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 	}
 	i := cands[0]
 	a := &m.g.Artifacts[i]
-	a.NameJoins = append(a.NameJoins, lineage.NameJoin{Source: "openlineage", Dataset: id, URI: uri})
+	a.AddName(lineage.Name{Name: id, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: uri})
 	lineage.ApplyKind(a, lineage.KindDataset, false)
 	m.issue("warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
 	return i, true
@@ -436,8 +446,9 @@ func (m *refMerger) joinedByURI(id, uri string, hasDigest bool, where string) (i
 // alias records name as another version of artifact i with the same
 // content. Idempotent; a name already used by another artifact or alias is
 // an error.
-func (m *refMerger) alias(i int, name string, ident identity) error {
+func (m *refMerger) alias(i int, v lineage.Membership, ident identity) error {
 	a := &m.g.Artifacts[i]
+	name := v.Ref()
 	if prev, seen := m.names[name]; seen && prev != ident {
 		return fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", name, prev, ident)
 	}
@@ -450,9 +461,9 @@ func (m *refMerger) alias(i int, name string, ident identity) error {
 	}
 	if j, ok := m.byID[name]; ok {
 		return fmt.Errorf("%s has the same content (digest) as %s, but is already a separate artifact (digest %q); one ID cannot name two contents",
-			name, a.ID, m.g.Artifacts[j].Digest)
+			name, a.ID, m.g.Artifacts[j].Digest())
 	}
-	a.Aliases = append(a.Aliases, name)
+	a.AddVersion(v)
 	m.byAlias[name] = i
 	return nil
 }

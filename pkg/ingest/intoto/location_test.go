@@ -28,8 +28,8 @@ func TestDependencyWithoutDigestSkipped(t *testing.T) {
 			t.Errorf("%s: artifacts %+v, want the model and its other input", name, out.Artifacts)
 		}
 		for _, a := range out.Artifacts {
-			if len(a.NameJoins) != 0 {
-				t.Errorf("%s: %s has name joins %+v", name, a.ID, a.NameJoins)
+			if len(a.NameJoins()) != 0 {
+				t.Errorf("%s: %s has name joins %+v", name, a.ID, a.NameJoins())
 			}
 		}
 		var skipped bool

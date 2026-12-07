@@ -12,6 +12,7 @@ package coverage
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -144,7 +145,7 @@ const (
 //     source_digest): unknown, by name at best.
 func InferredSource(ev lineage.Evidence, out lineage.Artifact) (kind string, byDigest bool) {
 	olByName := false
-	for _, j := range out.NameJoins {
+	for _, j := range out.NameJoins() {
 		if j.Source == "openlineage" {
 			olByName = true
 		}
@@ -155,7 +156,7 @@ func InferredSource(ev lineage.Evidence, out lineage.Artifact) (kind string, byD
 	case ev.Type == lineage.Execution && ev.Verification == lineage.Unsigned && ev.Source == "" && ev.SourceDigest == "":
 		return SourceOpenLineage, !olByName
 	case ev.Type == lineage.Declared:
-		return SourceDeclared, out.Digest != "" && len(out.NameJoins) == 0
+		return SourceDeclared, out.Digest() != "" && len(out.NameJoins()) == 0
 	}
 	return SourceUnknown, false
 }
@@ -261,21 +262,21 @@ func Compute(ix *lineage.Index, opt Options) Report {
 	tableNoVersion := Metric{Name: NameJoinsWithoutVersion, Description: descNameJoinsNoVersion, Total: len(g.Artifacts), Items: []string{}}
 	other := map[string]int{}
 	for _, a := range g.Artifacts {
-		if len(a.NameJoins) > 0 {
+		if len(a.NameJoins()) > 0 {
 			byName.Items = append(byName.Items, a.ID)
 		}
 		// Only a dependency joined by table name gives a table artifact
 		// its uri (import intoto): OpenLineage records none for a table.
-		if a.Digest == "" && a.Version == "" && lineage.IsWarehouseTable(a.URI) {
+		if a.Digest() == "" && len(a.Series) == 0 && lineage.IsWarehouseTable(a.URI) {
 			tableNoVersion.Items = append(tableNoVersion.Items, a.ID)
 		}
-		if a.Digest == "" {
+		if a.Digest() == "" {
 			noDigest.Items = append(noDigest.Items, a.ID)
 		}
 		switch a.Kind {
 		case lineage.KindDataset:
 			r.Datasets++
-			if a.Digest == "" && a.Version == "" {
+			if a.Digest() == "" && !a.HasVersion() {
 				noVersion.Items = append(noVersion.Items, a.ID)
 			}
 		case lineage.KindModel:
@@ -349,29 +350,44 @@ func Compute(ix *lineage.Index, opt Options) Report {
 func sameNameOtherNamespace(g *lineage.Graph) Metric {
 	m := Metric{Name: SameNameOtherNamespace, Description: descSameNameOtherNS, Items: []string{}}
 	type entry struct {
-		id, ns, name string
+		id    string
+		names [][2]string // namespace, name
 	}
 	var all []entry
 	namespaces := map[string]map[string]bool{} // name -> namespaces
 	for _, a := range g.Artifacts {
-		series := a.Series
-		if series == "" {
-			series = a.ID
+		series := []string{a.ID}
+		if len(a.Series) > 0 {
+			series = series[:0]
+			for _, m := range a.Series {
+				if !slices.Contains(series, m.Series) {
+					series = append(series, m.Series)
+				}
+			}
 		}
-		ns, name, ok := lineage.PostgresTableName(series)
-		if !ok {
-			continue
+		e := entry{id: a.ID}
+		for _, s := range series {
+			ns, name, ok := lineage.PostgresTableName(s)
+			if !ok {
+				continue
+			}
+			e.names = append(e.names, [2]string{ns, name})
+			if namespaces[name] == nil {
+				namespaces[name] = map[string]bool{}
+			}
+			namespaces[name][ns] = true
 		}
-		all = append(all, entry{a.ID, ns, name})
-		if namespaces[name] == nil {
-			namespaces[name] = map[string]bool{}
+		if len(e.names) > 0 {
+			all = append(all, e)
 		}
-		namespaces[name][ns] = true
 	}
 	m.Total = len(all)
 	for _, e := range all {
-		if len(namespaces[e.name]) > 1 {
-			m.Items = append(m.Items, e.id)
+		for _, n := range e.names {
+			if len(namespaces[n[1]]) > 1 {
+				m.Items = append(m.Items, e.id)
+				break
+			}
 		}
 	}
 	return m

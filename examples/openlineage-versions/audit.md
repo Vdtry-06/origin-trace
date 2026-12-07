@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 7c3708c12e68e433daff2c0b0c369b602d0d00f043bb6e34e8a9e27c0455a18c) |
+| Graph | graph.json (sha256 3a6e0592d7690d142ba3ca67b5bb3b9b75d19f5cf6eafbd008517f1600196bfb) |
 | Trust root | none: signatures not re-checked |
 | Event | dataset\_right\_revoked iceberg://lake.example.com/sales.orders |
 | Applies to | 4 artifacts of the dataset: iceberg://lake.example.com/sales.orders, iceberg://lake.example.com/sales.orders@101, iceberg://lake.example.com/sales.orders@102, iceberg://lake.example.com/sales.orders@103 |

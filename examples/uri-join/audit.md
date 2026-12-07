@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 fa09a82ab3dcac57a3ecf80b928f7739517f4123ad67db0536c8facb8502e8ff) |
+| Graph | graph.json (sha256 c9ae200cf9c5e505ad5b7f27d53f9afb735aa83906a4f11877a536188b69b192) |
 | Trust root | ../slsa-build/trust.json (sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/app.public.photo\_uploads |
 | Settings | mode evidence, reverify true, base .. |

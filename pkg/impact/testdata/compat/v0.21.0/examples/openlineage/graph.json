@@ -1,0 +1,223 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "gitCommit:116f54c41d04",
+      "kind": "artifact",
+      "name": "git+https://github.com/example/vit-train@refs/heads/main",
+      "digest": "gitCommit:116f54c41d0405dbb10e7b04ebc31e262a5b8c85",
+      "uri": "git+https://github.com/example/vit-train@refs/heads/main"
+    },
+    {
+      "id": "gitCommit:695252f664b9",
+      "kind": "artifact",
+      "name": "git+https://github.com/example/preprocess@refs/tags/v1.4.0",
+      "digest": "gitCommit:695252f664b93b2375fc1738693a32a19e8c722f",
+      "uri": "git+https://github.com/example/preprocess@refs/tags/v1.4.0"
+    },
+    {
+      "id": "postgres://db.example.com:5432/app.public.consents",
+      "kind": "dataset",
+      "kind_assumed": true
+    },
+    {
+      "id": "postgres://db.example.com:5432/app.public.photo_uploads",
+      "kind": "dataset",
+      "kind_assumed": true
+    },
+    {
+      "id": "sha256:1446ee3f79b7",
+      "kind": "artifact",
+      "name": "base-vit-b16.safetensors",
+      "digest": "sha256:1446ee3f79b7d31554df9b12c6529ee186023d673ce2cf185d4bb40df748ad66"
+    },
+    {
+      "id": "sha256:2329964a2db7",
+      "kind": "dataset",
+      "name": "photos-clean-v1.tar",
+      "digest": "sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"
+    },
+    {
+      "id": "sha256:840bef319f51",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "name": "s3://example-raw/photos-2026-10/",
+      "digest": "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
+      "uri": "s3://example-raw/photos-2026-10"
+    },
+    {
+      "id": "sha256:a3bc7702f692",
+      "kind": "model",
+      "name": "vit-ft-photos.safetensors",
+      "digest": "sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66"
+    }
+  ],
+  "edges": [
+    {
+      "from": "gitCommit:116f54c41d04",
+      "to": "sha256:a3bc7702f692",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "builder": "https://ci.example.com/runners/gpu-a100",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        },
+        {
+          "type": "integrity",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "from_digest": "gitCommit:116f54c41d0405dbb10e7b04ebc31e262a5b8c85",
+          "to_digest": "sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        }
+      ]
+    },
+    {
+      "from": "gitCommit:695252f664b9",
+      "to": "sha256:2329964a2db7",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "../slsa-build/preprocess.intoto.jsonl",
+          "signer": "ci-runner-2026",
+          "builder": "https://ci.example.com/runners/cpu",
+          "verification": "valid",
+          "claimed_at": "2026-10-28T09:15:00Z",
+          "source": "../slsa-build/preprocess.intoto.jsonl",
+          "source_digest": "sha256:eb652d92b4a088e2a055a38099a876b9bcb82fbf3025840243642fcd54ce9078"
+        },
+        {
+          "type": "integrity",
+          "ref": "../slsa-build/preprocess.intoto.jsonl",
+          "signer": "ci-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-10-28T09:15:00Z",
+          "from_digest": "gitCommit:695252f664b93b2375fc1738693a32a19e8c722f",
+          "to_digest": "sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d",
+          "source": "../slsa-build/preprocess.intoto.jsonl",
+          "source_digest": "sha256:eb652d92b4a088e2a055a38099a876b9bcb82fbf3025840243642fcd54ce9078"
+        }
+      ]
+    },
+    {
+      "from": "postgres://db.example.com:5432/app.public.consents",
+      "to": "sha256:840bef319f51",
+      "relation": "airflow://scheduler.example.com/photos.export_uploads",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+          "verification": "unsigned",
+          "claimed_at": "2026-10-28T02:41:09Z"
+        }
+      ]
+    },
+    {
+      "from": "postgres://db.example.com:5432/app.public.photo_uploads",
+      "to": "sha256:840bef319f51",
+      "relation": "airflow://scheduler.example.com/photos.export_uploads",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+          "verification": "unsigned",
+          "claimed_at": "2026-10-28T02:41:09Z"
+        }
+      ]
+    },
+    {
+      "from": "sha256:1446ee3f79b7",
+      "to": "sha256:a3bc7702f692",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "builder": "https://ci.example.com/runners/gpu-a100",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        },
+        {
+          "type": "integrity",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "from_digest": "sha256:1446ee3f79b7d31554df9b12c6529ee186023d673ce2cf185d4bb40df748ad66",
+          "to_digest": "sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        }
+      ]
+    },
+    {
+      "from": "sha256:2329964a2db7",
+      "to": "sha256:a3bc7702f692",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "builder": "https://ci.example.com/runners/gpu-a100",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        },
+        {
+          "type": "integrity",
+          "ref": "../slsa-build/train.intoto.jsonl",
+          "signer": "gpu-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-02T18:40:00Z",
+          "from_digest": "sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d",
+          "to_digest": "sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66",
+          "source": "../slsa-build/train.intoto.jsonl",
+          "source_digest": "sha256:ec4f1e3647cc05ab4338364b49e283eb2a5a92c2745cffc6ce4233b3a1e83b6c"
+        }
+      ]
+    },
+    {
+      "from": "sha256:840bef319f51",
+      "to": "sha256:2329964a2db7",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "../slsa-build/preprocess.intoto.jsonl",
+          "signer": "ci-runner-2026",
+          "builder": "https://ci.example.com/runners/cpu",
+          "verification": "valid",
+          "claimed_at": "2026-10-28T09:15:00Z",
+          "source": "../slsa-build/preprocess.intoto.jsonl",
+          "source_digest": "sha256:eb652d92b4a088e2a055a38099a876b9bcb82fbf3025840243642fcd54ce9078"
+        },
+        {
+          "type": "integrity",
+          "ref": "../slsa-build/preprocess.intoto.jsonl",
+          "signer": "ci-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-10-28T09:15:00Z",
+          "from_digest": "sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
+          "to_digest": "sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d",
+          "source": "../slsa-build/preprocess.intoto.jsonl",
+          "source_digest": "sha256:eb652d92b4a088e2a055a38099a876b9bcb82fbf3025840243642fcd54ce9078"
+        }
+      ]
+    }
+  ]
+}

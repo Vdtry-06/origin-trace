@@ -11,9 +11,9 @@ func TestTablesWithAndWithoutVersion(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "T", Kind: lineage.KindDataset},
-			{ID: "T@1", Kind: lineage.KindDataset, Series: "T", Version: "1"},
-			{ID: "U@1", Kind: lineage.KindDataset, Series: "U", Version: "1"}, // no U without a version
-			{ID: "V", Kind: lineage.KindDataset},                              // no versions
+			{ID: "T@1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "1", Basis: "name", Source: "graph_v0"}}},
+			{ID: "U@1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "U", Version: "1", Basis: "name", Source: "graph_v0"}}}, // no U without a version
+			{ID: "V", Kind: lineage.KindDataset}, // no versions
 		}}
 	ix, issues := lineage.Build(g)
 	if lineage.HasErrors(issues) {

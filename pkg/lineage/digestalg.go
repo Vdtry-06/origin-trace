@@ -26,7 +26,7 @@ func DigestAlgorithmUnmatched(g *Graph) []string {
 	}
 	count := map[string]int{}
 	for _, a := range g.Artifacts {
-		if alg, ok := contentAlgorithm(a.Digest); ok {
+		if alg, ok := contentAlgorithm(a.Digest()); ok {
 			count[alg]++
 		}
 	}
@@ -36,7 +36,7 @@ func DigestAlgorithmUnmatched(g *Graph) []string {
 	main := MainDigestAlgorithm(count)
 	var out []string
 	for _, a := range g.Artifacts {
-		if alg, ok := contentAlgorithm(a.Digest); ok && alg != main {
+		if alg, ok := contentAlgorithm(a.Digest()); ok && alg != main {
 			out = append(out, a.ID)
 		}
 	}
@@ -78,7 +78,7 @@ func DigestAlgorithmIssues(before, after *Graph) []Issue {
 	}
 	count := map[string]int{}
 	for _, a := range after.Artifacts {
-		if alg, ok := contentAlgorithm(a.Digest); ok {
+		if alg, ok := contentAlgorithm(a.Digest()); ok {
 			count[alg]++
 		}
 	}

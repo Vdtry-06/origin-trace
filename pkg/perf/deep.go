@@ -47,7 +47,7 @@ func DeepGraph(shape string, n int) (*lineage.Graph, string, error) {
 			if i == 0 {
 				kind = lineage.KindDataset
 			}
-			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: id(i), Kind: kind, Digest: fmt.Sprintf("sha256:%064x", i+1)})
+			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: id(i), Kind: kind, Digests: map[string]string{"sha256": fmt.Sprintf("%064x", i+1)}})
 		}
 		for i := 1; i < n; i++ {
 			e := lineage.Edge{From: id(i - 1), To: id(i), Relation: "built_from", Evidence: run(fmt.Sprintf("run-%d", i))}
@@ -67,7 +67,8 @@ func DeepGraph(shape string, n int) (*lineage.Graph, string, error) {
 	case ShapeSeries:
 		v := func(i int) string { return fmt.Sprintf("%s@v%d", SeriesName, i) }
 		for i := 1; i <= n; i++ {
-			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: v(i), Kind: lineage.KindDataset, Version: "v" + strconv.Itoa(i), Series: SeriesName})
+			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: v(i), Kind: lineage.KindDataset,
+				Series: []lineage.Membership{{Series: SeriesName, Version: "v" + strconv.Itoa(i), Basis: lineage.BasisName, Source: lineage.SourceOpenLineage}}})
 			if i > 1 {
 				g.Edges = append(g.Edges, lineage.Edge{From: v(i - 1), To: v(i), Relation: "airflow://scheduler/orders.daily_merge",
 					Evidence: run(fmt.Sprintf("merge-%d", i))})

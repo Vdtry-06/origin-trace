@@ -70,7 +70,7 @@ such bundles with origin-trace-keyless verify -write, a separate binary.
 an OpenLineage dataset in a file or object store (s3, gs, hdfs, file, wasbs)
 to an attested artifact with the same normalized URI when no digest joins
 them. It is a join by name, weaker than one by digest: the artifact records
-it in name_joins, coverage lists it, audit marks it. Versioned datasets and
+it in its names (basis uri), coverage lists it, audit marks it. Versioned datasets and
 URIs that match several artifacts are never joined.
 
 Every import locks the graph it writes (-o, else -into) with <graph>.lock, so

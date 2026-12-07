@@ -7,7 +7,7 @@ import (
 )
 
 func sigstoreGraph(ev Evidence) *Graph {
-	return &Graph{Version: "origin-trace/v0",
+	return &Graph{Version: Version,
 		Artifacts: []Artifact{{ID: "d", Kind: "dataset"}, {ID: "m", Kind: "model"}},
 		Edges:     []Edge{{From: "d", To: "m", Relation: "trained_on", Evidence: []Evidence{ev}}}}
 }

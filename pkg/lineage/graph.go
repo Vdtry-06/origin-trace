@@ -7,6 +7,7 @@ import (
 	"iter"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,8 +15,24 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/textenc"
 )
 
-// Version is the graph format version this package reads and writes.
-const Version = "origin-trace/v0"
+// Version is the graph format version this package writes. It also reads
+// VersionV0, and converts it in memory.
+const Version = "origin-trace/v1"
+
+// enumRE is the form of an open enum value (a basis, a source): values a
+// later release adds still match it.
+var enumRE = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+func openEnum(s string) bool { return enumRE.MatchString(s) }
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // digestRE is the conventional artifact digest form: <alg>:<lowercase hex>,
 // with in-toto DigestSet algorithm names (sha256, sha3_256, gitCommit, ...).
@@ -29,7 +46,9 @@ type Index struct {
 	in        map[string][]int
 	order     []string            // topological order
 	series    map[string][]string // series -> IDs of its versions, in graph order
-	aliases   map[string]string   // alias -> ID of the artifact it names
+	versions  map[string]string   // series@version -> ID of the artifact that is it
+	names     map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
+	digests   map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
 }
 
 // Load reads a JSON lineage document from path.
@@ -44,8 +63,16 @@ func Load(path string) (*Graph, error) {
 	return Parse(b)
 }
 
-// Parse decodes a JSON lineage document, rejecting unknown fields.
+// Parse decodes a JSON lineage document, rejecting unknown fields. A
+// document in format origin-trace/v0, or without a version, is converted to
+// the current format (Graph.ReadFrom says so).
 func Parse(b []byte) (*Graph, error) {
+	var probe struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &probe); err == nil && (probe.Version == VersionV0 || probe.Version == "") {
+		return parseV0(b)
+	}
 	var g Graph
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -81,14 +108,15 @@ func Build(g *Graph) (*Index, []Issue) {
 	switch g.Version {
 	case Version:
 	case "":
-		warnf("graph", "no version; read as %s", Version)
+		warnf("graph", "no version; read as %s", VersionV0)
 	default:
-		// Reading another format as v0 could silently misread its fields.
-		errf("graph", "format %q is not read by this origin-trace, which reads %s; use a release that reads it", g.Version, Version)
+		// Reading another format as this one could silently misread its
+		// fields.
+		errf("graph", "format %q is not read by this origin-trace, which reads %s and %s; use a release that reads it", g.Version, Version, VersionV0)
 	}
 
 	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}, aliases: map[string]string{}}
+		series: map[string][]string{}, versions: map[string]string{}, names: map[string][]string{}, digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -97,48 +125,61 @@ func Build(g *Graph) (*Index, []Issue) {
 		if _, dup := ix.artifacts[a.ID]; dup {
 			errf("artifact "+a.ID, "duplicate id")
 		}
-		if a.Digest != "" && !digestRE.MatchString(a.Digest) {
-			warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", a.Digest)
-		}
-		if (a.Version == "") != (a.Series == "") {
-			errf("artifact "+a.ID, "version %q and series %q must be set together", a.Version, a.Series)
+		for _, alg := range sortedKeys(a.Digests) {
+			if d := joinDigest(alg, a.Digests[alg]); !digestRE.MatchString(d) {
+				warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", d)
+			}
 		}
 		ix.artifacts[a.ID] = a
 	}
 	for _, a := range g.Artifacts {
-		if a.Series == "" {
-			continue
+		where := "artifact " + a.ID
+		for _, m := range a.Series {
+			switch {
+			case m.Series == "":
+				errf(where, "membership without a series: %+v", m)
+				continue
+			case !openEnum(m.Basis) || m.Source == "":
+				errf(where, "membership of %q needs a basis (lowercase letters, digits, _) and a source: %+v", m.Series, m)
+			}
+			if s, ok := ix.artifacts[m.Series]; ok && len(s.Series) > 0 {
+				errf(where, "series %q is itself the ID of a version (of series %q)", m.Series, s.Series[0].Series)
+			}
+			if !slices.Contains(ix.series[m.Series], a.ID) {
+				ix.series[m.Series] = append(ix.series[m.Series], a.ID)
+			}
+			if m.Version == "" {
+				continue
+			}
+			// Two artifacts can both be one version: one joined by digest,
+			// the other by name (import warns about it). The version names
+			// the first, in graph order.
+			if _, seen := ix.versions[m.Ref()]; !seen {
+				ix.versions[m.Ref()] = a.ID
+			}
 		}
-		if s, ok := ix.artifacts[a.Series]; ok && s.Series != "" {
-			errf("artifact "+a.ID, "series %q is itself the ID of a version (of series %q)", a.Series, s.Series)
+		for _, n := range a.Names {
+			switch {
+			case n.Name == "" || !openEnum(n.Basis) || n.Source == "":
+				errf(where, "name needs a name, a basis (lowercase letters, digits, _) and a source: %+v", n)
+				continue
+			case n.Basis == BasisURI && n.URI == "":
+				errf(where, "name %q joined by uri needs the uri", n.Name)
+			case n.Basis == BasisURI && n.URI != a.URI:
+				errf(where, "name join of %q is by uri %q, but the artifact's uri is %q", n.Name, n.URI, a.URI)
+			}
+			if !slices.Contains(ix.names[n.Name], a.ID) {
+				ix.names[n.Name] = append(ix.names[n.Name], a.ID)
+			}
 		}
-		ix.series[a.Series] = append(ix.series[a.Series], a.ID)
+		for _, alg := range sortedKeys(a.Digests) {
+			d := joinDigest(alg, a.Digests[alg])
+			ix.digests[d] = append(ix.digests[d], a.ID)
+		}
 	}
-	for _, a := range g.Artifacts {
-		for _, j := range a.NameJoins {
-			switch {
-			case j.Source == "" || j.Dataset == "" || j.URI == "":
-				errf("artifact "+a.ID, "name join needs source, dataset and uri: %+v", j)
-			case j.URI != a.URI:
-				errf("artifact "+a.ID, "name join of %q is by uri %q, but the artifact's uri is %q", j.Dataset, j.URI, a.URI)
-			}
-		}
-		if len(a.Aliases) > 0 && a.Series == "" {
-			errf("artifact "+a.ID, "aliases need a series: they are other versions of the same dataset")
-		}
-		for _, al := range a.Aliases {
-			switch {
-			case al == "":
-				errf("artifact "+a.ID, "empty alias")
-			case ix.has(al):
-				errf("artifact "+a.ID, "alias %q is also the ID of an artifact", al)
-			case ix.aliases[al] != "":
-				errf("artifact "+a.ID, "alias %q is also an alias of %q", al, ix.aliases[al])
-			case ix.series[al] != nil:
-				errf("artifact "+a.ID, "alias %q is also a series", al)
-			default:
-				ix.aliases[al] = a.ID
-			}
+	for id, as := range ix.series {
+		if _, ok := ix.versions[id]; ok {
+			errf("artifact "+as[0], "series %q is also a version", id)
 		}
 	}
 
@@ -238,7 +279,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			errf(where, "duplicate id")
 		}
 		policyIDs[p.ID] = true
-		if !ix.has(p.Source) && len(ix.series[p.Source]) == 0 && ix.aliases[p.Source] == "" {
+		if len(ix.Resolve(p.Source)) == 0 {
 			errf(where, "unknown source artifact or dataset series %q", p.Source)
 		}
 		switch p.Trigger {
@@ -306,41 +347,62 @@ func (ix *Index) In(id string) []Edge { return ix.edges(ix.in[id]) }
 // Order returns artifact IDs in topological order (sources first).
 func (ix *Index) Order() []string { return ix.order }
 
-// PoliciesFor returns the policies attached to source.
-// Resolve returns the artifacts an event or policy target names: the artifact
-// with that ID, if any, and every version whose series is target, in graph
-// order. It is empty when target names nothing.
+// Resolve returns the artifacts an event or policy target names: the
+// artifact with that ID, if any, and every version whose series is target,
+// in graph order; or the one artifact a version (series@version) names. A
+// target that is none of these resolves by the other names of an artifact:
+// a full digest ("<alg>:<hex>") and the names records joined it by. It is
+// empty when target names nothing.
 func (ix *Index) Resolve(target string) []string {
-	if id, ok := ix.aliases[target]; ok {
+	if id, ok := ix.versions[target]; ok {
 		return []string{id}
 	}
 	var out []string
-	if a, ok := ix.artifacts[target]; ok && a.Series != target {
+	if a, ok := ix.artifacts[target]; ok && !a.InSeries(target) {
 		out = append(out, target)
 	}
-	return append(out, ix.series[target]...)
+	out = append(out, ix.series[target]...)
+	if len(out) > 0 {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, id := range append(append([]string(nil), ix.digests[target]...), ix.names[target]...) {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // Versions returns the IDs of the versions of series, in graph order.
 func (ix *Index) Versions(series string) []string { return ix.series[series] }
 
 // VersionNames returns every name a version of series can be addressed by:
-// each version's ID followed by its aliases, in graph order.
+// for each version in graph order, its ID, then each series@version it is
+// that is not its ID.
 func (ix *Index) VersionNames(series string) []string {
 	var out []string
 	for _, id := range ix.series[series] {
 		out = append(out, id)
-		out = append(out, ix.artifacts[id].Aliases...)
+		for _, m := range ix.artifacts[id].Series {
+			if m.Series == series && m.Version != "" && m.Ref() != id {
+				out = append(out, m.Ref())
+			}
+		}
 	}
 	return out
 }
 
-// AliasOf returns the artifact an alias names, if target is an alias.
+// AliasOf returns the artifact a version names, if target is a version
+// (series@version) of an artifact with another ID: a version a producer
+// declared with the same content as another (an alias).
 func (ix *Index) AliasOf(target string) (string, bool) {
-	id, ok := ix.aliases[target]
-	return id, ok
+	id, ok := ix.versions[target]
+	return id, ok && id != target
 }
 
+// PoliciesFor returns the policies attached to source.
 func (ix *Index) PoliciesFor(source string) []Policy {
 	var ps []Policy
 	for _, p := range ix.Graph.Policies {
@@ -398,10 +460,10 @@ func (ix *Index) integrityMismatch(e Edge, ev Evidence) string {
 	if ev.FromDigest == "" && ev.ToDigest == "" {
 		return "integrity evidence commits to no digest"
 	}
-	if ev.FromDigest != "" && ev.FromDigest != ix.artifacts[e.From].Digest {
+	if ev.FromDigest != "" && !ix.artifacts[e.From].HasDigest(ev.FromDigest) {
 		return fmt.Sprintf("from_digest does not match artifact %s", e.From)
 	}
-	if ev.ToDigest != "" && ev.ToDigest != ix.artifacts[e.To].Digest {
+	if ev.ToDigest != "" && !ix.artifacts[e.To].HasDigest(ev.ToDigest) {
 		return fmt.Sprintf("to_digest does not match artifact %s", e.To)
 	}
 	return ""
