@@ -25,14 +25,14 @@ import (
 func Canonicalize(g *Graph) {
 	for i := range g.Artifacts {
 		a := &g.Artifacts[i]
-		slices.Sort(a.Aliases)
-		slices.SortStableFunc(a.NameJoins, func(x, y NameJoin) int {
+		sortFunc(a.Aliases, cmp.Compare[string])
+		sortFunc(a.NameJoins, func(x, y NameJoin) int {
 			return cmp.Or(cmp.Compare(x.Source, y.Source), cmp.Compare(x.Dataset, y.Dataset), cmp.Compare(x.URI, y.URI))
 		})
 	}
-	slices.SortStableFunc(g.Artifacts, func(x, y Artifact) int { return cmp.Compare(x.ID, y.ID) })
+	sortFunc(g.Artifacts, func(x, y Artifact) int { return cmp.Compare(x.ID, y.ID) })
 	for i := range g.Edges {
-		slices.SortStableFunc(g.Edges[i].Evidence, func(x, y Evidence) int {
+		sortFunc(g.Edges[i].Evidence, func(x, y Evidence) int {
 			// cmp.Or evaluates every argument: the JSON tie-break, which
 			// encodes both values, must not be one of them.
 			if c := cmp.Or(cmp.Compare(x.Type, y.Type), cmp.Compare(x.Ref, y.Ref), cmp.Compare(x.SourceDigest, y.SourceDigest),
@@ -42,14 +42,30 @@ func Canonicalize(g *Graph) {
 			return compareJSON(x, y)
 		})
 	}
-	slices.SortStableFunc(g.Edges, func(x, y Edge) int {
+	sortFunc(g.Edges, func(x, y Edge) int {
 		if c := cmp.Or(cmp.Compare(x.From, y.From), cmp.Compare(x.Relation, y.Relation), cmp.Compare(x.To, y.To)); c != 0 {
 			return c
 		}
 		return compareJSON(x, y)
 	})
-	slices.SortStableFunc(g.Policies, func(x, y Policy) int { return cmp.Compare(x.ID, y.ID) })
+	sortFunc(g.Policies, func(x, y Policy) int { return cmp.Compare(x.ID, y.ID) })
 }
+
+// sortFunc sorts s by c, unless it is already sorted: a graph read from a
+// file is, so writing it again costs one pass. The sort need not be stable:
+// IDs are unique, and entries with equal keys are ordered by their JSON
+// encoding, so two entries that compare equal encode to the same bytes.
+func sortFunc[T any](s []T, c func(x, y T) int) {
+	if slices.IsSortedFunc(s, c) {
+		return
+	}
+	sorted()
+	slices.SortFunc(s, c)
+}
+
+// sorted is called before each sort that changes the order. A variable so
+// that a test can count the sorts.
+var sorted = func() {}
 
 // compareJSON orders two values by their JSON encoding: the tie-break of
 // Canonicalize for equal keys. Values of these types always encode. A

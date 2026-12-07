@@ -185,3 +185,36 @@ func TestMarshalRefusesDuplicateIDs(t *testing.T) {
 		t.Errorf("duplicate policy: %v", err)
 	}
 }
+
+// TestCanonicalizeSkipsSortedLists: a graph already in canonical order, as
+// every graph read from a file written by this release is, is checked but
+// not sorted again.
+func TestCanonicalizeSkipsSortedLists(t *testing.T) {
+	orig := sorted
+	n := 0
+	sorted = func() { n++ }
+	t.Cleanup(func() { sorted = orig })
+
+	g := canonicalFixture()
+	Canonicalize(g)
+	if n == 0 {
+		t.Fatal("a shuffled fixture was not sorted")
+	}
+	n = 0
+	Canonicalize(g)
+	if n != 0 {
+		t.Errorf("%d sorts of a graph already in canonical order, want 0", n)
+	}
+	b, err := Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Graph
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	n = 0
+	if _, err := Marshal(&back); err != nil || n != 0 {
+		t.Errorf("rewriting a written graph: %d sorts (%v), want 0", n, err)
+	}
+}
