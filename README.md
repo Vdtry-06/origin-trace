@@ -62,7 +62,7 @@ $ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.examp
     -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
 ```
 
-The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means the event affects something, `0` neither. See [audit](docs/audit.md).
+The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means something is affected or needs review, `0` neither. See [audit](docs/audit.md).
 
 ## GitHub Action
 
@@ -76,7 +76,7 @@ Run the audit in CI. The action downloads the release you name, checks its check
     event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
     trust: lineage/trust.json
     reverify: true
-    fail-on: discrepancy   # fail on exit 4; "affected" also fails on exit 3
+    fail-on: discrepancy   # fail on exit 4; "affected" also fails on exit 3 (affected or needs review)
 ```
 
 Pin the action to a commit SHA and set `version` to the same release. `keyless: true` also checks keyless signatures (GitHub artifact attestations). See [GitHub Action](docs/github-action.md).

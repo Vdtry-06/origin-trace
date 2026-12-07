@@ -44,7 +44,7 @@ inputs:
     required: false
     default: ""
   fail-on:
-    description: "When the step fails: discrepancy (exit 4; default), affected (exit 3 or 4) or never. Errors (exit 1 or 2) always fail."
+    description: "When the step fails: discrepancy (exit 4; default), affected (exit 3: something is affected or needs review; or exit 4) or never. Errors (exit 1 or 2) always fail."
     required: false
     default: discrepancy
   upload-artifact:
@@ -57,7 +57,7 @@ inputs:
     default: origin-trace-audit
 outputs:
   exit-code:
-    description: "origin-trace's exit code: 0 ok, 1 error, 2 usage, 3 affected, 4 discrepancy."
+    description: "origin-trace's exit code: 0 ok, 1 error, 2 usage, 3 affected or needs review, 4 discrepancy."
     value: ${{ steps.audit.outputs.exit-code }}
   report-dir:
     description: Directory holding the reports.
