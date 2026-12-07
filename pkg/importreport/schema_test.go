@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/internal/schemacheck"
@@ -13,7 +13,14 @@ import (
 
 const schemaFile = "../../docs/schemas/import-report-v1.json"
 
-// TestSchemaCodes: the schema lists exactly the issue codes, in order.
+// openPattern is the pattern of open lists: issue codes and verification
+// statuses. A newer release may add values.
+const openPattern = "^[a-z0-9_]+$"
+
+// TestSchemaCodes: codes and verification statuses are an open list. Every
+// code and status this release writes matches the pattern (the docs table
+// of codes is checked against pkg/lineage by TestIssueCodeDocs), and a
+// report with a code or status this release does not know still validates.
 func TestSchemaCodes(t *testing.T) {
 	b, err := os.ReadFile(schemaFile)
 	if err != nil {
@@ -22,19 +29,56 @@ func TestSchemaCodes(t *testing.T) {
 	var s struct {
 		Defs struct {
 			Code struct {
-				Enum []string `json:"enum"`
+				Pattern string `json:"pattern"`
+				Enum    []any  `json:"enum"`
 			} `json:"code"`
 		} `json:"$defs"`
+		Properties struct {
+			Verification struct {
+				PropertyNames struct {
+					Pattern string `json:"pattern"`
+					Enum    []any  `json:"enum"`
+				} `json:"propertyNames"`
+			} `json:"verification"`
+		} `json:"properties"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	for _, c := range lineage.IssueCodes() {
-		want = append(want, string(c))
+	v := s.Properties.Verification.PropertyNames
+	if s.Defs.Code.Pattern != openPattern || s.Defs.Code.Enum != nil || v.Pattern != openPattern || v.Enum != nil {
+		t.Fatalf("code %+v, verification %+v", s.Defs.Code, v)
 	}
-	if !reflect.DeepEqual(s.Defs.Code.Enum, want) {
-		t.Errorf("schema codes %v\nwant %v", s.Defs.Code.Enum, want)
+	re := regexp.MustCompile(openPattern)
+	for _, c := range lineage.IssueCodes() {
+		if !re.MatchString(string(c)) {
+			t.Errorf("code %q does not match %s", c, openPattern)
+		}
+	}
+	for _, v := range Verifications() {
+		if !re.MatchString(string(v)) {
+			t.Errorf("verification %q does not match %s", v, openPattern)
+		}
+	}
+
+	r := New("openlineage", "dev")
+	r.Skipped["a_code_from_a_newer_release"] = 1
+	r.Verification["a_newer_status"] = 1
+	var out bytes.Buffer
+	if err := r.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+	if err := schemacheck.Validate(b, out.Bytes()); err != nil {
+		t.Errorf("a newer code or status is refused: %v", err)
+	}
+	r = New("openlineage", "dev")
+	r.Skipped["Not-A-Code"] = 1
+	out.Reset()
+	if err := r.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+	if schemacheck.Validate(b, out.Bytes()) == nil {
+		t.Error("a code outside the pattern is accepted")
 	}
 }
 

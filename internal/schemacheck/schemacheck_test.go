@@ -8,6 +8,7 @@ const schema = `{
   "properties": {
     "n": {"type": "integer", "minimum": 0},
     "s": {"const": "x"},
+    "p": {"type": "string", "pattern": "^[a-z]+$"},
     "m": {"type": "object", "propertyNames": {"$ref": "#/$defs/code"}, "additionalProperties": {"type": "integer"}},
     "o": {"oneOf": [{"type": "null"}, {"type": "object", "properties": {}, "additionalProperties": false}]}
   },
@@ -28,6 +29,9 @@ func TestValidate(t *testing.T) {
 		`{"n": 1, "m": {"c": 1}}`:                      false,
 		`{"n": 1, "m": {"a": "1"}}`:                    false,
 		`{"n": 1, "extra": 1}`:                         false,
+		`{"n": 1, "p": "abc"}`:                         true,
+		`{"n": 1, "p": "aBc"}`:                         false,
+		`{"n": 1, "p": 1}`:                             false,
 		`{"n": 1, "o": {"k": 1}}`:                      false,
 		`{"n": 1, "o": 3}`:                             false,
 	} {
@@ -39,7 +43,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestUnsupportedKeyword(t *testing.T) {
-	if err := Validate([]byte(`{"pattern": "x"}`), []byte(`"x"`)); err == nil {
+	if err := Validate([]byte(`{"maxLength": 3}`), []byte(`"x"`)); err == nil {
 		t.Error("an unsupported keyword was ignored")
 	}
 }

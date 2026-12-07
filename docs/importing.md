@@ -33,7 +33,7 @@ Each `import` takes `-report <file>`: a JSON file of what the import read, added
 - the verification status of each imported record;
 - what was skipped and every warning and error, **by reason code**.
 
-The reason codes are listed in [Issue codes](#issue-codes) below and in [the schema](schemas/import-report-v1.json); for example `openlineage_run_failed`, `intoto_not_provenance`, `joined_by_uri`. The report holds no ID, name, URI, namespace, kind, file path or message, so it can be shared; the console output, which names what it warns about, cannot.
+The reason codes are listed in [Issue codes](#issue-codes) below; for example `openlineage_run_failed`, `intoto_not_provenance`, `joined_by_uri`. In [the schema](schemas/import-report-v1.json), codes and verification statuses are an open list, any string of lowercase letters, digits and underscores, so that a report from a newer release, which may add codes, still validates: readers should count a code they do not know rather than refuse the report. The report holds no ID, name, URI, namespace, kind, file path or message, so it can be shared; the console output, which names what it warns about, cannot.
 
 The report is written even when the import fails, with `"outcome": "error"` and an `error_kind`: `read`, `parse`, `trust`, `invalid_graph`, `write` or `lock`. The error message is not in it. Nothing changes in the graph then, and the exit code is the import's. `-report` may not name the graph or an input (exit 2).
 
