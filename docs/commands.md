@@ -1,0 +1,36 @@
+# Commands
+
+Every command of `origin-trace` and `origin-trace-keyless`, with its flags. `origin-trace` with no arguments prints the same list, with a description of each command.
+
+| Command | Purpose |
+|---|---|
+| `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from in-toto / SLSA provenance |
+| `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from OpenLineage run events |
+| `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>] [-report <r.json>]` | Add influence measurements to existing edges |
+| `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
+| `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
+| `origin-trace-keyless verify -g <graph> -trust <trust.json> (-trusted-root <file> \| -tuf) [-base dir] [-o report.json] [-write]` | Check keyless Sigstore bundles (separate binary); `-write` records the results in the graph |
+| `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-format text\|json] [-o file]` | List what the graph does not back with evidence |
+| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text\|json] [-o file]` | Revocation impact analysis |
+| `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-format md\|html\|json] [-o file]` | One report for an auditor |
+| `origin-trace stats -g <graph> [-trust trust.json] [-import-report <r.json>]...` | Counts only, as JSON, to share during a pilot |
+| `origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table>=<v>]... [-param k=v]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]` | Write the SLSA Provenance v1 predicate for a build (no subject, no signature: sign it with `actions/attest`) |
+| `origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]` | Print the `originTrace_digest` facet of each file, keyed by path |
+| `origin-trace dot <graph.json>` | Graphviz export (`\| dot -Tsvg > lineage.svg`) |
+| `origin-trace version` | Print the release |
+
+In `impact`, `coverage` and `audit`, `-format` names the output format and `-o` the output file. Before v0.21.0, `-o` named the format and `audit -out` the file; v0.21.0 still accepts them, with a warning.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | Error |
+| 2 | Wrong usage |
+| 3 | Something is `affected` or `needs_review` |
+| 4 | `verify` found a discrepancy between the graph and its records |
+
+## Input files
+
+Input files are UTF-8 JSON or JSON Lines. A UTF-8 byte order mark at the start is ignored; a UTF-16 file is refused with exit 1 ([file encoding](importing.md#file-encoding)).
