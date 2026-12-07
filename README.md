@@ -142,7 +142,7 @@ The full list, with the evidence for each: [what it is, and what it is not](docs
 - [Getting started](docs/getting-started.md): from a verified binary to a first audit report, then your own Airflow and GitHub Actions pipelines
 - [GitHub Action](docs/github-action.md): the audit in CI, with the binaries' checksum and provenance checked first
 - [Graph format](docs/graph-format.md): every field of `graph.json` and its validation rules
-- [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports
+- [Importing](docs/importing.md): in-toto / SLSA, OpenLineage, influence reports, and the [issue codes](docs/importing.md#issue-codes) of import warnings and errors
 - [Identity and joins](docs/identity.md): when two records name one artifact, what is normalized, what is never merged, how import order affects IDs, and what real Airflow and dbt runs showed
 - [Verification](docs/verification.md): signatures, trust roots, `verify`, release binaries
 - [Audit](docs/audit.md): the audit report, its exit codes and its guarantees
