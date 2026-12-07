@@ -143,7 +143,7 @@ origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
 origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
 origin-trace audit -g graph.json \
   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-  -trust ../slsa-build/trust.json -reverify -base .. -format html -o "$HOME/audit.html"
+  -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
 echo $?   # 3: something is affected
 ```
 
@@ -155,7 +155,7 @@ git clone --depth 1 https://github.com/Vdtry-06/origin-trace
 cd origin-trace/examples/openlineage
 origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
 origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
-origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" -trust ../slsa-build/trust.json -reverify -base .. -format html -o "$HOME/audit.html"
+origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
 $LASTEXITCODE   # 3: something is affected
 ```
 
@@ -258,7 +258,7 @@ Run these where you ran the imports of steps 5 and 6: `graph.json` is the file t
 origin-trace validate graph.json
 origin-trace coverage -g graph.json
 jq -r '.artifacts[] | select(.kind == "dataset") | .id' graph.json
-origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -format html -o audit.html
+origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -o html -out audit.html
 ```
 
 `<dataset ID>` is the dataset's ID in `graph.json`, which the `jq` line lists. A dataset from OpenLineage has the ID `<namespace>/<name>`, as its events name it, for example `postgres://db.example.com:5432/shop.public.orders`; a versioned one ends in `@<version>`. Without `jq`, look for `"id"` in `graph.json`.

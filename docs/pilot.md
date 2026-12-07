@@ -99,7 +99,7 @@ With `actions/attest`, replace `reverify: true` with `keyless: true`; the two ca
 **Day 3–4. Audit and review.** Run the audit for the withdrawal, then review its result by hand. Time the review. The report of the Day 2 workflow, in its job summary and artifact, will do as well.
 
 ```sh
-origin-trace audit -g graph.json -e dataset_right_revoked:<dataset ID> -trust trust.json -reverify -format md -o audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:<dataset ID> -trust trust.json -reverify -o md -out audit.md
 ```
 
 With `-reverify`, the audit first reads the source records again and uses what they show, as the action does with `reverify: true`. With `actions/attest`, leave out `-reverify`: after `origin-trace-keyless verify -write`, the graph holds the checked results, and `-reverify` would count every keyless record as `unverified`, because only `origin-trace-keyless` can check it.
@@ -148,7 +148,7 @@ Then, on Linux and macOS:
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -format md -o audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
 ```
 <!-- pilot-check:end -->
@@ -160,7 +160,7 @@ In PowerShell, the same commands, with `Out-File` for `stats.json` (Windows Powe
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -format md -o audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json | Out-File -Encoding utf8 stats.json
 ```
 

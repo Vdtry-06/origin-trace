@@ -59,7 +59,7 @@ artifacts_without_digest             2/8  25.0%  artifacts with no digest
 …
 
 $ origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-    -trust ../slsa-build/trust.json -reverify -base .. -format html -o audit.html
+    -trust ../slsa-build/trust.json -reverify -base .. -o html -out audit.html
 ```
 
 The [audit report](examples/openlineage/audit.md) ([HTML](examples/openlineage/audit.html)) lists the three affected artifacts with each path (a path that continues another's links to it), the evidence on every hop and its re-verified status, the coverage gaps on those paths, and the report's limits. Exit codes work as CI gates: `4` means verify found a discrepancy between the graph and its records, `3` means something is affected or needs review, `0` neither. See [audit](docs/audit.md).
@@ -108,10 +108,10 @@ Pin the action to a commit SHA and set `version` to the same release. `keyless: 
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace-keyless verify -g <graph> -trust <trust.json> (-trusted-root <file> \| -tuf) [-base dir] [-o report.json] [-write]` | Check keyless Sigstore bundles (separate binary); `-write` records the results in the graph |
-| `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-format text\|json] [-o file]` | List what the graph does not back with evidence |
+| `origin-trace coverage -g <graph> [-trust trust.json] [-reverify [-base dir]] [-o text\|json]` | List what the graph does not back with evidence |
 | `origin-trace stats -g <graph> [-trust trust.json] [-import-report <r.json>]...` | Counts only, as JSON, to share during a pilot |
-| `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-format md\|html\|json] [-o file]` | One report for an auditor |
-| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text\|json] [-o file]` | Revocation impact analysis |
+| `origin-trace audit -g <graph> -e <type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence\|ancestry] [-policy ID] [-o md\|html\|json] [-out file]` | One report for an auditor |
+| `origin-trace impact -g <graph> -e <type>:<target> [-mode evidence\|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text\|json]` | Revocation impact analysis |
 | `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>] [-report <r.json>]` | Add influence measurements to existing edges (see Advanced) |
 | `origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table>=<v>]... [-param k=v]... [-started-on t] [-finished-on t] [-o predicate.json]` | Write the SLSA Provenance v1 predicate for a build (no subject, no signature: sign it with `actions/attest`) |
 | `origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]` | Print the `originTrace_digest` facet of each file, keyed by path |
