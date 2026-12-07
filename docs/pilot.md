@@ -6,7 +6,7 @@ A pilot is one team trying origin-trace on one real case for about a week: a dat
 
 - **A case.** A dataset (a warehouse table, a file set) that feeds one or more models, with lineage you can import: OpenLineage events from the pipeline, SLSA provenance from the training build, or both. [Getting started](getting-started.md) shows both on Airflow and GitHub Actions.
 - **origin-trace v0.19.0 or later** on the machine where you import ([install](getting-started.md#part-a-a-verified-binary-and-a-first-audit-report)). `import -report` and `stats` are not in earlier releases. If your builds are signed with `actions/attest`, also `origin-trace-keyless`, from the same release ([below](#signed-with-actionsattest-keyless)).
-- **The GitHub Action**, pinned to the v0.20.0 commit, with `version: v0.20.0` ([GitHub Action](github-action.md)).
+- **The GitHub Action**, pinned to the v0.21.0 commit, with `version: v0.21.0` ([GitHub Action](github-action.md)).
 - **Someone to run the audit who is not an author of origin-trace.** The pilot tests whether a team can use the tool without its authors' help. Whether that person helped build the pipeline or the graph is up to you; the form asks.
 
 **Keep `graph.json` and `trust.json` private.** `graph.json` names your tables, files, models, jobs and hosts; `trust.json` names your repositories, workflows and keys. The action reads both from the repository its workflow runs in. If that repository is public, do not commit them there: run the pilot's workflow in a private repository instead.
@@ -82,9 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: Vdtry-06/origin-trace@aff0c16cf50e9298e8fc8cc742b7d890b8f06732 # v0.20.0
+      - uses: Vdtry-06/origin-trace@38320ddcbf7b36a44af992ae891e2e50193f62c0 # v0.21.0
         with:
-          version: v0.20.0
+          version: v0.21.0
           graph: lineage/graph.json
           event: dataset_right_revoked:<dataset ID>
           trust: lineage/trust.json
@@ -99,7 +99,7 @@ With `actions/attest`, replace `reverify: true` with `keyless: true`; the two ca
 **Day 3–4. Audit and review.** Run the audit for the withdrawal, then review its result by hand. Time the review. The report of the Day 2 workflow, in its job summary and artifact, will do as well.
 
 ```sh
-origin-trace audit -g graph.json -e dataset_right_revoked:<dataset ID> -trust trust.json -reverify -o md -out audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:<dataset ID> -trust trust.json -reverify -format md -o audit.md
 ```
 
 With `-reverify`, the audit first reads the source records again and uses what they show, as the action does with `reverify: true`. With `actions/attest`, leave out `-reverify`: after `origin-trace-keyless verify -write`, the graph holds the checked results, and `-reverify` would count every keyless record as `unverified`, because only `origin-trace-keyless` can check it.
@@ -148,7 +148,7 @@ Then, on Linux and macOS:
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -format md -o audit.md
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
 ```
 <!-- pilot-check:end -->
@@ -160,7 +160,7 @@ In PowerShell, the same commands, with `Out-File` for `stats.json` (Windows Powe
 origin-trace import openlineage events.jsonl -into graph.json -report import-openlineage.json
 origin-trace import intoto train.intoto.jsonl -into graph.json -trust trust.json -subject-kind model -report import-intoto.json
 origin-trace coverage -g graph.json
-origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -o md -out audit.md
+origin-trace audit -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders -trust trust.json -reverify -format md -o audit.md
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json | Out-File -Encoding utf8 stats.json
 ```
 

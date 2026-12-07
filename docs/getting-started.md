@@ -10,7 +10,7 @@ Part A runs word for word in CI ([docs-test](../.github/workflows/docs-test.yml)
 
 ### 1. Download and check the binary (about 3 minutes)
 
-The commands use the current release, v0.20.0; any [later release](https://github.com/Vdtry-06/origin-trace/releases/latest) works the same way. Each release has a binary per system, named `origin-trace_<tag>_<os>_<arch>`:
+The commands use the current release, v0.21.0; any [later release](https://github.com/Vdtry-06/origin-trace/releases/latest) works the same way. Each release has a binary per system, named `origin-trace_<tag>_<os>_<arch>`:
 
 | System | `<os>` | `<arch>` |
 |---|---|---|
@@ -24,7 +24,7 @@ On Linux and macOS, `uname -m` says which: `x86_64` is `amd64`, and `arm64` or `
 
 <!-- doc-test: linux macos -->
 ```sh
-TAG=v0.20.0
+TAG=v0.21.0
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')                 # linux or darwin
 ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')  # amd64 or arm64
 FILE="origin-trace_${TAG}_${OS}_${ARCH}"
@@ -47,7 +47,7 @@ On macOS, which has `shasum` instead of `sha256sum`:
 grep "  $FILE\$" checksums.txt | shasum -a 256 -c
 ```
 
-Expect `origin-trace_v0.20.0_linux_amd64: OK`, with your system's name.
+Expect `origin-trace_v0.21.0_linux_amd64: OK`, with your system's name.
 
 **On macOS, download with `curl`, as above.** A file downloaded with a web browser is marked with the `com.apple.quarantine` attribute, and Gatekeeper then refuses to run it: the binary is not signed by Apple. If you downloaded it with a browser, check it as below first, then remove the mark:
 
@@ -59,7 +59,7 @@ On Windows, in PowerShell (on arm64, write `arm64`):
 
 <!-- doc-test: windows -->
 ```powershell
-$TAG = "v0.20.0"
+$TAG = "v0.21.0"
 $FILE = "origin-trace_${TAG}_windows_amd64.exe"
 $BASE = "https://github.com/Vdtry-06/origin-trace/releases/download/$TAG"
 Invoke-WebRequest "$BASE/$FILE" -OutFile $FILE
@@ -121,7 +121,7 @@ export PATH="$HOME/.local/bin:$PATH"   # if it is not on your PATH yet
 origin-trace version
 ```
 
-Expect `v0.20.0`. The `export` lasts for this shell; to keep it, add the line to your shell's profile (`~/.bashrc`, `~/.zshrc`). On Windows:
+Expect `v0.21.0`. The `export` lasts for this shell; to keep it, add the line to your shell's profile (`~/.bashrc`, `~/.zshrc`). On Windows:
 
 <!-- doc-test: windows -->
 ```powershell
@@ -143,7 +143,7 @@ origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
 origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
 origin-trace audit -g graph.json \
   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-  -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
+  -trust ../slsa-build/trust.json -reverify -base .. -format html -o "$HOME/audit.html"
 echo $?   # 3: something is affected
 ```
 
@@ -155,7 +155,7 @@ git clone --depth 1 https://github.com/Vdtry-06/origin-trace
 cd origin-trace/examples/openlineage
 origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
 origin-trace coverage -g graph.json -trust ../slsa-build/trust.json -reverify -base ..
-origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" -trust ../slsa-build/trust.json -reverify -base .. -o html -out "$HOME/audit.html"
+origin-trace audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" -trust ../slsa-build/trust.json -reverify -base .. -format html -o "$HOME/audit.html"
 $LASTEXITCODE   # 3: something is affected
 ```
 
@@ -258,7 +258,7 @@ Run these where you ran the imports of steps 5 and 6: `graph.json` is the file t
 origin-trace validate graph.json
 origin-trace coverage -g graph.json
 jq -r '.artifacts[] | select(.kind == "dataset") | .id' graph.json
-origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -o html -out audit.html
+origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -format html -o audit.html
 ```
 
 `<dataset ID>` is the dataset's ID in `graph.json`, which the `jq` line lists. A dataset from OpenLineage has the ID `<namespace>/<name>`, as its events name it, for example `postgres://db.example.com:5432/shop.public.orders`; a versioned one ends in `@<version>`. Without `jq`, look for `"id"` in `graph.json`.
