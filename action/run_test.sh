@@ -128,8 +128,17 @@ touch "$sb/work/keep" "$sb/tmp/keep" "$sb/tmp/origin-trace-action/other/keep" "$
 printf '{}\n' >"$sb/work/graph.json"
 cat >"$sb/fake-origin-trace" <<'EOF'
 #!/usr/bin/env bash
-# Writes the file named after -out, exits 0.
-while (($#)); do [[ $1 == -out ]] && { shift; printf 'report\n' >"$1"; }; shift; done
+# version prints $FAKE_VERSION (default dev). Otherwise logs its arguments to
+# $FAKE_LOG when set, writes the report file (after -out, or after -o when
+# -format is given) and exits 0.
+[[ ${1:-} == version ]] && { echo "${FAKE_VERSION:-dev}"; exit 0; }
+[[ -n ${FAKE_LOG:-} ]] && echo "$*" >>"$FAKE_LOG"
+new=false
+for a in "$@"; do [[ $a == -format ]] && new=true; done
+while (($#)); do
+	if [[ $1 == -out || ($1 == -o && $new == true) ]]; then shift; printf 'report\n' >"$1"; fi
+	shift
+done
 EOF
 cat >"$sb/fake-keyless" <<'EOF'
 #!/usr/bin/env bash
@@ -173,6 +182,55 @@ rc=$?
 left=$(cd "$sb/work" && ls -A | tr '\n' ' ')
 [[ $rc != 0 && $left == "graph.json keep " ]] && pass "keyless -write fails: its copy is removed, the graph kept" ||
 	fail "keyless -write fails: exit $rc, left: $left"
+
+# Output flags by version: -format/-o from v0.21.0, -o/-out before; a
+# binary-path binary is asked its version, and a local build ("dev") gets
+# the new flags.
+for c in "v0.18.0 old" "v0.20.0 old" "v0.21.0 new" "v0.21.3 new" "v1.0.0 new" "dev new" "_ new"; do
+	set -- $c
+	v=${1#_}
+	if new_output_flags "$v"; then got=new; else got=old; fi
+	[[ $got == "$2" ]] && pass "output flags for '$v': $2" || fail "output flags for '$v': got $got"
+done
+for c in "v0.20.0 old" "v0.21.0 new" "dev new"; do
+	set -- $c
+	log="$sb/flags-$1.log"
+	rm -f "$sb/tmp/origin-trace-action/mine/"audit.*
+	run_main RUNNER_TEMP="$sb/tmp" FAKE_VERSION="$1" FAKE_LOG="$log"
+	rc=$?
+	if [[ $2 == new ]]; then
+		want="-format json -o $sb/tmp/origin-trace-action/mine/audit.json"
+		[[ $(grep -c -- '-format [a-z]* -o ' "$log") == 3 && $(grep -c -- ' -out ' "$log") == 0 ]]
+	else
+		want="-o json -out $sb/tmp/origin-trace-action/mine/audit.json"
+		[[ $(grep -c -- '-o [a-z]* -out ' "$log") == 3 && $(grep -c -- '-format' "$log") == 0 ]]
+	fi
+	ok=$?
+	if ((rc == 0 && ok == 0)) && grep -qF -- "$want" "$log" && [[ -f $sb/tmp/origin-trace-action/mine/audit.html ]]; then
+		pass "binary $1: $2 output flags, three reports"
+	else
+		fail "binary $1: exit $rc; $(tr '\n' '|' <"$log")"
+	fi
+done
+
+# With a real binary (OT_TEST_BINARY, set in CI), the action's log has no
+# deprecation warning.
+if [[ -n ${OT_TEST_BINARY:-} ]]; then
+	real_log="$sb/real.log"
+	(cd "$here/.." && env -i PATH="$PATH" OT_GRAPH=examples/openlineage/graph.json \
+		OT_EVENT=dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads \
+		OT_FAIL_ON=never OT_REVERIFY=false OT_KEYLESS=false OT_UPLOAD=false OT_ARTIFACT_NAME=real \
+		OT_BINARY_PATH="$OT_TEST_BINARY" RUNNER_TEMP="$sb/tmp" bash "$here/run.sh") >"$real_log" 2>&1
+	rc=$?
+	r="$sb/tmp/origin-trace-action/real"
+	if ((rc == 0)) && ! grep -qi deprecated "$real_log" && [[ -s $r/audit.json && -s $r/audit.md && -s $r/audit.html ]]; then
+		pass "real binary: three reports, no deprecation warning in the log"
+	else
+		fail "real binary: exit $rc; $(tr '\n' '|' <"$real_log")"
+	fi
+else
+	echo "skip real binary: OT_TEST_BINARY not set"
+fi
 
 touch "$sb/work/.origin-trace-action.notours.json" "$sb/work/other.json"
 remove_copy "$sb/work/.origin-trace-action.notours.json" 2>/dev/null
