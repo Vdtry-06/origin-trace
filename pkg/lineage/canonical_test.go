@@ -3,6 +3,7 @@ package lineage
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -117,4 +118,70 @@ func TestCanonicalizeAnyOrder(t *testing.T) {
 
 func shuffle[T any](r *rand.Rand, s []T) {
 	r.Shuffle(len(s), func(i, j int) { s[i], s[j] = s[j], s[i] })
+}
+
+// countJSONCompares replaces compareJSON with a counting copy for the test.
+func countJSONCompares(t *testing.T) *int {
+	t.Helper()
+	orig := compareJSON
+	n := new(int)
+	compareJSON = func(x, y any) int { *n++; return orig(x, y) }
+	t.Cleanup(func() { compareJSON = orig })
+	return n
+}
+
+// TestCanonicalizeEncodesOnlyTies: the JSON tie-break runs only for equal
+// edge or evidence keys. A large shuffled graph without them is sorted
+// without encoding anything (it once encoded both sides of every
+// comparison, which made import three times slower at 100K nodes).
+func TestCanonicalizeEncodesOnlyTies(t *testing.T) {
+	n := countJSONCompares(t)
+	r := rand.New(rand.NewPCG(3, 4))
+	g := &Graph{Version: Version}
+	for i := range 2000 {
+		id := fmt.Sprintf("n%05d", i)
+		g.Artifacts = append(g.Artifacts, Artifact{ID: id})
+		g.Policies = append(g.Policies, Policy{ID: "p" + id, Source: id, Trigger: TriggerUse})
+		if i > 0 {
+			from := fmt.Sprintf("n%05d", r.IntN(i))
+			g.Edges = append(g.Edges, Edge{From: from, To: id, Relation: "derived", Evidence: []Evidence{
+				{Type: Execution, Ref: "r" + id}, {Type: Declared, Ref: "r" + id}, {Type: Integrity, Ref: "r" + id},
+			}})
+		}
+	}
+	shuffle(r, g.Artifacts)
+	shuffle(r, g.Edges)
+	shuffle(r, g.Policies)
+	for k := range g.Edges {
+		shuffle(r, g.Edges[k].Evidence)
+	}
+	Canonicalize(g)
+	if *n != 0 {
+		t.Errorf("%d JSON comparisons on a graph without equal keys, want 0", *n)
+	}
+	if !slices.IsSortedFunc(g.Artifacts, func(x, y Artifact) int { return strings.Compare(x.ID, y.ID) }) {
+		t.Error("artifacts not sorted")
+	}
+
+	// The fixture's two declared/same records tie, and only they.
+	*n = 0
+	Canonicalize(canonicalFixture())
+	if *n == 0 {
+		t.Error("equal evidence keys were not ordered by their JSON encoding")
+	}
+}
+
+// TestMarshalRefusesDuplicateIDs: two artifacts or two policies with one ID
+// would be written in the order they were built in.
+func TestMarshalRefusesDuplicateIDs(t *testing.T) {
+	g := canonicalFixture()
+	g.Artifacts = append(g.Artifacts, Artifact{ID: "b", Kind: "model"})
+	if _, err := Marshal(g); err == nil || !strings.Contains(err.Error(), `two artifacts with id "b"`) {
+		t.Errorf("duplicate artifact: %v", err)
+	}
+	g = canonicalFixture()
+	g.Policies = append(g.Policies, Policy{ID: "p1", Source: "a", Trigger: TriggerUse})
+	if _, err := Marshal(g); err == nil || !strings.Contains(err.Error(), `two policies with id "p1"`) {
+		t.Errorf("duplicate policy: %v", err)
+	}
 }

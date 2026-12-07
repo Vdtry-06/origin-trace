@@ -20,7 +20,7 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 - the evidence of each edge by `type`, `ref`, `source_digest`, `from_digest`, `to_digest`, `method`;
 - policies by `id`; a policy's own lists stay as written.
 
-Two entries with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. An artifact keeps the `name`, `uri` and declared `kind` of the first record that gave one, so records that disagree on them, and joins by name, can still give a graph that depends on import order ([limits](limits.md)).
+Artifact and policy `id`s are unique, so they never tie. Two edges, or two evidence records on one edge, with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. An artifact keeps the `name`, `uri` and declared `kind` of the first record that gave one, so records that disagree on them, and joins by name, can still give a graph that depends on import order ([limits](limits.md)).
 
 ## Artifact
 
