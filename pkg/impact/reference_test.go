@@ -45,6 +45,8 @@ type refPolicyResult struct {
 
 // refReport is Report as it was, for comparing JSON bytes.
 type refReport struct {
+	// Schema was added after #35; the reference copies it.
+	Schema  string            `json:"schema"`
 	Event   lineage.Event     `json:"event"`
 	Sources []string          `json:"sources,omitempty"`
 	Mode    Mode              `json:"mode"`

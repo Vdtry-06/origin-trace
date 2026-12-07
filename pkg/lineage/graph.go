@@ -50,7 +50,7 @@ func Parse(b []byte) (*Graph, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&g); err != nil {
-		return nil, fmt.Errorf("parse lineage: %w", err)
+		return nil, fmt.Errorf("parse lineage: %w", UnknownField(err))
 	}
 	return &g, nil
 }
@@ -162,7 +162,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 		for _, ev := range e.Evidence {
 			if !ev.Type.Valid() {
-				errf(where, "unknown evidence type %q", ev.Type)
+				errf(where, "%s", unknownValue("evidence type", ev.Type))
 				continue
 			}
 			if ev.Type == Influence {
@@ -182,7 +182,7 @@ func Build(g *Graph) (*Index, []Issue) {
 				}
 			}
 			if ev.Verification != "" && !ev.Verification.Known() {
-				errf(where, "unknown verification %q", ev.Verification)
+				errf(where, "%s", unknownValue("verification", ev.Verification))
 			}
 			if ev.ClaimedAt != "" {
 				if _, err := time.Parse(time.RFC3339, ev.ClaimedAt); err != nil {
@@ -204,7 +204,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			switch {
 			case ev.Outcome == "":
 			case !ev.Outcome.Known():
-				errf(where, "unknown outcome %q (a later release may know it)", ev.Outcome)
+				errf(where, "%s", unknownValue("outcome", ev.Outcome))
 			case ev.Type != Execution:
 				errf(where, "outcome set on %s evidence; only execution evidence has one", ev.Type)
 			}
@@ -248,11 +248,11 @@ func Build(g *Graph) (*Index, []Issue) {
 				errf(where, "influence trigger needs threshold in (0,1]")
 			}
 		default:
-			errf(where, "unknown trigger %q", p.Trigger)
+			errf(where, "%s", unknownValue("trigger", p.Trigger))
 		}
 		for _, t := range p.AcceptEvidence {
 			if !t.Valid() {
-				errf(where, "unknown evidence type %q", t)
+				errf(where, "%s", unknownValue("evidence type", t))
 			}
 		}
 		if p.Trigger == TriggerInfluence && len(p.AcceptEvidence) > 0 && !p.Accepts(Influence) {
@@ -544,14 +544,14 @@ func checkSigstore(ev Evidence) string {
 			switch c.Identity {
 			case CheckTrusted, CheckRevoked, CheckUntrusted:
 			default:
-				return fmt.Sprintf("checks.identity %q (want trusted, revoked or untrusted)", c.Identity)
+				return fmt.Sprintf("checks.identity %q (want trusted, revoked or untrusted); %s", c.Identity, NewerHint)
 			}
 		case CheckInvalid, CheckNoTimestamp:
 			if c.Identity != "" {
 				return fmt.Sprintf("checks.identity %q with checks.signature %q", c.Identity, c.Signature)
 			}
 		default:
-			return fmt.Sprintf("checks.signature %q (want valid, invalid or unverifiable_no_timestamp)", c.Signature)
+			return fmt.Sprintf("checks.signature %q (want valid, invalid or unverifiable_no_timestamp); %s", c.Signature, NewerHint)
 		}
 	}
 	switch ev.Verification {

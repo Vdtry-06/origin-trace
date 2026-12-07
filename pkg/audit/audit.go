@@ -15,7 +15,13 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 )
 
-// Version identifies the JSON layout of Report.
+// Schema names the JSON layout of Report, described by
+// docs/schemas/audit-report-v1.json. A release may add fields to it under
+// the same name; a change that is not compatible gets a new name.
+const Schema = "origin-trace/audit-report/v1"
+
+// Version is the name the JSON layout had before Schema. It is kept in
+// every report, unchanged, for readers that check it.
 const Version = "origin-trace/audit-report/v0"
 
 // Exit codes, as the CLI uses them.
@@ -232,6 +238,7 @@ type Summary struct {
 
 // Report is the audit report.
 type Report struct {
+	Schema      string        `json:"schema"`
 	Version     string        `json:"version"`
 	ToolVersion string        `json:"tool_version"`
 	GeneratedAt string        `json:"generated_at"`
@@ -269,7 +276,7 @@ type Input struct {
 // Build joins the analyses into one report.
 func Build(in Input) *Report {
 	r := &Report{
-		Version: Version, ToolVersion: in.ToolVersion, GeneratedAt: in.GeneratedAt,
+		Schema: Schema, Version: Version, ToolVersion: in.ToolVersion, GeneratedAt: in.GeneratedAt,
 		Graph: in.Graph, Trust: in.Trust, Settings: in.Settings, Event: in.Event,
 		Sources: in.Impact.Sources, Notes: in.Impact.Notes,
 	}
@@ -330,7 +337,9 @@ func Build(in Input) *Report {
 		r.Policies = append(r.Policies, res)
 	}
 
-	r.Coverage = Coverage{OnPaths: onPaths(in.Coverage, in.Recorded, reached), Graph: in.Coverage}
+	graphCov := in.Coverage
+	graphCov.Schema = ""
+	r.Coverage = Coverage{OnPaths: onPaths(in.Coverage, in.Recorded, reached), Graph: graphCov}
 	if in.Verify != nil {
 		v := &Verify{Evidence: in.Verify.Evidence, Discrepancies: in.Verify.Discrepancies,
 			Counts: in.Verify.Counts, Findings: []reverify.Finding{}}

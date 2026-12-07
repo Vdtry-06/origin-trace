@@ -37,13 +37,13 @@ const usage = `origin-trace — integrate, verify and audit lineage for AI/ML ar
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-o md|html|json] [-out file]
-  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-o text|json]
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-format md|html|json] [-o file]
+  origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text|json] [-o file]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json] [-report r.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json] [-report r.json]
   origin-trace import influence <report.json|.intoto.jsonl>... -into <graph.json> [-trust trust.json] [-o out.json] [-report r.json]
   origin-trace verify -g <graph.json> -trust <trust.json> [-base dir] [-o report.json]
-  origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-o text|json]
+  origin-trace coverage -g <graph.json> [-trust trust.json] [-reverify [-base dir]] [-format text|json] [-o file]
   origin-trace stats -g <graph.json> [-trust trust.json] [-import-report report.json]...
   origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
   origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
@@ -233,13 +233,17 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys, never upgrades")
 	reverifyFlag := fs.Bool("reverify", false, "re-verify evidence from its source files first (needs -trust)")
 	base := fs.String("base", "", "with -reverify: directory source files may be read from (default: the graph's directory)")
-	out := fs.String("o", "text", "text | json")
+	outFlags := addOutputFlags(fs, "impact", []string{"text", "json"}, false)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	typ, target, found := strings.Cut(*event, ":")
 	if *graph == "" || !found || target == "" {
 		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	format, outPath, ok := outFlags.resolve(fs, stderr)
+	if !ok {
 		return 2
 	}
 	ix, issues, ok := load(*graph, stderr)
@@ -271,27 +275,20 @@ func cmdImpact(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	switch *out {
-	case "json":
-		bw := bufio.NewWriter(stdout)
-		err := rep.WriteJSON(bw)
-		if err == nil {
-			err = bw.Flush()
+	err = emit(outPath, stdout, func(w io.Writer) error {
+		bw := bufio.NewWriter(w)
+		if format == "json" {
+			if err := rep.WriteJSON(bw); err != nil {
+				return err
+			}
+		} else {
+			printReport(bw, rep)
 		}
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-	case "text":
-		bw := bufio.NewWriter(stdout)
-		printReport(bw, rep)
-		if err := bw.Flush(); err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-	default:
-		fmt.Fprintf(stderr, "unknown output %q\n", *out)
-		return 2
+		return bw.Flush()
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
 	}
 	for _, r := range rep.Results {
 		if r.Count(impact.Affected)+r.Count(impact.NeedsReview) > 0 {
@@ -671,9 +668,9 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, existing *lineage.Graph
 		fmt.Fprintln(stderr, "error: nothing written")
 		return false
 	}
-	b, err := json.MarshalIndent(g, "", "  ")
+	b, err := lineage.Marshal(g)
 	if err == nil {
-		err = writeFileAtomic(dest, append(b, '\n'))
+		err = writeFileAtomic(dest, b)
 	}
 	if err != nil {
 		rep.Fail(importreport.ErrWrite)
@@ -745,12 +742,16 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 	trustPath := fs.String("trust", "", "trust root (trust.json); downgrades valid evidence from revoked keys")
 	reverifyFlag := fs.Bool("reverify", false, "re-verify evidence from its source files first (needs -trust)")
 	base := fs.String("base", "", "with -reverify: directory source files may be read from (default: the graph's directory)")
-	out := fs.String("o", "text", "text | json")
+	outFlags := addOutputFlags(fs, "coverage", []string{"text", "json"}, false)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *graph == "" || fs.NArg() != 0 || (*out != "text" && *out != "json") {
+	if *graph == "" || fs.NArg() != 0 {
 		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	format, outPath, ok := outFlags.resolve(fs, stderr)
+	if !ok {
 		return 2
 	}
 	ix, issues, ok := load(*graph, stderr)
@@ -777,15 +778,25 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	rep := coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag})
-	if *out == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
+	err := emit(outPath, stdout, func(w io.Writer) error {
+		if format == "json" {
+			enc := json.NewEncoder(w)
+			enc.SetIndent("", "  ")
+			return enc.Encode(rep)
 		}
-		return 0
+		bw := bufio.NewWriter(w)
+		printCoverage(bw, rep)
+		return bw.Flush()
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
 	}
+	return 0
+}
+
+// printCoverage writes the coverage report as text.
+func printCoverage(stdout io.Writer, rep coverage.Report) {
 	var kinds []string
 	for _, k := range rep.OtherKinds {
 		kinds = append(kinds, fmt.Sprintf("%s %d", k.Kind, k.N))
@@ -829,7 +840,6 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "  %s\n", it)
 		}
 	}
-	return 0
 }
 
 // multiFlag collects a flag given more than once.

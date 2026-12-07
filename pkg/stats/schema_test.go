@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"reflect"
-	"sort"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/internal/schemacheck"
@@ -15,42 +15,94 @@ import (
 
 const schemaFile = "../../docs/schemas/stats-v1.json"
 
-// TestSchemaLists: the schema's code and metric lists are the package's.
+const openPattern = "^[a-z0-9_]+$"
+
+// TestSchemaLists: issue codes, coverage metrics and verification statuses
+// are open lists in the schema, so that the output of a newer release still
+// validates. Every value this release writes matches the pattern, and each
+// metric is in the table of docs/coverage.md (codes are checked against
+// docs/importing.md by TestIssueCodeDocs).
 func TestSchemaLists(t *testing.T) {
 	b, err := os.ReadFile(schemaFile)
 	if err != nil {
 		t.Fatal(err)
 	}
+	type open struct {
+		Pattern string `json:"pattern"`
+		Enum    []any  `json:"enum"`
+	}
 	var s struct {
 		Defs struct {
-			Code struct {
-				Enum []string `json:"enum"`
-			} `json:"code"`
+			Code open `json:"code"`
 		} `json:"$defs"`
 		Properties struct {
 			Coverage struct {
-				PropertyNames struct {
-					Enum []string `json:"enum"`
-				} `json:"propertyNames"`
+				PropertyNames open `json:"propertyNames"`
 			} `json:"coverage"`
+			Evidence struct {
+				Properties struct {
+					ByVerification struct {
+						PropertyNames open `json:"propertyNames"`
+					} `json:"by_verification"`
+				} `json:"properties"`
+			} `json:"evidence"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
 	}
-	var codes []string
+	for name, o := range map[string]open{"code": s.Defs.Code, "coverage": s.Properties.Coverage.PropertyNames,
+		"by_verification": s.Properties.Evidence.Properties.ByVerification.PropertyNames} {
+		if o.Pattern != openPattern || o.Enum != nil {
+			t.Errorf("%s: %+v, want pattern %s", name, o, openPattern)
+		}
+	}
+	re := regexp.MustCompile(openPattern)
+	values := []string{"other"}
 	for _, c := range lineage.IssueCodes() {
-		codes = append(codes, string(c))
+		values = append(values, string(c))
 	}
-	codes = append(codes, "other")
-	if !reflect.DeepEqual(s.Defs.Code.Enum, codes) {
-		t.Errorf("schema codes %v\nwant %v", s.Defs.Code.Enum, codes)
+	for _, v := range importreport.Verifications() {
+		values = append(values, string(v))
 	}
-	got, want := append([]string(nil), s.Properties.Coverage.PropertyNames.Enum...), append([]string(nil), metrics...)
-	sort.Strings(got)
-	sort.Strings(want)
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("schema metrics %v, want %v", got, want)
+	values = append(values, metrics...)
+	for _, v := range values {
+		if !re.MatchString(v) {
+			t.Errorf("%q does not match %s", v, openPattern)
+		}
+	}
+	doc, err := os.ReadFile("../../docs/coverage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range metrics {
+		if !strings.Contains(string(doc), "\n| `"+m+"` |") {
+			t.Errorf("metric %s is not in the table of docs/coverage.md", m)
+		}
+	}
+
+	// Output with a code and a metric this release does not know validates.
+	var out map[string]any
+	var buf bytes.Buffer
+	if err := Compute(index(t, graph()), nil, nil, "dev").Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	cov := out["coverage"].(map[string]any)
+	for k := range cov {
+		cov["a_newer_metric"] = cov[k]
+		break
+	}
+	newer, _ := json.Marshal(out)
+	if err := schemacheck.Validate(b, newer); err != nil {
+		t.Errorf("a newer metric is refused: %v", err)
+	}
+	cov["Not-A-Metric"] = cov["a_newer_metric"]
+	bad, _ := json.Marshal(out)
+	if schemacheck.Validate(b, bad) == nil {
+		t.Error("a metric outside the pattern is accepted")
 	}
 }
 

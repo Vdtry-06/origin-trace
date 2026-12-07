@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 fe7407359d1990d20766983df6aada1916bde83f1214597c73be7056d2b0123e) |
+| Graph | graph.json (sha256 69793e06b0c4ef02d41a82c2ff51f1494bc9bacfa542f4bdf79cbec7b745dde5) |
 | Trust root | trust.json (sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | Settings | mode evidence, reverify true |
@@ -46,8 +46,8 @@ Valid means: re-verified from source records.
 
 | Gap | Item |
 |---|---|
-| artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders |
+| artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | datasets\_without\_version | postgres://db.example.com:5432/shop.public.orders |
 | name\_joins\_without\_version | postgres://db.example.com:5432/shop.public.orders |
 | tables\_with\_and\_without\_version | postgres://db.example.com:5432/shop.public.orders |

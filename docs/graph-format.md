@@ -1,6 +1,6 @@
 # Graph format (`graph.json`)
 
-This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). Unknown fields are rejected. The file is UTF-8 JSON; a UTF-8 byte order mark at its start is ignored, and a UTF-16 file is refused ([file encoding](importing.md#file-encoding)). `origin-trace validate` reports **errors**, which make the graph unusable for `impact` and `dot`, and **warnings**, which do not. The rules are listed per field below and summarised in [Validation](#validation).
+This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). A field this release does not know is an error that names the field and says to upgrade, and so is an unknown value of an enumerated field (evidence `type`, `verification`, `outcome`, `checks`, a policy's `trigger` and `accept_evidence`): reading past it could give a wrong result, for example an edge counted as bound by digest when a newer field says it is not. Releases before v0.21.0 print only the JSON error. The file is UTF-8 JSON; a UTF-8 byte order mark at its start is ignored, and a UTF-16 file is refused ([file encoding](importing.md#file-encoding)). `origin-trace validate` reports **errors**, which make the graph unusable for `impact` and `dot`, and **warnings**, which do not. The rules are listed per field below and summarised in [Validation](#validation).
 
 ```json
 {
@@ -12,6 +12,15 @@ This page describes `origin-trace/v0`, the lineage document read by `validate`, 
 ```
 
 `version` is the format. This release reads `origin-trace/v0`, and every import writes it. A missing `version` is read as `origin-trace/v0` with a warning. Any other value (another major version such as `origin-trace/v1`, or an unknown string) is an error: the graph is not analysed, and `import` does not rewrite it, because reading another format as v0 could misread its fields. New fields of v0 are always optional (`omitempty`), so a graph written by an older release still reads; the graphs of every earlier release's examples are kept in [`pkg/impact/testdata/compat`](../pkg/impact/testdata/compat) and checked in CI.
+
+**Canonical order.** Every write (`import`, `origin-trace-keyless verify -write`) puts the graph in one order, so the file depends on what the graph holds, not on the order it was imported in:
+
+- artifacts by `id`; in each artifact, `aliases` as strings and `name_joins` by `source`, `dataset`, `uri`;
+- edges by `from`, then `relation`, then `to`;
+- the evidence of each edge by `type`, `ref`, `source_digest`, `from_digest`, `to_digest`, `method`;
+- policies by `id`; a policy's own lists stay as written.
+
+Artifact and policy `id`s are unique, so they never tie. Two edges, or two evidence records on one edge, with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. An artifact keeps the `name`, `uri` and declared `kind` of the first record that gave one, so records that disagree on them, and joins by name, can still give a graph that depends on import order ([limits](limits.md)).
 
 ## Artifact
 

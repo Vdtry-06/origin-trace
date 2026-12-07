@@ -168,8 +168,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 			var b []byte
-			if b, err = json.MarshalIndent(ng, "", "  "); err == nil {
-				err = writeFileAtomic(*graph, append(b, '\n'))
+			if b, err = lineage.Marshal(ng); err == nil {
+				err = writeFileAtomic(*graph, b)
 			}
 		}
 		if err != nil {

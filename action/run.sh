@@ -17,6 +17,10 @@ set -u
 REPO="Vdtry-06/origin-trace"
 SIGNER_WORKFLOW="Vdtry-06/origin-trace/.github/workflows/release.yml"
 MIN_VERSION="v0.18.0"
+# FLAGS_VERSION is the first release whose audit takes -format <format> and
+# -o <file>; older releases take -o <format> -out <file>, which later
+# releases still accept for a while with a deprecation warning.
+FLAGS_VERSION="v0.21.0"
 # Largest audit summary written to $GITHUB_STEP_SUMMARY: GitHub refuses a
 # step summary over 1 MiB, so keep room for the note.
 SUMMARY_LIMIT=1000000
@@ -81,6 +85,14 @@ check_inputs() {
 	[[ -n ${OT_VERSION:-} ]] || die "input version is required (for example v0.20.0), unless binary-path is set"
 	valid_version "$OT_VERSION" || die "input version must look like v0.20.0, not \"$OT_VERSION\""
 	version_at_least "$OT_VERSION" "$MIN_VERSION" || die "input version $OT_VERSION is older than $MIN_VERSION, the first release this action supports"
+}
+
+# new_output_flags VERSION: true when origin-trace VERSION takes -format and
+# -o <file>. A version that is not a release (a local build prints "dev")
+# is taken to be current.
+new_output_flags() {
+	valid_version "$1" || return 0
+	version_at_least "$1" "$FLAGS_VERSION"
 }
 
 # platform prints the release name suffix for a runner: <os>_<arch>[.exe].
@@ -323,11 +335,26 @@ main() {
 	[[ $OT_REVERIFY == true ]] && args+=(-reverify)
 	[[ -n ${OT_BASE:-} ]] && args+=(-base "$OT_BASE")
 
-	local aexit f
-	"$bin" audit "${args[@]}" -o json -out "$out/audit.json"
+	# The output flags for the binary's version: the release asked for, or
+	# what a binary-path binary says it is.
+	local binver=${OT_VERSION:-} aexit f
+	if [[ -n ${OT_BINARY_PATH:-} ]]; then
+		binver=$("$bin" version 2>/dev/null | head -n 1)
+	fi
+	local -a o
+	outflags() { # format, file: sets o to the flags that write format to file
+		if new_output_flags "$binver"; then
+			o=(-format "$1" -o "$2")
+		else
+			o=(-o "$1" -out "$2")
+		fi
+	}
+	outflags json "$out/audit.json"
+	"$bin" audit "${args[@]}" "${o[@]}"
 	aexit=$?
 	for f in md html; do
-		"$bin" audit "${args[@]}" -o "$f" -out "$out/audit.$f" 2>/dev/null
+		outflags "$f" "$out/audit.$f"
+		"$bin" audit "${args[@]}" "${o[@]}" 2>/dev/null
 	done
 	if [[ -n $copy ]]; then
 		mv "$copy" "$out/graph.keyless.json"

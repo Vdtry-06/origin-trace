@@ -48,12 +48,19 @@ type KindCount struct {
 	N    int    `json:"n"`
 }
 
+// Schema names the layout of Report as JSON. A release may add fields to
+// it under the same name; a change that is not compatible gets a new name.
+const Schema = "origin-trace/coverage/v1"
+
 // Report is the coverage of one graph.
 type Report struct {
-	Artifacts int `json:"artifacts"`
-	Edges     int `json:"edges"`
-	Models    int `json:"models"`
-	Datasets  int `json:"datasets"`
+	// Schema names the JSON layout: Schema. Empty in the audit report,
+	// which holds the coverage report under its own schema.
+	Schema    string `json:"schema,omitempty"`
+	Artifacts int    `json:"artifacts"`
+	Edges     int    `json:"edges"`
+	Models    int    `json:"models"`
+	Datasets  int    `json:"datasets"`
 	// OtherKinds lists artifact kinds other than "model" and "dataset",
 	// which the model and dataset metrics do not cover.
 	OtherKinds []KindCount `json:"other_kinds,omitempty"`
@@ -206,7 +213,7 @@ type Options struct {
 // Compute measures ix.Graph.
 func Compute(ix *lineage.Index, opt Options) Report {
 	g := ix.Graph
-	r := Report{Artifacts: len(g.Artifacts), Edges: len(g.Edges), Verification: verificationStored}
+	r := Report{Schema: Schema, Artifacts: len(g.Artifacts), Edges: len(g.Edges), Verification: verificationStored}
 	switch {
 	case opt.Reverified:
 		r.Verification = verificationReverified

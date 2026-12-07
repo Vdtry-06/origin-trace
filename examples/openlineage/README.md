@@ -31,7 +31,7 @@ CI runs these commands and fails if the result differs from the committed `graph
 [`audit.md`](audit.md) and [`audit.html`](audit.html) are the audit report for withdrawing the right to use `photo_uploads`:
 
 ```sh
-SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"   -trust ../slsa-build/trust.json -reverify -base .. -o md -out audit.md      # exit 3: affected
+SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json   -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"   -trust ../slsa-build/trust.json -reverify -base .. -format md -o audit.md      # exit 3: affected
 ```
 
 It shows what an auditor needs in one place:

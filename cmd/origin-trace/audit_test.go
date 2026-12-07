@@ -20,10 +20,10 @@ func TestAuditUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"audit"},
 		{"audit", "-g", olGraph}, // no event
-		{"audit", "-g", olGraph, "-e", "no-colon"},           // malformed event
-		{"audit", "-e", olEvent},                             // no graph
-		{"audit", "-g", olGraph, "-e", olEvent, "-o", "pdf"}, // unknown format
-		{"audit", "-g", olGraph, "-e", olEvent, "-reverify"}, // -reverify without -trust
+		{"audit", "-g", olGraph, "-e", "no-colon"},                // malformed event
+		{"audit", "-e", olEvent},                                  // no graph
+		{"audit", "-g", olGraph, "-e", olEvent, "-format", "pdf"}, // unknown format
+		{"audit", "-g", olGraph, "-e", olEvent, "-reverify"},      // -reverify without -trust
 		{"audit", "-g", olGraph, "-e", olEvent, "-base", ".."},
 		{"audit", "-g", olGraph, "-e", olEvent, "extra"},
 	} {

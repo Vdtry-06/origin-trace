@@ -251,7 +251,9 @@ func (r PolicyResult) Count(s Status) int {
 
 // Report is the full answer for one event.
 type Report struct {
-	Event lineage.Event `json:"event"`
+	// Schema names the JSON layout: Schema.
+	Schema string        `json:"schema"`
+	Event  lineage.Event `json:"event"`
 	// Sources are the artifacts the event's target names, when it names
 	// more than the one artifact with that ID: a dataset series and all its
 	// versions. Empty when the target is a single artifact.
@@ -260,6 +262,10 @@ type Report struct {
 	Results []PolicyResult `json:"results"`
 	Notes   []string       `json:"notes,omitempty"`
 }
+
+// Schema names the layout of Report as JSON. A release may add fields to
+// it under the same name; a change that is not compatible gets a new name.
+const Schema = "origin-trace/impact/v1"
 
 // WriteJSON writes the report as indented JSON, exactly as json.Encoder
 // with SetIndent("", "  ") writes it, but one finding at a time: the paths
@@ -326,7 +332,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	if !ev.Type.Valid() {
 		return nil, fmt.Errorf("unknown event type %q", ev.Type)
 	}
-	rep := &Report{Event: ev, Mode: opt.Mode}
+	rep := &Report{Schema: Schema, Event: ev, Mode: opt.Mode}
 	if orphans := ix.ModelsWithoutInputs(); len(orphans) > 0 {
 		verb := "models have"
 		if len(orphans) == 1 {

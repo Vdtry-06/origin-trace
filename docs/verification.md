@@ -17,6 +17,8 @@ A trust root lists the public keys you accept:
 }
 ```
 
+An optional `version` names the format, `origin-trace/trust/v0`; a trust root without it is read as that version, and another version is an error that says to upgrade. A field this release does not know, or an unknown `status`, `revocation_reason` or `algorithm`, is an error that names it and says to upgrade origin-trace.
+
 With `import intoto -trust trust.json`, each DSSE envelope is verified as specified by [DSSE v1.0.2](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md): the signature is checked over `PAE(payloadType, payload)`. Each imported evidence gets one `verification` status:
 
 | `verification` | Meaning |
@@ -199,7 +201,7 @@ For each evidence, `verify` takes these steps:
 | `skipped` | nothing to re-verify: unsigned evidence, OpenLineage run IDs, hand-written evidence that claims nothing. Also `revoked_key` with no source file, with the reason `no source record; signing claims dropped`: it stays `revoked_key`, but with `-reverify` and `verify -write` its `signed_at` and `checks` are dropped, and a `key_revoked` event lists it as a claim whose signature was not checked | |
 | `needs_keyless` | the record is a Sigstore bundle signed keyless (or evidence that origin-trace-keyless checked): only `origin-trace-keyless verify` can check it. Unlike `skipped`, there is a signature to check; `impact`, `coverage` and `audit` with `-reverify` count it as `unverified`, and the audit report lists it under its limitations | |
 
-A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON and never changes the graph.
+A discrepancy means the graph claims more than its records support. `verify` then exits with `4`. `-o` writes the full report as JSON, starting with `schema: "origin-trace/verify-report/v1"`, and never changes the graph.
 
 `impact -trust trust.json -reverify` runs `verify` first and analyses a copy of the graph with the re-verified statuses:
 

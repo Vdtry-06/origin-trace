@@ -301,9 +301,9 @@ func TestStatsErrorsQuoteNothing(t *testing.T) {
 	secret := "zz9secretvalue77"
 	for name, body := range map[string]string{
 		"unknown field": `{"schema":"origin-trace/import-report/v1","` + secret + `":1}`,
-		"bad code": `{"schema":"origin-trace/import-report/v1","tool_version":"v","format":"intoto","outcome":"ok","files":1,"records_read":0,` +
+		"malformed code": `{"schema":"origin-trace/import-report/v1","tool_version":"v","format":"intoto","outcome":"ok","files":1,"records_read":0,` +
 			`"artifacts":{"before":0,"after":0,"created":0},"edges":{"before":0,"after":0,"created":0,"existing_with_new_evidence":0},` +
-			`"evidence_added":0,"verification":{},"skipped":{"` + secret + `":1},"warnings":{},"errors":{}}`,
+			`"evidence_added":0,"verification":{},"skipped":{"` + secret + `-X":1},"warnings":{},"errors":{}}`,
 		"not json": secret,
 	} {
 		r := filepath.Join(dir, "r.json")
@@ -386,4 +386,43 @@ func TestImportReportUsage(t *testing.T) {
 		t.Errorf("stats on a missing graph: exit %d, want 1", code)
 	}
 
+}
+
+// TestStatsCountsNewerCodesAsOther: an import report with a reason code
+// this release does not know (from a newer release) is read: stats exits 0
+// and counts it under "other", without naming it.
+func TestStatsCountsNewerCodesAsOther(t *testing.T) {
+	dir := t.TempDir()
+	graph := filepath.Join(dir, "graph.json")
+	writeLeak(t, graph, []byte(`{"version":"origin-trace/v0","artifacts":[],"edges":[]}`))
+	report := func(skipped string) string {
+		return `{"schema":"origin-trace/import-report/v1","tool_version":"v","format":"intoto","outcome":"ok","files":1,"records_read":0,` +
+			`"artifacts":{"before":0,"after":0,"created":0},"edges":{"before":0,"after":0,"created":0,"existing_with_new_evidence":0},` +
+			`"evidence_added":0,"verification":{"a_newer_status":1},"skipped":{` + skipped + `},"warnings":{"zz9newercode77":2},"errors":{}}`
+	}
+	other := func(r string) (int, int, string) {
+		p := filepath.Join(dir, "r.json")
+		writeLeak(t, p, []byte(r))
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"stats", "-g", graph, "-import-report", p}, &stdout, &stderr)
+		var out struct {
+			Import struct {
+				Skipped  map[string]int `json:"skipped"`
+				Warnings map[string]int `json:"warnings"`
+			} `json:"import"`
+		}
+		json.Unmarshal(stdout.Bytes(), &out)
+		return code, out.Import.Skipped["other"] + out.Import.Warnings["other"], stdout.String() + stderr.String()
+	}
+	code, before, _ := other(report(`"intoto_not_provenance":1`))
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	code, after, output := other(report(`"intoto_not_provenance":1,"zz9newercode77":3`))
+	if code != 0 || after != before+3 {
+		t.Errorf("exit %d, other %d, want %d", code, after, before+3)
+	}
+	if strings.Contains(output, "zz9newercode77") {
+		t.Error("stats names a code it does not know")
+	}
 }

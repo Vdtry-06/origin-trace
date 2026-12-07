@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -190,9 +191,15 @@ func (r *Report) Write(w io.Writer) error {
 	return enc.Encode(r)
 }
 
+// openKey is the pattern of the open lists, as in the schema: reason codes
+// and verification statuses. A newer release may add values.
+var openKey = regexp.MustCompile(`^[a-z0-9_]+$`)
+
 // Read reads one report and checks it against the schema: no unknown field,
-// this schema version, and every string from its fixed list. Errors never
-// quote the report's content.
+// this schema version, closed lists (format, outcome, error kind) from their
+// values, and open lists (reason codes, verification statuses) of the form
+// openKey, so that a report from a newer release, which may add codes, is
+// read. Errors never quote the report's content.
 func Read(rd io.Reader) (*Report, error) {
 	data, err := io.ReadAll(rd)
 	if err != nil {
@@ -242,14 +249,14 @@ func (r *Report) check() error {
 		}
 	}
 	for k, n := range r.Verification {
-		if (k != "other" && !knownVerification(lineage.Verification(k))) || n < 0 {
-			return fmt.Errorf("import report: unknown verification status or negative count")
+		if !openKey.MatchString(k) || n < 0 {
+			return fmt.Errorf("import report: malformed verification status or negative count")
 		}
 	}
 	for _, m := range []map[string]int{r.Skipped, r.Warnings, r.Errors} {
 		for k, n := range m {
-			if !lineage.IssueCode(k).Known() || n < 0 {
-				return fmt.Errorf("import report: unknown reason code or negative count")
+			if !openKey.MatchString(k) || n < 0 {
+				return fmt.Errorf("import report: malformed reason code or negative count")
 			}
 		}
 	}

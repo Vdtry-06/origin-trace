@@ -2,10 +2,17 @@
   "version": "origin-trace/v0",
   "artifacts": [
     {
-      "id": "s3://raw-orders/exports/2026-11-28",
+      "id": "gitCommit:6b2b768deb1c",
+      "kind": "artifact",
+      "name": "git+https://github.com/example/churn-train@refs/heads/main",
+      "digest": "gitCommit:6b2b768deb1cfd044c8b8304b4405f57b7267703",
+      "uri": "git+https://github.com/example/churn-train@refs/heads/main"
+    },
+    {
+      "id": "postgres://db.example.com:5432/shop.public.orders",
       "kind": "dataset",
       "kind_assumed": true,
-      "uri": "s3://raw-orders/exports/2026-11-28"
+      "uri": "postgres://db.example.com:5432/shop.public.orders"
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
@@ -15,12 +22,6 @@
       "series": "postgres://db.example.com:5432/shop.public.orders"
     },
     {
-      "id": "s3://raw-orders/exports/2026-11-29",
-      "kind": "dataset",
-      "kind_assumed": true,
-      "uri": "s3://raw-orders/exports/2026-11-29"
-    },
-    {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-29",
       "kind": "dataset",
       "kind_assumed": true,
@@ -28,49 +29,50 @@
       "series": "postgres://db.example.com:5432/shop.public.orders"
     },
     {
+      "id": "s3://raw-orders/exports/2026-11-28",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://raw-orders/exports/2026-11-28"
+    },
+    {
+      "id": "s3://raw-orders/exports/2026-11-29",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://raw-orders/exports/2026-11-29"
+    },
+    {
       "id": "sha256:e72a7bee38a9",
       "kind": "model",
       "name": "churn-gbm.onnx",
       "digest": "sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f"
-    },
-    {
-      "id": "postgres://db.example.com:5432/shop.public.orders",
-      "kind": "dataset",
-      "kind_assumed": true,
-      "uri": "postgres://db.example.com:5432/shop.public.orders"
-    },
-    {
-      "id": "gitCommit:6b2b768deb1c",
-      "kind": "artifact",
-      "name": "git+https://github.com/example/churn-train@refs/heads/main",
-      "digest": "gitCommit:6b2b768deb1cfd044c8b8304b4405f57b7267703",
-      "uri": "git+https://github.com/example/churn-train@refs/heads/main"
     }
   ],
   "edges": [
     {
-      "from": "s3://raw-orders/exports/2026-11-28",
-      "to": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
-      "relation": "airflow://scheduler.example.com/shop.load_orders",
+      "from": "gitCommit:6b2b768deb1c",
+      "to": "sha256:e72a7bee38a9",
+      "relation": "built_from",
       "evidence": [
         {
           "type": "execution",
-          "ref": "0193c2d0-1a00-7000-8000-0000000000b1",
-          "verification": "unsigned",
-          "claimed_at": "2026-11-28T01:04:00Z"
-        }
-      ]
-    },
-    {
-      "from": "s3://raw-orders/exports/2026-11-29",
-      "to": "postgres://db.example.com:5432/shop.public.orders@2026-11-29",
-      "relation": "airflow://scheduler.example.com/shop.load_orders",
-      "evidence": [
+          "ref": "train.intoto.jsonl",
+          "signer": "ml-runner-2026",
+          "builder": "https://ci.example.com/runners/cpu",
+          "verification": "valid",
+          "claimed_at": "2026-11-30T06:10:00Z",
+          "source": "train.intoto.jsonl",
+          "source_digest": "sha256:e2013407207f779cc6c2b308e33920085e353c364bcaa026fd2681727c73a984"
+        },
         {
-          "type": "execution",
-          "ref": "0193c2d0-1a00-7000-8000-0000000000b2",
-          "verification": "unsigned",
-          "claimed_at": "2026-11-29T01:05:00Z"
+          "type": "integrity",
+          "ref": "train.intoto.jsonl",
+          "signer": "ml-runner-2026",
+          "verification": "valid",
+          "claimed_at": "2026-11-30T06:10:00Z",
+          "from_digest": "gitCommit:6b2b768deb1cfd044c8b8304b4405f57b7267703",
+          "to_digest": "sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f",
+          "source": "train.intoto.jsonl",
+          "source_digest": "sha256:e2013407207f779cc6c2b308e33920085e353c364bcaa026fd2681727c73a984"
         }
       ]
     },
@@ -104,30 +106,28 @@
       ]
     },
     {
-      "from": "gitCommit:6b2b768deb1c",
-      "to": "sha256:e72a7bee38a9",
-      "relation": "built_from",
+      "from": "s3://raw-orders/exports/2026-11-28",
+      "to": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
+      "relation": "airflow://scheduler.example.com/shop.load_orders",
       "evidence": [
         {
           "type": "execution",
-          "ref": "train.intoto.jsonl",
-          "signer": "ml-runner-2026",
-          "builder": "https://ci.example.com/runners/cpu",
-          "verification": "valid",
-          "claimed_at": "2026-11-30T06:10:00Z",
-          "source": "train.intoto.jsonl",
-          "source_digest": "sha256:e2013407207f779cc6c2b308e33920085e353c364bcaa026fd2681727c73a984"
-        },
+          "ref": "0193c2d0-1a00-7000-8000-0000000000b1",
+          "verification": "unsigned",
+          "claimed_at": "2026-11-28T01:04:00Z"
+        }
+      ]
+    },
+    {
+      "from": "s3://raw-orders/exports/2026-11-29",
+      "to": "postgres://db.example.com:5432/shop.public.orders@2026-11-29",
+      "relation": "airflow://scheduler.example.com/shop.load_orders",
+      "evidence": [
         {
-          "type": "integrity",
-          "ref": "train.intoto.jsonl",
-          "signer": "ml-runner-2026",
-          "verification": "valid",
-          "claimed_at": "2026-11-30T06:10:00Z",
-          "from_digest": "gitCommit:6b2b768deb1cfd044c8b8304b4405f57b7267703",
-          "to_digest": "sha256:e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f",
-          "source": "train.intoto.jsonl",
-          "source_digest": "sha256:e2013407207f779cc6c2b308e33920085e353c364bcaa026fd2681727c73a984"
+          "type": "execution",
+          "ref": "0193c2d0-1a00-7000-8000-0000000000b2",
+          "verification": "unsigned",
+          "claimed_at": "2026-11-29T01:05:00Z"
         }
       ]
     }

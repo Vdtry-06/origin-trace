@@ -94,7 +94,7 @@ jobs:
           # The committed audit reports must be exactly what audit produces (fixed time, dev build).
           for f in md html; do
             rc=0
-            SOURCE_DATE_EPOCH=1796083200 "../../bin/origin-trace${EXE}" audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"               -trust ../slsa-build/trust.json -reverify -base .. -o "$f" -out "ci-audit.$f" || rc=$?
+            SOURCE_DATE_EPOCH=1796083200 "../../bin/origin-trace${EXE}" audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"               -trust ../slsa-build/trust.json -reverify -base .. -format "$f" -o "ci-audit.$f" || rc=$?
             if [ "$rc" -ne 3 ]; then echo "audit -o $f: expected exit 3, got $rc"; exit 1; fi
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
@@ -115,7 +115,7 @@ jobs:
           for f in md html; do
             rc=0
             "../../bin/origin-trace${EXE}" audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" \
-              -trust ../slsa-build/trust.json -reverify -base .. -o "$f" -out "ci-audit.$f" || rc=$?
+              -trust ../slsa-build/trust.json -reverify -base .. -format "$f" -o "ci-audit.$f" || rc=$?
             if [ "$rc" -ne 3 ]; then echo "audit -o $f: expected exit 3, got $rc"; exit 1; fi
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
@@ -147,7 +147,7 @@ jobs:
           expect 3 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@103"
           expect 1 impact -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders@999"
           for f in md html; do
-            expect 3 audit -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -o "$f" -out "ci-audit.$f"
+            expect 3 audit -g graph.json -e "dataset_right_revoked:iceberg://lake.example.com/sales.orders" -format "$f" -o "ci-audit.$f"
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
           done
@@ -181,7 +181,7 @@ jobs:
           rm ci-out.txt
           for f in md html; do
             expect 3 audit -g graph.json -e "dataset_right_revoked:postgres://db.example.com:5432/shop.public.orders@2026-11-28" \
-              -trust trust.json -reverify -o "$f" -out "ci-audit.$f"
+              -trust trust.json -reverify -format "$f" -o "ci-audit.$f"
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f" ci-out.txt
           done

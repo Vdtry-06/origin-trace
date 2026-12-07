@@ -53,7 +53,7 @@ func TestCoverageCommand(t *testing.T) {
 	}
 
 	runOK(t, 2, "coverage", "-g", gaps, "-reverify")
-	runOK(t, 2, "coverage", "-g", gaps, "-o", "yaml")
+	runOK(t, 2, "coverage", "-g", gaps, "-format", "yaml")
 	runOK(t, 2, "coverage")
 	runOK(t, 1, "coverage", "-g", filepath.Join(t.TempDir(), "missing.json"))
 }

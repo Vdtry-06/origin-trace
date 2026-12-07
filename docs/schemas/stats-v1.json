@@ -5,59 +5,9 @@
   "description": "Written by origin-trace stats. Counts only: no IDs, names, URIs, namespaces, kinds, relations, paths or messages. Counts can still show the size and structure of a pipeline. import is null when no import report was given.",
   "$defs": {
     "code": {
-      "enum": [
-        "openlineage_unknown_spec_version",
-        "openlineage_dataset_event",
-        "openlineage_job_event",
-        "openlineage_run_names_two_jobs",
-        "openlineage_run_streaming",
-        "openlineage_run_conflicting_terminal_events",
-        "openlineage_run_without_terminal_event",
-        "openlineage_run_failed",
-        "openlineage_run_aborted",
-        "openlineage_run_not_complete",
-        "openlineage_run_dataset_two_versions",
-        "openlineage_run_without_inputs_or_outputs",
-        "openlineage_empty_dataset_version",
-        "openlineage_older_namespace_form",
-        "openlineage_not_a_table_name",
-        "intoto_not_provenance",
-        "intoto_provenance_invalid",
-        "intoto_no_resolved_dependencies",
-        "intoto_dependency_skipped",
-        "intoto_dependency_is_subject",
-        "intoto_dataset_version_annotation_invalid",
-        "intoto_assumed_kind_changed",
-        "intoto_declared_kind_kept",
-        "intoto_dependency_recorded_as_table",
-        "influence_invalid_signature",
-        "influence_signed_report_names_artifact_by_id",
-        "influence_not_in_statement_subject",
-        "influence_duplicate_measurement",
-        "influence_parse_warning",
-        "existing_graph_invalid",
-        "invalid_artifact",
-        "invalid_edge",
-        "self_edge_ignored",
-        "claimed_at_not_rfc3339",
-        "uri_credentials_removed",
-        "uri_with_credentials_not_recorded",
-        "uri_normalized",
-        "uri_not_recorded",
-        "uri_matches_several_artifacts",
-        "joined_by_uri",
-        "joined_by_table_name",
-        "digest_without_accepted_algorithm",
-        "digest_not_recorded",
-        "digest_matches_another_version",
-        "version_in_two_artifacts",
-        "valid_evidence_kept",
-        "cycle",
-        "table_with_and_without_version",
-        "digest_algorithm_unmatched",
-        "graph_validation",
-        "other"
-      ]
+      "description": "An issue code: lowercase letters, digits and underscores. The codes a release writes are listed in docs/importing.md#issue-codes; a newer release may add codes, so readers must accept codes they do not know. Stats also writes other.",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
     },
     "counts_by_code": {
       "type": "object",
@@ -233,17 +183,9 @@
         "by_verification": {
           "type": "object",
           "propertyNames": {
-            "enum": [
-              "valid",
-              "valid_at_signing_revoked_now",
-              "revoked_key",
-              "invalid_signature",
-              "identity_mismatch",
-              "unknown_key",
-              "unsigned",
-              "unverified",
-              "other"
-            ]
+            "description": "A verification status; a newer release may add statuses.",
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
           },
           "additionalProperties": {
             "type": "integer",
@@ -313,21 +255,9 @@
     "coverage": {
       "type": "object",
       "propertyNames": {
-        "enum": [
-          "declared_only_edges",
-          "edges_without_valid_signed_evidence",
-          "artifacts_without_digest",
-          "datasets_without_version",
-          "models_without_inputs",
-          "models_without_signed_provenance",
-          "artifacts_joined_by_name",
-          "provenance_conflicts",
-          "provenance_unchecked_name_joins",
-          "name_joins_without_version",
-          "datasets_same_name_different_namespace",
-          "tables_with_and_without_version",
-          "digest_algorithm_unmatched"
-        ]
+        "description": "A coverage metric: the metrics a release writes are listed in docs/coverage.md; a newer release may add metrics.",
+        "type": "string",
+        "pattern": "^[a-z0-9_]+$"
       },
       "additionalProperties": {
         "type": "object",

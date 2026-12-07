@@ -1,4 +1,5 @@
 {
+  "schema": "origin-trace/audit-report/v1",
   "version": "origin-trace/audit-report/v0",
   "tool_version": "test",
   "generated_at": "2026-12-01T00:00:00Z",

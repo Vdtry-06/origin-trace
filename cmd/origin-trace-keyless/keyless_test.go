@@ -363,7 +363,15 @@ func TestWriteDropsUnbackedSigningClaims(t *testing.T) {
 	if err := json.Unmarshal(b, &g); err != nil {
 		t.Fatal(err)
 	}
-	ev := g.Edges[0].Evidence[len(g.Edges[0].Evidence)-1]
+	// The graph is written in canonical order: find the record by its ref.
+	var ev lineage.Evidence
+	for _, e := range g.Edges {
+		for _, x := range e.Evidence {
+			if x.Ref == "hand-written" {
+				ev = x
+			}
+		}
+	}
 	if ev.Ref != "hand-written" || ev.Verification != lineage.RevokedKey || ev.SignedAt != "" || ev.Checks != nil {
 		t.Fatalf("got %+v", ev)
 	}
