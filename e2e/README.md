@@ -25,7 +25,7 @@ landing.orders -[Airflow]-> raw.orders -[dbt]-> analytics.stg_orders -[dbt]-> an
    - `e2e/events.py` also reports the train step. It reads `stg_orders` for a sanity check that the predicate does not list.
 6. `e2e/analyse.sh` imports everything into one graph, OpenLineage first, then runs `verify`, `coverage`, `impact` and `audit` for `dataset_right_revoked` on `landing.orders`. It builds a second graph with the attestation imported first (`intoto-first/`). `e2e/check.py` checks the results.
 
-**Import order.** Both orders are checked. The train step's OpenLineage event names `model.bin` by digest, so `import openlineage` records it as a dataset, by assumption; `import intoto -subject-kind model` then makes it a model, with a warning. With the attestation first, the model stays a model. The checks require the same kinds, coverage counts, impact results and exit codes either way. Only IDs differ: a joined artifact keeps the ID it had first. Before v0.16.0, importing OpenLineage first left the model a dataset, and the model metrics counted no model ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
+**Import order.** Both orders are checked. The train step's OpenLineage event names `model.bin` by digest, so `import openlineage` records it as a dataset, by assumption; `import intoto -subject-kind model` then makes it a model, with a warning. With the attestation first, the model stays a model. The checks require the same kinds, coverage counts, impact results and exit codes either way. Since graph format v1 the IDs are the same too. Before v0.16.0, importing OpenLineage first left the model a dataset, and the model metrics counted no model ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
 
 ## What is checked
 
@@ -51,7 +51,7 @@ Every chain also checks two more things:
 - **`version`.** The predicate names version `v1` of `analytics.features` (`-dataset-version`); OpenLineage records the table without a version. For an event on `@v1`:
   - the model, which names `v1` by table name, needs review (affected before v0.20.0);
   - `features.csv`, exported from the table without a version, needs review with the reason.
-- **`duplicate`.** *Constructed, not natural*: two signed builds name one file URI with two digests, and an OpenLineage run reads that URI without a digest. The dataset is not joined, and the warning names both candidates.
+- **`duplicate`.** *Constructed, not natural*: two signed builds name one file URI with two digests, and an OpenLineage run reads that URI without a digest. The dataset is the place at that URI, and both contents are versions of it; nothing is joined by name.
 
 ## What the real tools showed
 
