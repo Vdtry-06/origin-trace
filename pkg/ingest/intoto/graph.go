@@ -27,12 +27,13 @@ type Options struct {
 	// declared kinds that differ: model, then dataset, then byte order,
 	// with a warning (lineage.Reassemble).
 	SubjectKind, DependencyKind string
-	// JoinByURI records a resolvedDependencies entry that has no digest and
-	// whose uri names a warehouse table exactly as the OpenLineage naming
-	// conventions do (lineage.WarehouseTable), by that name: the version
-	// the originTrace_datasetVersion annotation gives, or else the table
-	// itself, which names every version of it. Its evidence is by_name.
-	// Off, such an entry is skipped, as before. A descriptor with a digest
+	// JoinByURI records a resolvedDependencies entry that has a uri but no
+	// digest, by that name, with by_name evidence: a uri that names a
+	// warehouse table exactly as the OpenLineage naming conventions do
+	// (lineage.WarehouseTable) gives the version the
+	// originTrace_datasetVersion annotation names, or else the table
+	// itself, which names every version of it; any other uri (a file or
+	// object) gives the place at that uri. Off, such an entry is skipped. A descriptor with a digest
 	// is never joined by its uri, on or off.
 	JoinByURI bool
 }
@@ -216,9 +217,7 @@ func (m *merger) dependency(i int, d ResourceDescriptor, st Statement) (node, er
 	table, terr := lineage.WarehouseTable(d.URI)
 	switch {
 	case errors.Is(terr, lineage.ErrNotWarehouse):
-		// A file or object without a digest: what it held is not known,
-		// and it is skipped, as in v0.19.1.
-		return node{}, err
+		return m.location(i, d, st)
 	case terr != nil:
 		return node{}, fmt.Errorf("%w; its uri is not a table named as OpenLineage names it: %v", errNoDigest, terr)
 	}
@@ -272,6 +271,24 @@ func (m *merger) table(i int, d ResourceDescriptor, table, version string, st St
 	}
 	m.issue(lineage.CodeRecordedAsTable, "warning", st, "resolvedDependencies[%d] %s has no digest; recorded as table %s, by name only%s", i, label(d), id, none)
 	return node{id: id, byName: true}
+}
+
+// location adds the place a file or object without a digest names: ID and
+// uri its normalized uri, the same artifact as an OpenLineage dataset at
+// that uri. It never takes a digest from this record: what was there when
+// it was read is not known, so the edge from it is by name and impact
+// counts it needs_review at most. The record's name for it is kept with
+// basis uri. A uri that cannot be normalized: skipped.
+func (m *merger) location(i int, d ResourceDescriptor, st Statement) (node, error) {
+	uri, err := lineage.NormalizeURI(d.URI)
+	if err != nil {
+		return node{}, fmt.Errorf("%w; its uri cannot be recorded: %v", errNoDigest, err)
+	}
+	a := lineage.Artifact{ID: uri, Kind: m.dependencyKind, URI: uri,
+		Names: []lineage.Name{{Name: cmp.Or(d.Name, lineage.RedactURI(uri)), Basis: lineage.BasisURI, Source: lineage.SourceInToto, URI: uri}}}
+	m.addFragment(a)
+	m.issue(lineage.CodeRecordedByURI, "warning", st, "resolvedDependencies[%d] %s has no digest; recorded as %s, by uri only: what it held is not known", i, label(d), lineage.RedactURI(uri))
+	return node{id: uri, byName: true}, nil
 }
 
 var errNoDigest = errors.New("no digest with an accepted algorithm")

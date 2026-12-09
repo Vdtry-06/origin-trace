@@ -328,12 +328,13 @@ An [import report](#import-reports) counts every warning and error of an import 
 | `intoto_not_provenance` | intoto | yes | A statement that is not SLSA Provenance v1. |
 | `intoto_provenance_invalid` | intoto | yes | Error: a provenance predicate that cannot be read. |
 | `intoto_no_resolved_dependencies` | intoto | no | Provenance without `resolvedDependencies`. No edges. |
-| `intoto_dependency_skipped` | intoto | yes | A `resolvedDependencies` entry left out, for example a file or object named without a digest in an accepted algorithm. |
+| `intoto_dependency_skipped` | intoto | yes | A `resolvedDependencies` entry left out: one without a digest in an accepted algorithm whose uri cannot be recorded, or any without a digest under `-join-by-uri=false`. |
 | `intoto_dependency_is_subject` | intoto | yes | A `resolvedDependencies` entry that is also a subject. |
 | `intoto_dataset_version_annotation_invalid` | intoto | no | An `originTrace_datasetVersion` annotation that is not a non-empty string. The table is treated as having no version. |
 | `intoto_assumed_kind_changed` | intoto | no | An artifact's kind, assumed by an earlier import, is replaced by the kind declared with `-subject-kind` or `-dependency-kind`. |
 | `intoto_declared_kind_kept` | intoto | no | An artifact already has another declared kind. It is kept. |
 | `intoto_dependency_recorded_as_table` | intoto | no | A dependency without a digest that names a warehouse table is recorded as that table, by name only. What derives from it is `needs_review` at most. |
+| `intoto_dependency_recorded_by_uri` | intoto | no | A dependency without a digest that names a file or object is recorded as the place at its uri, by uri only: what it held is not known. What derives from it is `needs_review` at most. |
 | `influence_invalid_signature` | influence | no | A signed report whose signature does not verify. Its scores are recorded as `invalid_signature` and never counted. |
 | `influence_signed_report_names_artifact_by_id` | influence | no | A signed report names an artifact by ID. The signature binds that name, not the artifact's content. |
 | `influence_not_in_statement_subject` | influence | no | A measurement's `to` digest is not in the signed statement's subject. |

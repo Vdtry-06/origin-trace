@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Vdtry-06/origin-trace/internal/knownbug"
 	"github.com/Vdtry-06/origin-trace/pkg/audit"
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
@@ -221,14 +220,11 @@ func TestTraceBug_1_1_UnversionedTableReachedVersionNotScoped(t *testing.T) {
 // the graph, coverage or audit shows that the model had another input.
 //
 // Fixed in v0.20.0 for a warehouse table (recorded by name, needs review
-// at most). Known limitation for a file or object: recording it by uri
-// was tried and withdrawn, because the location artifact shares its ID
-// with the OpenLineage dataset at that uri and the importers disagreed
-// (review of #78). It waits for the format v1 design.
+// at most), and with format v1 for a file or object: it is the place at
+// its uri, the same artifact whichever importer names it first.
 // =====================================================================
 
-func TestKnownBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
-	knownbug.Check(t, "1.2")
+func TestTraceBug_1_2_DependencyWithoutDigestLeavesATrace(t *testing.T) {
 	const dropped = "s3://bucket/extra/labels.csv"
 	data := rd("train.csv", "s3://bucket/train.csv", map[string]string{"sha256": hex("d", 64)})
 	g, issues := importIntoto(t, nil, lineage.KindModel,
