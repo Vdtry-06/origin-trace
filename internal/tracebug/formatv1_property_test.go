@@ -2,14 +2,10 @@ package tracebug
 
 import (
 	"bytes"
-	"flag"
 	"fmt"
+	"maps"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
@@ -22,15 +18,9 @@ import (
 // digest, OpenLineage runs also put a digest facet on a warehouse table
 // without a version, and datasets also have versions, with or without a
 // digest facet.
-//
-// Until format v1 is done, the seeds that still fail are listed in
-// testdata/ratchet-<property>.txt. A property fails when a seed fails that
-// the list does not have (a regression), and when a listed seed passes (the
-// list is stale: run with -update-ratchet and commit the list). The list
-// shrinks to nothing as format v1 lands; then the list and this mechanism
-// go.
-
-var updateRatchet = flag.Bool("update-ratchet", false, "rewrite testdata/ratchet-*.txt with the seeds that fail now")
+// Every seed must pass. (While format v1 was built, the seeds that still
+// failed were listed in a ratchet file: 191 of 300 for the order property
+// and 2 of 2000 for the by-name one at the start, none at the end.)
 
 // TestPropertyImportOrderFreeV1: for every permutation of the steps of a
 // sequence, either every permutation imports or none does, and when they
@@ -59,7 +49,7 @@ func TestPropertyImportOrderFreeV1(t *testing.T) {
 			return false
 		})
 	}
-	ratchet(t, "order", cases, failing)
+	report(t, "order", cases, failing)
 }
 
 // TestPropertyByNameNeverLosesLineageV1 is TestPropertyByNameNeverLosesLineage
@@ -88,7 +78,7 @@ func TestPropertyByNameNeverLosesLineageV1(t *testing.T) {
 	if checked < cases/2 {
 		t.Errorf("only %d of %d stripped sequences imported", checked, cases)
 	}
-	ratchet(t, "byname", cases, failing)
+	report(t, "byname", cases, failing)
 }
 
 // permute calls f with every permutation of 0..n-1 (Heap's algorithm),
@@ -121,58 +111,14 @@ func permute(n int, f func([]int) bool) {
 	}
 }
 
-// ratchet compares the failing seeds of a property with
-// testdata/ratchet-<name>.txt (see the top of this file).
-func ratchet(t *testing.T, name string, cases int, failing map[uint64]string) {
+// report fails t with each failing seed of a property, in seed order.
+func report(t *testing.T, name string, cases int, failing map[uint64]string) {
 	t.Helper()
-	file := filepath.Join("testdata", "ratchet-"+name+".txt")
-	var seeds []uint64
-	for s := range failing {
-		seeds = append(seeds, s)
-	}
-	slices.Sort(seeds)
-	if *updateRatchet {
-		var b strings.Builder
-		fmt.Fprintf(&b, "# Seeds of the %s property that fail before format v1 is done (see formatv1_property_test.go).\n", name)
-		for _, s := range seeds {
-			fmt.Fprintln(&b, s)
-		}
-		if err := os.WriteFile(file, []byte(b.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	listed := map[uint64]bool{}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		s, err := strconv.ParseUint(line, 10, 64)
-		if err != nil {
-			t.Fatalf("%s: %q is not a seed", file, line)
-		}
-		listed[s] = true
-	}
+	seeds := slices.Sorted(maps.Keys(failing))
 	for _, s := range seeds {
-		if !listed[s] {
-			t.Errorf("seed %d fails and is not in %s: %s", s, file, failing[s])
-		}
+		t.Errorf("%s: seed %d fails: %s", name, s, failing[s])
 	}
-	var fixed []string
-	for s := range listed {
-		if _, ok := failing[s]; !ok {
-			fixed = append(fixed, strconv.FormatUint(s, 10))
-		}
-	}
-	if len(fixed) > 0 {
-		slices.Sort(fixed)
-		t.Errorf("seeds %s of %s pass now: run go test -run %s -update-ratchet and commit the list", strings.Join(fixed, " "), file, t.Name())
-	}
-	t.Logf("%s: %d of %d seeds fail (%d listed)", name, len(seeds), cases, len(listed))
+	t.Logf("%s: %d of %d seeds fail", name, len(seeds), cases)
 }
 
 // propVersions are the versions a generated dataset can have ("" for none).
