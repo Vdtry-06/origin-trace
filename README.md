@@ -128,7 +128,8 @@ Pin the action to a commit SHA and set `version` to the same release ([GitHub Ac
 ## Features
 
 - **Import in-toto / SLSA**: SLSA Provenance v1, bare or signed, including Sigstore bundles from `gh attestation download` ([importing](docs/importing.md#importing-in-toto--slsa-provenance)).
-- **Import OpenLineage**: run events from Airflow, Spark, dbt and others, joined to builds by digest, or by URI, a weaker join that coverage and audit point out ([importing](docs/importing.md#importing-openlineage)).
+- **Import OpenLineage**: run events from Airflow, Spark, dbt and others, joined to builds by digest, or at a place (a file location, a table) without one, a weaker link that coverage and audit point out ([importing](docs/importing.md#importing-openlineage)).
+- **One graph, whatever the order**: artifacts are content (by digest), places and versions, so the same records give the same `graph.json` in any order of import ([identity](docs/identity.md)).
 - **Dataset versions**: each version of a table is its own artifact, and an event can name the table or one version ([importing](docs/importing.md#dataset-versions)).
 - **Warehouse tables** (Postgres only): a signed build that names a Postgres table is joined to the table's pipeline events, as needs review at most ([importing](docs/importing.md#joining-warehouse-tables)).
 - **Signatures**: DSSE signatures are checked against a trust root you control; keyless Sigstore signatures with `origin-trace-keyless` ([verification](docs/verification.md)).
@@ -156,7 +157,7 @@ Every command and flag: [commands](docs/commands.md).
 
 ## Stability before 1.0
 
-- A graph written by any release (`"version": "origin-trace/v0"`) stays readable by every later release. If a later release changes the graph format, importing into an older graph may first need a conversion, described in that release's notes.
+- A graph written by any release stays readable by every later release. Graphs are in format `origin-trace/v1` since v0.22.0; `origin-trace/v0` is still read, and `origin-trace migrate` converts it before an import writes to it ([format v0](docs/graph-format.md#format-v0)).
 - Every change in behavior is listed in the release notes, under **Behavior changes**.
 - A graph or trust root with a field or value that a release does not know is refused by that release, with a message that says to upgrade.
 - JSON output names its layout in a `schema` field. A release may add fields under the same name; a change that is not compatible gets a new name. Issue codes, coverage metrics and verification statuses are open lists, so a reader should accept values it does not know.

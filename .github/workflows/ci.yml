@@ -103,7 +103,7 @@ jobs:
         shell: bash
         working-directory: examples/uri-join
         run: |
-          # OpenLineage without digests, joined to the signed attestations by URI only.
+          # OpenLineage without digests: the export is a place, the attested content a version of it.
           out=ci-graph.json
           rm -f "$out"
           "../../bin/origin-trace${EXE}" import intoto ../slsa-build/preprocess.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json -subject-kind dataset

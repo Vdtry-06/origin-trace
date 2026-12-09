@@ -4,27 +4,31 @@ origin-trace builds one graph from records that name things in different ways: a
 
 The rules follow one principle: **when in doubt, keep two things apart.** A join that was missed shows in [`coverage`](coverage.md) and in the [audit report](audit.md). A wrong join would not: it would silently send an event to the wrong place, or hide one.
 
-## Three ways to be the same artifact
+## Content, places and versions
 
-| Join | Strength | Rule | Recorded as |
+Since graph format v1, a record's name for something says what kind of thing it is ([graph format](graph-format.md#artifact)):
+
+| Thing | Named by | ID | Joins |
 |---|---|---|---|
-| **By digest** | content | Two records with the same accepted digest are one artifact, whatever they are called. | one artifact with `digest` |
-| **By URI** | name | A file or object-store location both records name, after normalization; only when neither side has a digest that differs. | `name_joins` on the artifact |
-| **By table name** | name | A Postgres table a signed build names without a digest, joined to the OpenLineage dataset of that table (and version). | `name_joins` on the artifact |
+| **Content** | a digest (an in-toto descriptor, an OpenLineage `originTrace_digest` facet) | `<alg>:<first 12 hex>` | every record that gives one of its digests, whatever it calls it |
+| **A place** | a location or a table without a digest (an OpenLineage dataset without the facet, a build's input named by `uri` only) | its normalized uri, its table, else OpenLineage `<namespace>/<name>` | every record that names the same place |
+| **A version** | a place and a version (the OpenLineage version facet, `originTrace_datasetVersion`) | the content's, once a record gives its digest; until then `<place>@<version>` | every record that names that version, or its content |
 
-Anything else is not joined. A join by name says that two records name one location or table. It does not show that they describe the same content. `coverage` lists such artifacts under `artifacts_joined_by_name`, and the audit marks each one. Emit a digest to join by content instead: `-dep-file` in the predicate, the `originTrace_digest` facet in OpenLineage ([generating them](importing.md#generating-the-predicate-and-the-facet)).
+Content written at a place is a version of it: in-toto content with a `uri` is a version, without a label, of the place at that uri; an OpenLineage dataset with the digest facet is a version of its place, labelled with its `datasetVersion` if it has one. A place never takes a digest, because it holds other content over time; and content never takes a place's name as its ID.
+
+So records are joined by three keys, and by nothing else: a digest, a version, a place. A join by name (a place or a version named without a digest) says that two records name one location or table. It does not show that they describe the same content. `coverage` lists the artifacts that a record names by uri alone under `artifacts_joined_by_name`, and the audit marks each one. Emit a digest to join by content instead: `-dep-file` in the predicate, the `originTrace_digest` facet in OpenLineage ([generating them](importing.md#generating-the-predicate-and-the-facet)).
 
 ### By digest
 
 - **Algorithms.** `sha256` is preferred. Other secure algorithms and git object IDs are accepted. `md5`, plain `sha1` and unknown algorithms are ignored, as the in-toto DigestSet spec requires ([details](importing.md#importing-in-toto--slsa-provenance)).
 - **OpenLineage has no standard digest facet.** origin-trace reads its own, `originTrace_digest` ([schema](facets/originTrace_digest/1-0-0.json)).
-- **Same content, same artifact.** When two versions of one table have the same digest, the later version becomes an **alias** of the first, so it stays addressable. When a version of another table has the same digest, the existing artifact is kept, with a warning ([dataset versions](importing.md#dataset-versions)).
-- **One digest per artifact.** A record may give several digests of one content (`sha256` and `sha512`). The artifact keeps the first accepted one, in the order `sha256`, `sha512`, … (the list under *Algorithms*), and is found later by any digest a record gives that matches it. A later record that names the same content **only** by another algorithm (`sha512` alone, when the artifact kept `sha256`) is not matched: it gets another artifact, and lineage stops between the two. The import warns (`digest_algorithm_unmatched`), `coverage` lists the artifacts known by another content algorithm than the graph's main one (git object IDs left out) under `digest_algorithm_unmatched`, and the audit states the limitation. Nothing is joined: two digests in two algorithms cannot be compared. Use one algorithm in every record, `sha256` if you can.
-- **One ID never names two contents.** An artifact already in the graph under a name, with another digest, is an error. The error suggests the version facet.
+- **Every digest is kept.** A record may give several digests of one content (`sha256` and `sha512`). The artifact keeps all of them, and a later record that names it by any one of them, `sha512` alone for example, is the same artifact. Two records that share no digest are two artifacts; `coverage` reports content known only in another algorithm than the rest (`digest_algorithm_unmatched`).
+- **Same content, same artifact.** When two versions of one table have the same digest, they are one artifact, and both versions stay addressable (`series`). When versions of two tables have the same digest, the artifact is a version of both.
+- **One version, one content.** A version (`place@version`) that two records give different digests is an error, whichever is imported first; nothing is written. The error suggests checking the version facet.
 
-### By URI
+### Places and uris
 
-Only datasets in file and object stores have a URI: S3, GCS, HDFS, Azure Blob, files. Both sides are normalized per RFC 3986 before they are compared ([joining by URI](importing.md#joining-by-uri)):
+Only datasets in file and object stores have a uri: S3, GCS, HDFS, Azure Blob, files. A uri is normalized per RFC 3986 before it is used as an ID ([places and uris](importing.md#places-and-uris)):
 
 - **Normalized:**
   - scheme and host are lowercased;
@@ -32,7 +36,7 @@ Only datasets in file and object stores have a URI: S3, GCS, HDFS, Azure Blob, f
   - dot segments are removed, except in object-store keys;
   - default ports are removed;
   - one trailing `/` is removed.
-- **Never joined:** a URI with a query or a fragment, a versioned dataset, a dataset whose digest facet matched nothing, a URI that matches several artifacts.
+- **One place, every importer.** An OpenLineage dataset whose `namespace` plus `name` is a path (`s3://bucket` + `key`, `file` + `/path`) is the place at its normalized uri, the same artifact as the place an attestation names at that uri. Its `namespace/name`, when it differs (`file//work/a.csv` for `file:///work/a.csv`), stays a name of it: an event may use either.
 - **Credentials.** User information is removed before anything is built, so a credential never reaches `graph.json`. The exception is Azure's container names (`wasbs`, `wasb`, `abfs`, `abfss`).
 
 ### By table name
@@ -68,31 +72,25 @@ Both caps apply **per edge**. An edge between the same two artifacts with anothe
 - **Two namespaces that may name one server.** Another port (`:5432` and `:5433`), another host name for the same server, an IP address and a name: origin-trace cannot know that they reach one database. `coverage` lists Postgres tables that have the same `{database}.{schema}.{table}` under more than one namespace as `datasets_same_name_different_namespace`, and the audit includes it among the gaps on the event's paths.
 - **Names whose parts would be ambiguous.** For example, a quoted identifier with `.` (`"orders.v2"` makes four parts), a space, or non-ASCII letters. Each side may escape them differently. Import warns which rule the name breaks.
 - **Another scheme.** `postgresql://` is not the scheme OpenLineage uses for Postgres, so it is not a warehouse origin-trace knows, and nothing joins it by table name. It gets no warning yet ([#58](https://github.com/Vdtry-06/origin-trace/issues/58)).
-- **Several candidates.** When one URI or table matches more than one artifact, nothing is joined, and the warning names every candidate. The entry is never joined to the first one.
-- **Content and name.** A dependency without a digest is never joined to an artifact that has one.
-- **Digests in two algorithms.** See *One digest per artifact* above: reported, never joined. An OpenLineage digest facet only in another algorithm than the digest of the artifact its ID names is not compared with it: a `digest_algorithm_unmatched` warning, not an error. The same algorithm with another value is an error: the same ID names different content.
+- **Content and a place.** A place never becomes content: a record that names a location or table without a digest is that place, never the content another record wrote there. The content is a version of the place, so an event on the place still reaches it, as **needs review** when the event does not say which version ([propagation](propagation.md#paths-that-reach-a-version-or-a-table)).
+- **Digests in two algorithms.** Two records that share no digest: reported (`digest_algorithm_unmatched`), never joined.
 
 ## Kinds
 
-What an artifact *is* (`model`, `dataset`, …) is separate from which artifact it is. OpenLineage has no notion of a model, so `import openlineage` gives its datasets the kind `dataset` *by assumption* (`"kind_assumed": true`). A kind declared with `-subject-kind` or `-dependency-kind` replaces an assumed kind, with a warning. A declared kind is never replaced by another declared kind ([kinds](importing.md#importing-in-toto--slsa-provenance), [#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
+What an artifact *is* (`model`, `dataset`, …) is separate from which artifact it is. OpenLineage has no notion of a model, so `import openlineage` gives its datasets the kind `dataset` *by assumption* (`"kind_assumed": true`). When records give one artifact several kinds:
+
+- a declared kind (`-subject-kind`, `-dependency-kind`) goes before an assumed one, and an assumed one before the default `artifact`; the import that declares a kind over an assumed one warns;
+- two declared kinds that differ: `model`, then `dataset`, then byte order, with a warning (`intoto_declared_kind_kept`).
+
+The rule does not look at which record came first ([kinds](importing.md#importing-in-toto--slsa-provenance)).
 
 ## Import order
 
-Importing the same files again changes nothing, and the order of files within one importer does not change the graph's content ([import order](importing.md#repeating-an-import-and-import-order)). Between importers:
+**The graph does not depend on the order of the imports**, nor on the order of files within one import: the same records give the same `graph.json`, byte for byte. IDs come from a digest, a version or a place, never from whichever record came first; a name, a uri or a kind that records disagree on is picked by a rule (the smallest name, the kind order above). Two randomized tests check this on every change: one imports generated sequences of builds and runs in every order and compares the bytes, the other imports into graphs that format v0's importers made.
 
-- **Kinds, lineage, coverage and impact do not depend on the order.** The end-to-end test builds its graph in both orders and compares them.
-- **IDs do.** When an OpenLineage dataset is joined to an in-toto artifact, by digest or by URI, the joined artifact keeps the ID it had first:
+An event target may be an artifact's ID, a digest, a place (with its versions), `place@version`, or a name a record knows it by, such as an OpenLineage `namespace/name`. A Postgres target is also tried with its scheme and host lowercased.
 
-  | Imported first | ID of the joined artifact |
-  |---|---|
-  | OpenLineage | the dataset's `namespace/name` |
-  | in-toto | `sha256:<first 12 hex>` |
-
-  The two graphs describe the same lineage under different IDs.
-- **This matters for event targets.** `-e` names an artifact by its ID, its series (a table across versions) or an alias. A Postgres target is also tried with its scheme and host lowercased. A joined dataset's OpenLineage name is not accepted while the ID is `sha256:…`: the command fails with `unknown artifact`, and does not miss anything silently ([#60](https://github.com/Vdtry-06/origin-trace/issues/60)).
-- **Advice.** Use one order every time, for example in-toto first, as the examples do. Take event targets from the graph (`graph.json`, or `origin-trace dot`), not from the pipeline's names.
-
-Whether IDs should stop depending on the order of import is an open question for v1.0 ([plan](PLAN.md)).
+*Changed in v0.22.0 (graph format v1).* Before, a joined artifact kept the ID it had first (an OpenLineage `namespace/name` or `sha256:…`), and an artifact kept the name, uri and declared kind of the first record that gave one. A graph written by an earlier release is read as it is and keeps the IDs and joins it has ([format v0](graph-format.md#format-v0)).
 
 ## What the real tools taught
 
@@ -115,6 +113,6 @@ The [end-to-end test](../e2e/README.md) runs Airflow, dbt and Postgres on GitHub
   - Lesson: refuse ambiguous names rather than guess how the other side escaped them.
 - **The order of import decided the kind** ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
   - The train step's event named the model by digest. Imported first, it made the model a `dataset`, and the model metrics counted 0/0.
-  - Lesson: a default an importer assumes must be recorded as such, so that a declared fact can replace it in either order.
+  - Lesson: a default an importer assumes must be recorded as such, so that a declared fact goes before it in either order. Format v1 extends this to IDs, names and uris.
 
 These were observed with Airflow 3.4.0 and apache-airflow-providers-openlineage 2.21.0, dbt-core 1.12.8 with openlineage-dbt 1.55.0, and Postgres 18.7. Other versions may differ. The events are kept as fixtures in [`pkg/ingest/openlineage/testdata/real`](../pkg/ingest/openlineage/testdata/real/README.md).

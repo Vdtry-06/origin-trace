@@ -70,8 +70,8 @@ The graph does not record which importer wrote a piece of evidence, so the kind 
 | Evidence | Inferred source | Identifies the output by |
 |---|---|---|
 | `execution` or `integrity` with a `source_digest` | in-toto attestation (every one imported since v0.7.0) | digest |
-| `execution`, `verification: unsigned`, neither `source` nor `source_digest` (the `ref` is a run ID) | OpenLineage run | digest, unless the output has a `name_joins` entry from `openlineage`: then name only |
-| `declared` | declaration (an unsigned statement) | digest when the output has a digest and no `name_joins`; otherwise name only |
+| `execution`, `verification: unsigned`, neither `source` nor `source_digest` (the `ref` is a run ID) | OpenLineage run | digest, unless the output has a name with basis `uri` from `openlineage` (or from `graph_v0`: format v0 wrote only `openlineage`): then name only |
+| `declared` | declaration (an unsigned statement) | digest when the output has a digest and no name with basis `uri`; otherwise name only |
 | anything else, including in-toto evidence from before v0.7.0 (no `source_digest`) | unknown | not known: not compared |
 
 **Limit:** this is an inference. A hand-written graph can imitate the fields of any importer, and evidence written by another tool may be classified as one of these. Graphs written by origin-trace's own importers are classified as the table says.
