@@ -76,7 +76,7 @@ Valid means: stored, not re-verified.
 | datasets\_without\_version | 6/9 (66.7%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/0 | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/0 | models with inputs, none backed by signed provenance (execution evidence that is valid) |
-| artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
+| artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
 | tables\_with\_and\_without\_version | 1/9 (11.1%) | tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs\_review at least when an event reaches the table or a version |
 
 ## Verify

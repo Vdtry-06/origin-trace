@@ -38,7 +38,7 @@
 
 <h2>Inputs</h2>
 <table>
-<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 cb190d06b16b937a4eae735567a4d5ec382ca8e7e35d4c4458796f00bc9b3770)</span></td></tr>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 f3b3be2b24bd10e984ae80a54f1e31830187d8feca4c0e0c8f495e888075e9c1)</span></td></tr>
 <tr><th>Trust root</th><td><span class="id">trust.json</span> <span class="muted">(sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2)</span></td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28</span></td></tr>
 
@@ -51,7 +51,7 @@
 <ul>
 <li>Under policy builtin:default-use (trigger use): 0 affected, 1 needs review, 0 cleared.</li>
 <li>Verify re-read the source records of 6 evidence and found no discrepancy.</li>
-<li>5 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>6 coverage gaps lie on the paths of this event (see Coverage).</li>
 <li>Note: trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)</li>
 <li>Note: postgres://db.example.com:5432/shop.public.orders is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known</li>
 <li>Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger</li>
@@ -88,6 +88,7 @@
 <tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders@2026-11-28</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
 <tr><td><code>name_joins_without_version</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
 <tr><td><code>tables_with_and_without_version</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders</td></tr>
 </table>
@@ -101,7 +102,7 @@
 <tr><td><code>datasets_without_version</code></td><td>3/5 (60.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
 <tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
-<tr><td><code>artifacts_joined_by_name</code></td><td>0/7 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>1/7 (14.3%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
 <tr><td><code>name_joins_without_version</code></td><td>1/7 (14.3%)</td><td>warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known</td></tr>
 <tr><td><code>tables_with_and_without_version</code></td><td>1/5 (20.0%)</td><td>tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version</td></tr>
 </table>
@@ -116,6 +117,7 @@
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
+<li>Some paths cross an artifact that a record names by URI alone (a name, not a digest): naming a location does not say which content was there.</li>
 <li>Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.</li>
 <li>Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs_review when the event is on one version; neither affected nor cleared can be decided from the records.</li>
 </ul>

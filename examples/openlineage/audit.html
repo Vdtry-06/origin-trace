@@ -38,7 +38,7 @@
 
 <h2>Inputs</h2>
 <table>
-<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 92de8be339c353fa3d65e50955860d76a14d9d72cdc7846d95b24e43cbd505ad)</span></td></tr>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 48e44c4fd3cd15fb084c0e37cd0be6f87ea423b4715828118daafa6b252d8d25)</span></td></tr>
 <tr><th>Trust root</th><td><span class="id">../slsa-build/trust.json</span> <span class="muted">(sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794)</span></td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads</span></td></tr>
 
@@ -122,7 +122,7 @@
 <tr><td><code>datasets_without_version</code></td><td>2/4 (50.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
 <tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
-<tr><td><code>artifacts_joined_by_name</code></td><td>0/8 (0.0%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>0/8 (0.0%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
 </table>
 
 <h2>Verify</h2>

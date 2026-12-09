@@ -38,7 +38,7 @@
 
 <h2>Inputs</h2>
 <table>
-<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 c9ae200cf9c5e505ad5b7f27d53f9afb735aa83906a4f11877a536188b69b192)</span></td></tr>
+<tr><th>Graph</th><td><span class="id">graph.json</span> <span class="muted">(sha256 1739fa86136a92b43d118762ca51ca6680339eb6d16bb62fe321cf1fad8e68d2)</span></td></tr>
 <tr><th>Trust root</th><td><span class="id">../slsa-build/trust.json</span> <span class="muted">(sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794)</span></td></tr>
 <tr><th>Event</th><td><span class="id">dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads</span></td></tr>
 
@@ -49,52 +49,52 @@
 
 <h2>Conclusion</h2>
 <ul>
-<li>Under policy builtin:default-use (trigger use): 3 affected, 0 needs review, 0 cleared.</li>
+<li>Under policy builtin:default-use (trigger use): 1 affected, 2 needs review, 0 cleared.</li>
 <li>Verify re-read the source records of 12 evidence and found no discrepancy.</li>
-<li>4 coverage gaps lie on the paths of this event (see Coverage).</li>
+<li>6 coverage gaps lie on the paths of this event (see Coverage).</li>
 <li>Note: trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)</li>
 <li>Note: no policy attached to postgres://db.example.com:5432/app.public.photo_uploads; defaulting to use trigger</li>
+<li>Note: the event reaches s3://example-raw/photos-2026-10, which is in the graph without a version; what was derived from its versions (sha256:840bef319f51) is marked needs_review at least, since which version the event concerns is not known</li>
 </ul>
 
 <h2>Findings</h2>
 
 <h3>Policy <span class="id">builtin:default-use</span></h3>
-<p>trigger use, source postgres://db.example.com:5432/app.public.photo_uploads. Affected 3, needs review 0, cleared 0.</p>
+<p>trigger use, source postgres://db.example.com:5432/app.public.photo_uploads. Affected 1, needs review 2, cleared 0.</p>
 
 <table>
 <tr><th>Status</th><th>Artifact</th><th>Name</th><th>Kind</th><th>Version</th><th>Reason</th></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">sha256:2329964a2db7</td><td>photos-clean-v1.tar</td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution,integrity]</td></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">sha256:840bef319f51</td><td>s3://example-raw/photos-2026-10/</td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution]</td></tr>
-<tr><td class="status affected">AFFECTED</td><td class="id">sha256:a3bc7702f692</td><td>vit-ft-photos.safetensors</td><td>model</td><td class="id"></td><td>use trigger; backed by [execution,integrity]</td></tr>
+<tr><td class="status affected">AFFECTED</td><td class="id">s3://example-raw/photos-2026-10</td><td></td><td>dataset</td><td class="id"></td><td>use trigger; backed by [execution]</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">sha256:2329964a2db7</td><td>photos-clean-v1.tar</td><td>dataset</td><td class="id"></td><td>sha256:840bef319f51 is a version of s3://example-raw/photos-2026-10, which the event reaches without a version: which version the event concerns is not known</td></tr>
+<tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">sha256:a3bc7702f692</td><td>vit-ft-photos.safetensors</td><td>model</td><td class="id"></td><td>sha256:840bef319f51 is a version of s3://example-raw/photos-2026-10, which the event reaches without a version: which version the event concerns is not known</td></tr>
 </table>
 
 <div class="finding" id="p1-f1">
-<p><span class="status affected">AFFECTED</span> <span class="id">sha256:2329964a2db7</span></p>
-<p class="muted">Digest: <span class="id">sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d</span></p>
+<p><span class="status affected">AFFECTED</span> <span class="id">s3://example-raw/photos-2026-10</span></p>
 
-<p>Path: 2 hops from <span class="id">postgres://db.example.com:5432/app.public.photo_uploads</span>. Hop 1 is the path of <a href="#p1-f2"><span class="id">sha256:840bef319f51</span></a>.</p>
-<ol class="path" start="2">
-<li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
-<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
-</ol>
-</div>
 
-<div class="finding" id="p1-f2">
-<p><span class="status affected">AFFECTED</span> <span class="id">sha256:840bef319f51</span></p>
-<p class="muted">Digest: <span class="id">sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4</span></p>
-<p class="caveat">Joined by URI (name), not digest: openlineage dataset s3://example-raw/photos-2026-10/ at s3://example-raw/photos-2026-10</p>
 <ol class="path">
-<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
+<li><span class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; s3://example-raw/photos-2026-10</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution]
 <ul class="evidence"><li>execution; recorded verification: unsigned; verify skipped; ref 0193a1c0-5c2e-7d40-9f00-00000000aa02</li></ul></li>
 </ol>
 </div>
 
+<div class="finding" id="p1-f2">
+<p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">sha256:2329964a2db7</span></p>
+<p class="muted">Digest: <span class="id">sha256:2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d</span></p>
+
+<ol class="path">
+<li><span class="id">sha256:840bef319f51 -[built_from]-&gt; sha256:2329964a2db7</span> <span class="status needs_review">[needs_review]</span>: sha256:840bef319f51 is a version of s3://example-raw/photos-2026-10, which the event reaches without a version: which version the event concerns is not known
+<ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer ci-runner-2026; source ../slsa-build/preprocess.intoto.jsonl</li></ul></li>
+</ol>
+</div>
+
 <div class="finding" id="p1-f3">
-<p><span class="status affected">AFFECTED</span> <span class="id">sha256:a3bc7702f692</span></p>
+<p><span class="status needs_review">NEEDS_REVIEW</span> <span class="id">sha256:a3bc7702f692</span></p>
 <p class="muted">Digest: <span class="id">sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66</span></p>
 
-<p>Path: 3 hops from <span class="id">postgres://db.example.com:5432/app.public.photo_uploads</span>. Hops 1–2 are the path of <a href="#p1-f1"><span class="id">sha256:2329964a2db7</span></a>.</p>
-<ol class="path" start="3">
+<p>Path: 2 hops from <span class="id">sha256:840bef319f51</span>. Hop 1 is the path of <a href="#p1-f2"><span class="id">sha256:2329964a2db7</span></a>.</p>
+<ol class="path" start="2">
 <li><span class="id">sha256:2329964a2db7 -[built_from]-&gt; sha256:a3bc7702f692</span> <span class="status affected">[affected]</span>: use trigger; backed by [execution,integrity]
 <ul class="evidence"><li>execution; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li><li>integrity; recorded verification: valid; verify ok; signer gpu-runner-2026; source ../slsa-build/train.intoto.jsonl</li></ul></li>
 </ol>
@@ -108,22 +108,25 @@
 <h3>On the paths of this event</h3>
 <table>
 <tr><th>Gap</th><th>Item</th></tr>
-<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; sha256:840bef319f51</td></tr>
+<tr><td><code>edges_without_valid_signed_evidence</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-&gt; s3://example-raw/photos-2026-10</td></tr>
 <tr><td><code>artifacts_without_digest</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td class="id">s3://example-raw/photos-2026-10</td></tr>
 <tr><td><code>datasets_without_version</code></td><td class="id">postgres://db.example.com:5432/app.public.photo_uploads</td></tr>
-<tr><td><code>artifacts_joined_by_name</code></td><td class="id">sha256:840bef319f51</td></tr>
+<tr><td><code>datasets_without_version</code></td><td class="id">s3://example-raw/photos-2026-10</td></tr>
+<tr><td><code>tables_with_and_without_version</code></td><td class="id">s3://example-raw/photos-2026-10</td></tr>
 </table>
 <h3>Whole graph</h3>
-<p>8 artifacts (1 models, 4 datasets; not evaluated as model or dataset: artifact 3), 7 edges.</p>
+<p>9 artifacts (1 models, 4 datasets; not evaluated as model or dataset: artifact 4), 7 edges.</p>
 <table>
 <tr><th>Gap</th><th>Count</th><th>Meaning</th></tr>
 <tr><td><code>declared_only_edges</code></td><td>0/7 (0.0%)</td><td>edges with only declared evidence, or none</td></tr>
 <tr><td><code>edges_without_valid_signed_evidence</code></td><td>2/7 (28.6%)</td><td>edges with no evidence whose verification is valid</td></tr>
-<tr><td><code>artifacts_without_digest</code></td><td>2/8 (25.0%)</td><td>artifacts with no digest</td></tr>
-<tr><td><code>datasets_without_version</code></td><td>2/4 (50.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
+<tr><td><code>artifacts_without_digest</code></td><td>3/9 (33.3%)</td><td>artifacts with no digest</td></tr>
+<tr><td><code>datasets_without_version</code></td><td>3/4 (75.0%)</td><td>datasets with neither a digest nor a recorded version</td></tr>
 <tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
-<tr><td><code>artifacts_joined_by_name</code></td><td>1/8 (12.5%)</td><td>artifacts joined to an OpenLineage dataset by URI (name), not digest</td></tr>
+<tr><td><code>artifacts_joined_by_name</code></td><td>0/9 (0.0%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
+<tr><td><code>tables_with_and_without_version</code></td><td>1/4 (25.0%)</td><td>tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version</td></tr>
 </table>
 
 <h2>Verify</h2>
@@ -136,7 +139,7 @@
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
-<li>Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.</li>
+<li>Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.</li>
 </ul>
 </body>
 </html>

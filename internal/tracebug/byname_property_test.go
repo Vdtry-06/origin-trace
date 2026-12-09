@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Vdtry-06/origin-trace/internal/knownbug"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -124,10 +123,11 @@ func genSteps(t *testing.T, r *rand.Rand) []step {
 			var facet map[string]string
 			c := ""
 			// A table without a version holds no one content, so it gets no
-			// digest facet: an in-toto entry that names it first keeps it
-			// without a digest, while an OpenLineage dataset that comes
-			// first takes the facet's digest (since v0.14;
-			// TestKnownBug_TableNamedFirstTakesNoFacetDigest).
+			// digest facet here: before format v1, an in-toto entry that
+			// named it first kept it without a digest, while an OpenLineage
+			// dataset that came first took the facet's digest
+			// (TestTableNamedFirstTakesNoFacetDigest). The wider generator
+			// of formatv1_property_test.go puts facets on tables.
 			if !table && r.IntN(3) == 0 {
 				facet, c = digest()
 			}
@@ -246,9 +246,10 @@ func describe(steps []step) string {
 // digest, so the facet's a is not recorded (digest_not_recorded) and the
 // later build's input a is another artifact: an event on t1 does not
 // reach that build. Had the OpenLineage run come first, t1 would have
-// taken a and the event would reach it. Since v0.14 (warehouse joins).
-func TestKnownBug_TableNamedFirstTakesNoFacetDigest(t *testing.T) {
-	knownbug.Check(t, "table-facet-digest")
+// taken a and the event would reach it. Since v0.14 (warehouse joins);
+// fixed by format v1: content a is a version of t1 in either order, and
+// the event on t1 reaches the build through table scope.
+func TestTableNamedFirstTakesNoFacetDigest(t *testing.T) {
 	const table = propWarehouse + "/shop.public.t1"
 	a := map[string]string{"sha256": hex("a", 64)}
 	g, _ := importIntoto(t, nil, lineage.KindModel,

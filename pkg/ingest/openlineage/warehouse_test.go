@@ -1,6 +1,7 @@
 package openlineage
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -35,9 +36,11 @@ func tableEvent(ns, name, version string) []Event {
 	return evs
 }
 
-// TestJoinTableCreatedByInToto: import intoto first, then OpenLineage. The
-// dataset gets the ID in-toto gave the table, and the join is recorded.
-func TestJoinTableCreatedByInToto(t *testing.T) {
+// TestTableNamedByInToto: import intoto first, then OpenLineage. The
+// dataset has the ID in-toto gave the table (or its version): one
+// artifact, whether JoinByURI is on or off, and importing again changes
+// nothing. The in-toto import recorded its name for it.
+func TestTableNamedByInToto(t *testing.T) {
 	const table = "postgres://db.example.com:5432/shop.public.orders"
 	for _, c := range []struct {
 		version string
@@ -46,32 +49,22 @@ func TestJoinTableCreatedByInToto(t *testing.T) {
 		{"", intotoTable(table, "", "")},
 		{"v1", intotoTable(table+"@v1", table, "v1")},
 	} {
-		existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{c.art}}
-		events := tableEvent("postgres://db.example.com:5432", "shop.public.orders", c.version)
-		g, issues, _ := ToGraphWith(events, existing, Options{JoinByURI: true})
-		if lineage.HasErrors(issues) {
-			t.Fatal(issues)
-		}
-		a := g.Artifacts[0]
-		want := lineage.NameJoin{Source: "openlineage", Dataset: c.art.ID, URI: table}
-		if len(g.Artifacts) != 2 || len(a.NameJoins()) != 1 || a.NameJoins()[0] != want || g.Edges[0].From != c.art.ID {
-			t.Fatalf("version %q: %+v %+v", c.version, g.Artifacts, g.Edges)
-		}
-		var msgs []string
-		for _, is := range issues {
-			msgs = append(msgs, is.String())
-		}
-		if !strings.Contains(strings.Join(msgs, "\n"), "by table name only") {
-			t.Errorf("no warning: %v", msgs)
-		}
-		again, _, _ := ToGraphWith(events, g, Options{JoinByURI: true})
-		if len(again.Artifacts[0].NameJoins()) != 1 {
-			t.Error("a second import records the join again")
-		}
-		// Off: same ID, so the same artifact, but no join is recorded.
-		off, _, _ := ToGraphWith(events, existing, Options{})
-		if len(off.Artifacts[0].NameJoins()) != 0 {
-			t.Error("join recorded with JoinByURI off")
+		for _, opt := range []Options{{JoinByURI: true}, {}} {
+			existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{c.art}}
+			events := tableEvent("postgres://db.example.com:5432", "shop.public.orders", c.version)
+			g, issues, _ := ToGraphWith(events, existing, opt)
+			if lineage.HasErrors(issues) {
+				t.Fatal(issues)
+			}
+			if len(g.Artifacts) != 2 || g.Edges[0].From != c.art.ID || artifact(g, c.art.ID).URI != c.art.URI {
+				t.Fatalf("version %q: %+v %+v", c.version, g.Artifacts, g.Edges)
+			}
+			again, _, _ := ToGraphWith(events, g, opt)
+			x, _ := json.Marshal(g)
+			y, _ := json.Marshal(again)
+			if string(x) != string(y) {
+				t.Errorf("version %q: a second import changed the graph", c.version)
+			}
 		}
 	}
 }

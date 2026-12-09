@@ -14,7 +14,7 @@ import (
 func chainImport(n int) ([]Statement, *lineage.Graph) {
 	g := &lineage.Graph{Version: lineage.Version}
 	desc := func(i int) ResourceDescriptor {
-		return ResourceDescriptor{URI: fmt.Sprintf("s3://b/a%d", i), Digest: map[string]string{"sha256": fmt.Sprintf("%064x", i+1)}}
+		return ResourceDescriptor{URI: fmt.Sprintf("s3://b/a%d", i), Digest: map[string]string{"sha256": fmt.Sprintf("%012x%052x", i+1, 0)}}
 	}
 	var sts []Statement
 	for i := 0; i < n; i++ {
@@ -43,33 +43,27 @@ func chainImport(n int) ([]Statement, *lineage.Graph) {
 // the same every time.
 func TestImportGrowsLinearly(t *testing.T) {
 	sizes := []int{500, 1000}
-	type count struct{ now, again, ref int }
+	type count struct{ now, again int }
 	got := make([]count, len(sizes))
 	opt := Options{JoinByURI: true}
 	t.Run("imports", func(t *testing.T) {
 		for k, n := range sizes {
 			sts, g := chainImport(n)
-			for _, which := range []string{"now", "again", "ref"} {
+			for _, which := range []string{"now", "again"} {
 				t.Run(fmt.Sprintf("%s-%d", which, n), func(t *testing.T) {
 					t.Parallel()
 					var out *lineage.Graph
 					var issues []lineage.Issue
 					var c int
-					if which == "ref" {
-						out, issues, c = refToGraphWith(sts, g, opt)
-					} else {
-						out, issues, c = toGraph(sts, g, opt)
-					}
-					if lineage.HasErrors(issues) || len(out.Edges) < n-1 || len(out.Artifacts) != n {
+					out, issues, c = toGraph(sts, g, opt)
+					if lineage.HasErrors(issues) || len(out.Edges) < n-1 || len(out.Artifacts) != 2*n {
 						t.Fatalf("%d edges, %d artifacts, %v", len(out.Edges), len(out.Artifacts), issues)
 					}
 					switch which {
 					case "now":
 						got[k].now = c
-					case "again":
-						got[k].again = c
 					default:
-						got[k].ref = c
+						got[k].again = c
 					}
 				})
 			}
@@ -81,36 +75,25 @@ func TestImportGrowsLinearly(t *testing.T) {
 		}
 	}
 	now := float64(got[1].now) / float64(got[0].now)
-	ref := float64(got[1].ref) / float64(got[0].ref)
-	t.Logf("examined: %d -> %d (x%.2f); before #34 %d -> %d (x%.2f)", got[0].now, got[1].now, now, got[0].ref, got[1].ref, ref)
+	t.Logf("examined: %d -> %d (x%.2f)", got[0].now, got[1].now, now)
 	if now >= 3 {
 		t.Errorf("the import examines x%.2f when it doubles, want < 3", now)
-	}
-	if ref < 3 {
-		t.Errorf("the code before #34 examines x%.2f when the import doubles: the test no longer tells them apart", ref)
 	}
 }
 
 // BenchmarkImport (#34) imports about 10K and 100K edges (5K and 50K
-// statements, joined by URI) with the importer and with the code before
-// #34, for docs/performance.md:
+// statements, joined by URI) with the importer, for docs/performance.md:
 //
 //	go test -run '^$' -bench Import -benchtime 1x ./pkg/ingest/intoto
 func BenchmarkImport(b *testing.B) {
 	for _, n := range []int{5000, 50000} {
 		in, g := chainImport(n)
-		for _, which := range []string{"now", "before"} {
-			b.Run(fmt.Sprintf("n=%d/%s", n, which), func(b *testing.B) {
-				var out *lineage.Graph
-				for b.Loop() {
-					if which == "before" {
-						out, _, _ = refToGraphWith(in, g, Options{JoinByURI: true})
-					} else {
-						out, _, _ = toGraph(in, g, Options{JoinByURI: true})
-					}
-				}
-				b.ReportMetric(float64(len(out.Edges)), "edges")
-			})
-		}
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			var out *lineage.Graph
+			for b.Loop() {
+				out, _, _ = toGraph(in, g, Options{JoinByURI: true})
+			}
+			b.ReportMetric(float64(len(out.Edges)), "edges")
+		})
 	}
 }

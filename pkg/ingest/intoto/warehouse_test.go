@@ -77,7 +77,9 @@ func TestTableWithoutVersion(t *testing.T) {
 	// with the table as its uri, and is the dependency.
 	g, msgs := importOK(t, stmts, versionsGraph())
 	a := find(g, pgTable)
-	if a == nil || a.Kind != "dataset" || a.URI != pgTable || a.Digest() != "" || len(a.Series) > 0 || len(a.Names) != 0 {
+	byName := lineage.NameJoin{Source: lineage.SourceInToto, Dataset: pgTable, URI: pgTable}
+	if a == nil || a.Kind != "dataset" || a.URI != pgTable || a.Digest() != "" || len(a.Series) > 0 ||
+		len(a.NameJoins()) != 1 || a.NameJoins()[0] != byName {
 		t.Fatalf("table artifact %+v", a)
 	}
 	e := edgeFrom(g, pgTable)
@@ -99,14 +101,14 @@ func TestTableWithoutVersion(t *testing.T) {
 		t.Error("a second import changed the graph")
 	}
 
-	// The table-level artifact from OpenLineage (no uri): joined, and the
-	// join recorded.
+	// The table-level artifact from OpenLineage (no uri) has the same ID:
+	// one artifact, with the in-toto name recorded.
 	g, msgs = importOK(t, stmts, versionsGraph(lineage.Artifact{ID: pgTable, Kind: "dataset"}))
 	a = find(g, pgTable)
-	if a == nil || a.URI != pgTable || len(a.NameJoins()) != 1 || a.NameJoins()[0] != (lineage.NameJoin{Source: "openlineage", Dataset: pgTable, URI: pgTable}) {
+	if a == nil || a.URI != pgTable || len(a.NameJoins()) != 1 || a.NameJoins()[0] != byName {
 		t.Fatalf("joined artifact %+v", a)
 	}
-	if edgeFrom(g, pgTable) == nil || !strings.Contains(msgs, "joined to "+pgTable+" by table name only") {
+	if edgeFrom(g, pgTable) == nil || !strings.Contains(msgs, "recorded as table "+pgTable+", by name only") {
 		t.Errorf("not joined:\n%s", msgs)
 	}
 }
@@ -115,7 +117,7 @@ func TestTableWithVersionAnnotation(t *testing.T) {
 	stmts := trainStatement(t, `{"uri":"`+pgTable+`","annotations":{"originTrace_datasetVersion":"v1","other":1}}`)
 	g, msgs := importOK(t, stmts, versionsGraph())
 	a := find(g, pgTable+"@v1")
-	if a == nil || a.URI != pgTable || len(a.NameJoins()) != 1 || a.NameJoins()[0].Dataset != pgTable+"@v1" {
+	if a == nil || a.URI != "" || len(a.NameJoins()) != 1 || a.NameJoins()[0] != (lineage.NameJoin{Source: lineage.SourceInToto, Dataset: pgTable + "@v1", URI: pgTable}) {
 		t.Fatalf("version artifact %+v", a)
 	}
 	if find(g, pgTable) != nil || edgeFrom(g, pgTable+"@v1") == nil {
@@ -129,7 +131,7 @@ func TestTableWithVersionAnnotation(t *testing.T) {
 	// is created in the table's series, next to the table-level artifact.
 	g, _ = importOK(t, stmts, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: pgTable, Kind: "dataset"}}})
 	a = find(g, pgTable+"@v1")
-	if a == nil || len(a.Series) != 1 || a.Series[0].Ref() != pgTable+"@v1" || a.URI != pgTable {
+	if a == nil || len(a.Series) != 1 || a.Series[0].Ref() != pgTable+"@v1" || a.URI != "" {
 		t.Fatalf("version artifact %+v", a)
 	}
 	if t0 := find(g, pgTable); t0 == nil || t0.URI != "" || len(t0.NameJoins()) != 0 {
@@ -186,21 +188,38 @@ func TestTableRefusals(t *testing.T) {
 		skipped(t, `{"uri":"postgres://db.example.com:5432/public.orders"}`, nil, on, "three parts")
 		skipped(t, `{"uri":"postgres://u:pw@db.example.com:5432/shop.public.orders"}`, nil, on, "user information")
 	})
-	t.Run("several candidates", func(t *testing.T) {
-		g := versionsGraph(lineage.Artifact{ID: pgTable, Kind: "dataset"}, lineage.Artifact{ID: "legacy", Kind: "dataset", URI: pgTable})
-		skipped(t, dep, g, on, "table "+pgTable+" matches 2 artifacts ("+pgTable+", legacy); not joined by name")
-		g = versionsGraph(lineage.Artifact{ID: "copy", Kind: "dataset", Series: []lineage.Membership{{Series: pgTable, Version: "v1", Basis: "name", Source: "graph_v0"}}})
-		skipped(t, `{"uri":"`+pgTable+`","annotations":{"originTrace_datasetVersion":"v1"}}`, g, on, "matches 2 artifacts")
-	})
-	t.Run("ID taken by content", func(t *testing.T) {
-		g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: pgTable, Kind: "dataset", Digests: lineage.DigestSet("sha256:" + strings.Repeat("c", 64))}}}
-		skipped(t, dep, g, on, "is already an artifact that is not this table")
-	})
-	t.Run("alias", func(t *testing.T) {
-		g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-			{ID: pgTable + "@v1", Kind: "dataset", Series: []lineage.Membership{{Series: pgTable, Version: "v1", Basis: "digest", Source: "graph_v0"}, {Series: pgTable, Version: strings.TrimPrefix(pgTable+"@v2", pgTable+"@"), Basis: "digest", Source: "graph_v0"}}, Digests: lineage.DigestSet("sha256:" + strings.Repeat("c", 64))}}}
-		skipped(t, `{"uri":"`+pgTable+`","annotations":{"originTrace_datasetVersion":"v2"}}`, g, on, "is an alias of")
-	})
+}
+
+// TestTableJoinsByKey: a table named without a digest is the artifact
+// with its ID, or the one that is its version, whatever else is at its uri
+// (format v1: before, several artifacts at the uri, an ID taken by content
+// or a version with the content of another were refused). The edge from
+// it is by name.
+func TestTableJoinsByKey(t *testing.T) {
+	v1 := `{"uri":"` + pgTable + `","annotations":{"originTrace_datasetVersion":"v1"}}`
+	v2 := `{"uri":"` + pgTable + `","annotations":{"originTrace_datasetVersion":"v2"}}`
+	for _, c := range []struct {
+		name, dep string
+		g         *lineage.Graph
+		from      string
+	}{
+		{"another artifact at the uri", `{"uri":"` + pgTable + `"}`,
+			versionsGraph(lineage.Artifact{ID: pgTable, Kind: "dataset"}, lineage.Artifact{ID: "legacy", Kind: "dataset", URI: pgTable}), pgTable},
+		{"a version with an ID of its own", v1,
+			versionsGraph(lineage.Artifact{ID: "copy", Kind: "dataset", Series: []lineage.Membership{{Series: pgTable, Version: "v1", Basis: "name", Source: "graph_v0"}}}), "copy"},
+		{"the ID of content", `{"uri":"` + pgTable + `"}`,
+			&lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: pgTable, Kind: "dataset", Digests: lineage.DigestSet("sha256:" + strings.Repeat("c", 64))}}}, pgTable},
+		{"a version with the content of another", v2,
+			&lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+				{ID: pgTable + "@v1", Kind: "dataset", Series: []lineage.Membership{{Series: pgTable, Version: "v1", Basis: "digest", Source: "graph_v0"}, {Series: pgTable, Version: "v2", Basis: "digest", Source: "graph_v0"}}, Digests: lineage.DigestSet("sha256:" + strings.Repeat("c", 64))}}},
+			"sha256:cccccccccccc"},
+	} {
+		g, _ := importOK(t, trainStatement(t, c.dep), c.g)
+		e := edgeFrom(g, c.from)
+		if e == nil || !e.Evidence[0].ByName {
+			t.Errorf("%s: no edge by name from %s: %+v", c.name, c.from, g.Edges)
+		}
+	}
 }
 
 // TestTableWithDigestIsUnchanged: a dependency with a digest is matched by
@@ -209,7 +228,7 @@ func TestTableRefusals(t *testing.T) {
 func TestTableWithDigestIsUnchanged(t *testing.T) {
 	stmts := trainStatement(t, `{"uri":"`+pgTable+`","digest":{"sha256":"`+strings.Repeat("d", 64)+`"}}`)
 	g, _ := importOK(t, stmts, nil)
-	if a := find(g, "sha256:dddddddddddd"); a == nil || a.URI != pgTable {
+	if a := find(g, "sha256:dddddddddddd"); a == nil || a.URI != "" || !a.InSeries(pgTable) {
 		t.Fatalf("artifact %+v", a)
 	}
 	// The table artifact an earlier digest-less dependency created does

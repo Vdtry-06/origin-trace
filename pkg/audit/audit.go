@@ -477,7 +477,7 @@ func limitations(r *Report) []string {
 	}
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.JoinedByName {
-			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")
+			out = append(out, "Some paths cross an artifact that a record names by URI alone (a name, not a digest): naming a location does not say which content was there.")
 			break
 		}
 	}

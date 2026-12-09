@@ -1,12 +1,13 @@
 package openlineage
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -46,15 +47,18 @@ type run struct {
 //     reach COMPLETE (FAIL / ABORT, no terminal event, conflicting terminal
 //     events, a STREAMING / SERVICE job) gets a warning, and its execution
 //     evidence an outcome; impact counts such edges needs_review at most;
-//   - each dataset becomes an artifact with ID namespace/name and kind
-//     dataset, or namespace/name@datasetVersion with version and series
-//     (= namespace/name) when it carries a version facet
-//     (DatasetVersionDatasetFacet), unless its originTrace_digest facet
-//     matches the digest of an artifact already in the graph (e.g. one
-//     imported from in-toto); versions of one table are grouped by series,
-//     never linked by an edge;
-//   - an ID already given to a different (namespace, name, version), in this
-//     import or in the graph, is an error;
+//   - a dataset names a place: its normalized uri when it is a file or
+//     object, else namespace/name (a namespace/name that differs from the
+//     uri stays a name of it). With an originTrace_digest facet, the
+//     dataset is that content (ID "<alg>:<first 12 hex>"), a version of the
+//     place: labelled with its datasetVersion when it has a version facet
+//     (DatasetVersionDatasetFacet), else without a label. With a version
+//     facet and no digest, it is that version, ID place@datasetVersion,
+//     until a record gives its content. Without either, it is the place
+//     itself, which never takes a digest. Versions of one place are grouped
+//     by series, never linked by an edge;
+//   - one ID for two things (a place and a version) and a version with two
+//     contents are errors, in any order (lineage.Reassemble);
 //   - every input × output pair of a run gets an edge with relation
 //     job.namespace/job.name and execution evidence: ref = runId,
 //     verification = unsigned (OpenLineage defines no signatures),
@@ -68,16 +72,11 @@ func ToGraph(events []Event, existing *lineage.Graph) (*lineage.Graph, []lineage
 
 // Options control ToGraphWith.
 type Options struct {
-	// JoinByURI joins an unversioned dataset without a digest facet to the
-	// one artifact with no version and the same normalized URI (for example
-	// one imported from in-toto with that descriptor uri). The join is
-	// recorded in the artifact's names (basis uri): a join by name, weaker
-	// than one by digest. Several candidates: no join, a warning.
-	//
-	// It also records the join of a warehouse table (lineage.WarehouseTable)
-	// with an artifact an in-toto dependency created for it by name: the
-	// IDs are the same, since both sides name the table as the OpenLineage
-	// naming conventions do. A table named otherwise gets a warning.
+	// JoinByURI warns about a dataset named like a warehouse table but not
+	// as the OpenLineage naming conventions name it (lineage.WarehouseTable):
+	// an in-toto dependency naming the table cannot be the same artifact.
+	// A dataset is the same artifact as an in-toto descriptor when they
+	// name the same place, on or off.
 	JoinByURI bool
 }
 
@@ -95,37 +94,14 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, st, 0
 	}
-	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byAlias: map[string]int{}, names: map[string]identity{}, versions: map[[2]string]int{},
-		edges: map[edgeKey]int{}, joined: map[string]int{}, joinByURI: opt.JoinByURI}
-	for i, a := range g.Artifacts {
-		m.byID[a.ID] = i
-		for _, v := range a.Series {
-			if k := [2]string{v.Series, v.Version}; v.Version != "" {
-				if _, seen := m.versions[k]; !seen {
-					m.versions[k] = i
-				}
-			}
-		}
-		if d := a.Digest(); d != "" {
-			m.byDigest[d] = i
-		}
-		for _, j := range a.NameJoins() {
-			if _, seen := m.joined[j.Dataset]; !seen && j.Source == lineage.SourceOpenLineage {
-				m.joined[j.Dataset] = i
-			}
-		}
-	}
-	for i, a := range g.Artifacts {
-		for _, ref := range a.Aliases() {
-			m.byAlias[ref] = i
-		}
-	}
+	m := &merger{g: g, edges: map[edgeKey]int{}, fragments: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, e := range g.Edges {
 		k := edgeKey{e.From, e.To, e.Relation}
 		if _, seen := m.edges[k]; !seen {
 			m.edges[k] = i // the first, as a scan of the edges finds
 		}
 	}
+	fresh := len(g.Artifacts)
 	m.examined = len(g.Artifacts) + len(g.Edges)
 	m.warnOldPostgresNames()
 
@@ -135,6 +111,27 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		if m.add(r, &st) {
 			imported[r.id] = true
 		}
+	}
+	if lineage.HasErrors(m.issues) {
+		return g, m.issues, st, m.examined
+	}
+	// Every run has added what it names; join what is one thing.
+	rename, issues := lineage.Reassemble(g, fresh)
+	m.issues = append(m.issues, issues...)
+	m.examined += len(g.Artifacts) + len(g.Edges)
+	if lineage.HasErrors(issues) {
+		return g, m.issues, st, m.examined
+	}
+	m.edges = map[edgeKey]int{}
+	for i, e := range g.Edges {
+		k := edgeKey{e.From, e.To, e.Relation}
+		if _, seen := m.edges[k]; !seen {
+			m.edges[k] = i
+		}
+	}
+	for i := range m.pending {
+		p := &m.pending[i]
+		p.from, p.to = cmp.Or(rename[p.from], p.from), cmp.Or(rename[p.to], p.to)
 	}
 	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
 	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
@@ -157,28 +154,24 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	return g, m.issues, st, m.examined
 }
 
+// merger adds what runs say to a graph. Each dataset becomes an artifact
+// of its own (a fragment) with the ID its keys give it;
+// lineage.Reassemble then joins the fragments with what the graph has, so
+// that no join depends on which record came first.
 type merger struct {
-	g        *lineage.Graph
-	byID     map[string]int
-	byDigest map[string]int
-	byAlias  map[string]int      // alias -> artifact index (versions with the same content)
-	versions map[[2]string]int   // (series, version) -> the first artifact in graph order that is that version
-	names    map[string]identity // artifact ID or alias -> the dataset that produced it in this import
-	issues   []lineage.Issue
-	pending  []pendingEdge // edges of runs that did not complete
+	g       *lineage.Graph
+	issues  []lineage.Issue
+	pending []pendingEdge // edges of runs that did not complete
 	// joinByURI: see Options.JoinByURI.
 	joinByURI bool
 
-	// Indexes, so that an import does not scan the graph for each dataset
-	// or edge (#34). Each gives what the scan it replaces found first.
-	edges  map[edgeKey]int // edge -> index in g.Edges
-	joined map[string]int  // dataset ID -> artifact it was joined to by URI
-	// byURI holds, for each URI, the artifacts that have had it, in no
-	// particular order; candidates are checked again when looked up. Built
-	// the first time a URI join is tried.
-	byURI map[string][]int
-	// examined counts the edges and artifacts this import looked at, in
-	// indexes and lookups, for the tests.
+	// edges finds an edge by its ends and relation (#34).
+	edges map[edgeKey]int // edge -> index in g.Edges
+	// fragments: the fragments this import added, by ID, so that a dataset
+	// named again adds nothing new.
+	fragments map[string]int
+	// examined counts the edges and artifacts this import looked at, for
+	// the tests.
 	examined int
 	// warnedTable: series already warned about as not joinable tables.
 	warnedTable map[string]bool
@@ -452,8 +445,8 @@ func (m *merger) add(r *run, st *Stats) bool {
 		m.issue(lineage.CodeClaimedAtNotRFC3339, "warning", r.where, "COMPLETE eventTime %q is not RFC 3339; claimed_at not recorded", claimedAt)
 		claimedAt = ""
 	}
-	resolve := func(ds []Dataset, side string) ([]int, bool) {
-		var out []int
+	resolve := func(ds []Dataset, side string) ([]string, bool) {
+		var out []string
 		for i, d := range ds {
 			idx, err := m.resolve(d, r.where)
 			if err != nil {
@@ -478,7 +471,7 @@ func (m *merger) add(r *run, st *Stats) bool {
 	for _, in := range ins {
 		for _, out := range outs {
 			if in == out {
-				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", m.g.Artifacts[in].ID)
+				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", in)
 				continue
 			}
 			if outcome != "" {
@@ -495,7 +488,7 @@ func (m *merger) add(r *run, st *Stats) bool {
 // pendingEdge is an edge of a run that did not complete, added after the
 // runs that did (attachNotComplete).
 type pendingEdge struct {
-	from, to int
+	from, to string
 	relation string
 	ev       lineage.Evidence
 	where    string
@@ -548,7 +541,10 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 		return false
 	}
 	for _, p := range pending {
-		from, to := g.Artifacts[p.from].ID, g.Artifacts[p.to].ID
+		from, to := p.from, p.to
+		if from == to {
+			continue // one artifact, joined after the run named both
+		}
 		if completed(from, to, p) {
 			continue
 		}
@@ -583,235 +579,86 @@ func edgeOutcomes(e lineage.Edge) []string {
 	return out
 }
 
-// resolve returns the artifact for d, creating it if needed.
-func (m *merger) resolve(d Dataset, where string) (int, error) {
+// resolve adds the artifact d names and returns its ID: content, when d has
+// a digest facet, a version of d's series, when it has a version facet, or
+// else the dataset itself (a place: it never takes a digest).
+func (m *merger) resolve(d Dataset, where string) (string, error) {
 	version, versioned, err := d.Version()
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	if versioned && version == "" {
 		m.issue(lineage.CodeOLEmptyDatasetVersion, "warning", where, "%s: %s facet has an empty datasetVersion; treated as unversioned", d.ID(), VersionFacet)
 		versioned = false
 	}
+	// The dataset's place: its normalized uri when it is a file or object
+	// (the same node as an in-toto descriptor at that uri), else
+	// namespace/name. A namespace/name that differs stays a name of it.
 	series := d.ID()
-	ident := identity{namespace: d.Namespace, name: d.Name, version: version, versioned: versioned}
-	wantSeries, wantVersion := "", ""
-	if versioned {
-		wantSeries, wantVersion = series, version
+	uri, uerr := d.uri()
+	if errors.Is(uerr, lineage.ErrURIUserInfo) {
+		m.issue(lineage.CodeURICredentialDropped, "warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded",
+			lineage.RedactURI(d.rawLocation()))
 	}
-
+	var names []lineage.Name
+	if uri != "" && uri != series {
+		names = []lineage.Name{{Name: series, Basis: lineage.BasisName, Source: lineage.SourceOpenLineage}}
+		series = uri
+	}
 	ds, hasFacet, err := d.Digest()
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	var digests []string
 	if hasFacet {
 		if digests, err = lineage.AcceptedDigests(ds); err != nil {
-			return 0, fmt.Errorf("%s facet: %w", DigestFacet, err)
+			return "", fmt.Errorf("%s facet: %w", DigestFacet, err)
 		}
 		if len(digests) == 0 {
 			m.issue(lineage.CodeDigestFacetUnusable, "warning", where, "%s: %s facet has no accepted algorithm; matched by name", d.ID(), DigestFacet)
 		}
 	}
-	for _, dg := range digests {
-		if i, ok := m.byDigest[dg]; ok {
-			// Matched by content: same content, same artifact. Record the
-			// version on an artifact that has none; another version of the
-			// same series becomes an alias, so it stays addressable; a
-			// version of another series is a different table with the same
-			// content, and only warned about.
-			a := &m.g.Artifacts[i]
-			lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
-			want := lineage.Membership{Series: wantSeries, Version: wantVersion, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}
-			switch {
-			case !versioned || hasVersion(*a, wantSeries, wantVersion):
-			case len(a.Series) == 0:
-				a.AddVersion(want)
-				m.noteVersion(i, wantSeries, wantVersion, where)
-			case a.InSeries(wantSeries):
-				if err := m.alias(i, want, ident); err != nil {
-					return 0, err
-				}
-			default:
-				v, _ := a.Version()
-				m.issue(lineage.CodeDigestOtherVersion, "warning", where, "%s %s matches %s by digest, which is already version %q of %q; kept",
-					d.ID(), ident, a.ID, v.Version, v.Series)
-			}
-			return i, nil
-		}
-	}
-
-	id := series
-	if versioned {
-		id = series + "@" + version
-	}
-	if prev, seen := m.names[id]; seen && prev != ident {
-		return 0, fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", id, prev, ident)
-	}
-	m.names[id] = ident
-	if i, ok := m.byAlias[id]; ok {
-		// This version was recorded as having the same content as another.
-		// A digest facet that says otherwise is refused, as for an ID
-		// (review of #78, F1): it is never merged into that content.
-		if err := m.checkFacet(id, m.g.Artifacts[i].Digest(), digests, where); err != nil {
-			return 0, fmt.Errorf("%s has the content of %s: %w", id, m.g.Artifacts[i].ID, err)
-		}
-		return i, nil
-	}
-	uri := ""
-	if !versioned { // a version is not compared with a location
-		var err error
-		if uri, err = d.uri(); errors.Is(err, lineage.ErrURIUserInfo) {
-			m.issue(lineage.CodeURICredentialDropped, "warning", where, "dataset at %s: its location has user information (possibly a credential); no uri recorded, not joined by URI",
-				lineage.RedactURI(d.rawLocation()))
-		}
-	}
-	if i, ok := m.joinedByURI(id, uri, len(digests) > 0, where); ok {
-		return i, nil
-	}
-	if i, ok := m.byID[id]; ok {
-		if m.g.Artifacts[i].URI == "" {
-			m.g.Artifacts[i].URI = uri
-			m.addURI(i)
-		}
-		a := m.g.Artifacts[i]
-		if versioned && !hasVersion(a, wantSeries, wantVersion) || !versioned && len(a.Series) > 0 {
-			v, _ := a.Version()
-			return 0, fmt.Errorf("ID %q is already in the graph with series %q and version %q; this dataset is %s, which would get the same ID",
-				id, v.Series, v.Version, ident)
-		}
-		m.joinTable(i, id, series, where)
-		if len(digests) > 0 {
-			if err := m.checkFacet(id, a.Digest(), digests, where); err != nil {
-				return 0, fmt.Errorf("%w; add a %s facet (DatasetVersionDatasetFacet) so each version gets its own ID", err, VersionFacet)
-			}
-			if a.Digest() == "" {
-				m.issue(lineage.CodeDigestNotRecorded, "warning", where, "%s: artifact has no digest; %s from the facet is not recorded", id, digests[0])
-			}
-		}
-		return i, nil
-	}
-	m.checkTable(series, where)
 	// OpenLineage has no notion of a model: "dataset" is assumed, and a kind
 	// declared by import intoto replaces it.
-	a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, KindAssumed: true, URI: uri}
-	if versioned {
+	a := lineage.Artifact{Kind: lineage.KindDataset, KindAssumed: true, Names: names}
+	switch {
+	case versioned || len(digests) > 0:
 		basis := lineage.BasisName
 		if len(digests) > 0 {
 			basis = lineage.BasisDigest
 		}
-		a.Series = []lineage.Membership{{Series: wantSeries, Version: wantVersion, Basis: basis, Source: lineage.SourceOpenLineage}}
-	}
-	if len(digests) > 0 {
-		a.SetDigest(digests[0])
-		m.byDigest[digests[0]] = len(m.g.Artifacts)
-	}
-	m.g.Artifacts = append(m.g.Artifacts, a)
-	i := len(m.g.Artifacts) - 1
-	m.byID[id] = i
-	m.addURI(i)
-	if versioned {
-		m.noteVersion(i, wantSeries, wantVersion, where)
-	}
-	return i, nil
-}
-
-// hasVersion reports whether a is version version of series.
-func hasVersion(a lineage.Artifact, series, version string) bool {
-	return slices.ContainsFunc(a.Series, func(v lineage.Membership) bool { return v.Series == series && v.Version == version })
-}
-
-// noteVersion records artifact i as version version of series, and warns
-// when another artifact already is that version: a dataset version joined
-// by digest to an artifact named by its digest, and the same version named
-// without the facet, in either order (review of #78, round 3, P4).
-// Lineage through one does not reach the other.
-func (m *merger) noteVersion(i int, series, version, where string) {
-	a := m.g.Artifacts[i]
-	k := [2]string{series, version}
-	j, seen := m.versions[k]
-	if !seen || i < j {
-		m.versions[k] = i // the first in graph order, as the warning names it
-	}
-	if seen && j != i {
-		m.issue(lineage.CodeVersionInTwoArtifacts, "warning", where, "%s and %s are both version %q of %q: one was joined by digest, the other by name, and lineage through one does not reach the other",
-			m.g.Artifacts[j].ID, a.ID, version, series)
-	}
-}
-
-// addURI records artifact i under its URI once byURI is built.
-func (m *merger) addURI(i int) {
-	if u := m.g.Artifacts[i].URI; m.byURI != nil && u != "" {
-		m.byURI[u] = append(m.byURI[u], i)
-	}
-}
-
-// joinedByURI returns the artifact this dataset is joined to by URI: one
-// it was joined to before, or, when joining is on, the dataset has no
-// digest facet and no artifact has its ID yet, the one artifact with no
-// version and the same URI. The join is recorded on that artifact.
-func (m *merger) joinedByURI(id, uri string, hasDigest bool, where string) (int, bool) {
-	if uri == "" {
-		return 0, false
-	}
-	m.examined++
-	if i, ok := m.joined[id]; ok {
-		return i, true
-	}
-	if !m.joinByURI || hasDigest {
-		return 0, false
-	}
-	if _, exists := m.byID[id]; exists {
-		return 0, false
-	}
-	if m.byURI == nil {
-		m.byURI = map[string][]int{}
-		for i := range m.g.Artifacts {
-			m.addURI(i)
+		v := ""
+		if versioned {
+			v = version
 		}
-		m.examined += len(m.g.Artifacts)
-	}
-	var cands []int
-	for _, i := range m.byURI[uri] {
-		m.examined++
-		if a := m.g.Artifacts[i]; a.URI == uri && len(a.Series) == 0 {
-			cands = append(cands, i)
+		a.Series = []lineage.Membership{{Series: series, Version: v, Basis: basis, Source: lineage.SourceOpenLineage}}
+		a.ID = a.Series[0].Ref()
+		if versioned && names != nil {
+			a.Names[0].Name += "@" + v
 		}
-	}
-	sort.Ints(cands) // graph order, as the warning lists them
-	if len(cands) != 1 {
-		if len(cands) > 1 {
-			var ids []string
-			for _, i := range cands {
-				ids = append(ids, m.g.Artifacts[i].ID)
+		if len(digests) > 0 {
+			a.ID = lineage.DigestID(digests[0])
+			for _, dg := range digests {
+				a.AddDigest(dg)
 			}
-			m.issue(lineage.CodeURIAmbiguous, "warning", where, "%s: uri %s matches %d artifacts (%s); not joined by name", id, uri, len(cands), strings.Join(ids, ", "))
 		}
-		return 0, false
+	default:
+		a.ID, a.URI = series, uri
+		m.checkTable(series, where)
 	}
-	i := cands[0]
-	a := &m.g.Artifacts[i]
-	a.AddName(lineage.Name{Name: id, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: uri})
-	lineage.ApplyKind(a, lineage.KindDataset, false) // "artifact" becomes an assumed dataset
-	m.joined[id] = i
-	m.issue(lineage.CodeJoinedByURI, "warning", where, "%s joined to %s by uri %s only (a name, not a digest)", id, a.ID, uri)
-	return i, true
+	m.addFragment(a)
+	return a.ID, nil
 }
 
-// joinTable records, on artifact i, which an in-toto dependency created for
-// warehouse table series by name (its uri is that table), the join with
-// the OpenLineage dataset id. Idempotent; nothing for any other artifact.
-func (m *merger) joinTable(i int, id, series, where string) {
-	a := &m.g.Artifacts[i]
-	if !m.joinByURI || a.URI != series || a.Digest() != "" || !lineage.IsWarehouseTable(series) {
+// addFragment adds a to the graph, unless this import added the same
+// artifact already.
+func (m *merger) addFragment(a lineage.Artifact) {
+	m.examined++
+	if i, ok := m.fragments[a.ID]; ok && reflect.DeepEqual(m.g.Artifacts[i], a) {
 		return
 	}
-	j := lineage.Name{Name: id, Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: series}
-	if slices.Contains(a.Names, j) {
-		return
-	}
-	a.AddName(j)
-	m.issue(lineage.CodeJoinedByTableName, "warning", where, "%s joined to the table an in-toto dependency names, %s, by table name only (a name, not a digest)", id, a.ID)
+	m.fragments[a.ID] = len(m.g.Artifacts)
+	m.g.Artifacts = append(m.g.Artifacts, a)
 }
 
 // checkTable warns, once per table, when series has the scheme of a
@@ -836,40 +683,14 @@ func (m *merger) checkTable(series, where string) {
 	m.issue(lineage.CodeOLTableNameUnusable, "warning", where, "%s: not a table named as OpenLineage names it (%v); an in-toto dependency without a digest is not joined to it", series, err)
 }
 
-// alias records name as another version of artifact i with the same
-// content. Idempotent; a name already used by another artifact or alias is
-// an error.
-func (m *merger) alias(i int, v lineage.Membership, ident identity) error {
-	a := &m.g.Artifacts[i]
-	name := v.Ref()
-	if prev, seen := m.names[name]; seen && prev != ident {
-		return fmt.Errorf("ID %q comes from both %s and %s; rename one of the datasets", name, prev, ident)
-	}
-	m.names[name] = ident
-	if j, ok := m.byAlias[name]; ok {
-		if j == i {
-			return nil
-		}
-		return fmt.Errorf("%s has the same content as %s, but %q is already an alias of %s", name, a.ID, name, m.g.Artifacts[j].ID)
-	}
-	if j, ok := m.byID[name]; ok {
-		return fmt.Errorf("%s has the same content (digest) as %s, but is already a separate artifact (digest %q); one ID cannot name two contents",
-			name, a.ID, m.g.Artifacts[j].Digest())
-	}
-	a.AddVersion(v)
-	m.byAlias[name] = i
-	return nil
-}
-
 // attach adds ev to the edge from -> to with relation, creating the edge if
 // needed. Evidence for the same run (type and ref) is updated in place.
-func (m *merger) attach(from, to int, relation string, ev lineage.Evidence) {
-	f, t := m.g.Artifacts[from].ID, m.g.Artifacts[to].ID
+func (m *merger) attach(from, to, relation string, ev lineage.Evidence) {
 	m.examined++
-	k := edgeKey{f, t, relation}
+	k := edgeKey{from, to, relation}
 	idx, ok := m.edges[k]
 	if !ok {
-		m.g.Edges = append(m.g.Edges, lineage.Edge{From: f, To: t, Relation: relation})
+		m.g.Edges = append(m.g.Edges, lineage.Edge{From: from, To: to, Relation: relation})
 		idx = len(m.g.Edges) - 1
 		m.edges[k] = idx
 	}
@@ -929,29 +750,4 @@ func runEndCode(terminal string) lineage.IssueCode {
 		return lineage.CodeOLRunAborted
 	}
 	return lineage.CodeOLRunFailed
-}
-
-// checkFacet compares the digests of a dataset's facet with have, the
-// digest of the artifact its ID already names. The same algorithm with
-// another value is an error: the same ID names different content. No
-// digest in have's algorithm: the two cannot be compared, so the facet is
-// neither checked nor joined, with a digest_algorithm_unmatched warning
-// (review of #78, round 3, P4c; docs/identity.md, one digest per
-// artifact).
-func (m *merger) checkFacet(id, have string, facet []string, where string) error {
-	if have == "" || len(facet) == 0 {
-		return nil
-	}
-	alg, _, _ := strings.Cut(have, ":")
-	for _, dg := range facet {
-		if a, _, _ := strings.Cut(dg, ":"); a == alg {
-			if dg != have {
-				return fmt.Errorf("artifact already has digest %s, facet says %s: the same ID names different content", have, dg)
-			}
-			return nil
-		}
-	}
-	m.issue(lineage.CodeDigestAlgorithmUnmatched, "warning", where, "%s: the artifact has digest %s, the facet only %s; digests in different algorithms cannot be compared, so the facet is not checked and nothing is joined",
-		id, have, strings.Join(facet, ", "))
-	return nil
 }

@@ -23,87 +23,67 @@ func messages(issues []lineage.Issue) string {
 	return strings.Join(s, "\n")
 }
 
+// TestDescriptorURIIsRecorded: content named with a uri is a version
+// (without a label) of the place at that uri, with or without JoinByURI.
 func TestDescriptorURIIsRecorded(t *testing.T) {
-	g, issues := ToGraph(mustParse(t, "uri-join.json"), nil)
-	if lineage.HasErrors(issues) {
-		t.Fatal(issues)
-	}
-	found := map[string]string{}
-	for _, a := range g.Artifacts {
-		found[a.ID] = a.URI
-	}
-	if found["sha256:222222222222"] != exportURI || found["gitCommit:333333333333"] != "git+https://example.com/train@refs/heads/main" {
-		t.Errorf("uris %v", found)
-	}
-}
-
-func TestJoinByURIAdoptsTheDataset(t *testing.T) {
-	stmts := mustParse(t, "uri-join.json")
-	g, issues := ToGraphWith(stmts, olGraph(), Options{JoinByURI: true})
-	if lineage.HasErrors(issues) {
-		t.Fatal(issues)
-	}
-	var a *lineage.Artifact
-	for i := range g.Artifacts {
-		if g.Artifacts[i].ID == "s3://example-raw/photos-2026-10" {
-			a = &g.Artifacts[i]
+	for _, join := range []bool{false, true} {
+		g, issues := ToGraphWith(mustParse(t, "uri-join.json"), nil, Options{JoinByURI: join})
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
 		}
-	}
-	// The dataset keeps its ID, takes the digest, and records the join.
-	if a == nil || a.Digest() != "sha256:"+strings.Repeat("2", 64) ||
-		len(a.NameJoins()) != 1 || a.NameJoins()[0] != (lineage.NameJoin{Source: "openlineage", Dataset: a.ID, URI: exportURI}) {
-		t.Fatalf("artifact %+v", a)
-	}
-	for _, x := range g.Artifacts {
-		if x.ID == "sha256:222222222222" {
-			t.Error("a second artifact was created for the joined dataset")
-		}
-	}
-	if !strings.Contains(messages(issues), "joined to s3://example-raw/photos-2026-10 by uri") {
-		t.Errorf("no notice of the join: %v", issues)
-	}
-	if _, berr := lineage.Build(g); lineage.HasErrors(berr) {
-		t.Fatal(berr)
-	}
-
-	// Idempotent: the digest now matches, so nothing changes.
-	again, _ := ToGraphWith(stmts, g, Options{JoinByURI: true})
-	if len(again.Artifacts) != len(g.Artifacts) || len(again.Artifacts[0].NameJoins()) != 1 {
-		t.Fatalf("re-import changed the graph: %+v", again.Artifacts)
-	}
-}
-
-func TestJoinByURIRefusals(t *testing.T) {
-	stmts := mustParse(t, "uri-join.json")
-	created := func(g *lineage.Graph) bool {
+		found := map[string]bool{}
 		for _, a := range g.Artifacts {
-			if a.ID == "sha256:222222222222" {
-				return true
+			for _, m := range a.Series {
+				found[a.ID+" "+m.Ref()] = m.Version == "" && m.Basis == lineage.BasisDigest && m.Source == lineage.SourceInToto
+			}
+			if a.URI != "" {
+				t.Errorf("content %s has a uri of its own: %s", a.ID, a.URI)
 			}
 		}
-		return false
+		if !found["sha256:222222222222 "+exportURI] || !found["gitCommit:333333333333 git+https://example.com/train@refs/heads/main"] {
+			t.Errorf("join %v: memberships %v", join, found)
+		}
 	}
+}
 
-	// Off: a separate artifact, with its uri.
-	if g, _ := ToGraphWith(stmts, olGraph(), Options{}); !created(g) {
-		t.Error("joined although JoinByURI is off")
-	}
-	// Two candidates: no join, a warning.
-	two := olGraph(lineage.Artifact{ID: "other", Kind: "dataset", URI: exportURI})
-	g, issues := ToGraphWith(stmts, two, Options{JoinByURI: true})
-	if !created(g) || !strings.Contains(messages(issues), "matches 2 artifacts") {
-		t.Errorf("ambiguous: %v", issues)
-	}
-	// A versioned dataset is never joined by name.
-	ver := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "s3://example-raw/photos-2026-10@3", Kind: "dataset", URI: exportURI, Series: []lineage.Membership{{Series: "s3://example-raw/photos-2026-10", Version: "3", Basis: "name", Source: "graph_v0"}}}}}
-	if g, _ := ToGraphWith(stmts, ver, Options{JoinByURI: true}); !created(g) {
-		t.Error("joined a versioned dataset")
-	}
-	// An artifact that already has a digest is not taken over.
-	hashed := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "x", Kind: "dataset", URI: exportURI, Digests: lineage.DigestSet("sha256:" + strings.Repeat("9", 64))}}}
-	if g, _ := ToGraphWith(stmts, hashed, Options{JoinByURI: true}); !created(g) {
-		t.Error("took over an artifact with another digest")
+// TestURINeverJoinsContent: a dependency with a digest at the uri of an
+// artifact never joins it, whatever that artifact is (a dataset without a
+// digest, one of several at the uri, a version, content with another
+// digest): the content is an artifact of its own, a version of the uri,
+// and the other artifact is unchanged. Before format v1, the one dataset
+// without a digest at the uri took the digest (a join by name).
+func TestURINeverJoinsContent(t *testing.T) {
+	stmts := mustParse(t, "uri-join.json")
+	for name, g := range map[string]*lineage.Graph{
+		"dataset": olGraph(),
+		"two":     olGraph(lineage.Artifact{ID: "other", Kind: "dataset", URI: exportURI}),
+		"version": {Version: lineage.Version, Artifacts: []lineage.Artifact{
+			{ID: "s3://example-raw/photos-2026-10@3", Kind: "dataset", Series: []lineage.Membership{{Series: "s3://example-raw/photos-2026-10", Version: "3", Basis: "name", Source: "graph_v0"}}}}},
+		"hashed": {Version: lineage.Version, Artifacts: []lineage.Artifact{
+			{ID: "x", Kind: "dataset", URI: exportURI, Digests: lineage.DigestSet("sha256:" + strings.Repeat("9", 64))}}},
+	} {
+		out, issues := ToGraphWith(stmts, g, Options{JoinByURI: true})
+		if lineage.HasErrors(issues) {
+			t.Fatalf("%s: %v", name, issues)
+		}
+		if _, berr := lineage.Build(out); lineage.HasErrors(berr) {
+			t.Fatalf("%s: %v", name, berr)
+		}
+		c := find(out, "sha256:222222222222")
+		if c == nil || !c.InSeries(exportURI) || len(c.NameJoins()) > 0 {
+			t.Errorf("%s: content %+v", name, c)
+		}
+		for _, a := range g.Artifacts {
+			if b := find(out, a.ID); b == nil || b.Digest() != a.Digest() || len(b.NameJoins()) > 0 {
+				t.Errorf("%s: %s changed: %+v", name, a.ID, b)
+			}
+		}
+		if strings.Contains(messages(issues), "joined to") {
+			t.Errorf("%s: %v", name, issues)
+		}
+		again, _ := ToGraphWith(stmts, out, Options{JoinByURI: true})
+		if len(again.Artifacts) != len(out.Artifacts) {
+			t.Errorf("%s: re-import changed the graph: %+v", name, again.Artifacts)
+		}
 	}
 }

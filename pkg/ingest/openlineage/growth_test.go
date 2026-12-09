@@ -39,32 +39,26 @@ func chainImport(n int) ([]Event, *lineage.Graph) {
 // the same every time.
 func TestImportGrowsLinearly(t *testing.T) {
 	sizes := []int{500, 1000}
-	type count struct{ now, again, ref int }
+	type count struct{ now, again int }
 	got := make([]count, len(sizes))
 	t.Run("imports", func(t *testing.T) {
 		for k, n := range sizes {
 			evs, g := chainImport(n)
-			for _, which := range []string{"now", "again", "ref"} {
+			for _, which := range []string{"now", "again"} {
 				t.Run(fmt.Sprintf("%s-%d", which, n), func(t *testing.T) {
 					t.Parallel()
 					var out *lineage.Graph
 					var issues []lineage.Issue
 					var c int
-					if which == "ref" {
-						out, issues, _, c = refToGraphWith(evs, g, Options{JoinByURI: true})
-					} else {
-						out, issues, _, c = toGraph(evs, g, Options{JoinByURI: true})
-					}
+					out, issues, _, c = toGraph(evs, g, Options{JoinByURI: true})
 					if lineage.HasErrors(issues) || len(out.Edges) < n-1 {
 						t.Fatalf("%d edges, %v", len(out.Edges), issues)
 					}
 					switch which {
 					case "now":
 						got[k].now = c
-					case "again":
-						got[k].again = c
 					default:
-						got[k].ref = c
+						got[k].again = c
 					}
 				})
 			}
@@ -76,12 +70,8 @@ func TestImportGrowsLinearly(t *testing.T) {
 		}
 	}
 	now := float64(got[1].now) / float64(got[0].now)
-	ref := float64(got[1].ref) / float64(got[0].ref)
-	t.Logf("examined: %d -> %d (x%.2f); before #34 %d -> %d (x%.2f)", got[0].now, got[1].now, now, got[0].ref, got[1].ref, ref)
+	t.Logf("examined: %d -> %d (x%.2f)", got[0].now, got[1].now, now)
 	if now >= 3 {
 		t.Errorf("the import examines x%.2f when it doubles, want < 3", now)
-	}
-	if ref < 3 {
-		t.Errorf("the code before #34 examines x%.2f when the import doubles: the test no longer tells them apart", ref)
 	}
 }

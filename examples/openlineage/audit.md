@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 92de8be339c353fa3d65e50955860d76a14d9d72cdc7846d95b24e43cbd505ad) |
+| Graph | graph.json (sha256 48e44c4fd3cd15fb084c0e37cd0be6f87ea423b4715828118daafa6b252d8d25) |
 | Trust root | ../slsa-build/trust.json (sha256 0356b1163519378143af754a9c3762de04d6028ffae1d036fbf649eb81b8c794) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/app.public.photo\_uploads |
 | Settings | mode evidence, reverify true, base .. |
@@ -82,7 +82,7 @@ Valid means: re-verified from source records.
 | datasets\_without\_version | 2/4 (50.0%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
-| artifacts\_joined\_by\_name | 0/8 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
+| artifacts\_joined\_by\_name | 0/8 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
 
 ## Verify
 

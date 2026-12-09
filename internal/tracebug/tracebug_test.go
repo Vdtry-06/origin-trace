@@ -3,6 +3,7 @@ package tracebug
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -249,44 +250,44 @@ func TestKnownBug_1_2_DependencyWithoutDigestLeavesNoTrace(t *testing.T) {
 }
 
 // =====================================================================
-// 1.3 One content, several digest algorithms. An artifact keeps only its
-// first accepted digest (sha256 before sha512), and is found only by it:
-// a record that names the same content by sha512 alone gets a second
-// artifact, and the lineage stops between the two.
+// 1.3 One content, several digest algorithms. Before format v1 an
+// artifact kept only its first accepted digest (sha256 before sha512), and
+// was found only by it: a record that named the same content by sha512
+// alone got a second artifact, and the lineage stopped between the two
+// (v0.20.0 reported it: digest_algorithm_unmatched).
 //
-// Fixed in v0.20.0 by reporting, not joining: the import that splits the
-// content warns (digest_algorithm_unmatched), coverage lists the artifact,
-// and the audit states the limitation. Joining by every digest needs the
-// graph to keep every digest of an artifact (a format change).
+// Format v1 keeps every digest of an artifact: a record that names the
+// content by sha512 alone joins it, since another record gave both. The
+// warning stays for content no record names in both algorithms.
 // =====================================================================
 
-// unmatched checks the three signals for the artifact split off.
-func unmatched(t *testing.T, issues []lineage.Issue, r result, split string) {
+// joinedByEveryDigest checks that the content is one artifact with both
+// digests, that the event reaches want, and that nothing warns of a split.
+func joinedByEveryDigest(t *testing.T, g *lineage.Graph, issues []lineage.Issue, r result, want string) {
 	t.Helper()
-	warned := false
-	for _, is := range issues {
-		warned = warned || (is.Code == lineage.CodeDigestAlgorithmUnmatched && strings.HasPrefix(is.Message, split+" "))
+	n := 0
+	for _, a := range g.Artifacts {
+		if a.HasDigest("sha256:"+hex("1", 64)) && a.HasDigest("sha512:"+hex("2", 128)) {
+			n++
+		}
 	}
-	if !warned {
-		t.Errorf("no digest_algorithm_unmatched warning for %s: %v", split, issues)
+	if n != 1 {
+		t.Errorf("%d artifacts have both digests: %s", n, ids(g))
 	}
-	listed := false
+	if !has(r, want) {
+		t.Errorf("%s not reached: %s", want, r.findings())
+	}
+	if countCodeIn(issues, lineage.CodeDigestAlgorithmUnmatched) != 0 {
+		t.Errorf("warned of a split: %v", issues)
+	}
 	for _, m := range r.cov.Metrics {
-		listed = listed || (m.Name == coverage.DigestAlgorithmUnmatched && strings.Join(m.Items, " ") == split)
-	}
-	if !listed {
-		t.Errorf("coverage does not list %s under digest_algorithm_unmatched: %+v", split, r.cov.Metrics)
-	}
-	said := false
-	for _, l := range r.audit.Limitations {
-		said = said || strings.Contains(l, "digest_algorithm_unmatched")
-	}
-	if !said {
-		t.Errorf("the audit does not state the limitation: %q", r.audit.Limitations)
+		if m.Name == coverage.DigestAlgorithmUnmatched && len(m.Items) > 0 {
+			t.Errorf("coverage lists %v under digest_algorithm_unmatched", m.Items)
+		}
 	}
 }
 
-func TestTraceBug_1_3_Sha512OnlyDependencyNotJoined(t *testing.T) {
+func TestTraceBug_1_3_Sha512OnlyDependencyJoined(t *testing.T) {
 	both := map[string]string{"sha256": hex("1", 64), "sha512": hex("2", 128)}
 	only512 := map[string]string{"sha512": hex("2", 128)}
 	g, issues := importIntoto(t, nil, lineage.KindModel,
@@ -294,13 +295,12 @@ func TestTraceBug_1_3_Sha512OnlyDependencyNotJoined(t *testing.T) {
 		stmt(t, "model2.intoto.jsonl", rd("model2", "", map[string]string{"sha256": hex("3", 64)}), rd("model1", "", only512)))
 	t.Logf("artifacts: %s\nedges: %s", ids(g), edges(g))
 	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: "sha256:" + hex("1", 12)})
-	t.Logf("findings for model1: %s", r.findings())
-	unmatched(t, issues, r, "sha512:"+hex("2", 12))
+	joinedByEveryDigest(t, g, issues, r, "sha256:"+hex("3", 12))
 }
 
 // The same with the originTrace_digest facet: an OpenLineage dataset that
 // names model1 by sha512 alone.
-func TestTraceBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
+func TestTraceBug_1_3_Sha512OnlyDigestFacetJoined(t *testing.T) {
 	both := map[string]string{"sha256": hex("1", 64), "sha512": hex("2", 128)}
 	g, _ := importIntoto(t, nil, lineage.KindModel,
 		stmt(t, "model1.intoto.jsonl", rd("model1", "", both), rd("data", "", map[string]string{"sha256": hex("d", 64)})))
@@ -309,26 +309,24 @@ func TestTraceBug_1_3_Sha512OnlyDigestFacetNotJoined(t *testing.T) {
 		[]openlineage.Dataset{ds("s3://out", "scores", "", nil)}))
 	t.Logf("artifacts: %s\nedges: %s", ids(g), edges(g))
 	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: "sha256:" + hex("1", 12)})
-	t.Logf("findings for model1: %s", r.findings())
-	unmatched(t, issues, r, "s3://models/model1")
+	joinedByEveryDigest(t, g, issues, r, "s3://out/scores")
 }
 
 // =====================================================================
 // 1.4 Import order: in-toto names content by digest; an OpenLineage run
-// then names it ns/T with the digest facet (joined by digest, to the
-// in-toto artifact); a later run names ns/T without the facet. The first
-// join records no name, so the second gets a new artifact ns/T.
+// then names it ns/T with the digest facet; a later run names ns/T without
+// the facet. Before format v1 the first join recorded no name, so the
+// second run got a new artifact ns/T, not related to the content, and an
+// event on the content did not reach what the second run made.
 //
-// Known limitation in v0.20.0. Recording ns/T as an alias of the digest
-// was tried and withdrawn: a table without a version changes content, so
-// "this name is this content" is false, and the alias broke later imports
-// (review findings F1, F2; see aliasreview_test.go in
-// pkg/ingest/openlineage). It waits for the format v1 design (IDs that do
-// not depend on import order).
+// Format v1: a table without a version changes content, so "ns/T is this
+// content" is false (review findings F1, F2). The content is a version of
+// ns/T without a label; ns/T itself is a place, an artifact of its own
+// that never takes a digest. The event on the content reaches what derives
+// from ns/T through table scope (needs_review), in either order.
 // =====================================================================
 
-func TestKnownBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
-	knownbug.Check(t, "1.4")
+func TestTraceBug_1_4_NameAfterDigestJoin(t *testing.T) {
 	d := map[string]string{"sha256": hex("e", 64)}
 	g, _ := importIntoto(t, nil, lineage.KindArtifact,
 		stmt(t, "t.intoto.jsonl", rd("T", "", d), rd("src", "", map[string]string{"sha256": hex("5", 64)})))
@@ -344,15 +342,17 @@ func TestKnownBug_1_4_NameAfterDigestJoinSplits(t *testing.T) {
 		t.Fatal(issues)
 	}
 	digestID := "sha256:" + hex("e", 12)
-	if _, ok := ix.Artifact("ns/T"); ok {
-		t.Errorf("ns/T is a second artifact next to %s: one content, two artifacts", digestID)
+	place, ok := ix.Artifact("ns/T")
+	content, _ := ix.Artifact(digestID)
+	if !ok || place.Digest() != "" || !content.InSeries("ns/T") {
+		t.Errorf("want place ns/T without a digest, and %s in series ns/T: %+v %+v", digestID, place, content)
 	}
-	if got := ix.Resolve("ns/T"); len(got) != 1 || got[0] != digestID {
-		t.Errorf("Resolve(ns/T) = %q, want [%s]", got, digestID)
+	if got := ix.Resolve("ns/T"); !slices.Contains(got, digestID) {
+		t.Errorf("Resolve(ns/T) = %q, want %s among them", got, digestID)
 	}
 	r := analyze(t, g, lineage.Event{Type: lineage.ArtifactRevoked, Target: digestID})
-	if _, ok := r.status["ns/out2"]; !ok {
-		t.Errorf("ns/out2, made from ns/T, not reached from %s: findings %s", digestID, r.findings())
+	if r.status["ns/out1"] != impact.Affected || r.status["ns/out2"] != impact.NeedsReview {
+		t.Errorf("want ns/out1 affected, ns/out2 needs_review: %s", r.findings())
 	}
 }
 

@@ -15,8 +15,9 @@ import (
 // recorded, which do not depend on the order of the claims.
 //
 // A place that a record names without content (a dataset, a uri, a table
-// without a version) is never a key here: it never takes a digest, and is
-// related to content only as a series that a version of it belongs to.
+// without a version) is a key of its own, its name: it is never joined to a
+// digest or a version by these keys, and is related to content only as a
+// series that a version of it belongs to.
 
 // VersionRef is one version of a series, as a record names it.
 type VersionRef struct {
@@ -28,24 +29,29 @@ type VersionRef struct {
 func (v VersionRef) String() string { return v.Series + "@" + v.Version }
 
 // Claim is what one record says about one thing: the digests it gives for
-// it ("<alg>:<lowercase hex>", as AcceptedDigests returns them) and, if the
-// record names it as a version of a series, that version. A claim with
-// neither says nothing that joins.
+// it ("<alg>:<lowercase hex>", as AcceptedDigests returns them), the
+// versions of series it names it as, and the names it gives a thing it
+// names without content (a place). Every key of one claim is the same
+// thing.
 type Claim struct {
-	Digests []string
-	Version *VersionRef
+	Digests  []string
+	Versions []VersionRef
+	Names    []string
 }
 
 // Cluster is one thing as every claim together says it is.
 type Cluster struct {
 	// ID is "<alg>:<first 12 hex>" of the cluster's digest in the first
-	// algorithm of AcceptedDigestAlgorithms that it has, or, for a version
-	// that no claim gives a digest, series@version.
+	// algorithm of AcceptedDigestAlgorithms that it has (else the first of
+	// its digests); for a cluster without a digest, its smallest version
+	// series@version; else its smallest name.
 	ID string
 	// Digests are every digest of the cluster, "<alg>:<hex>", sorted.
 	Digests []string
 	// Versions are every version the cluster is, sorted.
 	Versions []VersionRef
+	// Names are the names of the cluster, sorted.
+	Names []string
 }
 
 // Assembly is the result of Assemble.
@@ -59,6 +65,20 @@ func (a *Assembly) ByDigest(d string) (string, bool) { return a.id("d " + d) }
 
 // ByVersion returns the ID of the cluster that is version v.
 func (a *Assembly) ByVersion(v VersionRef) (string, bool) { return a.id("v " + v.String()) }
+
+// ByName returns the ID of the cluster with name n.
+func (a *Assembly) ByName(n string) (string, bool) { return a.id("n " + n) }
+
+// Cluster returns the index in Clusters of the cluster of claim c, which
+// must be one of the claims assembled and have a key.
+func (a *Assembly) Cluster(c Claim) int {
+	for _, k := range claimKeys(c) {
+		if i, ok := a.byKey[k]; ok {
+			return i
+		}
+	}
+	return -1
+}
 
 func (a *Assembly) id(key string) (string, bool) {
 	i, ok := a.byKey[key]
@@ -122,13 +142,7 @@ func Assemble(claims []Claim) (*Assembly, error) {
 		uf[rb] = ra
 	}
 	for _, c := range claims {
-		var keys []string
-		for _, d := range c.Digests {
-			keys = append(keys, "d "+d)
-		}
-		if c.Version != nil {
-			keys = append(keys, "v "+c.Version.String())
-		}
+		keys := claimKeys(c)
 		for _, k := range keys {
 			find(k)
 		}
@@ -143,8 +157,8 @@ func Assemble(claims []Claim) (*Assembly, error) {
 	}
 	versions := map[string]VersionRef{}
 	for _, c := range claims {
-		if c.Version != nil {
-			versions["v "+c.Version.String()] = *c.Version
+		for _, v := range c.Versions {
+			versions["v "+v.String()] = v
 		}
 	}
 	out := &Assembly{byKey: map[string]int{}}
@@ -153,10 +167,13 @@ func Assemble(claims []Claim) (*Assembly, error) {
 		slices.Sort(keys)
 		var cl Cluster
 		for _, k := range keys {
-			if d, ok := strings.CutPrefix(k, "d "); ok {
-				cl.Digests = append(cl.Digests, d)
-			} else {
+			switch {
+			case strings.HasPrefix(k, "d "):
+				cl.Digests = append(cl.Digests, k[2:])
+			case strings.HasPrefix(k, "v "):
 				cl.Versions = append(cl.Versions, versions[k])
+			default:
+				cl.Names = append(cl.Names, k[2:])
 			}
 		}
 		slices.SortFunc(cl.Versions, func(x, y VersionRef) int {
@@ -179,18 +196,22 @@ func Assemble(claims []Claim) (*Assembly, error) {
 	// Two clusters have the same ID only by error; their keys, which no two
 	// clusters share, still order them the same way every time.
 	slices.SortFunc(out.Clusters, func(x, y Cluster) int {
-		return cmp.Or(cmp.Compare(x.ID, y.ID), slices.Compare(x.Digests, y.Digests))
+		return cmp.Or(cmp.Compare(x.ID, y.ID), slices.Compare(x.Digests, y.Digests), slices.Compare(x.Names, y.Names),
+			slices.CompareFunc(x.Versions, y.Versions, func(a, b VersionRef) int { return cmp.Compare(a.String(), b.String()) }))
 	})
 	for i, cl := range out.Clusters {
 		if i > 0 && out.Clusters[i-1].ID == cl.ID {
-			errs = append(errs, fmt.Errorf("two contents have the ID %s: %s and %s", cl.ID,
-				strings.Join(out.Clusters[i-1].Digests, ", "), strings.Join(cl.Digests, ", ")))
+			errs = append(errs, fmt.Errorf("ID %q names two things: %s and %s", cl.ID,
+				describeCluster(out.Clusters[i-1]), describeCluster(cl)))
 		}
 		for _, d := range cl.Digests {
 			out.byKey["d "+d] = i
 		}
 		for _, v := range cl.Versions {
 			out.byKey["v "+v.String()] = i
+		}
+		for _, n := range cl.Names {
+			out.byKey["n "+n] = i
 		}
 	}
 	if len(errs) > 0 {
@@ -200,13 +221,44 @@ func Assemble(claims []Claim) (*Assembly, error) {
 	return out, nil
 }
 
+// claimKeys are the keys of c: "d <digest>", "v <series@version>" and
+// "n <name>".
+func claimKeys(c Claim) []string {
+	var keys []string
+	for _, d := range c.Digests {
+		keys = append(keys, "d "+d)
+	}
+	for _, v := range c.Versions {
+		keys = append(keys, "v "+v.String())
+	}
+	for _, n := range c.Names {
+		keys = append(keys, "n "+n)
+	}
+	return keys
+}
+
 // clusterID is the ID of cl (see Cluster.ID).
 func clusterID(cl Cluster, byAlg map[string][]string) string {
 	for _, alg := range AcceptedDigestAlgorithms {
 		if ds := byAlg[alg]; len(ds) > 0 {
-			hex := strings.TrimPrefix(ds[0], alg+":")
-			return alg + ":" + hex[:min(12, len(hex))]
+			return DigestID(ds[0])
 		}
 	}
-	return cl.Versions[0].String()
+	switch {
+	case len(cl.Digests) > 0:
+		return DigestID(cl.Digests[0])
+	case len(cl.Versions) > 0:
+		return cl.Versions[0].String()
+	}
+	return cl.Names[0]
+}
+
+// DigestID is the ID content with digest d ("<alg>:<hex>") gets:
+// "<alg>:<first 12 hex>".
+func DigestID(d string) string {
+	alg, hex, ok := strings.Cut(d, ":")
+	if !ok {
+		return d[:min(12, len(d))]
+	}
+	return alg + ":" + hex[:min(12, len(hex))]
 }

@@ -390,15 +390,15 @@ func TestNameJoinsInReport(t *testing.T) {
 		Coverage: coverage.Compute(ix, coverage.Options{})})
 	md, html := render(t, r, "md"), render(t, r, "html")
 	for _, want := range []string{
-		`Joined by URI (name), not digest: openlineage dataset s3://raw/export at s3://raw/export`,
+		`Named by URI alone (a name, not a digest): openlineage record names it s3://raw/export at s3://raw/export`,
 		`| artifacts\_joined\_by\_name | sha256:aa |`, // coverage gap on the event's paths
-		`Some paths cross an artifact joined to an OpenLineage dataset by URI only`,
+		`Some paths cross an artifact that a record names by URI alone`,
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q", want)
 		}
 	}
-	if !strings.Contains(html, `<p class="caveat">Joined by URI (name), not digest: openlineage dataset s3://raw/export at s3://raw/export</p>`) {
+	if !strings.Contains(html, `<p class="caveat">Named by URI alone (a name, not a digest): openlineage record names it s3://raw/export at s3://raw/export</p>`) {
 		t.Error("HTML lacks the join")
 	}
 	// Without joins on the paths, no such limitation.

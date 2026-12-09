@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Graph | graph.json (sha256 cb190d06b16b937a4eae735567a4d5ec382ca8e7e35d4c4458796f00bc9b3770) |
+| Graph | graph.json (sha256 f3b3be2b24bd10e984ae80a54f1e31830187d8feca4c0e0c8f495e888075e9c1) |
 | Trust root | trust.json (sha256 7379045748fe55e02dbf050fbff68341ee55b891c6fc249785df203d3349e5d2) |
 | Event | dataset\_right\_revoked postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | Settings | mode evidence, reverify true |
@@ -15,7 +15,7 @@
 
 - Under policy builtin:default-use (trigger use): 0 affected, 1 needs review, 0 cleared.
 - Verify re-read the source records of 6 evidence and found no discrepancy.
-- 5 coverage gaps lie on the paths of this event (see Coverage).
+- 6 coverage gaps lie on the paths of this event (see Coverage).
 - Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key, or as valid\_at\_signing\_revoked\_now if its recorded signed\_at is before revoked\_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)
 - Note: postgres://db.example.com:5432/shop.public.orders is in the graph without a version; what was derived from it is marked needs\_review at least, since which version it used is not known
 - Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger
@@ -49,6 +49,7 @@ Valid means: re-verified from source records.
 | artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders |
 | artifacts\_without\_digest | postgres://db.example.com:5432/shop.public.orders@2026-11-28 |
 | datasets\_without\_version | postgres://db.example.com:5432/shop.public.orders |
+| artifacts\_joined\_by\_name | postgres://db.example.com:5432/shop.public.orders |
 | name\_joins\_without\_version | postgres://db.example.com:5432/shop.public.orders |
 | tables\_with\_and\_without\_version | postgres://db.example.com:5432/shop.public.orders |
 
@@ -64,7 +65,7 @@ Valid means: re-verified from source records.
 | datasets\_without\_version | 3/5 (60.0%) | datasets with neither a digest nor a recorded version |
 | models\_without\_inputs | 0/1 (0.0%) | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
-| artifacts\_joined\_by\_name | 0/7 (0.0%) | artifacts joined to an OpenLineage dataset by URI (name), not digest |
+| artifacts\_joined\_by\_name | 1/7 (14.3%) | artifacts a record names by URI alone (a name, not a digest) |
 | name\_joins\_without\_version | 1/7 (14.3%) | warehouse tables an in-toto dependency names without a version (no digest, no originTrace\_datasetVersion): which version was used is not known |
 | tables\_with\_and\_without\_version | 1/5 (20.0%) | tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs\_review at least when an event reaches the table or a version |
 
@@ -77,5 +78,6 @@ Re-read 6 evidence: ok 4, skipped 2. Discrepancies: 0.
 - `cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
+- Some paths cross an artifact that a record names by URI alone (a name, not a digest): naming a location does not say which content was there.
 - Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.
 - Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs\_review when the event is on one version; neither affected nor cleared can be decided from the records.

@@ -132,21 +132,18 @@ func TestArtifactDigests(t *testing.T) {
 func TestArtifactVersions(t *testing.T) {
 	m := func(s, v string) Membership { return Membership{Series: s, Version: v, Basis: BasisName, Source: "x"} }
 	for _, c := range []struct {
-		a       Artifact
-		first   string
-		aliases string
+		a     Artifact
+		first string
 	}{
-		{Artifact{ID: "x"}, "", ""},
-		{Artifact{ID: "t@2", Series: []Membership{m("t", "1"), m("t", "2"), m("t", "3")}}, "t@1", "t@1 t@3"},
-		{Artifact{ID: "sha256:aa", Series: []Membership{m("t", "3"), m("t", "1"), m("u", "9")}}, "t@1", "t@3"},
-		{Artifact{ID: "sha256:aa", Series: []Membership{m("t", "")}}, "t", ""},
+		{Artifact{ID: "x"}, ""},
+		{Artifact{ID: "t@2", Series: []Membership{m("t", "1"), m("t", "2"), m("t", "3")}}, "t@1"},
+		{Artifact{ID: "sha256:aa", Series: []Membership{m("t", "3"), m("t", "1"), m("u", "9")}}, "t@1"},
+		{Artifact{ID: "sha256:aa", Series: []Membership{m("a", ""), m("t", "2")}}, "t@2"},
+		{Artifact{ID: "sha256:aa", Series: []Membership{m("t", "")}}, ""},
 	} {
 		v, ok := c.a.Version()
 		if ok != (c.first != "") || ok && v.Ref() != c.first {
 			t.Errorf("%s: Version %q %v, want %q", c.a.ID, v.Ref(), ok, c.first)
-		}
-		if got := strings.Join(c.a.Aliases(), " "); got != c.aliases {
-			t.Errorf("%s: Aliases %q, want %q", c.a.ID, got, c.aliases)
 		}
 	}
 	a := Artifact{Series: []Membership{m("t", "")}}

@@ -298,14 +298,15 @@ func TestToGraphKindUpgradeAndConflict(t *testing.T) {
 	if kinds(again)["model.safetensors"] != "model" {
 		t.Fatalf("default import downgraded the kind: %v", kinds(again))
 	}
-	// Another explicit kind is kept, with a warning.
+	// Another declared kind: model goes before dataset (in any order), with
+	// a warning.
 	conflict, issues := ToGraphWith(stmts, up, Options{SubjectKind: "dataset"})
 	if lineage.HasErrors(issues) || kinds(conflict)["model.safetensors"] != "model" {
 		t.Fatalf("conflict: %v %v", kinds(conflict), issues)
 	}
 	warned := false
 	for _, i := range issues {
-		warned = warned || (i.Severity == "warning" && strings.Contains(i.Message, `already of declared kind "model"`))
+		warned = warned || (i.Severity == "warning" && strings.Contains(i.Message, `declare kinds "model", "dataset" for one artifact; kept "model"`))
 	}
 	if !warned {
 		t.Errorf("no warning for the kind conflict: %v", issues)

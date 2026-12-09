@@ -558,20 +558,28 @@ func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
 	return out
 }
 
-// namesTable reports whether a dependency without a digest names the
-// warehouse table artifact a stands for, as import intoto joins it: its
-// uri is the table (a's uri) and its originTrace_datasetVersion
-// annotation is a's version, or absent for the table itself.
-func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
-	if a.URI == "" || !lineage.IsWarehouseTable(a.URI) {
-		return false
+// anyDigest reports whether one of a's digests is in set.
+func anyDigest(a lineage.Artifact, set map[string]bool) bool {
+	for alg, hex := range a.Digests {
+		if alg != "" && set[normDigest(alg+":"+hex)] {
+			return true
+		}
 	}
+	return false
+}
+
+// namesTable reports whether a dependency without a digest names the
+// warehouse table artifact a stands for, as import intoto records it: its
+// uri is the table and its originTrace_datasetVersion annotation a version
+// of the table that a is, or, without the annotation, a is the table
+// itself (its uri, and no version).
+func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 	for _, d := range deps {
 		if dgs, _ := lineage.AcceptedDigests(d.Digest); len(dgs) > 0 {
 			continue
 		}
 		table, err := lineage.WarehouseTable(d.URI)
-		if err != nil || table != a.URI {
+		if err != nil || table != a.URI && !a.InSeries(table) {
 			continue
 		}
 		version := ""
@@ -580,7 +588,7 @@ func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 				version = ""
 			}
 		}
-		if version == "" && len(a.Series) == 0 || version != "" && slices.ContainsFunc(a.Series, func(m lineage.Membership) bool {
+		if version == "" && a.URI == table && len(a.Series) == 0 || version != "" && slices.ContainsFunc(a.Series, func(m lineage.Membership) bool {
 			return m.Series == table && m.Version == version
 		}) {
 			return true
@@ -601,9 +609,9 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	// How the record names the input: by digest, or without one (a
 	// warehouse table). The evidence's by_name flag says which the import
 	// used.
-	byDigest := from.Digest() != "" && deps[normDigest(from.Digest())]
+	byDigest := anyDigest(from, deps)
 	named := namesTable(prov.ResolvedDependencies, from)
-	if !byDigest && !named || to.Digest() == "" || !subj[normDigest(to.Digest())] {
+	if !byDigest && !named || !anyDigest(to, subj) {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn

@@ -193,7 +193,7 @@ const (
 	descDatasetsNoVersion    = "datasets with neither a digest nor a recorded version"
 	descModelsNoInputs       = "models with no incoming edge: their inputs are not recorded"
 	descModelsNoSignedOrigin = "models with inputs, none backed by signed provenance (execution evidence that is valid)"
-	descJoinedByName         = "artifacts joined to an OpenLineage dataset by URI (name), not digest"
+	descJoinedByName         = "artifacts a record names by URI alone (a name, not a digest)"
 	descConflicts            = "edges into an artifact with signed provenance that the signed record does not mention (not mentioned is not denied)"
 	descUnchecked            = "edges like provenance_conflicts, but recorded only by sources that know the artifact by name (or by an unknown source): not compared"
 	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"

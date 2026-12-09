@@ -1,7 +1,6 @@
 package openlineage
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -59,19 +58,21 @@ func TestDigestMatchKinds(t *testing.T) {
 	}
 }
 
-// TestURIJoinKinds: joined by URI, an artifact of kind "artifact" becomes
-// an assumed dataset too.
-func TestURIJoinKinds(t *testing.T) {
-	g, issues, _ := ToGraphWith(exportEvents(), attested(), Options{JoinByURI: true})
-	if lineage.HasErrors(issues) || !strings.Contains(messages(issues), "joined to sha256:840bef319f51 by uri") {
-		t.Fatal(issues)
-	}
-	if a := artifact(g, "sha256:840bef319f51"); a.Kind != lineage.KindDataset || !a.KindAssumed {
-		t.Errorf("artifact %+v", a)
-	}
-	model := lineage.Artifact{ID: "sha256:840bef319f51", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"), URI: "s3://example-raw/photos-2026-10"}
-	g, _, _ = ToGraphWith(exportEvents(), &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{model}}, Options{JoinByURI: true})
-	if a := artifact(g, "sha256:840bef319f51"); a.Kind != lineage.KindModel || a.KindAssumed {
-		t.Errorf("declared model changed: %+v", a)
+// TestPlaceKinds: a dataset at the uri of attested content is a place of
+// assumed kind dataset; the content's kind is not changed.
+func TestPlaceKinds(t *testing.T) {
+	for _, kind := range []string{lineage.KindArtifact, lineage.KindModel} {
+		g := attested()
+		g.Artifacts[0].Kind = kind
+		g, issues, _ := ToGraphWith(exportEvents(), g, Options{JoinByURI: true})
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		if a := artifact(g, "sha256:840bef319f51"); a.Kind != kind || a.KindAssumed {
+			t.Errorf("content %+v", a)
+		}
+		if p := artifact(g, "s3://example-raw/photos-2026-10"); p.Kind != lineage.KindDataset || !p.KindAssumed {
+			t.Errorf("place %+v", p)
+		}
 	}
 }

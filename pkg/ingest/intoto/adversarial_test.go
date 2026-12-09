@@ -44,7 +44,7 @@ func TestAdversarialShortIDCollisionNotMerged(t *testing.T) {
 	}
 	found := false
 	for _, i := range issues {
-		if i.Severity == "error" && strings.Contains(i.Message, `generated id "sha256:`+prefix+`" is already used`) {
+		if i.Severity == "error" && strings.Contains(i.Message, `ID "sha256:`+prefix+`" names two things`) {
 			found = true
 		}
 	}

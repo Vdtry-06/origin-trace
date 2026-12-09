@@ -16,12 +16,12 @@ func ver(s, v string) *VersionRef {
 
 func TestAssembleJoinsKeys(t *testing.T) {
 	a, err := Assemble([]Claim{
-		{Digests: []string{sha("a")}, Version: ver("ns/t", "1")},
-		{Version: ver("ns/t", "2")},
-		{Digests: []string{sha("a")}, Version: ver("ns/t", "2")}, // issue #80: version 2 is content a
+		{Digests: []string{sha("a")}, Versions: []VersionRef{*ver("ns/t", "1")}},
+		{Versions: []VersionRef{*ver("ns/t", "2")}},
+		{Digests: []string{sha("a")}, Versions: []VersionRef{*ver("ns/t", "2")}}, // issue #80: version 2 is content a
 		{Digests: []string{sha512("e"), sha("b")}},
 		{Digests: []string{sha512("e")}},
-		{Version: ver("ns/t", "3")},
+		{Versions: []VersionRef{*ver("ns/t", "3")}},
 		{}, // says nothing
 	})
 	if err != nil {
@@ -69,9 +69,9 @@ func TestAssembleErrors(t *testing.T) {
 	for name, claims := range map[string][]Claim{
 		// One version given two contents, the second time without the first.
 		"version with two digests": {
-			{Digests: []string{sha("a")}, Version: ver("ns/t", "1")},
-			{Version: ver("ns/t", "2")},
-			{Digests: []string{sha("b")}, Version: ver("ns/t", "1")},
+			{Digests: []string{sha("a")}, Versions: []VersionRef{*ver("ns/t", "1")}},
+			{Versions: []VersionRef{*ver("ns/t", "2")}},
+			{Digests: []string{sha("b")}, Versions: []VersionRef{*ver("ns/t", "1")}},
 		},
 		"record with two digests in one algorithm": {
 			{Digests: []string{sha("a"), sha512("e")}},
@@ -117,7 +117,10 @@ func TestPropertyAssembleOrderFree(t *testing.T) {
 				}
 			}
 			if r.IntN(2) == 0 {
-				c.Version = ver(fmt.Sprintf("ns/t%d", r.IntN(2)), fmt.Sprint(1+r.IntN(3)))
+				c.Versions = append(c.Versions, *ver(fmt.Sprintf("ns/t%d", r.IntN(2)), fmt.Sprint(1+r.IntN(3))))
+			}
+			if r.IntN(4) == 0 {
+				c.Names = append(c.Names, fmt.Sprintf("ns/p%d", r.IntN(2)))
 			}
 			claims = append(claims, c)
 		}
@@ -135,5 +138,33 @@ func TestPropertyAssembleOrderFree(t *testing.T) {
 				t.Fatalf("seed %d: clusters differ:\n%+v\n%+v", seed, want.Clusters, got.Clusters)
 			}
 		}
+	}
+}
+
+// TestAssembleNames: a name is a key of its own, joined to digests and
+// versions only by a claim that gives both; without a digest or a version,
+// the cluster's ID is its smallest name.
+func TestAssembleNames(t *testing.T) {
+	a, err := Assemble([]Claim{
+		{Names: []string{"ns/p"}},
+		{Names: []string{"ns/p", "ns/q"}},
+		{Digests: []string{sha("a")}},
+		{Versions: []VersionRef{*ver("ns/t", "1")}},
+		{Versions: []VersionRef{*ver("ns/t", "2"), *ver("ns/t", "1")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := a.ByName("ns/q"); id != "ns/p" {
+		t.Errorf("ns/q is in %q", id)
+	}
+	if id, _ := a.ByVersion(VersionRef{"ns/t", "2"}); id != "ns/t@1" {
+		t.Errorf("ns/t@2 is in %q", id)
+	}
+	if len(a.Clusters) != 3 {
+		t.Errorf("clusters %+v", a.Clusters)
+	}
+	if i := a.Cluster(Claim{Names: []string{"ns/q"}}); i < 0 || a.Clusters[i].ID != "ns/p" {
+		t.Errorf("Cluster: %d", i)
 	}
 }

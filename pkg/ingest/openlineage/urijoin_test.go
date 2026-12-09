@@ -46,35 +46,37 @@ func exportEvents() []Event {
 	return []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", "photos-2026-10", "")})}
 }
 
-func TestJoinByURI(t *testing.T) {
-	g, issues, _ := ToGraphWith(exportEvents(), attested(), Options{JoinByURI: true})
-	if lineage.HasErrors(issues) {
-		t.Fatal(issues)
-	}
-	a := artifact(g, "sha256:840bef319f51")
-	want := lineage.NameJoin{Source: "openlineage", Dataset: "s3://example-raw/photos-2026-10", URI: "s3://example-raw/photos-2026-10"}
-	if a == nil || len(a.NameJoins()) != 1 || a.NameJoins()[0] != want {
-		t.Fatalf("artifact %+v", a)
-	}
-	if artifact(g, "s3://example-raw/photos-2026-10") != nil {
-		t.Error("a separate artifact was created for the joined dataset")
-	}
-	if edge(g, "postgres://db:5432/app.public.photos", "sha256:840bef319f51") == nil {
-		t.Fatalf("the run's edge does not reach the attested artifact: %+v", g.Edges)
-	}
-	if !strings.Contains(messages(issues), "joined to sha256:840bef319f51 by uri") {
-		t.Errorf("no notice of the join: %v", issues)
-	}
-	if _, berr := lineage.Build(g); lineage.HasErrors(berr) {
-		t.Fatal(berr)
-	}
-	// The postgres table is not a path: no uri.
-	if p := artifact(g, "postgres://db:5432/app.public.photos"); p == nil || p.URI != "" {
-		t.Errorf("postgres artifact %+v", p)
-	}
-
-	// Idempotent, also with joining off: the recorded join is reused.
+// TestDatasetIsAPlace: a dataset without a digest facet at the uri of
+// attested content is a place, an artifact of its own that never takes a
+// digest; the run's edge goes to it, and the content is unchanged (format
+// v1; before, the dataset joined the content by uri).
+func TestDatasetIsAPlace(t *testing.T) {
 	for _, opt := range []Options{{JoinByURI: true}, {}} {
+		g, issues, _ := ToGraphWith(exportEvents(), attested(), opt)
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		const place = "s3://example-raw/photos-2026-10"
+		p := artifact(g, place)
+		if p == nil || p.Digest() != "" || p.URI != place || len(p.NameJoins()) != 0 {
+			t.Fatalf("place %+v", p)
+		}
+		if a := artifact(g, "sha256:840bef319f51"); a == nil || len(a.NameJoins()) != 0 || a.Kind != "artifact" {
+			t.Fatalf("content %+v", a)
+		}
+		if edge(g, "postgres://db:5432/app.public.photos", place) == nil {
+			t.Fatalf("edges %+v", g.Edges)
+		}
+		if strings.Contains(messages(issues), "joined to") {
+			t.Errorf("%v", issues)
+		}
+		if _, berr := lineage.Build(g); lineage.HasErrors(berr) {
+			t.Fatal(berr)
+		}
+		// The postgres table is not a path: no uri.
+		if p := artifact(g, "postgres://db:5432/app.public.photos"); p == nil || p.URI != "" {
+			t.Errorf("postgres artifact %+v", p)
+		}
 		again, _, _ := ToGraphWith(exportEvents(), g, opt)
 		x, _ := json.Marshal(g)
 		y, _ := json.Marshal(again)
@@ -84,44 +86,17 @@ func TestJoinByURI(t *testing.T) {
 	}
 }
 
-func TestJoinByURIRefusals(t *testing.T) {
-	separate := func(g *lineage.Graph) bool { return artifact(g, "s3://example-raw/photos-2026-10") != nil }
-
-	// Off: a separate dataset, with its uri recorded for later.
-	g, _, _ := ToGraphWith(exportEvents(), attested(), Options{})
-	if !separate(g) || artifact(g, "s3://example-raw/photos-2026-10").URI != "s3://example-raw/photos-2026-10" {
-		t.Error("joined although JoinByURI is off, or no uri recorded")
-	}
-	// Two candidates: no join, a warning.
-	g, issues, _ := ToGraphWith(exportEvents(), attested(lineage.Artifact{ID: "other", Kind: "artifact", URI: "s3://example-raw/photos-2026-10"}), Options{JoinByURI: true})
-	if !separate(g) || !strings.Contains(messages(issues), "matches 2 artifacts") {
-		t.Errorf("ambiguous: %v", issues)
-	}
-	// A versioned dataset is never joined by name.
-	ver := []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", "photos-2026-10", "7")})}
-	g, _, _ = ToGraphWith(ver, attested(), Options{JoinByURI: true})
-	if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins()) != 0 || artifact(g, "s3://example-raw/photos-2026-10@7") == nil {
-		t.Error("joined a versioned dataset")
-	}
-	// Issue #32: a name whose "/" is escaped, or that ends in "//", is another
-	// key, so it is never joined to the attested location.
-	for _, name := range []string{"photos%2F2026-10", "photos-2026-10//"} {
-		g := attested()
-		g.Artifacts[0].URI = "s3://example-raw/photos/2026-10"
-		if name == "photos-2026-10//" {
-			g.Artifacts[0].URI = "s3://example-raw/photos-2026-10"
-		}
-		ev := []Event{complete("r1", []Dataset{ds("postgres://db:5432", "app.public.photos", "")}, []Dataset{ds("s3://example-raw", name, "")})}
-		g, _, _ = ToGraphWith(ev, g, Options{JoinByURI: true})
-		if a := artifact(g, "sha256:840bef319f51"); len(a.NameJoins()) != 0 {
-			t.Errorf("%s joined to %s", name, a.URI)
-		}
-	}
-	// A dataset whose digest facet matches nothing has other content: no join by name.
+// TestDigestFacetAtAttestedURI: a dataset whose digest facet is other
+// content is that content, a version of the dataset; the attested content
+// is unchanged.
+func TestDigestFacetAtAttestedURI(t *testing.T) {
 	other := exportEvents()
 	other[0].Outputs = []Dataset{withDigest(ds("s3://example-raw", "photos-2026-10", ""), strings.Repeat("ee", 32))}
-	g, _, _ = ToGraphWith(other, attested(), Options{JoinByURI: true})
-	if !separate(g) {
-		t.Error("joined by name a dataset whose digest differs")
+	g, _, _ := ToGraphWith(other, attested(), Options{JoinByURI: true})
+	if c := artifact(g, "sha256:eeeeeeeeeeee"); c == nil || !c.InSeries("s3://example-raw/photos-2026-10") {
+		t.Errorf("content %+v", c)
+	}
+	if a := artifact(g, "sha256:840bef319f51"); a == nil || len(a.Series) != 0 {
+		t.Errorf("attested %+v", a)
 	}
 }

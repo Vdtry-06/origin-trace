@@ -601,7 +601,7 @@
         },
         {
           "name": "artifacts_joined_by_name",
-          "description": "artifacts joined to an OpenLineage dataset by URI (name), not digest",
+          "description": "artifacts a record names by URI alone (a name, not a digest)",
           "n": 0,
           "total": 8,
           "items": []

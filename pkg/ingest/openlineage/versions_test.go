@@ -126,7 +126,7 @@ func TestOldGraphPlusVersionedEvents(t *testing.T) {
 func TestVersionCollisions(t *testing.T) {
 	plain := ds("ns", "b@c", "")    // ID ns/b@c, unversioned
 	versioned := ds("ns", "b", "c") // ID ns/b@c, version c of ns/b
-	want := `(namespace "ns", name "b@c", version none) and (namespace "ns", name "b", version "c")`
+	want := `ID "ns/b@c" names two things`
 
 	// In one import.
 	_, issues, _ := ToGraph([]Event{complete("r", []Dataset{plain}, []Dataset{versioned})}, nil)
@@ -134,18 +134,11 @@ func TestVersionCollisions(t *testing.T) {
 		t.Fatalf("one import: %v", issues)
 	}
 
-	// Across imports, in both orders: the graph already has the ID with
-	// another series and version.
-	for _, c := range []struct {
-		first, second Dataset
-		recorded      string
-	}{
-		{plain, versioned, `with series "" and version ""; this dataset is (namespace "ns", name "b", version "c")`},
-		{versioned, plain, `with series "ns/b" and version "c"; this dataset is (namespace "ns", name "b@c", version none)`},
-	} {
-		g, _, _ := mustGraph(t, []Event{complete("r1", []Dataset{ds("src", "x", "")}, []Dataset{c.first})}, nil)
-		_, issues, _ := ToGraph([]Event{complete("r2", []Dataset{ds("src", "y", "")}, []Dataset{c.second})}, g)
-		if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), `ID "ns/b@c" is already in the graph `+c.recorded) {
+	// Across imports, in both orders.
+	for _, c := range [][2]Dataset{{plain, versioned}, {versioned, plain}} {
+		g, _, _ := mustGraph(t, []Event{complete("r1", []Dataset{ds("src", "x", "")}, []Dataset{c[0]})}, nil)
+		_, issues, _ := ToGraph([]Event{complete("r2", []Dataset{ds("src", "y", "")}, []Dataset{c[1]})}, g)
+		if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), want) {
 			t.Errorf("across imports: %v", issues)
 		}
 	}

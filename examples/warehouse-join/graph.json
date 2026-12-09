@@ -8,13 +8,27 @@
       "digests": {
         "gitCommit": "6b2b768deb1cfd044c8b8304b4405f57b7267703"
       },
-      "uri": "git+https://github.com/example/churn-train@refs/heads/main"
+      "series": [
+        {
+          "series": "git+https://github.com/example/churn-train@refs/heads/main",
+          "basis": "digest",
+          "source": "intoto"
+        }
+      ]
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders",
       "kind": "dataset",
       "kind_assumed": true,
-      "uri": "postgres://db.example.com:5432/shop.public.orders"
+      "uri": "postgres://db.example.com:5432/shop.public.orders",
+      "names": [
+        {
+          "name": "postgres://db.example.com:5432/shop.public.orders",
+          "basis": "uri",
+          "source": "intoto",
+          "uri": "postgres://db.example.com:5432/shop.public.orders"
+        }
+      ]
     },
     {
       "id": "postgres://db.example.com:5432/shop.public.orders@2026-11-28",
@@ -60,7 +74,14 @@
       "name": "churn-gbm.onnx",
       "digests": {
         "sha256": "e72a7bee38a99d7cedb4a375cd5dc97f917d02777da396fbe8bad58cfe800e3f"
-      }
+      },
+      "names": [
+        {
+          "name": "churn-gbm.onnx",
+          "basis": "digest",
+          "source": "intoto"
+        }
+      ]
     }
   ],
   "edges": [

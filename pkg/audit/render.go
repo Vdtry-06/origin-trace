@@ -311,7 +311,7 @@ func sourcesLine(s []string) string {
 
 // joinLine describes one join by URI.
 func joinLine(j lineage.NameJoin) string {
-	return fmt.Sprintf("Joined by URI (name), not digest: %s dataset %s at %s", j.Source, j.Dataset, j.URI)
+	return fmt.Sprintf("Named by URI alone (a name, not a digest): %s record names it %s at %s", j.Source, j.Dataset, j.URI)
 }
 
 func policyLine(p PolicyResult) string {

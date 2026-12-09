@@ -228,25 +228,21 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 		t.Fatalf("output not matched by digest: %+v %+v", g.Artifacts, g.Edges)
 	}
 
-	// No match: the dataset is created under namespace/name, with the digest.
+	// No match: the content is created, a version of namespace/name.
 	g, _, _ = mustGraph(t, load(t, "digest.jsonl"), nil)
-	b := artifact(g, idB)
-	if b == nil || b.Digest() != digest {
+	b := artifact(g, "sha256:aaaaaaaaaaaa")
+	if b == nil || b.Digest() != digest || !b.InSeries(idB) || artifact(g, idB) != nil {
 		t.Fatalf("artifact %+v", b)
 	}
 
-	// Same namespace/name already present with another digest: error.
-	other := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset", Digests: lineage.DigestSet("sha256:bb")}}}
-	if _, issues, _ := ToGraph(load(t, "digest.jsonl"), other); !lineage.HasErrors(issues) ||
-		!strings.Contains(messages(issues), "add a version facet (DatasetVersionDatasetFacet)") {
-		t.Fatalf("issues %v", issues)
-	}
-
-	// Same namespace/name present without a digest: reused, with a warning.
-	plain := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: idB, Kind: "dataset"}}}
-	g, issues, _ := mustGraph(t, load(t, "digest.jsonl"), plain)
-	if artifact(g, idB).Digest() != "" || !strings.Contains(messages(issues), "is not recorded") {
-		t.Fatalf("issues %v", issues)
+	// namespace/name already present, with another digest or none: the
+	// dataset without a version is a place whose content changes, and the
+	// content is another artifact, a version of it.
+	for _, have := range []lineage.Artifact{{ID: idB, Kind: "dataset", Digests: lineage.DigestSet("sha256:bb")}, {ID: idB, Kind: "dataset"}} {
+		g, issues, _ := mustGraph(t, load(t, "digest.jsonl"), &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{have}})
+		if p := artifact(g, idB); p == nil || p.Digest() != have.Digest() || !artifact(g, "sha256:aaaaaaaaaaaa").InSeries(idB) {
+			t.Fatalf("%+v: %+v %v", have, g.Artifacts, issues)
+		}
 	}
 
 	if _, issues, _ := ToGraph(load(t, "bad-digest.jsonl"), nil); !lineage.HasErrors(issues) {
@@ -254,13 +250,16 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 	}
 }
 
-func TestAmbiguousIDs(t *testing.T) {
+// TestSameIDSamePlace: two datasets whose namespace and name give the
+// same ID (s3://a/b + c, s3://a + b/c) name the same place: one artifact.
+func TestSameIDSamePlace(t *testing.T) {
 	events := []Event{{EventType: Complete, EventTime: "2026-11-07T00:00:00Z", Run: &Run{RunID: "r"},
 		Job:     &Job{Namespace: "j", Name: "n"},
 		Inputs:  []Dataset{{Namespace: "s3://a/b", Name: "c"}},
 		Outputs: []Dataset{{Namespace: "s3://a", Name: "b/c"}}}}
-	if _, issues, _ := ToGraph(events, nil); !strings.Contains(messages(issues), `(namespace "s3://a/b", name "c", version none) and (namespace "s3://a", name "b/c", version none)`) {
-		t.Fatalf("issues %v", issues)
+	g, issues, _ := ToGraph(events, nil)
+	if len(g.Artifacts) != 1 || !strings.Contains(messages(issues), "s3://a/b/c is both input and output; self-edge ignored") {
+		t.Fatalf("%+v %v", g.Artifacts, issues)
 	}
 }
 

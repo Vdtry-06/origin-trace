@@ -60,34 +60,42 @@ func TestDeclaringTheAssumedKind(t *testing.T) {
 }
 
 // TestOldGraphDatasetIsDeclared: a graph written before kind_assumed has
-// no flag, so its dataset counts as declared: kept, with a warning that
-// says how to let the declared kind apply.
+// no flag, so its dataset counts as declared. Two declared kinds: model
+// goes before dataset, whichever came first, with a warning.
 func TestOldGraphDatasetIsDeclared(t *testing.T) {
 	g, msgs := importKinds(t, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{olModel(false)}}, Options{SubjectKind: "model"})
-	if a := find(g, "file:///work/model.bin"); a.Kind != lineage.KindDataset || a.KindAssumed {
+	if a := find(g, "file:///work/model.bin"); a.Kind != lineage.KindModel || a.KindAssumed {
 		t.Fatalf("model %+v", a)
 	}
-	if !strings.Contains(msgs, `is already of declared kind "dataset"; kept, not changed to "model"; a graph written before kind_assumed existed`) {
-		t.Errorf("no warning with the hint:\n%s", msgs)
+	if !strings.Contains(msgs, `records declare kinds "model", "dataset" for one artifact; kept "model"`) {
+		t.Errorf("no warning:\n%s", msgs)
 	}
 }
 
-// TestDeclaredKindsConflict: two declared kinds that differ: the first is
-// kept, with a warning and no error.
+// TestDeclaredKindsConflict: two declared kinds that differ: model, then
+// dataset, then byte order, whichever came first; a warning, no error.
 func TestDeclaredKindsConflict(t *testing.T) {
-	m := olModel(false)
-	m.Kind = "code"
-	g, msgs := importKinds(t, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{m}}, Options{SubjectKind: "model"})
-	if a := find(g, "file:///work/model.bin"); a.Kind != "code" {
-		t.Fatalf("model %+v", a)
-	}
-	if !strings.Contains(msgs, `is already of declared kind "code"; kept, not changed to "model"`) || strings.Contains(msgs, "kind_assumed") {
-		t.Errorf("warning:\n%s", msgs)
+	for _, c := range []struct{ old, declared, want string }{
+		{"code", "model", "model"},
+		{"model", "code", "model"},
+		{"code", "weights", "code"},
+		{"weights", "code", "code"},
+	} {
+		m := olModel(false)
+		m.Kind = c.old
+		g, msgs := importKinds(t, &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{m}}, Options{SubjectKind: c.declared})
+		if a := find(g, "file:///work/model.bin"); a.Kind != c.want {
+			t.Errorf("%s then %s: %+v", c.old, c.declared, a)
+		}
+		if !strings.Contains(msgs, `kept "`+c.want+`"`) {
+			t.Errorf("%s then %s: warning:\n%s", c.old, c.declared, msgs)
+		}
 	}
 }
 
-// TestURIJoinReplacesAssumedKind: a dataset joined by URI takes the
-// declared kind the same way.
+// TestURIJoinReplacesAssumedKind: a dependency with a digest at the uri of
+// a dataset is content in that dataset's series; it has the declared kind,
+// and the dataset (a place) keeps its assumed kind.
 func TestURIJoinReplacesAssumedKind(t *testing.T) {
 	ds := lineage.Artifact{ID: "s3://bucket/data.csv", Kind: lineage.KindDataset, KindAssumed: true, URI: "s3://bucket/data.csv"}
 	stmts := trainStatement(t, `{"uri":"s3://bucket/data.csv","digest":{"sha256":"`+strings.Repeat("c", 64)+`"}}`)
@@ -95,8 +103,11 @@ func TestURIJoinReplacesAssumedKind(t *testing.T) {
 	if lineage.HasErrors(issues) {
 		t.Fatal(issues)
 	}
-	if a := find(g, "s3://bucket/data.csv"); a.Kind != "code" || a.KindAssumed {
+	if a := find(g, "s3://bucket/data.csv"); a.Kind != lineage.KindDataset || !a.KindAssumed {
 		t.Fatalf("dataset %+v", a)
+	}
+	if a := find(g, "sha256:cccccccccccc"); a == nil || a.Kind != "code" || a.KindAssumed || !a.InSeries("s3://bucket/data.csv") {
+		t.Fatalf("content %+v", a)
 	}
 }
 

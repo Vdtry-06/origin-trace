@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Vdtry-06/origin-trace/internal/knownbug"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/openlineage"
 )
@@ -258,9 +257,8 @@ func genStepsV1(t *testing.T, r *rand.Rand) []step {
 // version 2 is read with digest a. Imported in that order, the last import
 // fails (version 2 is already an artifact without a digest); with the
 // last two swapped, all three succeed and version 2 is an alias of
-// version 1. Every order must give the same result.
-func TestKnownBug_80_VersionAliasDependsOnOrder(t *testing.T) {
-	knownbug.Check(t, "80")
+// version 1. Every order must give the same result; fixed by format v1.
+func TestIssue80_VersionAliasDependsOnOrder(t *testing.T) {
 	a := map[string]string{"sha256": hex("a", 64)}
 	const ns = "iceberg://lake"
 	t1 := step{summary: "read t@1#a", events: run("r0", openlineage.Complete,

@@ -191,7 +191,7 @@ type Artifact struct {
 	// KindAssumed is true when Kind is a default an importer gave, not a
 	// kind someone declared: import openlineage makes every dataset a
 	// "dataset", since OpenLineage has no notion of a model. A declared
-	// kind replaces an assumed one, with a warning (see ApplyKind). Graphs
+	// kind replaces an assumed one, with a warning (see Reassemble). Graphs
 	// written before this field existed do not have it: their kinds count
 	// as declared.
 	KindAssumed bool   `json:"kind_assumed,omitempty"`
@@ -374,38 +374,32 @@ func (a *Artifact) SetDigest(d string) {
 	a.Digests = DigestSet(d)
 }
 
-// Version returns the first membership of a, by series and version, and
-// whether a has one: for reports that show one version.
-func (a Artifact) Version() (Membership, bool) {
-	if len(a.Series) == 0 {
-		return Membership{}, false
+// AddDigest adds d ("<alg>:<hex>") to a's digests, replacing one in the
+// same algorithm.
+func (a *Artifact) AddDigest(d string) {
+	if d == "" {
+		return
 	}
-	return slices.MinFunc(a.Series, compareMembership), true
+	if a.Digests == nil {
+		a.Digests = map[string]string{}
+	}
+	for alg, v := range DigestSet(d) {
+		a.Digests[alg] = v
+	}
 }
 
-// Aliases returns the versions of a that are aliases: other versions of a
-// series with a's content. Each artifact has its own version of a series:
-// the one that is its ID, else the first by version; the other versions of
-// that series are aliases.
-func (a Artifact) Aliases() []string {
-	own := map[string]string{} // series -> own version
-	for _, v := range a.Series {
-		if v.Version != "" && v.Ref() == a.ID {
-			own[v.Series] = v.Version
+// Version returns the first membership of a that names a version, by
+// series and version, and whether a has one: for reports that show one
+// version.
+func (a Artifact) Version() (Membership, bool) {
+	var out Membership
+	ok := false
+	for _, m := range a.Series {
+		if m.Version != "" && (!ok || compareMembership(m, out) < 0) {
+			out, ok = m, true
 		}
 	}
-	for _, v := range a.Series {
-		if o, ok := own[v.Series]; v.Version != "" && (!ok || v.Version < o && v.Series+"@"+o != a.ID) {
-			own[v.Series] = v.Version
-		}
-	}
-	var out []string
-	for _, v := range a.Series {
-		if v.Version != "" && v.Version != own[v.Series] && !slices.Contains(out, v.Ref()) {
-			out = append(out, v.Ref())
-		}
-	}
-	return out
+	return out, ok
 }
 
 // HasVersion reports whether a record names a version of a.
