@@ -75,6 +75,48 @@ func TestMigrate(t *testing.T) {
 	}
 }
 
+// TestMigrateFromV0Joins: the uri-join example as v0.21.0 wrote it holds a
+// join by URI that format v0's rules made. migrate says so and advises
+// importing again; coverage counts it (artifacts_from_graph_v0) and the
+// audit lists it among its limitations. The migrated graph keeps v0's
+// result (affected); the graph imported again from the same records gives
+// needs_review (format v1 keeps the place and its content apart).
+func TestMigrateFromV0Joins(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "old.json"), filepath.Join(dir, "new.json")
+	old, err := os.ReadFile("../../pkg/impact/testdata/compat/v0.21.0/examples/uri-join/graph.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, in, old)
+	msg := runOK(t, 0, "migrate", in, "-o", out)
+	if !strings.Contains(msg, "note: 1 of 8 artifacts keep names, versions or joins made by format origin-trace/v0's rules") ||
+		!strings.Contains(msg, "importing the source records again") {
+		t.Errorf("output: %s", msg)
+	}
+	if cov := runOK(t, 0, "coverage", "-g", out); !strings.Contains(cov, "artifacts_from_graph_v0") || !strings.Contains(cov, "1/8") {
+		t.Errorf("coverage:\n%s", cov)
+	}
+	audit := runOK(t, 3, "audit", "-g", out, "-e", photoUploads)
+	if !strings.Contains(audit, "1 artifact holds names") || !strings.Contains(audit, `(artifacts\_from\_graph\_v0)`) ||
+		!strings.Contains(audit, "joined to dataset s3://example-raw/photos-2026-10/ at s3://example-raw/photos-2026-10 in a graph in format v0") {
+		t.Errorf("audit:\n%s", audit)
+	}
+	if imp := runOK(t, 3, "impact", "-g", out, "-e", photoUploads); !strings.Contains(imp, "AFFECTED  sha256:a3bc7702f692") {
+		t.Errorf("migrated:\n%s", imp)
+	}
+	if imp := runOK(t, 3, "impact", "-g", joinGraph(t), "-e", photoUploads); !strings.Contains(imp, "NEEDS_REVIEW  sha256:a3bc7702f692") {
+		t.Errorf("imported again:\n%s", imp)
+	}
+
+	// Nothing carried over: no note.
+	plain := filepath.Join(dir, "plain.json")
+	write(t, plain, []byte(`{"version":"origin-trace/v0","artifacts":[{"id":"A","kind":"dataset","digest":"sha256:aa"}],"edges":[]}`))
+	if msg := runOK(t, 0, "migrate", plain, "-o", filepath.Join(dir, "plain-v1.json")); strings.Contains(msg, "note:") {
+		t.Errorf("output: %s", msg)
+	}
+}
+
 func TestMigrateErrors(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "old.json")

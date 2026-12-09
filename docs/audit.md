@@ -38,11 +38,12 @@ Markdown and HTML follow this order; JSON has the same content.
 6. **Limitations.** Fixed statements, plus statements that depend on how the report was produced:
    - `cleared` holds only within the lineage the graph records;
    - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
-   - when a path crosses an artifact joined to an OpenLineage dataset by URI only, that two records naming one location do not prove the same content (the finding itself says *Joined by URI (name), not digest*);
+   - when a path crosses an artifact that a record names by URI alone, that naming a location does not say which content was there (the finding itself says *Named by URI alone (a name, not a digest)*);
    - when a path crosses a warehouse table that a build names without a version, that it may have used any version, so such artifacts are needs review for an event on one version;
    - when a path crosses a table the graph holds both without a version and with versions (`tables_with_and_without_version`), that what derives from either side may concern the other, so it is needs review at least;
    - when the graph holds artifacts known by a digest in another algorithm than the rest (`digest_algorithm_unmatched`), on the event's paths or not, that a record naming content by another algorithm is not joined, so lineage may stop there;
    - when a path crosses a Postgres table that the graph also holds under another namespace (`datasets_same_name_different_namespace`), that lineage recorded under the other namespace is not followed if both name one server;
+   - when the graph holds artifacts with names, versions or joins carried over from a graph in format v0 (`artifacts_from_graph_v0`), on the event's paths or not, that format v0's rules made them and importing the source records again may give other statuses;
    - when the graph has provenance conflicts, that not mentioned is not denied and origin-trace does not decide which record is right;
    - `unsigned` and `unverified` evidence records what a system reported, not what a key holder signed;
    - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;

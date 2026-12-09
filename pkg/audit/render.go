@@ -311,6 +311,9 @@ func sourcesLine(s []string) string {
 
 // joinLine describes one join by URI.
 func joinLine(j lineage.NameJoin) string {
+	if j.Source == lineage.SourceGraphV0 {
+		return fmt.Sprintf("Named by URI alone (a name, not a digest): joined to dataset %s at %s in a graph in format v0", j.Dataset, j.URI)
+	}
 	return fmt.Sprintf("Named by URI alone (a name, not a digest): %s record names it %s at %s", j.Source, j.Dataset, j.URI)
 }
 

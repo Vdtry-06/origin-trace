@@ -647,6 +647,13 @@
           "n": 0,
           "total": 8,
           "items": []
+        },
+        {
+          "name": "artifacts_from_graph_v0",
+          "description": "artifacts holding a name, version or join carried over from a graph in format v0 (source graph_v0): format v0's rules made it, and importing the source records again may give another graph",
+          "n": 0,
+          "total": 8,
+          "items": []
         }
       ],
       "provenance_conflicts": [],

@@ -48,6 +48,11 @@ func TestJoinByURIFlag(t *testing.T) {
 		if out := runOK(t, 3, "impact", "-g", g, "-e", pgEvent); !strings.Contains(out, "NEEDS_REVIEW  sha256:a3bc7702f692") {
 			t.Errorf("%v: the event does not reach the model:\n%s", flags, out)
 		}
+		// The audit gives the reason on the hop out of the export's content.
+		hop := `sha256:840bef319f51 -\[built\_from\]-&gt; sha256:2329964a2db7 **\[needs_review\]**: sha256:840bef319f51 is a version of s3://example-raw/photos-2026-10, which the event reaches without a version`
+		if out := runOK(t, 3, "audit", "-g", g, "-e", pgEvent); !strings.Contains(out, hop) {
+			t.Errorf("%v: audit has no hop note:\n%s", flags, out)
+		}
 	}
 	runOK(t, 2, "import", "influence", "x.json", "-into", joinGraph(t), "-join-by-uri=false") // not an influence flag
 }

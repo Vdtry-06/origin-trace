@@ -242,6 +242,35 @@ const (
 	SourceGraphV0 = "graph_v0"
 )
 
+// FromV0 reports whether a holds a name or a membership carried over from a
+// graph in format v0 (SourceGraphV0): a join made by format v0's rules,
+// which importing the source records again might not make.
+func (a Artifact) FromV0() bool {
+	for _, n := range a.Names {
+		if n.Source == SourceGraphV0 {
+			return true
+		}
+	}
+	for _, m := range a.Series {
+		if m.Source == SourceGraphV0 {
+			return true
+		}
+	}
+	return false
+}
+
+// FromV0 lists, in graph order, the IDs of g's artifacts for which
+// Artifact.FromV0 holds.
+func FromV0(g *Graph) []string {
+	var out []string
+	for _, a := range g.Artifacts {
+		if a.FromV0() {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
 // Name is a name a record knows an artifact by.
 type Name struct {
 	// Name is the record's own name for it, e.g. OpenLineage namespace/name.

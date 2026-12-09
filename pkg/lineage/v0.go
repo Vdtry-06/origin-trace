@@ -37,9 +37,13 @@ type graphV0 struct {
 // kind, name and uri. Its digest becomes its digest set; its version and
 // series, and its aliases (the other versions with its content), become
 // memberships; its name joins become names joined by URI. The format did
-// not record the kind of record behind a version or an alias: those carry
-// SourceGraphV0. A version of an artifact with a digest has basis digest
-// (an alias is one by definition), one without has basis name.
+// not record the kind of record behind a version, an alias or a join:
+// those carry SourceGraphV0. A version of an artifact with a digest has
+// basis digest (an alias is one by definition), one without has basis
+// name. FromV0 counts what carries these. An ID that the artifact's keys
+// do not give (hand-written, or an OpenLineage dataset joined by its
+// digest facet) is kept, and joins what names it, in either format (see
+// Reassemble): it is not marked.
 func upgradeV0(g graphV0) (*Graph, error) {
 	// A graph without a version stays without one: Build warns about it.
 	version := Version
@@ -90,7 +94,8 @@ func upgradeV0(g graphV0) (*Graph, error) {
 			n.Series = append(n.Series, Membership{Series: a.Series, Version: v, Basis: BasisDigest, Source: SourceGraphV0})
 		}
 		for _, j := range a.NameJoins {
-			n.Names = append(n.Names, Name{Name: j.Dataset, Basis: BasisURI, Source: j.Source, URI: j.URI})
+			// Format v0 wrote only "openlineage" here.
+			n.Names = append(n.Names, Name{Name: j.Dataset, Basis: BasisURI, Source: SourceGraphV0, URI: j.URI})
 		}
 		out.Artifacts = append(out.Artifacts, n)
 	}

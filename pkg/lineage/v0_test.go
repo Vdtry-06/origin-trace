@@ -31,7 +31,7 @@ func TestParseV0Upgrades(t *testing.T) {
 			Series: []Membership{{Series: "ns/t", Version: "1", Basis: BasisDigest, Source: SourceGraphV0}, {Series: "ns/t", Version: "3", Basis: BasisDigest, Source: SourceGraphV0}}},
 		{ID: "ns/t@2", Kind: "dataset", Series: []Membership{{Series: "ns/t", Version: "2", Basis: BasisName, Source: SourceGraphV0}}},
 		{ID: "s3://b/x", Kind: "model", Digests: map[string]string{"sha512": "bb"}, URI: "s3://b/x",
-			Names: []Name{{Name: "s3://b/x", Basis: BasisURI, Source: "openlineage", URI: "s3://b/x"}}},
+			Names: []Name{{Name: "s3://b/x", Basis: BasisURI, Source: SourceGraphV0, URI: "s3://b/x"}}},
 		{ID: "odd", Kind: "dataset", Digests: map[string]string{"": "abcd"}},
 	}
 	if !reflect.DeepEqual(g.Artifacts, want) {
@@ -50,7 +50,7 @@ func TestParseV0Upgrades(t *testing.T) {
 			t.Errorf("Resolve(%q) = %q, want %q", target, got, want)
 		}
 	}
-	if got := ix.Graph.Artifacts[2].NameJoins(); len(got) != 1 || got[0] != (NameJoin{Source: "openlineage", Dataset: "s3://b/x", URI: "s3://b/x"}) {
+	if got := ix.Graph.Artifacts[2].NameJoins(); len(got) != 1 || got[0] != (NameJoin{Source: SourceGraphV0, Dataset: "s3://b/x", URI: "s3://b/x"}) {
 		t.Errorf("name joins %+v", got)
 	}
 

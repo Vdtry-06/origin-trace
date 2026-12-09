@@ -23,8 +23,8 @@ func TestDigestAlgorithmUnmatchedMetric(t *testing.T) {
 	if m.N != 1 || strings.Join(m.Items, " ") != "c" || m.Total != 3 {
 		t.Fatalf("metric %+v", m)
 	}
-	if r.Metrics[len(r.Metrics)-1].Name != DigestAlgorithmUnmatched {
-		t.Error("digest_algorithm_unmatched is not the last metric")
+	if r.Metrics[len(r.Metrics)-2].Name != DigestAlgorithmUnmatched {
+		t.Error("digest_algorithm_unmatched is not just before artifacts_from_graph_v0")
 	}
 	shown := false
 	for _, s := range r.Shown() {

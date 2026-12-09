@@ -77,6 +77,11 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "ok: %s (%s) -> %s (%s): %d artifacts, %d edges, %d policies\n",
 		in, from, *out, lineage.Version, len(ix.Graph.Artifacts), len(ix.Graph.Edges), len(ix.Graph.Policies))
+	if n := len(lineage.FromV0(ix.Graph)); n > 0 {
+		fmt.Fprintf(stdout, "note: %d of %d artifacts keep names, versions or joins made by format %s's rules (coverage: artifacts_from_graph_v0); "+
+			"importing the source records again into a new graph may join them otherwise and give other impact statuses: prefer that when the records are at hand\n",
+			n, len(ix.Graph.Artifacts), from)
+	}
 	return 0
 }
 

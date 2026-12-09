@@ -469,6 +469,12 @@ func limitations(r *Report) []string {
 		}
 		out = append(out, s+". Run origin-trace-keyless verify to check them.")
 	}
+	for _, m := range r.Coverage.Graph.Metrics {
+		if m.Name == coverage.FromGraphV0 && m.N > 0 {
+			out = append(out, fmt.Sprintf("%d %s names, versions or joins carried over from a graph in format v0 (artifacts_from_graph_v0): format v0's rules made them, and importing the source records again into a new graph may give other statuses.",
+				m.N, plural(m.N, "artifact holds", "artifacts hold")))
+		}
+	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
 	}

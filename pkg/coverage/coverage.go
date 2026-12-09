@@ -184,6 +184,7 @@ const (
 	SameNameOtherNamespace   = "datasets_same_name_different_namespace"
 	MixedVersionTables       = "tables_with_and_without_version"
 	DigestAlgorithmUnmatched = "digest_algorithm_unmatched"
+	FromGraphV0              = "artifacts_from_graph_v0"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -199,6 +200,7 @@ const (
 	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"
 	descMixedVersionTables   = "tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version"
 	descDigestAlgUnmatched   = "artifacts known by a content digest (git object IDs left out) in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)"
+	descFromGraphV0          = "artifacts holding a name, version or join carried over from a graph in format v0 (source graph_v0): format v0's rules made it, and importing the source records again may give another graph"
 	descSameNameOtherNS      = "Postgres datasets whose {database}.{schema}.{table} the graph also holds under another namespace (host or port): if both name one server, lineage recorded under the other is not followed (reported only, never merged)"
 )
 
@@ -334,7 +336,12 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		digestAlg.Items = []string{}
 	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName, &mixed, &digestAlg} {
+	fromV0 := Metric{Name: FromGraphV0, Description: descFromGraphV0, Total: len(g.Artifacts), Items: lineage.FromV0(g)}
+	if fromV0.Items == nil {
+		fromV0.Items = []string{}
+	}
+
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName, &mixed, &digestAlg, &fromV0} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
@@ -479,12 +486,12 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 // Shown returns the metrics a text report prints: every metric, except
 // provenance_conflicts, provenance_unchecked_name_joins,
 // name_joins_without_version, datasets_same_name_different_namespace,
-// tables_with_and_without_version and digest_algorithm_unmatched when they
-// are empty (JSON always has them).
+// tables_with_and_without_version, digest_algorithm_unmatched and
+// artifacts_from_graph_v0 when they are empty (JSON always has them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace || m.Name == MixedVersionTables || m.Name == DigestAlgorithmUnmatched) && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace || m.Name == MixedVersionTables || m.Name == DigestAlgorithmUnmatched || m.Name == FromGraphV0) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)
