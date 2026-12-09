@@ -351,8 +351,10 @@ func (ix *Index) Order() []string { return ix.order }
 // artifact with that ID, if any, and every version whose series is target,
 // in graph order; or the one artifact a version (series@version) names. A
 // target that is none of these resolves by the other names of an artifact:
-// a full digest ("<alg>:<hex>") and the names records joined it by. It is
-// empty when target names nothing.
+// a full digest ("<alg>:<hex>") and the names records joined it by; a
+// name of a place (an OpenLineage namespace/name for the place at a uri)
+// resolves as the place's ID does, with its versions. It is empty when
+// target names nothing.
 func (ix *Index) Resolve(target string) []string {
 	if id, ok := ix.versions[target]; ok {
 		return []string{id}
@@ -366,10 +368,19 @@ func (ix *Index) Resolve(target string) []string {
 		return out
 	}
 	seen := map[string]bool{}
-	for _, id := range append(append([]string(nil), ix.digests[target]...), ix.names[target]...) {
+	add := func(id string) {
 		if !seen[id] {
 			seen[id] = true
 			out = append(out, id)
+		}
+	}
+	for _, id := range ix.digests[target] {
+		add(id)
+	}
+	for _, id := range ix.names[target] {
+		add(id)
+		for _, v := range ix.series[id] {
+			add(v)
 		}
 	}
 	return out
