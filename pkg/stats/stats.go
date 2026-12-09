@@ -44,7 +44,7 @@ var nameJoinSources = []string{"openlineage"}
 var metrics = []string{coverage.DeclaredOnlyEdges, coverage.EdgesWithoutValid, coverage.ArtifactsWithoutDigest,
 	coverage.DatasetsWithoutVersion, coverage.ModelsWithoutInputs, coverage.ModelsWithoutSignedProv,
 	coverage.JoinedByName, coverage.ProvenanceConflicts, coverage.ProvenanceUnchecked,
-	coverage.NameJoinsWithoutVersion, coverage.SameNameOtherNamespace, coverage.MixedVersionTables, coverage.DigestAlgorithmUnmatched}
+	coverage.NameJoinsWithoutVersion, coverage.SameNameOtherNamespace, coverage.MixedVersionTables, coverage.DigestAlgorithmUnmatched, coverage.FromGraphV0}
 
 // Stats is the output of origin-trace stats.
 type Stats struct {
@@ -158,7 +158,11 @@ func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report
 		count(&s.NameJoins.Artifacts, len(joins) > 0)
 		for _, j := range joins {
 			s.NameJoins.Total++
-			s.NameJoins.BySource[named(j.Source, nameJoinSources)]++
+			src := j.Source
+			if src == lineage.SourceGraphV0 {
+				src = lineage.SourceOpenLineage // the only source format v0 wrote
+			}
+			s.NameJoins.BySource[named(src, nameJoinSources)]++
 		}
 	}
 	s.Artifacts.OtherKinds.Distinct = len(otherKinds)

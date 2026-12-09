@@ -138,7 +138,8 @@ const (
 //     digest;
 //   - execution evidence, unsigned, with neither source nor source_digest:
 //     an OpenLineage run, which names out by digest unless out has a
-//     name_join from openlineage (then by name only);
+//     name join from openlineage, or one carried over from format v0,
+//     which only ever wrote openlineage (then by name only);
 //   - declared evidence: a statement, which names out by digest when out has
 //     a digest and no name_joins;
 //   - anything else (including in-toto evidence from before v0.7.0, without
@@ -146,7 +147,7 @@ const (
 func InferredSource(ev lineage.Evidence, out lineage.Artifact) (kind string, byDigest bool) {
 	olByName := false
 	for _, j := range out.NameJoins() {
-		if j.Source == "openlineage" {
+		if j.Source == SourceOpenLineage || j.Source == lineage.SourceGraphV0 {
 			olByName = true
 		}
 	}

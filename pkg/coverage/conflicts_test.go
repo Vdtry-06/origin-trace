@@ -236,6 +236,12 @@ func TestInferredSource(t *testing.T) {
 	joined := out
 	joined.URI = "s3://b/m"
 	joined.Names = []lineage.Name{{Name: "d", Basis: lineage.BasisURI, Source: lineage.SourceOpenLineage, URI: "s3://b/m"}}
+	// A join carried over from format v0, which only wrote openlineage.
+	fromV0 := joined
+	fromV0.Names = []lineage.Name{{Name: "d", Basis: lineage.BasisURI, Source: lineage.SourceGraphV0, URI: "s3://b/m"}}
+	// A table an in-toto build names: not an OpenLineage join.
+	tableName := joined
+	tableName.Names = []lineage.Name{{Name: "d", Basis: lineage.BasisURI, Source: lineage.SourceInToto, URI: "s3://b/m"}}
 	for _, c := range []struct {
 		ev     lineage.Evidence
 		out    lineage.Artifact
@@ -246,6 +252,8 @@ func TestInferredSource(t *testing.T) {
 		{lineage.Evidence{Type: lineage.Integrity, SourceDigest: "sha256:x"}, out, SourceInToto, true},
 		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, out, SourceOpenLineage, true},
 		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, joined, SourceOpenLineage, false},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, fromV0, SourceOpenLineage, false},
+		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.Unsigned, Ref: "run"}, tableName, SourceOpenLineage, true},
 		{lineage.Evidence{Type: lineage.Declared}, out, SourceDeclared, true},
 		{lineage.Evidence{Type: lineage.Declared}, joined, SourceDeclared, false},
 		{lineage.Evidence{Type: lineage.Execution, Verification: lineage.SignatureValid, Ref: "old.intoto.jsonl", Signer: "k"}, out, SourceUnknown, false},
