@@ -48,6 +48,7 @@ Usage:
   origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
   origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
   origin-trace dot <graph.json>
+  origin-trace migrate <graph.json> -o <new graph.json>
   origin-trace version
 
 import intoto reads in-toto Statements carrying SLSA Provenance v1, bare or in
@@ -149,6 +150,12 @@ Event types:
   dataset_right_revoked  target = dataset ID (usage right withdrawn)
   derived_right_revoked  target = derived artifact ID
 
+migrate converts a graph in an older format (origin-trace/v0, or without a
+version) to the current one, origin-trace/v1, and writes it to a new file;
+the old file is left as it is. Every command reads an older graph by
+converting it in memory, but import and origin-trace-keyless verify -write
+refuse to rewrite one: migrate it first.
+
 Exit codes: 0 ok, 1 error, 2 usage, 3 impact found (affected or needs_review),
             4 verify found a discrepancy between the graph and its records
             (audit: 4 outranks 3)
@@ -182,6 +189,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdFacet(args[1:], stdout, stderr)
 	case "dot":
 		return cmdDot(args[1:], stdout, stderr)
+	case "migrate":
+		return cmdMigrate(args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -421,6 +430,11 @@ func runImport(format string, files []string, into, dest string, trustPath *stri
 
 	var existing *lineage.Graph
 	if g, err := lineage.Load(into); err == nil {
+		if err := lineage.InPlaceError(into, g); err != nil {
+			rep.Fail(importreport.ErrRead)
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
 		existing = g
 	} else if !errors.Is(err, os.ErrNotExist) {
 		rep.Fail(importreport.ErrRead)

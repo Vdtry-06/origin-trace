@@ -1,15 +1,19 @@
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [
     {
       "id": "D",
       "kind": "dataset",
-      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "digests": {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
     },
     {
       "id": "M1",
       "kind": "model",
-      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      "digests": {
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
     },
     {
       "id": "M2",
@@ -32,9 +36,9 @@
       ]
     },
     {
-      "from": "M1",
-      "to": "M2",
-      "relation": "merged_from",
+      "from": "D",
+      "to": "M3",
+      "relation": "trained_on",
       "evidence": [
         {
           "type": "declared"
@@ -52,9 +56,9 @@
       ]
     },
     {
-      "from": "D",
-      "to": "M3",
-      "relation": "trained_on",
+      "from": "M1",
+      "to": "M2",
+      "relation": "merged_from",
       "evidence": [
         {
           "type": "declared"

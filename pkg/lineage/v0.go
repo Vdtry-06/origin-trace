@@ -3,6 +3,7 @@ package lineage
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -106,4 +107,19 @@ func parseV0(b []byte) (*Graph, error) {
 		return nil, fmt.Errorf("parse lineage (%s): %w", VersionV0, UnknownField(err))
 	}
 	return upgradeV0(g)
+}
+
+// ErrOlderFormat is returned by InPlaceError.
+var ErrOlderFormat = errors.New("graph in an older format")
+
+// InPlaceError returns an error, wrapping ErrOlderFormat, when g was read
+// from an older format (Graph.ReadFrom): a command that would rewrite the
+// file at path refuses it, so a graph is converted only by origin-trace
+// migrate, into a new file, never in place. Nil otherwise.
+func InPlaceError(path string, g *Graph) error {
+	if g == nil || g.ReadFrom == "" {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is in format %s, and this release writes %s; it does not rewrite an older graph in place. Convert it first: origin-trace migrate %s -o <new graph.json>",
+		ErrOlderFormat, path, g.ReadFrom, Version, path)
 }

@@ -12,7 +12,7 @@ const olEvents = "../../examples/openlineage/events.jsonl"
 
 // TestGraphFormatVersion: a graph of another format is never read or
 // rewritten; a graph without a version is read as origin-trace/v0, and an
-// import writes the version.
+// import into a new graph writes the version.
 func TestGraphFormatVersion(t *testing.T) {
 	dir := t.TempDir()
 	newer := filepath.Join(dir, "newer.json")
@@ -48,8 +48,12 @@ func TestGraphFormatVersion(t *testing.T) {
 	if !strings.Contains(out, "no version; read as origin-trace/v0") {
 		t.Errorf("missing-version warning: %s", out)
 	}
-	runOK(t, 0, "import", "intoto", slsa, "-into", old)
-	if b, _ := os.ReadFile(old); !bytes.Contains(b, []byte(`"version": "origin-trace/v1"`)) {
+	// Import does not rewrite it in place (origin-trace migrate converts
+	// it); into a new graph, import writes the version.
+	runOK(t, 1, "import", "intoto", slsa, "-into", old)
+	fresh := filepath.Join(dir, "fresh.json")
+	runOK(t, 0, "import", "intoto", slsa, "-into", fresh)
+	if b, _ := os.ReadFile(fresh); !bytes.Contains(b, []byte(`"version": "origin-trace/v1"`)) {
 		t.Errorf("import did not write the version:\n%s", b)
 	}
 }

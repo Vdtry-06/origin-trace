@@ -395,3 +395,26 @@ func TestWarnsWithoutRepositoryID(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteRefusesOlderFormat: -write does not rewrite a graph in an older
+// format in place (origin-trace migrate converts it into a new file);
+// without -write, the graph is read by converting it in memory.
+func TestWriteRefusesOlderFormat(t *testing.T) {
+	dir := setup(t, identity(nil), nil)
+	path := filepath.Join(dir, "graph.json")
+	old := []byte(`{"version":"origin-trace/v0","artifacts":[{"id":"a","kind":"dataset","digest":"sha256:aa"}],"edges":[]}` + "\n")
+	write(t, path, old)
+	var out, errb bytes.Buffer
+	args := []string{"verify", "-g", path, "-trust", filepath.Join(dir, "trust.json"), "-trusted-root", filepath.Join(dir, "trusted_root.json"), "-write"}
+	if code := run(args, &out, &errb); code != 1 || !strings.Contains(errb.String(), "origin-trace migrate") {
+		t.Errorf("-write: exit %d\n%s%s", code, out.String(), errb.String())
+	}
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, old) {
+		t.Error("the graph was rewritten")
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run(args[:len(args)-1], &out, &errb); code != 0 {
+		t.Errorf("without -write: exit %d\n%s%s", code, out.String(), errb.String())
+	}
+}

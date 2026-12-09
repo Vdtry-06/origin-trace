@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -231,4 +232,18 @@ func issuesString(issues []Issue) string {
 		b.WriteString(i.String() + "\n")
 	}
 	return b.String()
+}
+
+func TestInPlaceError(t *testing.T) {
+	if InPlaceError("g.json", nil) != nil || InPlaceError("g.json", &Graph{Version: Version}) != nil {
+		t.Error("a current graph is refused")
+	}
+	g, err := Parse([]byte(`{"version":"origin-trace/v0","artifacts":[],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = InPlaceError("g.json", g)
+	if !errors.Is(err, ErrOlderFormat) || !strings.Contains(err.Error(), "origin-trace migrate g.json -o") {
+		t.Errorf("error %v", err)
+	}
 }
