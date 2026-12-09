@@ -126,7 +126,7 @@
 <tr><td><code>models_without_inputs</code></td><td>0/1 (0.0%)</td><td>models with no incoming edge: their inputs are not recorded</td></tr>
 <tr><td><code>models_without_signed_provenance</code></td><td>0/1 (0.0%)</td><td>models with inputs, none backed by signed provenance (execution evidence that is valid)</td></tr>
 <tr><td><code>artifacts_joined_by_name</code></td><td>0/9 (0.0%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
-<tr><td><code>tables_with_and_without_version</code></td><td>1/4 (25.0%)</td><td>tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version</td></tr>
+<tr><td><code>tables_with_and_without_version</code></td><td>1/4 (25.0%)</td><td>datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs_review at least when an event reaches the dataset or a version</td></tr>
 </table>
 
 <h2>Verify</h2>
@@ -139,7 +139,7 @@
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
-<li>Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.</li>
+<li>Some paths cross a dataset (a table, a file location) that the graph holds both without a version and with versions. Lineage recorded on the dataset and lineage recorded on a version do not meet: what derives from the dataset may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.</li>
 </ul>
 </body>
 </html>

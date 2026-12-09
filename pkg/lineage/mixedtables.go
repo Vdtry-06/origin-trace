@@ -49,7 +49,7 @@ func MixedTableIssues(before, after *Graph) []Issue {
 	var out []Issue
 	for _, id := range NewTablesWithAndWithoutVersion(before, after) {
 		out = append(out, Issue{Severity: "warning", Where: "graph", Code: CodeTableWithAndWithoutVersion,
-			Message: fmt.Sprintf("%s is now in the graph both without a version and with versions; what derives from it without a version may have used any version, and impact marks it needs_review at least when an event reaches the table or one of its versions", id)})
+			Message: fmt.Sprintf("%s is now in the graph both without a version and with versions; what derives from it without a version may have used any version, and impact marks it needs_review at least when an event reaches it or one of its versions", id)})
 	}
 	return out
 }

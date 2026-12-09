@@ -495,7 +495,7 @@ func limitations(r *Report) []string {
 	}
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.MixedVersionTables {
-			out = append(out, "Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
+			out = append(out, "Some paths cross a dataset (a table, a file location) that the graph holds both without a version and with versions. Lineage recorded on the dataset and lineage recorded on a version do not meet: what derives from the dataset may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
 			break
 		}
 	}

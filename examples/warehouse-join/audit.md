@@ -67,7 +67,7 @@ Valid means: re-verified from source records.
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 1/7 (14.3%) | artifacts a record names by URI alone (a name, not a digest) |
 | name\_joins\_without\_version | 1/7 (14.3%) | warehouse tables an in-toto dependency names without a version (no digest, no originTrace\_datasetVersion): which version was used is not known |
-| tables\_with\_and\_without\_version | 1/5 (20.0%) | tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs\_review at least when an event reaches the table or a version |
+| tables\_with\_and\_without\_version | 1/5 (20.0%) | datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs\_review at least when an event reaches the dataset or a version |
 
 ## Verify
 
@@ -79,5 +79,5 @@ Re-read 6 evidence: ok 4, skipped 2. Discrepancies: 0.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
 - Some paths cross an artifact that a record names by URI alone (a name, not a digest): naming a location does not say which content was there.
-- Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.
+- Some paths cross a dataset (a table, a file location) that the graph holds both without a version and with versions. Lineage recorded on the dataset and lineage recorded on a version do not meet: what derives from the dataset may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.
 - Some paths cross a warehouse table that a build names without a version: it may have used any version of the table. Such artifacts are marked needs\_review when the event is on one version; neither affected nor cleared can be decided from the records.

@@ -77,7 +77,7 @@ Valid means: stored, not re-verified.
 | models\_without\_inputs | 0/0 | models with no incoming edge: their inputs are not recorded |
 | models\_without\_signed\_provenance | 0/0 | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
-| tables\_with\_and\_without\_version | 1/9 (11.1%) | tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs\_review at least when an event reaches the table or a version |
+| tables\_with\_and\_without\_version | 1/9 (11.1%) | datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs\_review at least when an event reaches the dataset or a version |
 
 ## Verify
 
@@ -89,4 +89,4 @@ Did not run: no trust root was given.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
 - Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.
-- Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.
+- Some paths cross a dataset (a table, a file location) that the graph holds both without a version and with versions. Lineage recorded on the dataset and lineage recorded on a version do not meet: what derives from the dataset may have used any version, so it is marked needs\_review at least; neither affected nor cleared can be decided from the records.
