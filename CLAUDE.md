@@ -46,6 +46,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 11. **Commit có chữ ký** (`git commit -S`).
 12. **Trình tự làm việc** theo mục "Cách Claude CLI thực hiện một giai đoạn" trong `docs/PLAN.md`.
 13. Trả lời người dùng bằng tiếng Việt; commit message và tài liệu tiếng Anh giữ nguyên tiếng Anh.
+14. **Lệnh shell đơn giản, mỗi lệnh một việc.** Lệnh thay đổi trạng thái git (push, config, update-ref, reset, checkout, switch, restore, stash, rebase, merge, tag, clean, xóa nhánh), lệnh gh ghi lên GitHub (api không phải GET, pr create/edit/comment, release, issue create/comment, workflow run, repo edit) và `rm` đi qua hộp duyệt (`ask` trong `.claude/settings.local.json`) để người dùng xem trước khi chạy, và phải đứng riêng, không gộp với lệnh khác. Commit cục bộ (luôn có ký) không cần duyệt. Không dùng script có `git stash`; không viết hay sửa file trong `.git` trừ khi người dùng duyệt từng lệnh. Không merge PR, không tạo tag.
 
 ## Lệnh hay dùng
 
