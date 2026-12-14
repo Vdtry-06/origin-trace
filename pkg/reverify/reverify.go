@@ -259,6 +259,25 @@ type parsed struct {
 	stmts   []intoto.Statement
 	reports []influence.Report
 	err     error
+	// byDigest indexes stmts or reports by their digest: the positions of
+	// the records with that digest, in file order. An evidence names its
+	// record by source_digest, so it is found without reading the others.
+	byDigest map[string][]int
+}
+
+// records returns the positions, in file order, of the records an evidence
+// with source_digest digest may come from: those with that digest, or every
+// record when the evidence names none (graphs from before source_digest).
+func (p *parsed) records(digest string) []int {
+	if digest != "" {
+		return p.byDigest[digest]
+	}
+	n := len(p.stmts) + len(p.reports) // one of them is empty
+	all := make([]int, n)
+	for i := range all {
+		all[i] = i
+	}
+	return all
 }
 
 type verifier struct {
@@ -358,11 +377,8 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	var sig *Outcome
 	found := false
 	if k == "intoto" {
-		for i := range p.stmts {
-			s := p.stmts[i]
-			if ev.SourceDigest != "" && s.Digest != ev.SourceDigest {
-				continue
-			}
+		for _, i := range p.records(ev.SourceDigest) {
+			s := &p.stmts[i]
 			if v.sigstore == nil && (s.Keyless || ev.Checks != nil) {
 				f.Result, f.Reason = NeedsKeyless, "Sigstore bundle signed keyless; "+KeylessHint
 				if !s.Keyless {
@@ -391,11 +407,8 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			}
 		}
 	} else {
-		for i := range p.reports {
-			r := p.reports[i]
-			if ev.SourceDigest != "" && r.Digest != ev.SourceDigest {
-				continue
-			}
+		for _, i := range p.records(ev.SourceDigest) {
+			r := &p.reports[i]
 			a, signer := v.verifyReport(r)
 			m := v.checkInfluence(e, ev, r, a, signer)
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
@@ -517,22 +530,32 @@ func (v *verifier) load(rel, k string) *parsed {
 		p.err = err
 		return p
 	}
+	p.byDigest = map[string][]int{}
 	if k == "intoto" {
 		p.stmts, p.err = intoto.Parse(bytes.NewReader(data))
+		for i := range p.stmts {
+			p.byDigest[p.stmts[i].Digest] = append(p.byDigest[p.stmts[i].Digest], i)
+		}
 	} else {
 		p.reports, _, p.err = influence.Parse(bytes.NewReader(data))
+		for i := range p.reports {
+			p.byDigest[p.reports[i].Digest] = append(p.byDigest[p.reports[i].Digest], i)
+		}
 	}
 	return p
 }
 
-func (v *verifier) verifyStatement(s intoto.Statement) (lineage.Verification, string) {
-	ss := []intoto.Statement{s}
+// verifyStatement verifies a copy of s: intoto.Verify records the result
+// in the statement it is given, and s is shared by every evidence from it.
+func (v *verifier) verifyStatement(s *intoto.Statement) (lineage.Verification, string) {
+	ss := []intoto.Statement{*s}
 	intoto.Verify(ss, v.trust)
 	return ss[0].Verification, ss[0].Signer
 }
 
-func (v *verifier) verifyReport(r influence.Report) (lineage.Verification, string) {
-	rs := []influence.Report{r}
+// verifyReport verifies a copy of r, as verifyStatement does.
+func (v *verifier) verifyReport(r *influence.Report) (lineage.Verification, string) {
+	rs := []influence.Report{*r}
 	influence.Verify(rs, v.trust)
 	return rs[0].Verification, rs[0].Signer
 }
@@ -616,8 +639,8 @@ func namesLocation(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 }
 
 // checkIntoto lists how record s fails to produce evidence ev on edge e.
-func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Statement, actual lineage.Verification, signer string) []string {
-	prov, err := intoto.ParseProvenance(s)
+func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s *intoto.Statement, actual lineage.Verification, signer string) []string {
+	prov, err := intoto.ParseProvenance(*s)
 	if err != nil {
 		return []string{"record is not SLSA provenance: " + err.Error()}
 	}
@@ -688,7 +711,7 @@ func (v *verifier) resolve(val string) string {
 }
 
 // checkInfluence lists how report r fails to produce evidence ev on edge e.
-func (v *verifier) checkInfluence(e lineage.Edge, ev lineage.Evidence, r influence.Report, actual lineage.Verification, signer string) []string {
+func (v *verifier) checkInfluence(e lineage.Edge, ev lineage.Evidence, r *influence.Report, actual lineage.Verification, signer string) []string {
 	var res *influence.Result
 	for i := range r.Results {
 		x := &r.Results[i]
