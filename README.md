@@ -134,9 +134,9 @@ For a first run on your own pipeline, follow [getting started](docs/getting-star
 Run the audit in CI. The action downloads the release you name, checks its checksum and signed build provenance before it runs, writes the report to the job summary and uploads it:
 
 ```yaml
-- uses: Vdtry-06/origin-trace@38320ddcbf7b36a44af992ae891e2e50193f62c0 # v0.21.0
+- uses: Vdtry-06/origin-trace@114ba056d8f6c17985f1b559801e358de6cfd8fe # v0.21.1
   with:
-    version: v0.21.0
+    version: v0.21.1
     graph: lineage/graph.json
     event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
     trust: lineage/trust.json
