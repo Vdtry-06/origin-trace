@@ -22,6 +22,17 @@ Every command of `origin-trace` and `origin-trace-keyless`, with its flags. `ori
 
 In `impact`, `coverage` and `audit`, `-format` names the output format and `-o` the output file. Before v0.21.0, `-o` named the format and `audit -out` the file; v0.21.0 still accepts them, with a warning.
 
+## Graphs from earlier releases
+
+Releases before v0.22.0 wrote graphs in format `origin-trace/v0`. Every command still reads them, but `import` and `origin-trace-keyless verify -write` refuse to write into one (exit 1). Convert it once to a new file, then import into that file:
+
+```sh
+origin-trace migrate graph.json -o graph-v1.json
+origin-trace import openlineage events.jsonl -into graph-v1.json
+```
+
+`migrate` leaves the old file as it is and prints how many artifacts keep joins format v0 made. Those joins can give other impact statuses than importing the original records again, so when the records are at hand, importing them into a new graph is the safer choice ([format v0](graph-format.md#format-v0)).
+
 ## Exit codes
 
 | Code | Meaning |
