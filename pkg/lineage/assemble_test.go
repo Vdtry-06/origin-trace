@@ -168,3 +168,27 @@ func TestAssembleNames(t *testing.T) {
 		t.Errorf("Cluster: %d", i)
 	}
 }
+
+// TestAssembleVersionsWithAt: series "a@b" version "c" and series "a"
+// version "b@c" both read a@b@c, but are two versions: they are not joined.
+// Both clusters would have the ID a@b@c, which is an error, not a join.
+func TestAssembleVersionsWithAt(t *testing.T) {
+	x, y := VersionRef{Series: "a@b", Version: "c"}, VersionRef{Series: "a", Version: "b@c"}
+	asm, err := Assemble([]Claim{{Versions: []VersionRef{x}}, {Versions: []VersionRef{y}}})
+	if err == nil {
+		t.Fatalf("joined: %+v", asm.Clusters)
+	}
+	if !strings.Contains(err.Error(), `ID "a@b@c" names two things`) {
+		t.Errorf("error %v", err)
+	}
+	asm, err = Assemble([]Claim{{Versions: []VersionRef{x}, Digests: []string{"sha256:" + strings.Repeat("a", 64)}}, {Versions: []VersionRef{y}, Names: []string{"n"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asm.Clusters) != 2 {
+		t.Errorf("clusters %+v", asm.Clusters)
+	}
+	if id, ok := asm.ByVersion(y); !ok || id != "a@b@c" {
+		t.Errorf("ByVersion(%v) = %q %v", y, id, ok)
+	}
+}

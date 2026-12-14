@@ -60,12 +60,14 @@ type Assembly struct {
 	byKey    map[key]int
 }
 
-// key is one key of a claim: a digest ("<alg>:<hex>"), a version
-// ("series@version") or a name. A struct, not a string with a prefix, so
-// that a digest or a name key allocates nothing.
+// key is one key of a claim: a digest ("<alg>:<hex>" in s), a version
+// (series in s, version in v) or a name (in s). A struct, not a string with
+// a prefix: making a key allocates nothing, and two versions whose
+// series@version reads the same (a series or version with "@" in it) stay
+// two keys.
 type key struct {
 	kind byte // keyDigest, keyVersion or keyName
-	s    string
+	s, v string
 }
 
 const (
@@ -75,19 +77,19 @@ const (
 )
 
 func compareKeys(x, y key) int {
-	return cmp.Or(cmp.Compare(x.kind, y.kind), cmp.Compare(x.s, y.s))
+	return cmp.Or(cmp.Compare(x.kind, y.kind), cmp.Compare(x.s, y.s), cmp.Compare(x.v, y.v))
 }
 
 // ByDigest returns the ID of the cluster with digest d ("<alg>:<hex>").
-func (a *Assembly) ByDigest(d string) (string, bool) { return a.id(key{keyDigest, d}) }
+func (a *Assembly) ByDigest(d string) (string, bool) { return a.id(key{keyDigest, d, ""}) }
 
 // ByVersion returns the ID of the cluster that is version v.
 func (a *Assembly) ByVersion(v VersionRef) (string, bool) {
-	return a.id(key{keyVersion, v.String()})
+	return a.id(key{keyVersion, v.Series, v.Version})
 }
 
 // ByName returns the ID of the cluster with name n.
-func (a *Assembly) ByName(n string) (string, bool) { return a.id(key{keyName, n}) }
+func (a *Assembly) ByName(n string) (string, bool) { return a.id(key{keyName, n, ""}) }
 
 // Cluster returns the index in Clusters of the cluster of claim c, which
 // must be one of the claims assembled and have a key.
@@ -180,12 +182,6 @@ func Assemble(claims []Claim) (*Assembly, error) {
 		r := find(k)
 		members[r] = append(members[r], k)
 	}
-	versions := map[string]VersionRef{}
-	for _, c := range claims {
-		for _, v := range c.Versions {
-			versions[v.String()] = v
-		}
-	}
 	out := &Assembly{Clusters: make([]Cluster, 0, len(members)), byKey: make(map[key]int, len(uf))}
 	var errs []error
 	for _, keys := range members {
@@ -196,7 +192,7 @@ func Assemble(claims []Claim) (*Assembly, error) {
 			case keyDigest:
 				cl.Digests = append(cl.Digests, k.s)
 			case keyVersion:
-				cl.Versions = append(cl.Versions, versions[k.s])
+				cl.Versions = append(cl.Versions, VersionRef{Series: k.s, Version: k.v})
 			default:
 				cl.Names = append(cl.Names, k.s)
 			}
@@ -244,13 +240,13 @@ func Assemble(claims []Claim) (*Assembly, error) {
 // names.
 func claimKeys(c Claim, keys []key) []key {
 	for _, d := range c.Digests {
-		keys = append(keys, key{keyDigest, d})
+		keys = append(keys, key{keyDigest, d, ""})
 	}
 	for _, v := range c.Versions {
-		keys = append(keys, key{keyVersion, v.String()})
+		keys = append(keys, key{keyVersion, v.Series, v.Version})
 	}
 	for _, n := range c.Names {
-		keys = append(keys, key{keyName, n})
+		keys = append(keys, key{keyName, n, ""})
 	}
 	return keys
 }
