@@ -154,3 +154,18 @@ Density 5:
 | Median | 7.08 s | 7.66 s | |
 
 At the medians, B is about 14% slower at density 1.5 (3.88 s against 3.40 s) and about 8% slower at density 5 (7.66 s against 7.08 s); by round, from 0.86 to 1.17 times A, leaving out round 3 at density 5. In that round A, not B, took 20.64 s, about three times its other runs; with the two slow runs of B in the first measurement, this points to the machine rather than to either program, but the cause is not known. In round 3 at density 1.5 both binaries took about twice as long again. Peak RSS does not differ beyond the usual spread.
+
+## import openlineage and graph digests in import reports
+
+From the chain of import reports, `import` takes the sha256 of the graph file it reads and of the file it writes, for the report (audit.md). The 100,000-node events of `performance.md` (density 1.5, no evidence, seed 1) were imported into an empty graph with `-report`, with main at 857ce7a (A) and the branch at 1186baf (B), alternately, five rounds, one process per run, timed with `/usr/bin/time`. Both binaries were built from source with go1.27.5 before the runs, and nothing was built or run during them. Before every run `free -m` showed 444–488 MiB used, 3.4–3.5 GiB available. The graph is new, so `before` is `none` and B hashed one file, the 64 MB graph it wrote; an import into an existing graph also hashes the graph it reads, and was not measured. Times in seconds, peak RSS in MiB.
+
+| Round | A 857ce7a | B 1186baf | B / A |
+|---|---:|---:|---:|
+| 1 | 3.99 s, 448 MiB | 3.93 s, 467 MiB | 0.98 |
+| 2 | 3.79 s, 485 MiB | 3.97 s, 536 MiB | 1.05 |
+| 3 | 3.85 s, 439 MiB | 5.92 s, 439 MiB | 1.54 |
+| 4 | 8.81 s, 422 MiB | 13.99 s, 538 MiB | 1.59 |
+| 5 | 8.47 s, 477 MiB | 4.70 s, 474 MiB | 0.55 |
+| Median | 3.99 s | 4.70 s | |
+
+The runs spread more than any difference between A and B: A took 8.47–8.81 s in rounds 4 and 5, against 3.79–3.99 s before; B took 13.99 s in round 4, and 3.93–5.92 s in its other rounds. The slow runs are not explained. In rounds 1 and 2, B was within 5% of A. These runs do not show what the two hashes cost. Peak RSS does not differ beyond the usual spread.
