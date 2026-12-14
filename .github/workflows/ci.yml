@@ -289,6 +289,9 @@ jobs:
           # Build govulncheck with the Go that setup-go installed, so that it
           # can load packages that need Go 1.27.
           GOTOOLCHAIN: local
+        # Scan both modules even when the first reports a vulnerability.
         run: |
-          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
-          cd cmd/origin-trace-keyless && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+          rc=0
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./... || rc=1
+          (cd cmd/origin-trace-keyless && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...) || rc=1
+          exit "$rc"

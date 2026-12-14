@@ -62,7 +62,7 @@ The full list, with the evidence for each: [what it is, and what it is not](docs
 
 ## Install
 
-Download a binary for Linux, macOS or Windows (amd64, arm64) from the [latest release](https://github.com/Vdtry-06/origin-trace/releases/latest). Each binary has a SHA-256 checksum and signed build provenance ([verifying a release binary](docs/verification.md#verifying-a-release-binary)). Or build from source with Go 1.27.4 or later:
+Download a binary for Linux, macOS or Windows (amd64, arm64) from the [latest release](https://github.com/Vdtry-06/origin-trace/releases/latest). Each binary has a SHA-256 checksum and signed build provenance ([verifying a release binary](docs/verification.md#verifying-a-release-binary)). Or build from source with Go 1.27.5 or later:
 
 ```sh
 go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@latest
