@@ -46,9 +46,7 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 			}
 		}
 		for _, n := range a.Names {
-			if n.Source == lineage.SourceID {
-				m.addName(n.Name, i)
-			}
+			m.addName(n.Name, i)
 		}
 	}
 	for i, e := range g.Edges {
@@ -66,9 +64,11 @@ type merger struct {
 	g        *lineage.Graph
 	byID     map[string]int
 	byDigest map[string]int
-	// byName holds the other names an artifact keeps from a record that
-	// may have named it by ID: a version (series@version) that is not its
-	// ID, and an ID it had before artifacts were joined (lineage.SourceID).
+	// byName holds the other names of an artifact: a version
+	// (series@version) that is not its ID, and every name it keeps (a
+	// record's name for it, such as an OpenLineage namespace/name, or an
+	// ID it had before), so that a report written against an earlier
+	// graph, or by name, still finds it.
 	byName map[string][]int
 	seen   map[measurement]string // -> where, to catch duplicates
 	issues []lineage.Issue
