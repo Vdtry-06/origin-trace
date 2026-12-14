@@ -102,6 +102,13 @@
 {{range .Coverage.Graph.ProvenanceUnchecked}}<li class="id">{{vis (conflict .)}}</li>
 {{end}}</ul>
 {{end}}
+<h2>Imports</h2>
+<p>{{vis (imports .Imports)}}</p>
+{{if .Imports.Skipped}}<table>
+<tr><th>Left out, by reason</th><th>Records or parts</th></tr>
+{{range $code, $n := .Imports.Skipped}}<tr><td class="id">{{vis $code}}</td><td>{{$n}}</td></tr>
+{{end}}</table>{{end}}
+
 <h2>Verify</h2>
 {{if .Verify}}<p>{{vis (verify .Verify)}}</p>
 {{if .Verify.Findings}}<table>

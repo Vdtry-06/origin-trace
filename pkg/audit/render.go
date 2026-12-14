@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -122,7 +125,15 @@ func mdProse(s string) string {
 	return strings.Join(parts, "")
 }
 
-func statusLabel(s impact.Status) string { return strings.ToUpper(s.String()) }
+// statusLabel is a finding's status for people. A cleared finding rests on
+// an influence measurement, which is experimental (impact.ClearedNote): the
+// label says so. JSON keeps the status itself.
+func statusLabel(s impact.Status) string {
+	if s == impact.Cleared {
+		return "CLEARED (influence, experimental)"
+	}
+	return strings.ToUpper(s.String())
+}
 
 // Markdown writes the report as GitHub-flavoured Markdown.
 func (r *Report) Markdown(w io.Writer) error {
@@ -263,6 +274,19 @@ func (r *Report) Markdown(w io.Writer) error {
 		}
 		p("")
 	}
+
+	p("## Imports")
+	p("")
+	p("%s", mdText(importsLine(r.Imports)))
+	if len(r.Imports.Skipped) > 0 {
+		p("")
+		p("| Left out, by reason | Records or parts |")
+		p("|---|---:|")
+		for _, code := range slices.Sorted(maps.Keys(r.Imports.Skipped)) {
+			p("| %s | %d |", codeCell(code), r.Imports.Skipped[code])
+		}
+	}
+	p("")
 
 	p("## Verify")
 	p("")
@@ -413,6 +437,31 @@ func graphLine(r *Report) string {
 	return s + fmt.Sprintf("), %d edges.", c.Edges)
 }
 
+// codeCell shows a reason code as code. Codes are lowercase letters,
+// digits and underscores (importreport.Read checks it); anything else is
+// escaped as data.
+func codeCell(code string) string {
+	if reasonCode.MatchString(code) {
+		return "`" + code + "`"
+	}
+	return mdText(code)
+}
+
+var reasonCode = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+// importsLine is the Imports section's sentence.
+func importsLine(im Imports) string {
+	if im.Reports == 0 {
+		return "No import report was given: whether an import left out records is not known."
+	}
+	s := fmt.Sprintf("%d import %s: %d %s read, %d left out", im.Reports, plural(im.Reports, "report", "reports"),
+		im.RecordsRead, plural(im.RecordsRead, "record", "records"), im.LeftOut)
+	if im.Failed > 0 {
+		s += fmt.Sprintf(", %d failed", im.Failed)
+	}
+	return s + "."
+}
+
 func verifyLine(v *Verify) string {
 	var c []string
 	for _, n := range v.Counts {
@@ -433,6 +482,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"ratio":          ratio,
 	"graph":          graphLine,
 	"verify":         verifyLine,
+	"imports":        importsLine,
 	"lower":          func(s impact.Status) string { return s.String() },
 	"version":        versionCell,
 	"join":           joinLine,

@@ -37,7 +37,7 @@ const usage = `origin-trace — integrate, verify and audit lineage for AI/ML ar
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-format md|html|json] [-o file]
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... [-format md|html|json] [-o file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text|json] [-o file]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json] [-report r.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json] [-report r.json]
@@ -862,6 +862,33 @@ type multiFlag []string
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
+// readImportReports reads the reports import -report wrote. An error names
+// a report by its position, never by its path or content.
+func readImportReports(paths []string, stderr io.Writer) ([]*importreport.Report, bool) {
+	var reports []*importreport.Report
+	for i, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: import report %d: cannot be read\n", i+1)
+			return nil, false
+		}
+		in, err := textenc.Reader(fmt.Sprintf("import report %d", i+1), f)
+		if err != nil {
+			f.Close()
+			fmt.Fprintln(stderr, "error:", err)
+			return nil, false
+		}
+		r, err := importreport.Read(in)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: import report %d: %v\n", i+1, err)
+			return nil, false
+		}
+		reports = append(reports, r)
+	}
+	return reports, true
+}
+
 func cmdStats(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -888,26 +915,9 @@ func cmdStats(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return 1
 	}
-	var reports []*importreport.Report
-	for i, path := range reportPaths {
-		f, err := os.Open(path)
-		if err != nil {
-			fmt.Fprintf(stderr, "error: import report %d: cannot be read\n", i+1)
-			return 1
-		}
-		in, err := textenc.Reader(fmt.Sprintf("import report %d", i+1), f)
-		if err != nil {
-			f.Close()
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		r, err := importreport.Read(in)
-		f.Close()
-		if err != nil {
-			fmt.Fprintf(stderr, "error: import report %d: %v\n", i+1, err)
-			return 1
-		}
-		reports = append(reports, r)
+	reports, ok := readImportReports(reportPaths, stderr)
+	if !ok {
+		return 1
 	}
 	if err := stats.Compute(ix, root, reports, version).Write(stdout); err != nil {
 		fmt.Fprintln(stderr, "error:", err)

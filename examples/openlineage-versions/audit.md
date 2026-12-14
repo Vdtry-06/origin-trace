@@ -79,6 +79,10 @@ Valid means: stored, not re-verified.
 | artifacts\_joined\_by\_name | 0/9 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
 | tables\_with\_and\_without\_version | 1/9 (11.1%) | datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs\_review at least when an event reaches the dataset or a version |
 
+## Imports
+
+No import report was given: whether an import left out records is not known.
+
 ## Verify
 
 Did not run: no trust root was given.
@@ -86,6 +90,7 @@ Did not run: no trust root was given.
 ## Limitations
 
 - `cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.
+- Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
 - Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.

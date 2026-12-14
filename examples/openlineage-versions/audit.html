@@ -124,12 +124,17 @@
 <tr><td><code>tables_with_and_without_version</code></td><td>1/9 (11.1%)</td><td>datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs_review at least when an event reaches the dataset or a version</td></tr>
 </table>
 
+<h2>Imports</h2>
+<p>No import report was given: whether an import left out records is not known.</p>
+
+
 <h2>Verify</h2>
 <p>Did not run: no trust root was given.</p>
 
 <h2>Limitations</h2>
 <ul>
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Whether an import left out records is not known: no import report was given. Pass the reports <code>import -report</code> wrote with <code>-import-report</code>.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
 <li>Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.</li>

@@ -84,6 +84,10 @@ Valid means: re-verified from source records.
 | models\_without\_signed\_provenance | 0/1 (0.0%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 0/8 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
 
+## Imports
+
+No import report was given: whether an import left out records is not known.
+
 ## Verify
 
 Re-read 12 evidence: ok 10, skipped 2. Discrepancies: 0.
@@ -91,5 +95,6 @@ Re-read 12 evidence: ok 10, skipped 2. Discrepancies: 0.
 ## Limitations
 
 - `cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.
+- Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.

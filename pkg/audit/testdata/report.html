@@ -54,6 +54,7 @@
 <li>Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support.</li>
 <li>11 coverage gaps lie on the paths of this event (see Coverage).</li>
 <li>Note: 2 models have no recorded inputs and cannot be evaluated: M0, M3</li>
+<li>Note: 1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)</li>
 </ul>
 
 <h2>Findings</h2>
@@ -133,7 +134,7 @@
 <tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M2</td><td>vit-merged</td><td>model</td><td class="id"></td><td>evidence [declared,integrity] not accepted by policy</td></tr>
 <tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M4</td><td>vit-tiny-distill</td><td>model</td><td class="id"></td><td>evidence [declared,integrity] not accepted by policy</td></tr>
 <tr><td class="status needs_review">NEEDS_REVIEW</td><td class="id">M7</td><td>partner-model</td><td>model</td><td class="id"></td><td>evidence [declared] not accepted by policy</td></tr>
-<tr><td class="status cleared">CLEARED</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td class="id"></td><td>influence 0 &#43; margin 0.02 &lt; threshold 0.05 (unverified)</td></tr>
+<tr><td class="status cleared">CLEARED (influence, experimental)</td><td class="id">M6</td><td>nsfw-filter</td><td>model</td><td class="id"></td><td>influence 0 &#43; margin 0.02 &lt; threshold 0.05 (unverified)</td></tr>
 </table>
 
 <div class="finding" id="p2-f1">
@@ -179,7 +180,7 @@
 </div>
 
 <div class="finding" id="p2-f5">
-<p><span class="status cleared">CLEARED</span> <span class="id">M6</span></p>
+<p><span class="status cleared">CLEARED (influence, experimental)</span> <span class="id">M6</span></p>
 <p class="muted">Digest: <span class="id">sha256:6c61a0d5</span></p>
 
 <ol class="path">
@@ -221,6 +222,10 @@
 <tr><td><code>artifacts_joined_by_name</code></td><td>0/8 (0.0%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
 </table>
 
+<h2>Imports</h2>
+<p>No import report was given: whether an import left out records is not known.</p>
+
+
 <h2>Verify</h2>
 <p>Re-read 1 evidence: content_mismatch 1. Discrepancies: 1.</p>
 <table>
@@ -232,6 +237,7 @@
 <h2>Limitations</h2>
 <ul>
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Whether an import left out records is not known: no import report was given. Pass the reports <code>import -report</code> wrote with <code>-import-report</code>.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
 <li>Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that.</li>

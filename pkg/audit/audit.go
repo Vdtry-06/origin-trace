@@ -8,10 +8,13 @@ package audit
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 )
@@ -255,6 +258,12 @@ type Summary struct {
 	Cleared       int  `json:"cleared"`
 	VerifyRan     bool `json:"verify_ran"`
 	Discrepancies int  `json:"discrepancies"`
+	// NeedsKeyless counts the evidence verify did not check because only
+	// origin-trace-keyless can (keyless Sigstore records); OnPaths those on
+	// an edge between artifacts the event reaches. Both 0 when verify did
+	// not run: then it is not known.
+	NeedsKeyless        int `json:"needs_keyless"`
+	NeedsKeylessOnPaths int `json:"needs_keyless_on_paths"`
 	// Text is the conclusion as sentences, the same in every format. It
 	// contains data (policy IDs), so renderers escape it as data.
 	Text []string `json:"text"`
@@ -278,7 +287,50 @@ type Report struct {
 	Policies    []PolicyResult `json:"policies"`
 	Coverage    Coverage       `json:"coverage"`
 	Verify      *Verify        `json:"verify,omitempty"`
+	Imports     Imports        `json:"imports"`
 	Limitations []string       `json:"limitations"`
+}
+
+// Imports adds up the import reports given to the audit (import -report).
+// Reports is 0 when none was given: whether an import left out records is
+// then not known, not "none".
+type Imports struct {
+	Reports int `json:"reports"`
+	// Failed counts imports that failed, by error kind in FailedKinds:
+	// their records are not in the graph.
+	Failed      int            `json:"failed"`
+	FailedKinds map[string]int `json:"failed_kinds"`
+	RecordsRead int            `json:"records_read"`
+	// LeftOut counts records, or parts of them, left out, by reason code
+	// in Skipped.
+	LeftOut int            `json:"left_out"`
+	Skipped map[string]int `json:"skipped"`
+}
+
+// importsOf adds the reports up.
+func importsOf(reports []*importreport.Report) Imports {
+	im := Imports{Reports: len(reports), FailedKinds: map[string]int{}, Skipped: map[string]int{}}
+	for _, r := range reports {
+		if r.Outcome == importreport.Error {
+			im.Failed++
+			im.FailedKinds[r.ErrorKind]++
+		}
+		im.RecordsRead += r.RecordsRead
+		for code, n := range r.Skipped {
+			im.Skipped[code] += n
+			im.LeftOut += n
+		}
+	}
+	return im
+}
+
+// countList is "a: 1, b: 2" in key order.
+func countList(m map[string]int) string {
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		parts = append(parts, fmt.Sprintf("`%s`: %d", k, m[k]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // Input is everything Build joins. Recorded is the graph as stored; when
@@ -295,6 +347,9 @@ type Input struct {
 	Impact      *impact.Report
 	Coverage    coverage.Report
 	Verify      *reverify.Report // nil when verify did not run
+	// ImportReports are the reports import -report wrote; none means not
+	// known.
+	ImportReports []*importreport.Report
 }
 
 // Build joins the analyses into one report.
@@ -375,7 +430,17 @@ func Build(in Input) *Report {
 		}
 		r.Verify = v
 		r.Summary.VerifyRan, r.Summary.Discrepancies = true, v.Discrepancies
+		for _, f := range v.Findings {
+			if f.Result != reverify.NeedsKeyless {
+				continue
+			}
+			r.Summary.NeedsKeyless++
+			if j := f.EdgeIndex; j >= 0 && j < len(in.Recorded.Edges) && reached[in.Recorded.Edges[j].From] && reached[in.Recorded.Edges[j].To] {
+				r.Summary.NeedsKeylessOnPaths++
+			}
+		}
 	}
+	r.Imports = importsOf(in.ImportReports)
 	r.Summary.Text = summaryText(r)
 	r.Limitations = limitations(r)
 	return r
@@ -434,11 +499,30 @@ func summaryText(r *Report) []string {
 	switch {
 	case r.Verify == nil:
 		out = append(out, "Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.")
-	case r.Verify.Discrepancies > 0:
-		out = append(out, fmt.Sprintf("Verify found %d %s in %d evidence: the graph claims more than its records support.",
-			r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence))
 	default:
-		out = append(out, fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy.", r.Verify.Evidence))
+		// Evidence counts every evidence verify met, those it left to
+		// origin-trace-keyless too: what it did not check follows its
+		// conclusion in the same sentence.
+		k := r.Summary.NeedsKeyless
+		var s string
+		switch {
+		case k > 0 && k == r.Verify.Evidence:
+			s = fmt.Sprintf("Verify checked no evidence itself: all %d (%d on the paths of this event) %s from keyless Sigstore records it did not check (run origin-trace-keyless verify)",
+				k, r.Summary.NeedsKeylessOnPaths, plural(k, "comes", "come"))
+		case r.Verify.Discrepancies > 0:
+			s = fmt.Sprintf("Verify found %d %s in %d evidence: the graph claims more than its records support",
+				r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence-k)
+		default:
+			s = fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy", r.Verify.Evidence-k)
+		}
+		if k > 0 && k < r.Verify.Evidence {
+			s += fmt.Sprintf("; %d more (%d on the paths of this event) %s from keyless Sigstore records it did not check (run origin-trace-keyless verify)",
+				k, r.Summary.NeedsKeylessOnPaths, plural(k, "comes", "come"))
+		}
+		if k > 0 && r.Settings.Reverify {
+			s += ", and this analysis counted them as unverified"
+		}
+		out = append(out, s+".")
 	}
 	if n := len(r.Coverage.OnPaths); n > 0 {
 		out = append(out, fmt.Sprintf("%d coverage %s on the paths of this event (see Coverage).", n, plural(n, "gap lies", "gaps lie")))
@@ -453,9 +537,12 @@ func summaryText(r *Report) []string {
 func limitations(r *Report) []string {
 	out := []string{
 		"`cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.",
+	}
+	out = append(out, importLimitations(r.Imports)...)
+	out = append(out,
 		"Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).",
 		"Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.",
-	}
+	)
 	switch {
 	case r.Verify == nil:
 		out = append(out, "Verify did not run. Recorded verification statuses are stored results, not proof: whoever can edit the graph can edit them.")
@@ -513,6 +600,27 @@ func limitations(r *Report) []string {
 		}
 	}
 	return out
+}
+
+// importLimitations say what the import reports tell of records left out
+// at import, or that it is not known.
+func importLimitations(im Imports) []string {
+	if im.Reports == 0 {
+		return []string{"Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`."}
+	}
+	head := fmt.Sprintf("%d import %s given: ", im.Reports, plural(im.Reports, "report", "reports"))
+	var out []string
+	if im.LeftOut == 0 {
+		out = append(out, head+"no record was left out.")
+	} else {
+		out = append(out, head+fmt.Sprintf("%d %s left out (%s; see docs/importing.md#issue-codes). Lineage in them is not in the graph.",
+			im.LeftOut, plural(im.LeftOut, "record or part of a record", "records or parts of records"), countList(im.Skipped)))
+	}
+	if im.Failed > 0 {
+		out = append(out, fmt.Sprintf("%d %s failed (%s): %s records are not in the graph.",
+			im.Failed, plural(im.Failed, "import", "imports"), countList(im.FailedKinds), plural(im.Failed, "its", "their")))
+	}
+	return append(out, "The import reports are not tied to this graph: origin-trace cannot check that they are of the imports that built it.")
 }
 
 func verifyCount(v *Verify, r reverify.Result) int {

@@ -21,6 +21,9 @@ MIN_VERSION="v0.18.0"
 # -o <file>; older releases take -o <format> -out <file>, which later
 # releases still accept for a while with a deprecation warning.
 FLAGS_VERSION="v0.21.0"
+# IMPORT_REPORT_VERSION is the first release whose audit takes
+# -import-report.
+IMPORT_REPORT_VERSION="v0.23.0"
 # Largest audit summary written to $GITHUB_STEP_SUMMARY: GitHub refuses a
 # step summary over 1 MiB, so keep room for the note.
 SUMMARY_LIMIT=1000000
@@ -53,6 +56,31 @@ is_bool() {
 	[[ $1 == true || $1 == false ]]
 }
 
+# import_reports sets REPORTS to the paths in OT_IMPORT_REPORT, one per
+# line; blank lines, a CR at the end of a line and spaces around a path are
+# ignored.
+import_reports() {
+	local line
+	REPORTS=()
+	while IFS= read -r line || [[ -n $line ]]; do
+		line=${line%$'\r'}
+		line=${line#"${line%%[![:space:]]*}"}
+		line=${line%"${line##*[![:space:]]}"}
+		[[ -n $line ]] && REPORTS+=("$line")
+	done <<<"${OT_IMPORT_REPORT:-}"
+	return 0
+}
+
+# check_reports_version VERSION: with import reports, stops unless
+# origin-trace VERSION takes audit -import-report. A version that is not a
+# release (a local build prints "dev") is taken to be current.
+check_reports_version() {
+	((${#REPORTS[@]} > 0)) || return 0
+	valid_version "$1" || return 0
+	version_at_least "$1" "$IMPORT_REPORT_VERSION" ||
+		die "input import-report needs origin-trace $IMPORT_REPORT_VERSION or later, whose audit takes -import-report; this run uses $1. Set version to $IMPORT_REPORT_VERSION or later, or leave import-report out"
+}
+
 # check_inputs refuses inputs that cannot work together, with the reason and
 # what to use instead. Uses OT_* variables.
 check_inputs() {
@@ -76,6 +104,7 @@ check_inputs() {
 	if [[ $OT_KEYLESS == true && $OT_REVERIFY == true ]]; then
 		die "inputs keyless and reverify cannot be used together: with reverify, origin-trace counts every keyless record as unverified, because only origin-trace-keyless can check it. With keyless: true the action already re-verifies all evidence with origin-trace-keyless before the audit; set reverify: false (or leave it out)"
 	fi
+	import_reports
 	if [[ -n ${OT_BINARY_PATH:-} ]]; then
 		if [[ $OT_KEYLESS == true && -z ${OT_KEYLESS_BINARY_PATH:-} ]]; then
 			die "input binary-path is set, so keyless also needs keyless-binary-path"
@@ -85,6 +114,7 @@ check_inputs() {
 	[[ -n ${OT_VERSION:-} ]] || die "input version is required (for example v0.22.0), unless binary-path is set"
 	valid_version "$OT_VERSION" || die "input version must look like v0.22.0, not \"$OT_VERSION\""
 	version_at_least "$OT_VERSION" "$MIN_VERSION" || die "input version $OT_VERSION is older than $MIN_VERSION, the first release this action supports"
+	check_reports_version "$OT_VERSION"
 }
 
 # new_output_flags VERSION: true when origin-trace VERSION takes -format and
@@ -304,6 +334,18 @@ main() {
 		echo "keyless-binary=${keyless_bin:-}"
 	} >>"${GITHUB_OUTPUT:-/dev/null}"
 
+	# The binary's version: the release asked for, or what a binary-path
+	# binary says it is. It decides the output flags, and whether import
+	# reports can be passed; both are checked before anything runs.
+	local binver=${OT_VERSION:-} p
+	if [[ -n ${OT_BINARY_PATH:-} ]]; then
+		binver=$("$bin" version 2>/dev/null | head -n 1)
+		check_reports_version "$binver"
+	fi
+	for p in ${REPORTS[@]+"${REPORTS[@]}"}; do
+		[[ -f $p ]] || die "input import-report: no file at \"$p\""
+	done
+
 	# One timestamp for the three formats of the report.
 	export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(date +%s)}
 
@@ -335,12 +377,12 @@ main() {
 	[[ $OT_REVERIFY == true ]] && args+=(-reverify)
 	[[ -n ${OT_BASE:-} ]] && args+=(-base "$OT_BASE")
 
-	# The output flags for the binary's version: the release asked for, or
-	# what a binary-path binary says it is.
-	local binver=${OT_VERSION:-} aexit f
-	if [[ -n ${OT_BINARY_PATH:-} ]]; then
-		binver=$("$bin" version 2>/dev/null | head -n 1)
-	fi
+	# The import reports, then the output flags for the binary's version
+	# (binver, above).
+	local aexit f
+	for p in ${REPORTS[@]+"${REPORTS[@]}"}; do
+		args+=(-import-report "$p")
+	done
 	local -a o
 	outflags() { # format, file: sets o to the flags that write format to file
 		if new_output_flags "$binver"; then

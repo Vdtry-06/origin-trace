@@ -200,10 +200,77 @@ jobs:
           OUTCOME: ${{ steps.keyless_reverify.outcome }}
         run: test "$OUTCOME" = failure
 
+  import-report:
+    # import-report: the audit lists what the imports left out, from the
+    # reports given; without them it says that is not known; a path that
+    # is not a file stops the step.
+    runs-on: ubuntu-latest
+    env:
+      EVENT: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: build origin-trace, and import with reports
+        run: |
+          go build -o bin/origin-trace ./cmd/origin-trace
+          d="$RUNNER_TEMP/ir"
+          mkdir -p "$d"
+          bin/origin-trace import intoto examples/slsa-build/train.intoto.jsonl -into "$d/graph.json" -subject-kind model -report "$d/intoto.json"
+          bin/origin-trace import openlineage examples/openlineage/events.jsonl -into "$d/graph.json" -report "$d/openlineage.json"
+          echo "IR=$d" >> "$GITHUB_ENV"
+      - id: with_reports
+        uses: ./
+        with:
+          binary-path: bin/origin-trace
+          graph: ${{ env.IR }}/graph.json
+          event: ${{ env.EVENT }}
+          import-report: |
+            ${{ env.IR }}/intoto.json
+
+            ${{ env.IR }}/openlineage.json
+          fail-on: never
+          artifact-name: audit-with-reports
+      - id: without_reports
+        uses: ./
+        with:
+          binary-path: bin/origin-trace
+          graph: ${{ env.IR }}/graph.json
+          event: ${{ env.EVENT }}
+          fail-on: never
+          artifact-name: audit-without-reports
+      - id: missing_report
+        uses: ./
+        continue-on-error: true
+        with:
+          binary-path: bin/origin-trace
+          graph: ${{ env.IR }}/graph.json
+          event: ${{ env.EVENT }}
+          import-report: ${{ env.IR }}/missing.json
+          fail-on: never
+          upload-artifact: false
+      - name: the reports were counted, or said to be missing
+        env:
+          WITH: ${{ steps.with_reports.outputs.report-dir }}
+          WITHOUT: ${{ steps.without_reports.outputs.report-dir }}
+          MISSING: ${{ steps.missing_report.outcome }}
+        run: |
+          python3 - "$WITH/audit.json" "$WITHOUT/audit.json" <<'EOF'
+          import json, sys
+          with_, without = (json.load(open(f))["imports"] for f in sys.argv[1:3])
+          print("with:", with_, "without:", without)
+          assert with_["reports"] == 2 and with_["records_read"] > 0, with_
+          assert without["reports"] == 0, without
+          EOF
+          grep -q "2 import reports given" "$WITH/audit.md"
+          grep -q "No import report was given" "$WITHOUT/audit.md"
+          test "$MISSING" = failure
+
   action-test:
     # The required check.
     if: ${{ always() }}
-    needs: [script, fail-on, keyless]
+    needs: [script, fail-on, keyless, import-report]
     runs-on: ubuntu-latest
     steps:
       - name: all action tests passed

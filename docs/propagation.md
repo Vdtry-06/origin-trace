@@ -10,6 +10,8 @@ How a revocation event travels through the graph, a worked example, and when thi
 
 The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
 
+**Influence is experimental.** Only a measured influence below the threshold clears an edge, so every `cleared` result rests on an influence measurement. A per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source, and in the [case study](case-study.md) it cleared correctly only in narrow conditions ([limits](limits.md)). `impact` adds a note when a result is cleared, and `audit` labels such results *CLEARED (influence, experimental)*. Check a clearance before relying on it.
+
 ## How propagation works
 
 For each edge, the policy gives a verdict:
@@ -95,6 +97,7 @@ D has two policies: a non-commercial licence (`use` trigger) and a consent oblig
 $ origin-trace impact -g examples/model-lineage/graph.json -e dataset_right_revoked:D
 event: dataset_right_revoked D   mode: evidence
 note:  2 models have no recorded inputs and cannot be evaluated: M0, M3
+note:  1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)
 
 policy lic-D (trigger=use)  affected=4 needs_review=1 cleared=0
   AFFECTED      M1  use trigger; backed by [execution,integrity,influence]

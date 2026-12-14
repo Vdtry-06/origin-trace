@@ -25,6 +25,8 @@
     "cleared": 1,
     "verify_ran": true,
     "discrepancies": 1,
+    "needs_keyless": 0,
+    "needs_keyless_on_paths": 0,
     "text": [
       "Under policy lic-D (trigger use): 4 affected, 1 needs review, 0 cleared.",
       "Under policy consent-D (trigger influence): 1 affected, 3 needs review, 1 cleared.",
@@ -33,7 +35,8 @@
     ]
   },
   "notes": [
-    "2 models have no recorded inputs and cannot be evaluated: M0, M3"
+    "2 models have no recorded inputs and cannot be evaluated: M0, M3",
+    "1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)"
   ],
   "policies": [
     {
@@ -682,8 +685,17 @@
       }
     ]
   },
+  "imports": {
+    "reports": 0,
+    "failed": 0,
+    "failed_kinds": {},
+    "records_read": 0,
+    "left_out": 0,
+    "skipped": {}
+  },
   "limitations": [
     "`cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.",
+    "Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`.",
     "Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).",
     "Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.",
     "Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that."

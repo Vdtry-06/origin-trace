@@ -18,6 +18,7 @@
 - Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support.
 - 11 coverage gaps lie on the paths of this event (see Coverage).
 - Note: 2 models have no recorded inputs and cannot be evaluated: M0, M3
+- Note: 1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)
 
 ## Findings
 
@@ -87,7 +88,7 @@ trigger influence, source D, threshold 0.05, clear\_margin 0.02, influence\_meth
 | **NEEDS_REVIEW** | M2 | vit-merged | model |  | evidence \[declared,integrity\] not accepted by policy |
 | **NEEDS_REVIEW** | M4 | vit-tiny-distill | model |  | evidence \[declared,integrity\] not accepted by policy |
 | **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
-| **CLEARED** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
+| **CLEARED (influence, experimental)** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
 
 #### AFFECTED: M1 <a id="p2-f1"></a>
 
@@ -125,7 +126,7 @@ Digest: sha256:7a7b7c7d
 1. D -\[trained\_on\]-&gt; M7 **\[needs_review\]**: evidence \[declared\] not accepted by policy
    - declared; recorded verification: none; ref partner-disclosure.pdf
 
-#### CLEARED: M6 <a id="p2-f5"></a>
+#### CLEARED (influence, experimental): M6 <a id="p2-f5"></a>
 
 Digest: sha256:6c61a0d5
 
@@ -167,6 +168,10 @@ Valid means: stored, not re-verified.
 | models\_without\_signed\_provenance | 5/7 (71.4%) | models with inputs, none backed by signed provenance (execution evidence that is valid) |
 | artifacts\_joined\_by\_name | 0/8 (0.0%) | artifacts a record names by URI alone (a name, not a digest) |
 
+## Imports
+
+No import report was given: whether an import left out records is not known.
+
 ## Verify
 
 Re-read 1 evidence: content\_mismatch 1. Discrepancies: 1.
@@ -178,6 +183,7 @@ Re-read 1 evidence: content\_mismatch 1. Discrepancies: 1.
 ## Limitations
 
 - `cleared` holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.
+- Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`.
 - Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).
 - Evidence marked `unsigned` or `unverified` (for example OpenLineage events) records what a system reported, not what a key holder signed.
 - Verify ran, but the analysis used the recorded statuses (downgraded by the trust root), not the re-verified ones; use -reverify for that.

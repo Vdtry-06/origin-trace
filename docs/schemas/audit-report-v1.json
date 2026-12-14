@@ -201,6 +201,58 @@
       ],
       "type": "object"
     },
+    "audit.Imports": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "type": "integer"
+        },
+        "failed_kinds": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "left_out": {
+          "type": "integer"
+        },
+        "records_read": {
+          "type": "integer"
+        },
+        "reports": {
+          "type": "integer"
+        },
+        "skipped": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reports",
+        "failed",
+        "failed_kinds",
+        "records_read",
+        "left_out",
+        "skipped"
+      ],
+      "type": "object"
+    },
     "audit.PolicyResult": {
       "additionalProperties": false,
       "properties": {
@@ -273,6 +325,12 @@
         "discrepancies": {
           "type": "integer"
         },
+        "needs_keyless": {
+          "type": "integer"
+        },
+        "needs_keyless_on_paths": {
+          "type": "integer"
+        },
         "needs_review": {
           "type": "integer"
         },
@@ -299,6 +357,8 @@
         "cleared",
         "verify_ran",
         "discrepancies",
+        "needs_keyless",
+        "needs_keyless_on_paths",
         "text"
       ],
       "type": "object"
@@ -775,6 +835,9 @@
     "graph": {
       "$ref": "#/$defs/audit.File"
     },
+    "imports": {
+      "$ref": "#/$defs/audit.Imports"
+    },
     "limitations": {
       "oneOf": [
         {
@@ -849,6 +912,7 @@
     "summary",
     "policies",
     "coverage",
+    "imports",
     "limitations"
   ],
   "title": "origin-trace audit report",
