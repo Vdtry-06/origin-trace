@@ -499,17 +499,28 @@ func summaryText(r *Report) []string {
 	switch {
 	case r.Verify == nil:
 		out = append(out, "Signatures were not re-checked: no trust root was given, so verification statuses are as recorded in the graph.")
-	case r.Verify.Discrepancies > 0:
-		out = append(out, fmt.Sprintf("Verify found %d %s in %d evidence: the graph claims more than its records support.",
-			r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence))
 	default:
-		out = append(out, fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy.", r.Verify.Evidence))
-	}
-	if n := r.Summary.NeedsKeyless; n > 0 {
-		s := fmt.Sprintf("%d evidence (%d on the paths of this event) %s from keyless Sigstore records that verify did not check: only origin-trace-keyless can. Run origin-trace-keyless verify to check them",
-			n, r.Summary.NeedsKeylessOnPaths, plural(n, "comes", "come"))
-		if r.Settings.Reverify {
-			s += "; this analysis counted them as unverified"
+		// Evidence counts every evidence verify met, those it left to
+		// origin-trace-keyless too: what it did not check follows its
+		// conclusion in the same sentence.
+		k := r.Summary.NeedsKeyless
+		var s string
+		switch {
+		case k > 0 && k == r.Verify.Evidence:
+			s = fmt.Sprintf("Verify checked no evidence itself: all %d (%d on the paths of this event) %s from keyless Sigstore records it did not check (run origin-trace-keyless verify)",
+				k, r.Summary.NeedsKeylessOnPaths, plural(k, "comes", "come"))
+		case r.Verify.Discrepancies > 0:
+			s = fmt.Sprintf("Verify found %d %s in %d evidence: the graph claims more than its records support",
+				r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence-k)
+		default:
+			s = fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy", r.Verify.Evidence-k)
+		}
+		if k > 0 && k < r.Verify.Evidence {
+			s += fmt.Sprintf("; %d more (%d on the paths of this event) %s from keyless Sigstore records it did not check (run origin-trace-keyless verify)",
+				k, r.Summary.NeedsKeylessOnPaths, plural(k, "comes", "come"))
+		}
+		if k > 0 && r.Settings.Reverify {
+			s += ", and this analysis counted them as unverified"
 		}
 		out = append(out, s+".")
 	}

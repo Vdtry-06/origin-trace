@@ -71,19 +71,49 @@ func TestKeylessInSummary(t *testing.T) {
 	keyless := func(i int) reverify.Finding {
 		return reverify.Finding{Edge: g.Edges[i].Key(), EdgeIndex: i, Type: g.Edges[i].Evidence[0].Type, Result: reverify.NeedsKeyless}
 	}
-	vr := &reverify.Report{Evidence: 3, Counts: []reverify.Count{{Result: reverify.NeedsKeyless, N: 3}},
+	vr := &reverify.Report{Evidence: 5, Counts: []reverify.Count{{Result: reverify.NeedsKeyless, N: 3}, {Result: reverify.OK, N: 2}},
 		Findings: []reverify.Finding{keyless(on), keyless(off), keyless(off)}}
 	r := fixture(t, vr)
 	if r.Summary.NeedsKeyless != 3 || r.Summary.NeedsKeylessOnPaths != 1 {
 		t.Errorf("summary %+v", r.Summary)
 	}
-	text := strings.Join(r.Summary.Text, "\n")
-	if !strings.Contains(text, "3 evidence (1 on the paths of this event) come from keyless Sigstore records that verify did not check") ||
-		strings.Contains(text, "counted them as unverified") {
-		t.Errorf("summary text:\n%s", text)
+	conclusion := func(r *Report) string {
+		for _, s := range r.Summary.Text {
+			if strings.HasPrefix(s, "Verify ") {
+				return s
+			}
+		}
+		return ""
 	}
-	if md := render(t, r, "md"); !strings.Contains(md, "## Conclusion") || strings.Index(md, "3 evidence (1 on the paths") > strings.Index(md, "## Findings") {
+	// What verify did not check follows its conclusion, in one sentence.
+	if got, want := conclusion(r), "Verify re-read the source records of 2 evidence and found no discrepancy; 3 more (1 on the paths of this event) come from keyless Sigstore records it did not check (run origin-trace-keyless verify)."; got != want {
+		t.Errorf("conclusion\n%s\nwant\n%s", got, want)
+	}
+	if md := render(t, r, "md"); strings.Index(md, "3 more (1 on the paths") > strings.Index(md, "## Findings") {
 		t.Errorf("not in the conclusion:\n%s", md)
+	}
+	// With -reverify, and with a discrepancy.
+	disc := oneDiscrepancy(t)
+	disc.Evidence = 2
+	disc.Findings = append(disc.Findings, keyless(off))
+	r = fixture(t, disc)
+	r.Settings.Reverify = true
+	r.Summary.Text = summaryText(r)
+	if got, want := conclusion(r), "Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support; 1 more (0 on the paths of this event) comes from keyless Sigstore records it did not check (run origin-trace-keyless verify), and this analysis counted them as unverified."; got != want {
+		t.Errorf("conclusion\n%s\nwant\n%s", got, want)
+	}
+	// Every evidence keyless: no "0 evidence ... more".
+	r = fixture(t, &reverify.Report{Evidence: 2, Counts: []reverify.Count{{Result: reverify.NeedsKeyless, N: 2}}, Findings: []reverify.Finding{keyless(on), keyless(on)}})
+	if got, want := conclusion(r), "Verify checked no evidence itself: all 2 (2 on the paths of this event) come from keyless Sigstore records it did not check (run origin-trace-keyless verify)."; got != want {
+		t.Errorf("conclusion\n%s\nwant\n%s", got, want)
+	}
+	// Without keyless evidence, the sentence is as before.
+	r = fixture(t, &reverify.Report{Evidence: 1, Counts: []reverify.Count{{Result: reverify.OK, N: 1}}})
+	if got, want := conclusion(r), "Verify re-read the source records of 1 evidence and found no discrepancy."; got != want {
+		t.Errorf("conclusion %q, want %q", got, want)
+	}
+	if got, want := conclusion(fixture(t, oneDiscrepancy(t))), "Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support."; got != want {
+		t.Errorf("conclusion %q, want %q", got, want)
 	}
 	for _, r := range []*Report{fixture(t, nil), fixture(t, &reverify.Report{Evidence: 1, Counts: []reverify.Count{{Result: reverify.OK, N: 1}}})} {
 		if r.Summary.NeedsKeyless != 0 || strings.Contains(strings.Join(r.Summary.Text, "\n"), "keyless") {
