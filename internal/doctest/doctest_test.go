@@ -131,7 +131,7 @@ func TestCheckDeviations(t *testing.T) {
 		}
 	}
 	write(filepath.Join(home, "audit.html"), "<p>3 affected, 0 needs review</p>")
-	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review")
+	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review\n- 2 import reports given: no record was left out.")
 	write(filepath.Join(pilot, "stats.json"), "\xEF\xBB\xBF"+`{"import":{"records_read":5,"warnings":{"intoto_dependency_recorded_as_table":1,"table_with_and_without_version":1}}}`)
 	good := strings.Join([]string{
 		"doc-test: page docs/getting-started.md", "doc-test: block docs/getting-started.md:3",
