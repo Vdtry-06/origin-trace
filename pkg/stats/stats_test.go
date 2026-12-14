@@ -140,9 +140,10 @@ func TestGraphVersionReadFrom(t *testing.T) {
 	}
 }
 
-// TestNameJoinSources: a join read from format v0 counts as openlineage,
-// the only source format v0 wrote; a table an in-toto build names counts
-// as other. artifacts_from_graph_v0 is among the coverage counts.
+// TestNameJoinSources: a join read from format v0 counts as other (the
+// record behind it is not known), and so does a table an in-toto build
+// names; an OpenLineage join counts as openlineage.
+// artifacts_from_graph_v0 is among the coverage counts.
 func TestNameJoinSources(t *testing.T) {
 	g, err := lineage.Parse([]byte(`{"version":"origin-trace/v0","artifacts":[` +
 		`{"id":"a","kind":"dataset","digest":"sha256:aa","uri":"s3://b/a","name_joins":[{"source":"openlineage","dataset":"s3://b/a","uri":"s3://b/a"}]},` +
@@ -152,10 +153,15 @@ func TestNameJoinSources(t *testing.T) {
 	}
 	g.Artifacts[1].Names[0].Source = lineage.SourceInToto
 	s := Compute(index(t, g), nil, nil, "dev")
-	if s.NameJoins.Total != 2 || s.NameJoins.BySource["openlineage"] != 1 || s.NameJoins.BySource["other"] != 1 {
+	if s.NameJoins.Total != 2 || s.NameJoins.BySource["openlineage"] != 0 || s.NameJoins.BySource["other"] != 2 {
 		t.Errorf("name joins %+v", s.NameJoins)
 	}
 	if c, ok := s.Coverage["artifacts_from_graph_v0"]; !ok || c.N != 1 || c.Total != 2 {
 		t.Errorf("coverage %+v", s.Coverage)
+	}
+	g.Artifacts[0].Names[0].Source = lineage.SourceOpenLineage
+	s = Compute(index(t, g), nil, nil, "dev")
+	if s.NameJoins.BySource["openlineage"] != 1 || s.NameJoins.BySource["other"] != 1 {
+		t.Errorf("name joins %+v", s.NameJoins)
 	}
 }

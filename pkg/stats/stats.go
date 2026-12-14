@@ -158,11 +158,9 @@ func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report
 		count(&s.NameJoins.Artifacts, len(joins) > 0)
 		for _, j := range joins {
 			s.NameJoins.Total++
-			src := j.Source
-			if src == lineage.SourceGraphV0 {
-				src = lineage.SourceOpenLineage // the only source format v0 wrote
-			}
-			s.NameJoins.BySource[named(src, nameJoinSources)]++
+			// A join read from format v0 counts as other: the record
+			// behind it is not known.
+			s.NameJoins.BySource[named(j.Source, nameJoinSources)]++
 		}
 	}
 	s.Artifacts.OtherKinds.Distinct = len(otherKinds)
