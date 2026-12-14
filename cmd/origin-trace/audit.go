@@ -60,6 +60,8 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "with -trust: directory source files may be read from (default: the graph's directory)")
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
+	var reportPaths multiFlag
+	fs.Var(&reportPaths, "import-report", "an import report written by import -report, to list records left out at import; repeat for several")
 	outFlags := addOutputFlags(fs, "audit", []string{"md", "html", "json"}, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -98,6 +100,11 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		for _, i := range issues {
 			fmt.Fprintln(stderr, i)
 		}
+		return 1
+	}
+
+	reports, ok := readImportReports(reportPaths, stderr)
+	if !ok {
 		return 1
 	}
 
@@ -146,7 +153,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		Settings: audit.Settings{Mode: imp.Mode, Policy: *policy, Reverify: *reverifyFlag, Base: *base},
 		Event:    ev, Recorded: recorded, Impact: imp,
 		Coverage: coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag}),
-		Verify:   vr,
+		Verify:   vr, ImportReports: reports,
 	})
 
 	// The report is written as it is rendered, never held whole in memory:

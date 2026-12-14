@@ -6,12 +6,15 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 )
@@ -405,5 +408,55 @@ func TestNameJoinsInReport(t *testing.T) {
 	plain := fixture(t, nil)
 	if strings.Contains(strings.Join(plain.Limitations, "\n"), "joined to an OpenLineage dataset") {
 		t.Error("join limitation without a join")
+	}
+}
+
+// TestImports: without import reports, the audit says that records left out
+// at import are not known, and how to tell; with reports, it adds them up
+// by reason and names failed imports.
+func TestImports(t *testing.T) {
+	r := fixture(t, nil)
+	if r.Imports.Reports != 0 || r.Imports.Skipped == nil || r.Imports.FailedKinds == nil {
+		t.Fatalf("imports %+v", r.Imports)
+	}
+	if !slices.ContainsFunc(r.Limitations, func(l string) bool {
+		return strings.Contains(l, "is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`.")
+	}) {
+		t.Errorf("limitations %q", r.Limitations)
+	}
+	if md := render(t, r, "md"); !strings.Contains(md, "## Imports\n\nNo import report was given") {
+		t.Errorf("markdown:\n%s", md)
+	}
+
+	ok1 := importreport.New("openlineage", "v")
+	ok1.RecordsRead = 10
+	ok1.Skipped = map[string]int{"openlineage_run_failed": 2, "openlineage_job_event": 1}
+	ok2 := importreport.New("intoto", "v")
+	ok2.RecordsRead = 3
+	ok2.Skipped = map[string]int{"openlineage_run_failed": 1}
+	failed := importreport.New("intoto", "v")
+	failed.Fail(importreport.ErrParse)
+	im := importsOf([]*importreport.Report{ok1, ok2, failed})
+	want := Imports{Reports: 3, Failed: 1, FailedKinds: map[string]int{"parse": 1}, RecordsRead: 13, LeftOut: 4,
+		Skipped: map[string]int{"openlineage_run_failed": 3, "openlineage_job_event": 1}}
+	if !reflect.DeepEqual(im, want) {
+		t.Errorf("imports %+v, want %+v", im, want)
+	}
+	got := strings.Join(importLimitations(im), "\n")
+	for _, w := range []string{
+		"3 import reports given: 4 records or parts of records left out (`openlineage_job_event`: 1, `openlineage_run_failed`: 3; see docs/importing.md#issue-codes)",
+		"1 import failed (`parse`: 1): its records are not in the graph.",
+		"not tied to this graph",
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("limitations lack %q:\n%s", w, got)
+		}
+	}
+	got = strings.Join(importLimitations(importsOf([]*importreport.Report{importreport.New("intoto", "v")})), "\n")
+	if !strings.Contains(got, "1 import report given: no record was left out.") || strings.Contains(got, "failed") {
+		t.Errorf("limitations:\n%s", got)
+	}
+	if s := importsLine(im); s != "3 import reports: 13 records read, 4 left out, 1 failed." {
+		t.Errorf("imports line %q", s)
 	}
 }

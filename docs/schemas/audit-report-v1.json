@@ -201,6 +201,58 @@
       ],
       "type": "object"
     },
+    "audit.Imports": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "type": "integer"
+        },
+        "failed_kinds": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "left_out": {
+          "type": "integer"
+        },
+        "records_read": {
+          "type": "integer"
+        },
+        "reports": {
+          "type": "integer"
+        },
+        "skipped": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reports",
+        "failed",
+        "failed_kinds",
+        "records_read",
+        "left_out",
+        "skipped"
+      ],
+      "type": "object"
+    },
     "audit.PolicyResult": {
       "additionalProperties": false,
       "properties": {
@@ -775,6 +827,9 @@
     "graph": {
       "$ref": "#/$defs/audit.File"
     },
+    "imports": {
+      "$ref": "#/$defs/audit.Imports"
+    },
     "limitations": {
       "oneOf": [
         {
@@ -849,6 +904,7 @@
     "summary",
     "policies",
     "coverage",
+    "imports",
     "limitations"
   ],
   "title": "origin-trace audit report",

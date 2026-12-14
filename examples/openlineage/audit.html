@@ -125,6 +125,10 @@
 <tr><td><code>artifacts_joined_by_name</code></td><td>0/8 (0.0%)</td><td>artifacts a record names by URI alone (a name, not a digest)</td></tr>
 </table>
 
+<h2>Imports</h2>
+<p>No import report was given: whether an import left out records is not known.</p>
+
+
 <h2>Verify</h2>
 <p>Re-read 12 evidence: ok 10, skipped 2. Discrepancies: 0.</p>
 
@@ -133,6 +137,7 @@
 <h2>Limitations</h2>
 <ul>
 <li><code>cleared</code> holds only within the lineage this graph records. Lineage that is missing from the graph cannot be seen, so coverage gaps weaken every clearance.</li>
+<li>Whether an import left out records is not known: no import report was given. Pass the reports <code>import -report</code> wrote with <code>-import-report</code>.</li>
 <li>Influence evidence does not compose over several steps: a per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source (docs/case-study.md, docs/rfc/0001-dev-results.md).</li>
 <li>Evidence marked <code>unsigned</code> or <code>unverified</code> (for example OpenLineage events) records what a system reported, not what a key holder signed.</li>
 </ul>
