@@ -74,6 +74,8 @@ Further:
 - What this marks can reach another table that is in the graph both ways, so the analysis repeats until nothing more is brought in. The result does not depend on how many rounds it took, and the same graph and event always give the same report, byte for byte.
 - The report has a note for each such table. `coverage` lists them under `tables_with_and_without_version`, and an import warns (`table_with_and_without_version`) when it first puts a table in the graph both ways.
 
+A place that is not a table works the same way: content that an attestation names at a location is a version, without a label, of the place there, so an event that reaches the OpenLineage dataset at that location (the place) makes what derives from the content needs review at least ([places and uris](importing.md#places-and-uris)). *Changed in v0.22.0;* before, the two were joined into one artifact by URI, and what derived from the content was affected.
+
 *Changed in v0.20.0.* Before, only an event on a version did this. A path that reached a version, or the table, stopped there, and what derived from the other side was not reported. For example, an event on a raw export in the `examples/openlineage-versions` graph of v0.11.0 or v0.12.0, which holds `sales.orders` both ways, now also marks the weekly report needs review.
 
 ## Worked example

@@ -22,11 +22,11 @@ func index(t *testing.T, g *lineage.Graph) *lineage.Index {
 
 func graph() *lineage.Graph {
 	return &lineage.Graph{
-		Version: "origin-trace/v0",
+		Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "s3://secret-bucket/x", Kind: "dataset"},
-			{ID: "sha256:aaaa", Kind: "payments-model-secret", Digest: "sha256:aaaa"},
-			{ID: "m", Kind: "model", URI: "u", NameJoins: []lineage.NameJoin{{Source: "openlineage", Dataset: "d", URI: "u"}, {Source: "secret-src", Dataset: "d", URI: "u"}}},
+			{ID: "sha256:aaaa", Kind: "payments-model-secret", Digests: lineage.DigestSet("sha256:aaaa")},
+			{ID: "m", Kind: "model", URI: "u", Names: []lineage.Name{{Name: "d", Basis: "uri", Source: "openlineage", URI: "u"}, {Name: "d", Basis: "uri", Source: "secret-src", URI: "u"}}},
 		},
 		Edges: []lineage.Edge{
 			{From: "s3://secret-bucket/x", To: "m", Relation: "airflow://secret-host/secret.job",
@@ -60,7 +60,7 @@ func TestNamesOnlyFixedValues(t *testing.T) {
 	if s.Evidence.BindsDigest != 1 || s.Evidence.WithSource != 1 || s.Evidence.ByVerification["valid"] != 1 {
 		t.Errorf("evidence: %+v", s.Evidence)
 	}
-	if s.Verification != "stored" || s.GraphVersion != "origin-trace/v0" {
+	if s.Verification != "stored" || s.GraphVersion != lineage.Version {
 		t.Errorf("header: %+v", s)
 	}
 	if r, ok := s.Coverage["artifacts_without_digest"]; !ok || r != (Ratio{2, 3}) {
@@ -124,5 +124,44 @@ func TestNoNetwork(t *testing.T) {
 	}
 	if checked < 2 {
 		t.Errorf("checked %d packages of this module", checked)
+	}
+}
+
+// TestGraphVersionReadFrom: a graph in format v0, converted when read, is
+// reported in the format of the file.
+func TestGraphVersionReadFrom(t *testing.T) {
+	g, err := lineage.Parse([]byte(`{"version":"origin-trace/v0","artifacts":[{"id":"a","kind":"dataset","digest":"sha256:aa","series":"s","version":"1"}],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Compute(index(t, g), nil, nil, "dev")
+	if s.GraphVersion != lineage.VersionV0 || s.Artifacts.WithDigest != 1 || s.Artifacts.WithVersion != 1 {
+		t.Errorf("stats %+v", s)
+	}
+}
+
+// TestNameJoinSources: a join read from format v0 counts as other (the
+// record behind it is not known), and so does a table an in-toto build
+// names; an OpenLineage join counts as openlineage.
+// artifacts_from_graph_v0 is among the coverage counts.
+func TestNameJoinSources(t *testing.T) {
+	g, err := lineage.Parse([]byte(`{"version":"origin-trace/v0","artifacts":[` +
+		`{"id":"a","kind":"dataset","digest":"sha256:aa","uri":"s3://b/a","name_joins":[{"source":"openlineage","dataset":"s3://b/a","uri":"s3://b/a"}]},` +
+		`{"id":"postgres://h:5432/d.s.t","kind":"dataset","uri":"postgres://h:5432/d.s.t","name_joins":[{"source":"openlineage","dataset":"postgres://h:5432/d.s.t","uri":"postgres://h:5432/d.s.t"}]}],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Artifacts[1].Names[0].Source = lineage.SourceInToto
+	s := Compute(index(t, g), nil, nil, "dev")
+	if s.NameJoins.Total != 2 || s.NameJoins.BySource["openlineage"] != 0 || s.NameJoins.BySource["other"] != 2 {
+		t.Errorf("name joins %+v", s.NameJoins)
+	}
+	if c, ok := s.Coverage["artifacts_from_graph_v0"]; !ok || c.N != 1 || c.Total != 2 {
+		t.Errorf("coverage %+v", s.Coverage)
+	}
+	g.Artifacts[0].Names[0].Source = lineage.SourceOpenLineage
+	s = Compute(index(t, g), nil, nil, "dev")
+	if s.NameJoins.BySource["openlineage"] != 1 || s.NameJoins.BySource["other"] != 1 {
+		t.Errorf("name joins %+v", s.NameJoins)
 	}
 }

@@ -32,8 +32,8 @@ func refToGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []li
 	m := &refMerger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, seen: map[string]string{}}
 	for i, a := range g.Artifacts {
 		m.byID[a.ID] = i
-		if a.Digest != "" {
-			m.byDigest[strings.ToLower(a.Digest)] = i
+		if a.Digest() != "" {
+			m.byDigest[strings.ToLower(a.Digest())] = i
 		}
 	}
 	for _, rep := range reports {

@@ -103,7 +103,7 @@ jobs:
         shell: bash
         working-directory: examples/uri-join
         run: |
-          # OpenLineage without digests, joined to the signed attestations by URI only.
+          # OpenLineage without digests: the export is a place, the attested content a version of it.
           out=ci-graph.json
           rm -f "$out"
           "../../bin/origin-trace${EXE}" import intoto ../slsa-build/preprocess.intoto.jsonl -into "$out" -trust ../slsa-build/trust.json -subject-kind dataset
@@ -120,14 +120,15 @@ jobs:
             diff -u "audit.$f" "ci-audit.$f"
             rm "ci-audit.$f"
           done
-          # Without the join, the event does not reach the model.
+          # -join-by-uri=false joins nothing by uri on import openlineage either:
+          # the event still reaches the export's place, so the model needs review.
           "../../bin/origin-trace${EXE}" import intoto ../slsa-build/preprocess.intoto.jsonl -into nojoin.json -subject-kind dataset
           "../../bin/origin-trace${EXE}" import intoto ../slsa-build/train.intoto.jsonl -into nojoin.json -subject-kind model
           "../../bin/origin-trace${EXE}" import openlineage events.jsonl -into nojoin.json -join-by-uri=false
-          grep -q "sha256:a3bc7702f692" nojoin.json || { echo "the model is missing from nojoin.json"; exit 1; }
           rc=0
           "../../bin/origin-trace${EXE}" impact -g nojoin.json -e "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads" > nojoin.txt || rc=$?
-          if grep -q "sha256:a3bc7702f692" nojoin.txt; then echo "reached the model without the join"; exit 1; fi
+          if [ "$rc" -ne 3 ]; then cat nojoin.txt; echo "impact: expected exit 3, got $rc"; exit 1; fi
+          grep -Eq "NEEDS_REVIEW +sha256:a3bc7702f692" nojoin.txt || { cat nojoin.txt; echo "the model is not needs_review"; exit 1; }
           rm nojoin.json nojoin.txt
         env:
           SOURCE_DATE_EPOCH: "1796083200"

@@ -66,7 +66,7 @@ func TestVersionedIDs(t *testing.T) {
 	g, issues, _ := mustGraph(t, events, nil)
 	for _, v := range []string{"1", "2", "3"} {
 		a := artifact(g, tbl+"@"+v)
-		if a == nil || a.Version != v || a.Series != tbl || a.Kind != "dataset" {
+		if a == nil || len(a.Series) != 1 || a.Series[0].Ref() != tbl+"@"+v || a.Kind != "dataset" {
 			t.Fatalf("version %s: %+v", v, a)
 		}
 	}
@@ -126,7 +126,7 @@ func TestOldGraphPlusVersionedEvents(t *testing.T) {
 func TestVersionCollisions(t *testing.T) {
 	plain := ds("ns", "b@c", "")    // ID ns/b@c, unversioned
 	versioned := ds("ns", "b", "c") // ID ns/b@c, version c of ns/b
-	want := `(namespace "ns", name "b@c", version none) and (namespace "ns", name "b", version "c")`
+	want := `ID "ns/b@c" names two things`
 
 	// In one import.
 	_, issues, _ := ToGraph([]Event{complete("r", []Dataset{plain}, []Dataset{versioned})}, nil)
@@ -134,18 +134,11 @@ func TestVersionCollisions(t *testing.T) {
 		t.Fatalf("one import: %v", issues)
 	}
 
-	// Across imports, in both orders: the graph already has the ID with
-	// another series and version.
-	for _, c := range []struct {
-		first, second Dataset
-		recorded      string
-	}{
-		{plain, versioned, `with series "" and version ""; this dataset is (namespace "ns", name "b", version "c")`},
-		{versioned, plain, `with series "ns/b" and version "c"; this dataset is (namespace "ns", name "b@c", version none)`},
-	} {
-		g, _, _ := mustGraph(t, []Event{complete("r1", []Dataset{ds("src", "x", "")}, []Dataset{c.first})}, nil)
-		_, issues, _ := ToGraph([]Event{complete("r2", []Dataset{ds("src", "y", "")}, []Dataset{c.second})}, g)
-		if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), `ID "ns/b@c" is already in the graph `+c.recorded) {
+	// Across imports, in both orders.
+	for _, c := range [][2]Dataset{{plain, versioned}, {versioned, plain}} {
+		g, _, _ := mustGraph(t, []Event{complete("r1", []Dataset{ds("src", "x", "")}, []Dataset{c[0]})}, nil)
+		_, issues, _ := ToGraph([]Event{complete("r2", []Dataset{ds("src", "y", "")}, []Dataset{c[1]})}, g)
+		if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), want) {
 			t.Errorf("across imports: %v", issues)
 		}
 	}
@@ -172,7 +165,7 @@ func TestTwoVersionsInOneRun(t *testing.T) {
 func TestEmptyVersionIsUnversioned(t *testing.T) {
 	in := []Dataset{ds("iceberg://lake", "sales.orders", `<raw>{"datasetVersion":""}`)}
 	g, issues, _ := mustGraph(t, []Event{complete("r", in, []Dataset{ds("s3://out", "x", "")})}, nil)
-	if a := artifact(g, tbl); a == nil || a.Version != "" || !strings.Contains(messages(issues), "empty datasetVersion") {
+	if a := artifact(g, tbl); a == nil || len(a.Series) > 0 || !strings.Contains(messages(issues), "empty datasetVersion") {
 		t.Fatalf("artifact %+v issues %v", a, issues)
 	}
 	bad := []Dataset{ds("iceberg://lake", "sales.orders", `<raw>{"datasetVersion":7}`)}
@@ -183,12 +176,12 @@ func TestEmptyVersionIsUnversioned(t *testing.T) {
 
 func TestDigestMatchRecordsVersion(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("cd", 32)
-	existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "sha256:cdcdcdcdcdcd", Kind: "artifact", Digest: digest}}}
+	existing := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "sha256:cdcdcdcdcdcd", Kind: "artifact", Digests: lineage.DigestSet(digest)}}}
 	out := ds("iceberg://lake", "sales.orders", "9")
 	out.Facets[DigestFacet] = json.RawMessage(`{"sha256":"` + strings.Repeat("cd", 32) + `"}`)
 	g, _, _ := mustGraph(t, []Event{complete("r", []Dataset{ds("s3://raw", "orders", "")}, []Dataset{out})}, existing)
 	a := artifact(g, "sha256:cdcdcdcdcdcd")
-	if a == nil || a.Version != "9" || a.Series != tbl || artifact(g, tbl+"@9") != nil {
+	if a == nil || len(a.Series) != 1 || a.Series[0].Ref() != tbl+"@9" || artifact(g, tbl+"@9") != nil {
 		t.Fatalf("artifact %+v, all %+v", a, g.Artifacts)
 	}
 }

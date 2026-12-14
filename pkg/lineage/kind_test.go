@@ -1,68 +1,59 @@
 package lineage
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
-type kindApply struct {
-	kind     string
-	declared bool
-}
-
-func TestApplyKind(t *testing.T) {
-	cases := []struct {
-		name        string
-		kind        string
-		assumed     bool
-		apply       kindApply
-		want        string
-		wantAssumed bool
-		wantChange  KindChange
-	}{
-		{"empty takes an assumed kind", "", false, kindApply{KindDataset, false}, KindDataset, true, KindSet},
-		{"artifact takes an assumed kind", KindArtifact, false, kindApply{KindDataset, false}, KindDataset, true, KindSet},
-		{"artifact takes a declared kind", KindArtifact, false, kindApply{KindModel, true}, KindModel, false, KindSet},
-		{"declared replaces assumed", KindDataset, true, kindApply{KindModel, true}, KindModel, false, KindReplaced},
-		{"declaring the assumed kind", KindDataset, true, kindApply{KindDataset, true}, KindDataset, false, KindSet},
-		{"assumed never replaces declared", KindModel, false, kindApply{KindDataset, false}, KindModel, false, KindUnchanged},
-		{"assumed never replaces assumed", KindDataset, true, kindApply{"table", false}, KindDataset, true, KindUnchanged},
-		{"same declared kind", KindModel, false, kindApply{KindModel, true}, KindModel, false, KindUnchanged},
-		{"two declared kinds conflict", KindModel, false, kindApply{KindDataset, true}, KindModel, false, KindConflict},
-		// A graph written before kind_assumed: its dataset counts as declared.
-		{"old graph dataset", KindDataset, false, kindApply{KindModel, true}, KindDataset, false, KindConflict},
-		{"artifact never replaces", KindDataset, true, kindApply{KindArtifact, true}, KindDataset, true, KindUnchanged},
-		{"empty kind never replaces", KindModel, false, kindApply{"", true}, KindModel, false, KindUnchanged},
+// TestKindOrderFree: two records give one content kinds; Reassemble gives
+// the same kind in either order. A declared kind goes before an assumed
+// one, an assumed one before "artifact" and none; two declared kinds that
+// differ: model, then dataset, then byte order, with a warning.
+func TestKindOrderFree(t *testing.T) {
+	type k struct {
+		kind    string
+		assumed bool
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			a := Artifact{ID: "x", Kind: c.kind, KindAssumed: c.assumed}
-			got := ApplyKind(&a, c.apply.kind, c.apply.declared)
-			if got != c.wantChange || a.Kind != c.want || a.KindAssumed != c.wantAssumed {
-				t.Errorf("got %v kind %q assumed %v, want %v %q %v", got, a.Kind, a.KindAssumed, c.wantChange, c.want, c.wantAssumed)
-			}
-		})
+	kinds := []k{{"", false}, {KindArtifact, false}, {KindDataset, true}, {KindDataset, false}, {KindModel, false}, {"code", false}, {"weights", false}}
+	want := func(x, y k) k {
+		rank := func(a k) int { return kindRank(Artifact{Kind: a.kind, KindAssumed: a.assumed}) }
+		switch {
+		case rank(x) > rank(y):
+			return x
+		case rank(y) > rank(x):
+			return y
+		case preferKind(y.kind, x.kind):
+			return y
+		}
+		return x
 	}
-}
-
-// TestApplyKindOrder: applying two kinds in either order gives the same
-// kind, except for two different declared kinds, where the first is kept
-// and a conflict is reported either way.
-func TestApplyKindOrder(t *testing.T) {
-	applies := []kindApply{
-		{KindArtifact, false}, {KindDataset, false}, {KindDataset, true},
-		{KindModel, true}, {"code", true}, {"", false},
-	}
-	for _, start := range []string{"", KindArtifact} {
-		for _, x := range applies {
-			for _, y := range applies {
-				a := Artifact{Kind: start}
-				b := Artifact{Kind: start}
-				cx1, cy1 := ApplyKind(&a, x.kind, x.declared), ApplyKind(&a, y.kind, y.declared)
-				cy2, cx2 := ApplyKind(&b, y.kind, y.declared), ApplyKind(&b, x.kind, x.declared)
-				conflict := cx1 == KindConflict || cy1 == KindConflict
-				if conflict != (cx2 == KindConflict || cy2 == KindConflict) {
-					t.Errorf("start %q, %v then %v: a conflict in one order only", start, x, y)
+	d := DigestSet("sha256:" + fmt.Sprintf("%064d", 1))
+	for _, x := range kinds {
+		for _, y := range kinds {
+			for _, swap := range []bool{false, true} {
+				a, b := x, y
+				if swap {
+					a, b = y, x
 				}
-				if !conflict && (a.Kind != b.Kind || a.KindAssumed != b.KindAssumed) {
-					t.Errorf("start %q, %v then %v: %+v, the other order %+v", start, x, y, a, b)
+				g := &Graph{Version: Version, Artifacts: []Artifact{
+					{ID: "sha256:000000000000", Kind: a.kind, KindAssumed: a.assumed, Digests: d},
+					{ID: "sha256:000000000000", Kind: b.kind, KindAssumed: b.assumed, Digests: d},
+				}}
+				_, issues := Reassemble(g, 1)
+				w := want(x, y)
+				if w.kind == KindArtifact || w.kind == "" {
+					w.assumed = false
+				}
+				if len(g.Artifacts) != 1 || g.Artifacts[0].Kind != w.kind || g.Artifacts[0].KindAssumed != w.assumed {
+					t.Errorf("%v then %v: %+v, want %v", a, b, g.Artifacts, w)
+				}
+				conflict := false
+				for _, is := range issues {
+					conflict = conflict || is.Code == CodeKindKept
+				}
+				both := !x.assumed && !y.assumed && x.kind != y.kind && kindRank(Artifact{Kind: x.kind}) == 3 && kindRank(Artifact{Kind: y.kind}) == 3
+				if conflict != both {
+					t.Errorf("%v then %v: conflict warned %v, want %v: %v", a, b, conflict, both, issues)
 				}
 			}
 		}

@@ -19,8 +19,12 @@ event's paths, with its limitation.
 chain and version also compare <dir> (OpenLineage imported first) with
 <dir>/intoto-first (the attestation first): the same kinds, the same
 coverage counts, the same impact result for each artifact and the same exit
-codes (#56). IDs may differ: a joined artifact keeps the ID it had first, so
-artifacts are matched by digest, else by ID.
+codes (#56). Since graph format v1, IDs do not depend on the order either;
+artifacts are still matched by digest, else by ID.
+
+The graph is read in format origin-trace/v1: an artifact has digests (by
+algorithm), the series it is a version of, and the names other records
+know it by.
 
 The other commands check one case each; see e2e/cases.sh. Every command
 prints what it saw, and exits 1 on a problem (unless --report-only).
@@ -41,8 +45,20 @@ LINKS = [
 
 
 def names_of(a):
-    """The names an artifact goes by: ID (or series), name and aliases."""
-    return [a.get("series") or a["id"], a.get("name", "")] + a.get("aliases", [])
+    """The names an artifact goes by: ID, name, the series it is a version
+    of (and series@version), and the names records know it by."""
+    out = [a["id"], a.get("name", "")]
+    for m in a.get("series", []):
+        out.append(m["series"])
+        if m.get("version"):
+            out.append(m["series"] + "@" + m["version"])
+    return out + [n["name"] for n in a.get("names", [])]
+
+
+def dataset_of(a):
+    """The dataset an artifact is: the series it is a version of, else its ID."""
+    series = a.get("series", [])
+    return series[0]["series"] if series else a["id"]
 
 
 def read(d, name, default=""):
@@ -85,7 +101,8 @@ def metric(cov, name):
 
 
 def key_of(a):
-    return a.get("digest") or a["id"]
+    digests = a.get("digests", {})
+    return min("%s:%s" % kv for kv in digests.items()) if digests else a["id"]
 
 
 def outcome(d):
@@ -178,7 +195,7 @@ def names(d):
     if code(d, "import-openlineage") != 0:
         problems.append("import failed")
     for a in arts:
-        aid = a.get("series") or a["id"]
+        aid = dataset_of(a)
         scheme = aid.split("://", 1)[0].lower() if "://" in aid else ""
         if scheme == "postgres":
             why = [w for w in warns.splitlines() if aid in w and "not a table named as OpenLineage names it" in w]
@@ -189,7 +206,7 @@ def names(d):
         elif scheme.startswith("postgres"):
             print("  OTHER SCHEME %s (no warehouse rule; no warning)" % aid)
     for a in arts:
-        aid = a.get("series") or a["id"]
+        aid = dataset_of(a)
         if aid.lower().startswith("postgres://") and not aid.startswith("postgres://db.e2e.internal"):
             problems.append("%s: scheme or host not lowercase" % aid)
     # A run of the special_names DAG that reports no output: the integration
@@ -207,7 +224,7 @@ def names(d):
         else:
             problems.append("%s reports no output, and import does not warn" % job)
     for want in ("order-items", "price$", "orders.v2", "with space", "ünïcode"):
-        if not any(want in (a.get("series") or a["id"]).lower() for a in arts):
+        if not any(want in dataset_of(a).lower() for a in arts):
             problems.append("no dataset for %r" % want)
     show_errs(d, "import-openlineage.err")
     return problems
@@ -243,15 +260,26 @@ def version(d):
 
 
 def duplicate(d):
-    warns = read(d, "import-openlineage.err")
+    """Two builds name one file URI with two digests; an OpenLineage run
+    reads that URI without a digest. Since format v1 the URI is a place, and
+    each content written there is a version of it: nothing is joined by
+    name, and an event on the file reaches both."""
     show_errs(d, "import-intoto.err", "import-openlineage.err")
     arts = load(d, "graph.json").get("artifacts", [])
-    joined = [a["id"] for a in arts if a.get("name_joins")]
     problems = []
-    if "file:///data/shared.csv matches 2 artifacts" not in warns or "not joined by name" not in warns:
-        problems.append("no warning that the URI matches 2 artifacts")
+    for step in ("import-intoto", "import-openlineage"):
+        if code(d, step) != 0:
+            problems.append("%s exited %s, want 0" % (step, code(d, step)))
+    place = "file:///data/shared.csv"
+    if not any(a["id"] == place and not a.get("digests") for a in arts):
+        problems.append("no place %s without a digest" % place)
+    versions = [a["id"] for a in arts if a.get("digests") and any(m["series"] == place for m in a.get("series", []))]
+    print("versions of %s: %s" % (place, versions))
+    if len(versions) != 2:
+        problems.append("want the 2 contents as versions of %s, got %s" % (place, versions))
+    joined = [a["id"] for a in arts if any(n.get("basis") == "uri" for n in a.get("names", []))]
     if joined:
-        problems.append("joined anyway: %s" % joined)
+        problems.append("joined by URI: %s" % joined)
     return problems
 
 

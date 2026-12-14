@@ -48,7 +48,7 @@ func TestImportersInEitherOrder(t *testing.T) {
 		}
 		var kinds []string
 		for _, a := range graph.Artifacts {
-			kinds = append(kinds, fmt.Sprintf("%s %s assumed=%v", a.Digest, a.Kind, a.KindAssumed))
+			kinds = append(kinds, fmt.Sprintf("%s %s assumed=%v", a.Digest(), a.Kind, a.KindAssumed))
 		}
 		sort.Strings(kinds)
 		var rep coverage.Report

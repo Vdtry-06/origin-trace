@@ -8,9 +8,9 @@ import (
 
 func TestDatasetsWithoutVersion(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "plain", Kind: "dataset"},                          // neither: listed
-		{ID: "t@1", Kind: "dataset", Version: "1", Series: "t"}, // version only: not listed
-		{ID: "hashed", Kind: "dataset", Digest: "sha256:abcd"},  // digest only: not listed
+		{ID: "plain", Kind: "dataset"}, // neither: listed
+		{ID: "t@1", Kind: "dataset", Series: []lineage.Membership{{Series: "t", Version: "1", Basis: "name", Source: "graph_v0"}}}, // version only: not listed
+		{ID: "hashed", Kind: "dataset", Digests: lineage.DigestSet("sha256:abcd")},                                                 // digest only: not listed
 	}}
 	ix, issues := lineage.Build(g)
 	if lineage.HasErrors(issues) {
@@ -24,9 +24,8 @@ func TestDatasetsWithoutVersion(t *testing.T) {
 
 func TestJoinedByName(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "sha256:aa", Kind: "dataset", Digest: "sha256:aa", URI: "s3://b/x",
-			NameJoins: []lineage.NameJoin{{Source: "openlineage", Dataset: "s3://b/x", URI: "s3://b/x"}}},
-		{ID: "sha256:bb", Kind: "dataset", Digest: "sha256:bb", URI: "s3://b/y"}, // a uri alone is not a join
+		{ID: "sha256:aa", Kind: "dataset", Digests: lineage.DigestSet("sha256:aa"), URI: "s3://b/x", Names: []lineage.Name{{Name: "s3://b/x", Basis: "uri", Source: "openlineage", URI: "s3://b/x"}}},
+		{ID: "sha256:bb", Kind: "dataset", Digests: lineage.DigestSet("sha256:bb"), URI: "s3://b/y"}, // a uri alone is not a join
 	}}
 	ix, issues := lineage.Build(g)
 	if lineage.HasErrors(issues) {

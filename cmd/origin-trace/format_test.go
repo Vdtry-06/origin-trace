@@ -12,11 +12,11 @@ const olEvents = "../../examples/openlineage/events.jsonl"
 
 // TestGraphFormatVersion: a graph of another format is never read or
 // rewritten; a graph without a version is read as origin-trace/v0, and an
-// import writes the version.
+// import into a new graph writes the version.
 func TestGraphFormatVersion(t *testing.T) {
 	dir := t.TempDir()
 	newer := filepath.Join(dir, "newer.json")
-	body := `{"version":"origin-trace/v1","artifacts":[{"id":"A","kind":"dataset"}],"edges":[]}` + "\n"
+	body := `{"version":"origin-trace/v2","artifacts":[{"id":"A","kind":"dataset"}],"edges":[]}` + "\n"
 	write(t, newer, []byte(body))
 
 	for _, args := range [][]string{
@@ -31,7 +31,7 @@ func TestGraphFormatVersion(t *testing.T) {
 		if code := run(args, &out, &errb); code != 1 {
 			t.Errorf("%v: exit %d, want 1", args, code)
 		}
-		if !strings.Contains(out.String()+errb.String(), `format "origin-trace/v1" is not read`) {
+		if !strings.Contains(out.String()+errb.String(), `format "origin-trace/v2" is not read`) {
 			t.Errorf("%v: no clear message:\n%s%s", args, out.String(), errb.String())
 		}
 	}
@@ -48,8 +48,12 @@ func TestGraphFormatVersion(t *testing.T) {
 	if !strings.Contains(out, "no version; read as origin-trace/v0") {
 		t.Errorf("missing-version warning: %s", out)
 	}
-	runOK(t, 0, "import", "intoto", slsa, "-into", old)
-	if b, _ := os.ReadFile(old); !bytes.Contains(b, []byte(`"version": "origin-trace/v0"`)) {
+	// Import does not rewrite it in place (origin-trace migrate converts
+	// it); into a new graph, import writes the version.
+	runOK(t, 1, "import", "intoto", slsa, "-into", old)
+	fresh := filepath.Join(dir, "fresh.json")
+	runOK(t, 0, "import", "intoto", slsa, "-into", fresh)
+	if b, _ := os.ReadFile(fresh); !bytes.Contains(b, []byte(`"version": "origin-trace/v1"`)) {
 		t.Errorf("import did not write the version:\n%s", b)
 	}
 }

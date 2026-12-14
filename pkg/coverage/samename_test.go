@@ -16,7 +16,7 @@ func sameNameOf(t *testing.T, arts ...lineage.Artifact) Report {
 func ds(id string) lineage.Artifact { return lineage.Artifact{ID: id, Kind: lineage.KindDataset} }
 
 func dsVersion(series, v string) lineage.Artifact {
-	return lineage.Artifact{ID: series + "@" + v, Kind: lineage.KindDataset, Series: series, Version: v}
+	return lineage.Artifact{ID: series + "@" + v, Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: series, Version: v, Basis: "name", Source: "graph_v0"}}}
 }
 
 // TestSameNameDifferentNamespace: one {database}.{schema}.{table} under two

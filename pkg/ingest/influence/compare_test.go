@@ -24,7 +24,7 @@ func genGraph(rng *rand.Rand) *lineage.Graph {
 	for i := 0; i < n; i++ {
 		a := lineage.Artifact{ID: inPick(rng, "m", "x -[r]-> y", "a|b") + fmt.Sprint(i), Kind: "model"}
 		if rng.Intn(2) == 0 {
-			a.Digest = fmt.Sprintf("sha256:%064x", i)
+			a.SetDigest(fmt.Sprintf("sha256:%064x", i))
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}
@@ -44,8 +44,8 @@ func genGraph(rng *rand.Rand) *lineage.Graph {
 func genReports(rng *rand.Rand, g *lineage.Graph, n int) []Report {
 	name := func() string {
 		a := g.Artifacts[rng.Intn(len(g.Artifacts))]
-		if a.Digest != "" && rng.Intn(2) == 0 {
-			return a.Digest
+		if a.Digest() != "" && rng.Intn(2) == 0 {
+			return a.Digest()
 		}
 		return inPick(rng, a.ID, a.ID, a.ID, "nope")
 	}

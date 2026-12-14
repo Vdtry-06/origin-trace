@@ -26,7 +26,7 @@ func genGapCase(r *rand.Rand) *propCase {
 			a.Kind = lineage.KindModel
 		}
 		if r.Float64() >= noDigest {
-			a.Digest = fmt.Sprintf("sha256:%064x", i+1)
+			a.SetDigest(fmt.Sprintf("sha256:%064x", i+1))
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}
@@ -196,7 +196,7 @@ func genWideCleared(r *rand.Rand) (*lineage.Graph, lineage.Event) {
 			a.Kind = lineage.KindDataset
 		}
 		if i == 0 || r.Float64() >= noDigest {
-			a.Digest = fmt.Sprintf("sha256:%064x", i+1)
+			a.SetDigest(fmt.Sprintf("sha256:%064x", i+1))
 		}
 		g.Artifacts = append(g.Artifacts, a)
 	}

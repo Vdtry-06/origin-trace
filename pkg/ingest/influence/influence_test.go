@@ -197,7 +197,7 @@ func TestGraphErrors(t *testing.T) {
 	for file, want := range map[string]string{
 		"no-edge.json":          "does not create one",
 		"ambiguous-edge.json":   "set relation",
-		"wrong-relation.json":   "have merged_from, distilled_from",
+		"wrong-relation.json":   "have distilled_from, merged_from",
 		"unknown-artifact.json": `"M9" matches no artifact`,
 		"duplicate.json":        "same measurement",
 	} {

@@ -601,7 +601,7 @@
         },
         {
           "name": "artifacts_joined_by_name",
-          "description": "artifacts joined to an OpenLineage dataset by URI (name), not digest",
+          "description": "artifacts a record names by URI alone (a name, not a digest)",
           "n": 0,
           "total": 8,
           "items": []
@@ -636,7 +636,7 @@
         },
         {
           "name": "tables_with_and_without_version",
-          "description": "tables in the graph both without a version and with versions: what derives from the table without a version may have used any version, so impact marks it needs_review at least when an event reaches the table or a version",
+          "description": "datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs_review at least when an event reaches the dataset or a version",
           "n": 0,
           "total": 1,
           "items": []
@@ -644,6 +644,13 @@
         {
           "name": "digest_algorithm_unmatched",
           "description": "artifacts known by a content digest (git object IDs left out) in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)",
+          "n": 0,
+          "total": 8,
+          "items": []
+        },
+        {
+          "name": "artifacts_from_graph_v0",
+          "description": "artifacts holding a name, version or join carried over from a graph in format v0 (source graph_v0): format v0's rules made it, and importing the source records again may give another graph",
           "n": 0,
           "total": 8,
           "items": []

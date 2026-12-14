@@ -33,8 +33,8 @@ func TestReviewFinding2Reproduction(t *testing.T) {
 		dir := t.TempDir()
 		write(t, filepath.Join(dir, "trust.json"), trustJSON)
 		from, to := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-		g := lineage.Graph{
-			Artifacts: []lineage.Artifact{{ID: "S", Digest: from}, {ID: "M", Digest: to}},
+		g := lineage.Graph{Version: lineage.Version,
+			Artifacts: []lineage.Artifact{{ID: "S", Digests: lineage.DigestSet(from)}, {ID: "M", Digests: lineage.DigestSet(to)}},
 			Edges: []lineage.Edge{{From: "S", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{{
 				Type: lineage.Integrity, Signer: "ci", Verification: lineage.RevokedKey, SignedAt: signedAt,
 				FromDigest: from, ToDigest: to}}}},

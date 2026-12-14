@@ -84,7 +84,7 @@ func TestPostgresHostCaseIsOneTable(t *testing.T) {
 func TestPostgresHostCaseOldGraph(t *testing.T) {
 	old := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
 		{ID: "postgres://DB.E2E.Internal:5432/shop.raw.orders", Kind: lineage.KindDataset},
-		{ID: "postgres://DB.E2E.Internal:5432/shop.raw.orders@v1", Kind: lineage.KindDataset, Version: "v1", Series: "postgres://DB.E2E.Internal:5432/shop.raw.orders"},
+		{ID: "postgres://DB.E2E.Internal:5432/shop.raw.orders@v1", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "postgres://DB.E2E.Internal:5432/shop.raw.orders", Version: "v1", Basis: "name", Source: "graph_v0"}}},
 		{ID: "postgres://db.e2e.internal:5432/shop.analytics.x", Kind: lineage.KindDataset},
 	}}
 	g, issues, _ := ToGraph(tableEvent("postgres://DB.E2E.Internal:5432", "shop.raw.orders", ""), old)

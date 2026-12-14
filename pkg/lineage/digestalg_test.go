@@ -8,7 +8,7 @@ import (
 func algGraph(digests ...string) *Graph {
 	g := &Graph{Version: Version}
 	for i, d := range digests {
-		g.Artifacts = append(g.Artifacts, Artifact{ID: string(rune('a' + i)), Kind: KindArtifact, Digest: d})
+		g.Artifacts = append(g.Artifacts, Artifact{ID: string(rune('a' + i)), Kind: KindArtifact, Digests: DigestSet(d)})
 	}
 	return g
 }

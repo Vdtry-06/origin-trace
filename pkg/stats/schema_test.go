@@ -126,7 +126,7 @@ func TestOutputMatchesSchema(t *testing.T) {
 			t.Errorf("case %d: %v\n%s", i, err, b.String())
 		}
 	}
-	empty := index(t, &lineage.Graph{Version: "origin-trace/v0"})
+	empty := index(t, &lineage.Graph{Version: lineage.Version})
 	var b bytes.Buffer
 	Compute(empty, nil, nil, "dev").Write(&b)
 	if err := schemacheck.Validate(schema, b.Bytes()); err != nil {

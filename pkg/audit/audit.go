@@ -8,6 +8,7 @@ package audit
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
@@ -127,6 +128,29 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 	return json.Marshal(findingJSON{Artifact: f.Artifact, Name: f.Name, Kind: f.Kind, Digest: f.Digest, Version: f.Version,
 		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Reason: f.Reason, Caveat: f.Caveat, NameJoins: f.NameJoins,
 		Path: f.Path()})
+}
+
+// versionOf returns the version of a that a finding shows, its series, and
+// the other versions of that series with a's content (aliases), sorted: the
+// version that is a's ID if there is one, else the first by series and
+// version.
+func versionOf(a lineage.Artifact) (version, series string, aliases []string) {
+	own, ok := a.Version()
+	if !ok {
+		return "", "", nil
+	}
+	for _, m := range a.Series {
+		if m.Version != "" && m.Ref() == a.ID {
+			own = m
+		}
+	}
+	for _, m := range a.Series {
+		if m.Series == own.Series && m.Version != "" && m.Version != own.Version && !slices.Contains(aliases, m.Ref()) {
+			aliases = append(aliases, m.Ref())
+		}
+	}
+	slices.Sort(aliases)
+	return own.Version, own.Series, aliases
 }
 
 // Path returns the whole explanation path from the source, each hop with
@@ -308,7 +332,8 @@ func Build(in Input) *Report {
 		}
 		for _, f := range pr.Findings {
 			a := artifacts[f.Artifact]
-			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest, Version: a.Version, Series: a.Series, Aliases: a.Aliases, NameJoins: a.NameJoins,
+			version, series, aliases := versionOf(a)
+			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest(), Version: version, Series: series, Aliases: aliases, NameJoins: a.NameJoins(),
 				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, imp: f, rows: rows, anchor: anchors[f.Artifact]}
 			if p, _ := f.Parent(); p != "" {
 				out.parent = anchors[p]
@@ -444,6 +469,12 @@ func limitations(r *Report) []string {
 		}
 		out = append(out, s+". Run origin-trace-keyless verify to check them.")
 	}
+	for _, m := range r.Coverage.Graph.Metrics {
+		if m.Name == coverage.FromGraphV0 && m.N > 0 {
+			out = append(out, fmt.Sprintf("%d %s names, versions or joins carried over from a graph in format v0 (artifacts_from_graph_v0): format v0's rules made them, and importing the source records again into a new graph may give other statuses.",
+				m.N, plural(m.N, "artifact holds", "artifacts hold")))
+		}
+	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
 	}
@@ -452,7 +483,7 @@ func limitations(r *Report) []string {
 	}
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.JoinedByName {
-			out = append(out, "Some paths cross an artifact joined to an OpenLineage dataset by URI only (a name, not a digest): the two records name the same location, which does not prove they describe the same content.")
+			out = append(out, "Some paths cross an artifact that a record names by URI alone (a name, not a digest): naming a location does not say which content was there.")
 			break
 		}
 	}
@@ -464,7 +495,7 @@ func limitations(r *Report) []string {
 	}
 	for _, g := range r.Coverage.OnPaths {
 		if g.Metric == coverage.MixedVersionTables {
-			out = append(out, "Some paths cross a table that the graph holds both without a version and with versions. Lineage recorded on the table and lineage recorded on a version do not meet: what derives from the table may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
+			out = append(out, "Some paths cross a dataset (a table, a file location) that the graph holds both without a version and with versions. Lineage recorded on the dataset and lineage recorded on a version do not meet: what derives from the dataset may have used any version, so it is marked needs_review at least; neither affected nor cleared can be decided from the records.")
 			break
 		}
 	}

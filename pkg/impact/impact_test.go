@@ -129,7 +129,7 @@ func TestMultiplePathsTakeStrongest(t *testing.T) {
 
 func TestTamperedIntegrityEvidenceIsIgnored(t *testing.T) {
 	g := &lineage.Graph{
-		Artifacts: []lineage.Artifact{{ID: "S", Digest: "sha256:aa"}, {ID: "X", Digest: "sha256:bb"}},
+		Artifacts: []lineage.Artifact{{ID: "S", Digests: lineage.DigestSet("sha256:aa")}, {ID: "X", Digests: lineage.DigestSet("sha256:bb")}},
 		Edges: []lineage.Edge{{From: "S", To: "X", Relation: "r", Evidence: []lineage.Evidence{
 			{Type: lineage.Integrity, FromDigest: "sha256:aa", ToDigest: "sha256:OLD"},
 		}}},

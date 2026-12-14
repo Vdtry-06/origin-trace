@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
@@ -124,7 +125,7 @@ func Generate(dir string, s Shape) (Generated, error) {
 		}
 	}
 
-	fmt.Fprintf(g, "{\n  \"version\": \"origin-trace/v0\",\n  \"artifacts\": [\n")
+	fmt.Fprintf(g, "{\n  \"version\": %q,\n  \"artifacts\": [\n", lineage.Version)
 	for i := 0; i < s.Nodes; i++ {
 		kind := "model"
 		if i < max(1, s.Nodes/10) {
@@ -134,7 +135,7 @@ func Generate(dir string, s Shape) (Generated, error) {
 		if i == s.Nodes-1 {
 			sep = ""
 		}
-		fmt.Fprintf(g, "    {\"id\": %q, \"kind\": %q, \"digest\": \"sha256:%s\"}%s\n", ID(i), kind, digestHex(i), sep)
+		fmt.Fprintf(g, "    {\"id\": %q, \"kind\": %q, \"digests\": {\"sha256\": %q}}%s\n", ID(i), kind, digestHex(i), sep)
 	}
 	fmt.Fprintf(g, "  ],\n  \"edges\": [")
 	r := rand.New(rand.NewPCG(s.Seed, uint64(s.Nodes)))

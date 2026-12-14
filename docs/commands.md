@@ -7,6 +7,7 @@ Every command of `origin-trace` and `origin-trace-keyless`, with its flags. `ori
 | `origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from in-toto / SLSA provenance |
 | `origin-trace import openlineage <events>... -into <graph.json> [-join-by-uri=false] [-o <out.json>] [-report <r.json>]` | Build or extend a graph from OpenLineage run events |
 | `origin-trace import influence <report>... -into <graph.json> [-trust trust.json] [-o <out.json>] [-report <r.json>]` | Add influence measurements to existing edges |
+| `origin-trace migrate <graph.json> -o <new.json>` | Write a graph in format `origin-trace/v0` as `origin-trace/v1`, to a new file; say how many artifacts keep joins format v0 made ([format v0](graph-format.md#format-v0)) |
 | `origin-trace validate <graph.json>` | Schema, references, acyclicity, digest consistency |
 | `origin-trace verify -g <graph> -trust <trust.json> [-base dir] [-o report.json]` | Re-verify recorded evidence against its source files |
 | `origin-trace-keyless verify -g <graph> -trust <trust.json> (-trusted-root <file> \| -tuf) [-base dir] [-o report.json] [-write]` | Check keyless Sigstore bundles (separate binary); `-write` records the results in the graph |

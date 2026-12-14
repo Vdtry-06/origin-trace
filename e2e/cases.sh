@@ -11,7 +11,8 @@
 #                OpenLineage records without a version: an event on @v1.
 #   duplicate    constructed: two signed builds name one file URI with two
 #                digests, and an OpenLineage run reads that URI without a
-#                digest: no join, with a warning.
+#                digest: the URI is a place, both contents versions of it,
+#                nothing joined by name.
 #
 # Usage: e2e/cases.sh
 # Needs: OUT, AIRFLOW_VENV, OT, SIGN, and the Airflow settings of

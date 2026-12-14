@@ -441,8 +441,10 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 	names := map[string]bool{target: true}
 	for _, s := range sources {
 		names[s] = true
-		if a, ok := ix.Artifact(s); ok && a.Series != "" {
-			names[a.Series] = true // the table's policies apply to each of its versions
+		if a, ok := ix.Artifact(s); ok {
+			for _, m := range a.Series {
+				names[m.Series] = true // the table's policies apply to each of its versions
+			}
 		}
 	}
 	var out []lineage.Policy
@@ -796,19 +798,32 @@ func tableRoots(ix *lineage.Index, srcs []string) map[string][]string {
 		in[s] = true
 	}
 	for _, s := range srcs {
-		a, ok := ix.Artifact(s)
-		if !ok || a.Series == "" || in[a.Series] {
-			continue
+		a, _ := ix.Artifact(s)
+		for _, series := range seriesOf(a) {
+			if in[series] {
+				continue
+			}
+			if t, ok := ix.Artifact(series); !ok || len(t.Series) > 0 {
+				continue
+			}
+			if roots == nil {
+				roots = map[string][]string{}
+			}
+			roots[series] = append(roots[series], s)
 		}
-		if t, ok := ix.Artifact(a.Series); !ok || t.Series != "" {
-			continue
-		}
-		if roots == nil {
-			roots = map[string][]string{}
-		}
-		roots[a.Series] = append(roots[a.Series], s)
 	}
 	return roots
+}
+
+// seriesOf returns the series a is a version of, each once, in order.
+func seriesOf(a lineage.Artifact) []string {
+	var out []string
+	for _, m := range a.Series {
+		if !slices.Contains(out, m.Series) {
+			out = append(out, m.Series)
+		}
+	}
+	return out
 }
 
 func sortedKeys(m map[string][]string) []string {
@@ -889,18 +904,20 @@ func reachedRoots(ix *lineage.Index, isSrc map[string]bool, roots map[string]sco
 		}
 		a, _ := ix.Artifact(id)
 		switch {
-		case a.Series != "":
-			t, ok := ix.Artifact(a.Series)
-			if !ok || t.Series != "" || t.Version != "" || isSrc[a.Series] {
-				continue
+		case len(a.Series) > 0:
+			for _, series := range seriesOf(a) {
+				t, ok := ix.Artifact(series)
+				if !ok || len(t.Series) > 0 || isSrc[series] {
+					continue
+				}
+				if r, ok := next[series]; ok && r.kind != scopeReachedVersion {
+					continue
+				}
+				r := next[series]
+				r.kind, r.table, r.on = scopeReachedVersion, series, append(r.on, id)
+				next[series] = r
 			}
-			if r, ok := next[a.Series]; ok && r.kind != scopeReachedVersion {
-				continue
-			}
-			r := next[a.Series]
-			r.kind, r.table, r.on = scopeReachedVersion, a.Series, append(r.on, id)
-			next[a.Series] = r
-		case a.Version == "":
+		default:
 			for _, v := range ix.Versions(id) {
 				if _, ok := next[v]; ok || isSrc[v] {
 					continue
@@ -1101,7 +1118,7 @@ func caveats(ix *lineage.Index, fs []Finding, cleared []int) {
 			if !from[i] {
 				continue
 			}
-			if a, _ := ix.Artifact(id); a.Digest == "" {
+			if a, _ := ix.Artifact(id); a.Digest() == "" {
 				gaps[1]++
 			}
 			for e := range ix.OutEdges(id) {
@@ -1147,7 +1164,7 @@ func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from [
 		if !from[i] {
 			continue
 		}
-		if a, _ := ix.Artifact(id); a.Digest == "" {
+		if a, _ := ix.Artifact(id); a.Digest() == "" {
 			noDigest[id] = len(noDigestIDs)
 			noDigestIDs = append(noDigestIDs, id)
 		}
@@ -1436,7 +1453,7 @@ func clearedCaveat(ix *lineage.Index, src, dst string) string {
 		if !from[id] || !to[id] {
 			continue
 		}
-		if a, _ := ix.Artifact(id); a.Digest == "" {
+		if a, _ := ix.Artifact(id); a.Digest() == "" {
 			noDigest = append(noDigest, id)
 		}
 		for e := range ix.OutEdges(id) {

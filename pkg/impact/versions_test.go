@@ -14,9 +14,9 @@ func versioned(t *testing.T, policies ...lineage.Policy) *lineage.Index {
 	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
-			{ID: "T@1", Kind: "dataset", Version: "1", Series: "T"},
-			{ID: "T@2", Kind: "dataset", Version: "2", Series: "T"},
-			{ID: "T@3", Kind: "dataset", Version: "3", Series: "T"},
+			{ID: "T@1", Kind: "dataset", Series: []lineage.Membership{{Series: "T", Version: "1", Basis: "name", Source: "graph_v0"}}},
+			{ID: "T@2", Kind: "dataset", Series: []lineage.Membership{{Series: "T", Version: "2", Basis: "name", Source: "graph_v0"}}},
+			{ID: "T@3", Kind: "dataset", Series: []lineage.Membership{{Series: "T", Version: "3", Basis: "name", Source: "graph_v0"}}},
 			{ID: "M1", Kind: "model"}, {ID: "M3", Kind: "model"},
 		},
 		Edges: []lineage.Edge{
@@ -129,7 +129,7 @@ func TestEventOnAliasAppliesToItsArtifact(t *testing.T) {
 	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run"}}
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
-			{ID: "t@1", Kind: "dataset", Version: "1", Series: "t", Digest: "sha256:ab", Aliases: []string{"t@2"}},
+			{ID: "t@1", Kind: "dataset", Series: []lineage.Membership{{Series: "t", Version: "1", Basis: "digest", Source: "graph_v0"}, {Series: "t", Version: "2", Basis: "digest", Source: "graph_v0"}}, Digests: lineage.DigestSet("sha256:ab")},
 			{ID: "A", Kind: "model"}, {ID: "B", Kind: "model"},
 		},
 		Edges: []lineage.Edge{

@@ -9,9 +9,9 @@ import (
 
 func TestDigestAlgorithmUnmatchedMetric(t *testing.T) {
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
-		{ID: "a", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("1", 64)},
-		{ID: "b", Kind: lineage.KindModel, Digest: "sha256:" + strings.Repeat("3", 64)},
-		{ID: "c", Kind: lineage.KindModel, Digest: "sha512:" + strings.Repeat("2", 128)},
+		{ID: "a", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("1", 64))},
+		{ID: "b", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("3", 64))},
+		{ID: "c", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha512:" + strings.Repeat("2", 128))},
 		{ID: "d", Kind: lineage.KindDataset},
 	}}
 	ix, issues := lineage.Build(g)
@@ -23,8 +23,8 @@ func TestDigestAlgorithmUnmatchedMetric(t *testing.T) {
 	if m.N != 1 || strings.Join(m.Items, " ") != "c" || m.Total != 3 {
 		t.Fatalf("metric %+v", m)
 	}
-	if r.Metrics[len(r.Metrics)-1].Name != DigestAlgorithmUnmatched {
-		t.Error("digest_algorithm_unmatched is not the last metric")
+	if r.Metrics[len(r.Metrics)-2].Name != DigestAlgorithmUnmatched {
+		t.Error("digest_algorithm_unmatched is not just before artifacts_from_graph_v0")
 	}
 	shown := false
 	for _, s := range r.Shown() {

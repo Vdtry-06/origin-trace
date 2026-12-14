@@ -1,41 +1,66 @@
 # Graph format (`graph.json`)
 
-This page describes `origin-trace/v0`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). A field this release does not know is an error that names the field and says to upgrade, and so is an unknown value of an enumerated field (evidence `type`, `verification`, `outcome`, `checks`, a policy's `trigger` and `accept_evidence`): reading past it could give a wrong result, for example an edge counted as bound by digest when a newer field says it is not. Releases before v0.21.0 print only the JSON error. The file is UTF-8 JSON; a UTF-8 byte order mark at its start is ignored, and a UTF-16 file is refused ([file encoding](importing.md#file-encoding)). `origin-trace validate` reports **errors**, which make the graph unusable for `impact` and `dot`, and **warnings**, which do not. The rules are listed per field below and summarised in [Validation](#validation).
+This page describes `origin-trace/v1`, the lineage document read by `validate`, `impact` and `dot` and written by `import`. The Go definitions are in [`pkg/lineage/model.go`](../pkg/lineage/model.go). A field this release does not know is an error that names the field and says to upgrade, and so is an unknown value of an enumerated field (evidence `type`, `verification`, `outcome`, `checks`, a policy's `trigger` and `accept_evidence`): reading past it could give a wrong result, for example an edge counted as bound by digest when a newer field says it is not. Releases before v0.21.0 print only the JSON error. The file is UTF-8 JSON; a UTF-8 byte order mark at its start is ignored, and a UTF-16 file is refused ([file encoding](importing.md#file-encoding)). `origin-trace validate` reports **errors**, which make the graph unusable for `impact` and `dot`, and **warnings**, which do not. The rules are listed per field below and summarised in [Validation](#validation).
 
 ```json
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [ /* Artifact */ ],
   "edges":     [ /* Edge */ ],
   "policies":  [ /* Policy, optional */ ]
 }
 ```
 
-`version` is the format. This release reads `origin-trace/v0`, and every import writes it. A missing `version` is read as `origin-trace/v0` with a warning. Any other value (another major version such as `origin-trace/v1`, or an unknown string) is an error: the graph is not analysed, and `import` does not rewrite it, because reading another format as v0 could misread its fields. New fields of v0 are always optional (`omitempty`), so a graph written by an older release still reads; the graphs of every earlier release's examples are kept in [`pkg/impact/testdata/compat`](../pkg/impact/testdata/compat) and checked in CI.
+`version` is the format. This release writes `origin-trace/v1` and reads `origin-trace/v1` and `origin-trace/v0` ([format v0](#format-v0)). A missing `version` is read as `origin-trace/v0` with a warning. Any other value is an error: the graph is not analysed, because reading another format could misread its fields. New fields of v1 are optional (`omitempty`). The graphs of every earlier release's examples are kept in [`pkg/impact/testdata/compat`](../pkg/impact/testdata/compat) and checked in CI.
 
 **Canonical order.** Every write (`import`, `origin-trace-keyless verify -write`) puts the graph in one order, so the file depends on what the graph holds, not on the order it was imported in:
 
-- artifacts by `id`; in each artifact, `aliases` as strings and `name_joins` by `source`, `dataset`, `uri`;
+- artifacts by `id`; in each artifact, `names` by `name`, `basis`, `source`, `uri`, and `series` by `series`, `version`, `basis`, `source`;
 - edges by `from`, then `relation`, then `to`;
 - the evidence of each edge by `type`, `ref`, `source_digest`, `from_digest`, `to_digest`, `method`;
 - policies by `id`; a policy's own lists stay as written.
 
-Artifact and policy `id`s are unique, so they never tie. Two edges, or two evidence records on one edge, with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. An artifact keeps the `name`, `uri` and declared `kind` of the first record that gave one, so records that disagree on them, and joins by name, can still give a graph that depends on import order ([limits](limits.md)).
+Artifact and policy `id`s are unique, so they never tie. Two edges, or two evidence records on one edge, with the same key are ordered by their JSON encoding. Fields keep the order shown on this page, the file is indented by two spaces and ends with a newline, and `<`, `>` and `&` in strings are written as `<`, `>` and `&`, as Go's `encoding/json` does. A graph written before v0.21.0 is put in this order the next time an import writes it. **The graph does not depend on the order of the imports either**: IDs come from what records give (a digest, a version, a place), and when records disagree on a name, a kind or a uri, the rule that picks one does not look at which came first ([identity](identity.md#import-order)).
 
 ## Artifact
 
+An artifact is one of three things ([identity](identity.md)):
+
+- **content**: something with a digest. Its ID is `<alg>:<first 12 hex chars>` of its first digest in the order `sha256`, `sha512`, … ([algorithms](importing.md#importing-in-toto--slsa-provenance)), e.g. `sha256:2329964a2db7`. It is found by any of its digests. It has no `uri` of its own: a uri a record gives with the digest makes it a version, without a label, of the place there.
+- **a place**: a dataset, file, object or table that a record names without a digest. Its ID is its name: the normalized uri of a file or object, the table `postgres://{host}:{port}/{database}.{schema}.{table}`, or else OpenLineage `<namespace>/<name>`. It never takes a digest: a place holds other content over time.
+- **a version without content**: a version a record names (`<place>@<version>`, from an OpenLineage version facet or an `originTrace_datasetVersion` annotation) before any record gives its digest. Once one does, the version is that content.
+
+A hand-written ID, or one kept from [format v0](#format-v0), stays as it is.
+
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Unique ID. Empty or duplicate → error. Artifacts imported from in-toto get `<alg>:<first 12 hex chars of the digest>`, e.g. `sha256:2329964a2db7`. Datasets imported from OpenLineage get `<namespace>/<name>`, unchanged, e.g. `s3://bucket/path`, except that a `postgres://` namespace has its scheme and host lowercased ([joining warehouse tables](importing.md#joining-warehouse-tables)); or `<namespace>/<name>@<datasetVersion>` when they carry a `version` facet, unless their `originTrace_digest` facet matches an artifact already in the graph. |
-| `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder; coverage evaluates `model` and `dataset`. `import intoto` writes `artifact` unless `-subject-kind` / `-dependency-kind` are given. |
-| `kind_assumed` | bool | no | `true` when `kind` is a default an importer gave rather than a kind someone declared: `import openlineage` writes `dataset` with it, and `import intoto` for a table it creates without `-dependency-kind dataset`. A declared kind replaces an assumed one ([importing](importing.md#importing-in-toto--slsa-provenance)). Omitted when false; a graph without it (any graph written before v0.16.0) has only declared kinds. Releases before v0.16.0 refuse a graph that has it, as they refuse any field they do not know. |
-| `name` | string | no | Human-readable name (imported: the descriptor's `name`, else its `uri`). |
-| `digest` | string | no | `<alg>:<lowercase hex>`, e.g. `sha256:…`, `sha3_256:…`, `gitCommit:…`. Another form is a warning. Integrity evidence is checked against it. |
-| `version` | string | no | One version of a dataset that changes over time, e.g. an OpenLineage `datasetVersion` (a table snapshot). Self-reported: only `digest` binds content. Set together with `series`, or neither → error. Added in v0.11.0; older graphs simply lack it. |
-| `series` | string | no | The dataset across its versions, e.g. `<namespace>/<name>`. Versions of one series are grouped, never linked by an edge. An event or policy whose target is a series applies to every version of it, plus an unversioned artifact with that ID if there is one. A series may not be the ID of a version → error. |
-| `aliases` | string[] | no | IDs of other versions of the same `series` whose content (digest) is this artifact's. Same content is the same artifact, but every version a producer declared stays addressable: an event or policy on an alias applies to this artifact. Needs a `series`; an alias that is also an artifact ID, a series, or another artifact's alias → error. |
-| `uri` | string | no | Where a record says the artifact lives, normalized (RFC 3986 §6.2.2–6.2.3: lowercase scheme and host, canonical percent-encoding of the path as written, only unreserved characters decoded; no dot segments except in object-store keys; no default port; one trailing `/` removed unless the path ends in `//`; see [importing](importing.md#joining-by-uri)). Normalization changed after v0.13.0 (#32). Written by `import intoto` from a descriptor's `uri`. For a Postgres table joined by name (v0.14.0), it is the table `postgres://{host}:{port}/{database}.{schema}.{table}` with lowercase scheme and host and nothing else changed (port kept), also on its versions; OpenLineage never writes it for a table ([joining warehouse tables](importing.md#joining-warehouse-tables)). Never holds user information, except an Azure container name (`wasbs`, `wasb`, `abfs`, `abfss`): a URI with any other user information, possibly a credential, is not recorded. A location is a name: only `digest` binds content. Added in v0.12.0. |
-| `name_joins` | object[] | no | Records joined to this artifact **by URI alone**, without a digest: `{"source": "openlineage", "dataset": "<namespace>/<name>", "uri": "<normalized uri>"}`. For a warehouse table (v0.14.0), `dataset` is the OpenLineage ID (`<namespace>/<name>` or `…@<version>`) and `uri` the table. A join by name is weaker than a join by digest; `coverage` lists such artifacts and `audit` marks them. Each `uri` must equal the artifact's `uri` → else error. Added in v0.12.0. |
+| `id` | string | yes | Unique ID, as above. Empty or duplicate → error. |
+| `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder; coverage evaluates `model` and `dataset`. `import intoto` writes `artifact` unless `-subject-kind` / `-dependency-kind` are given. When records give one artifact several kinds, a declared kind goes before an assumed one, an assumed one before `artifact`; two declared kinds: `model`, then `dataset`, then byte order, with a warning ([kinds](identity.md#kinds)). |
+| `kind_assumed` | bool | no | `true` when `kind` is a default an importer gave rather than a kind someone declared: `import openlineage` writes `dataset` with it, and `import intoto` for a table it names without `-dependency-kind dataset`. Omitted when false; a graph without it (any graph written before v0.16.0) has only declared kinds. |
+| `name` | string | no | Human-readable name: the smallest (byte order) of the names records gave (a descriptor's `name`, else its `uri` without user information). |
+| `digests` | object | no | The content's digests by algorithm, in-toto DigestSet names, lowercase hex: `{"sha256": "…", "sha512": "…"}`. Every accepted digest any record gave. Integrity evidence is checked against them. A value that is not lowercase hex is a warning. |
+| `uri` | string | no | The location of a place, normalized (RFC 3986 §6.2.2–6.2.3: lowercase scheme and host, canonical percent-encoding of the path as written, only unreserved characters decoded; no dot segments except in object-store keys; no default port; one trailing `/` removed unless the path ends in `//`; see [importing](importing.md#places-and-uris)). For a Postgres table, the table, with lowercase scheme and host and nothing else changed (port kept). Never holds user information, except an Azure container name (`wasbs`, `wasb`, `abfs`, `abfss`). A location is a name: only a digest binds content. |
+| `names` | Name[] | no | The names records know the artifact by, each with what joined it (below). |
+| `series` | Membership[] | no | The places the artifact is a version of, each with the version a record names, if any (below). Versions of one place are grouped, never linked by an edge. |
+
+**Name** (`names[]`):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | string | yes | The record's name for the artifact: a descriptor's `name`, an OpenLineage `<namespace>/<name>`, an ID the artifact had before two artifacts were found to be one. |
+| `basis` | string | yes | What joins that name to the artifact: `digest` (the record gives the content's digest), `uri` (the record names the place by its location or table, without a digest: a join by name, weaker than one by digest; `coverage` lists it under `artifacts_joined_by_name` and `audit` marks it), `name` (the record names it otherwise). An open list: lowercase letters, digits and `_`; an unknown value reads as `name`. |
+| `source` | string | yes | The kind of record: `intoto`, `openlineage`, `id` (an earlier ID), `graph_v0` ([format v0](#format-v0)). An open list. |
+| `uri` | string | for basis `uri` | The location or table both share. It must be the artifact's `uri` or a place the artifact is a version of → else error. |
+
+**Membership** (`series[]`):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `series` | string | yes | The place: its ID. It may not be the ID of a version → error. |
+| `version` | string | no | The version a record names, e.g. an OpenLineage `datasetVersion` (a table snapshot). Omitted when a record gives the place and the content but no version (an in-toto descriptor's `uri`). Self-reported: only a digest binds content. One version is one artifact: two contents for one `series@version` is an import error. |
+| `basis`, `source` | string | yes | As for a name. |
+
+An event or policy whose target is a place applies to the place and every version of it; one on `place@version` applies to that version ([events](#events-impact--e-typetarget)). Several labelled versions on one artifact are versions a producer declared with the same content: every one stays addressable.
 
 ## Edge
 
@@ -63,7 +88,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `by_name` | bool | `execution`, `integrity` | `true` when the record names the edge's input **without a digest** (a warehouse table): it says where the input was read, not what it held. Written by `import intoto`; `verify` checks it against the record. An edge whose evidence, influence aside, is all `by_name` is **needs review at most, never affected and never cleared** ([propagation](propagation.md#inputs-named-without-a-digest)). Set on another evidence type, or with `from_digest`, is an error. Added in v0.20.0; earlier releases refuse a graph that has it. |
 | `checks` | object | Sigstore bundles | Written by `origin-trace-keyless verify -write` only: the separate answers behind `verification`. `signature`: `valid`, `invalid` or `unverifiable_no_timestamp` (a keyless signature with no verified time, so its certificate cannot be checked). `identity`: `trusted`, `revoked` or `untrusted`; present exactly when `signature` is `valid`. See [keyless signatures](verification.md#three-separate-answers). |
 | `signed_at` | string (RFC 3339) | Sigstore bundles | When the signature was made, as a transparency log or RFC 3161 timestamp authority **verified** it (the latest such time, rounded up to the second). Unlike `claimed_at`, the signer cannot choose it. Written by `origin-trace-keyless verify -write` only. |
-| `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must equal the artifact's `digest`. |
+| `from_digest`, `to_digest` | string | `integrity` | Digests the record commits to. At least one is required, and each must be one of the artifact's `digests`. |
 | `score` | number in [0,1] | `influence` | Measured influence of `from` on `to`. Required for `influence`, and outside [0,1] is an error. On other types it is ignored, with a warning. **Its meaning depends on `method`**: scores from different methods are not comparable. |
 | `method` | string | `influence` | How influence was measured, e.g. `ablation-retrain`, `tracin`. Policies select methods with `influence_methods`. |
 | `stderr` | number in [0,1] | `influence` | Standard error of `score`, if the method reports one. Outside [0,1] is an error; on other types it is ignored, with a warning. An edge is cleared only when score + max(`clear_margin`, 2 × `stderr`) < threshold. |
@@ -121,6 +146,8 @@ The types are independent. Execution (the input was read) does not imply influen
 
 ## Events (`impact -e <type>:<target>`)
 
+A target is an artifact ID, a place (it applies to the place and every version of it), `place@version`, a full digest `<alg>:<hex>`, or a name a record knows the artifact by (`names`); a name of a place applies as the place does. A Postgres target that names nothing as typed is also tried with its scheme and host lowercased.
+
 | Type | Target | Rule |
 |---|---|---|
 | `dataset_right_revoked` | dataset ID | Propagate the target's attached policies (default: a `use` policy). |
@@ -150,11 +177,13 @@ An artifact's status is the best path from the source, where each path is as str
 | Unknown evidence `type` or `verification`; `claimed_at` or `signed_at` not RFC 3339 | error |
 | `checks.signature` not one of its values; `checks.identity` missing when the signature is `valid`, or set when it is not; `identity_mismatch` or `valid_at_signing_revoked_now` without `checks`; `valid_at_signing_revoked_now` without `signed_at` | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
-| `integrity` evidence with no digest, or a digest that differs from the artifact's | error |
-| `version` set to anything other than `origin-trace/v0` | error |
+| `integrity` evidence with no digest, or a digest that is not one of the artifact's | error |
+| `version` set to anything other than `origin-trace/v1` or `origin-trace/v0` | error |
+| A name without `name`, `basis` or `source`; basis `uri` without `uri`, or with a `uri` that is neither the artifact's nor a place it is a version of | error |
+| A membership without `series`, `basis` or `source`; a `series` that is the ID of a version, or also a `series@version` | error |
 | Policy `id` empty or duplicate; unknown `source`, `trigger` or `accept_evidence` type; `influence` trigger without a threshold in (0,1] or not accepting `influence`; `influence_methods` on another trigger or containing an empty method; `clear_margin` outside [0,1] or on another trigger | error |
 | `version` missing (read as `origin-trace/v0`) | warning |
-| Artifact `digest` not `<alg>:<lowercase hex>` | warning |
+| An artifact digest that is not lowercase hex | warning |
 | Edge without evidence | warning |
 | `influence` trigger without `clear_margin` ("no clear_margin: noisy measurements near the threshold can clear affected artifacts") | warning |
 | `score` or `stderr` on non-influence evidence; `builder` on non-execution evidence | warning |
@@ -170,7 +199,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` | yes | `origin-trace/influence-report/v0` |
 | `method` | yes | Measurement method → `evidence.method` |
 | `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
-| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>`. The edge `from → to` must exist. |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an OpenLineage `namespace/name`, the ID a graph in format v0 gave it) or an ID it had before artifacts were joined, so that a report written against an earlier graph still finds it. A name two artifacts keep is an error. The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
 | `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |
@@ -178,14 +207,29 @@ An artifact's status is the best path from the source, where each path is as str
 
 Evidence on one edge with the same `method` and `ref` is replaced on import; other measurements are kept, and `impact` uses the highest accepted score. A signed report is the `predicate` of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope; its evidence gets `signer` and `verification` as for in-toto attestations. A bare report is `unsigned`.
 
+## Format v0
+
+Releases before v0.22.0 wrote `origin-trace/v0`. This release reads it and converts it in memory: `digest` becomes `digests`; `version` and `series` (strings), and the `aliases` of an artifact (other versions with its content), become `series` memberships; `name_joins` (`{"source", "dataset", "uri"}`) become names with basis `uri`. Format v0 did not record the kind of record behind a version, an alias or a join, so those carry source `graph_v0`. Each artifact keeps its ID, except where format v1 gives the same thing another ID, so that a later import finds it:
+
+- a dataset at a uri (an OpenLineage file or object without a digest or a version), which format v0 named `namespace/name` (`file//data/train.csv`), takes its normalized uri (`file:///data/train.csv`), and each of its versions without content `uri@version`;
+- content whose ID was its uri takes the ID of its digest.
+
+The old ID stays a name of the artifact (basis `name`, source `graph_v0`), so an event on it still finds it, and edges and policies follow. Content with a uri becomes a version, without a version, of the place at that uri, as `import` records it now.
+
+`impact`, `coverage`, `audit`, `verify` and `validate` give the same results on a v0 graph as v0.21.0 did, with one exception: an event reaches every artifact its target names. A v0 graph can hold one version of a dataset in two artifacts (`version_in_two_artifacts`); v0.21.0 applied an event on that version to one of them, this release to both.
+
+`import` and `origin-trace-keyless verify -write` refuse to write into a v0 graph (exit 1), with a hint: run `origin-trace migrate <graph.json> -o <new graph.json>` first ([commands](commands.md)). `migrate` writes a new file and leaves the old one as it is.
+
+**A migrated graph keeps format v0's joins.** Format v0 joined some records that format v1 keeps apart (an OpenLineage dataset at a uri and the content an attestation names there, for example), and the conversion does not split them. `migrate` says how many artifacts hold such names, versions or joins, `coverage` counts them under `artifacts_from_graph_v0`, and the audit lists them among its limitations. Importing the source records again into a new graph gives format v1's result, which can differ: in [`examples/uri-join`](../examples/uri-join/README.md), an event on the Postgres table makes the model `affected` in the migrated graph and `needs_review` in the graph imported again. When the records are at hand, import them again.
+
 ## Example
 
 ```json
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [
-    { "id": "D", "kind": "dataset", "digest": "sha256:1d9f0c7a" },
-    { "id": "M", "kind": "model",   "digest": "sha256:51c0de77" }
+    { "id": "D", "kind": "dataset", "digests": { "sha256": "1d9f0c7a" } },
+    { "id": "M", "kind": "model",   "digests": { "sha256": "51c0de77" } }
   ],
   "edges": [
     { "from": "D", "to": "M", "relation": "trained_on", "evidence": [

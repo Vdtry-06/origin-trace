@@ -1,5 +1,5 @@
 {
-  "version": "origin-trace/v0",
+  "version": "origin-trace/v1",
   "artifacts": [
     {
       "id": "iceberg://lake.example.com/sales.orders",
@@ -10,22 +10,40 @@
       "id": "iceberg://lake.example.com/sales.orders@101",
       "kind": "dataset",
       "kind_assumed": true,
-      "version": "101",
-      "series": "iceberg://lake.example.com/sales.orders"
+      "series": [
+        {
+          "series": "iceberg://lake.example.com/sales.orders",
+          "version": "101",
+          "basis": "name",
+          "source": "openlineage"
+        }
+      ]
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@102",
       "kind": "dataset",
       "kind_assumed": true,
-      "version": "102",
-      "series": "iceberg://lake.example.com/sales.orders"
+      "series": [
+        {
+          "series": "iceberg://lake.example.com/sales.orders",
+          "version": "102",
+          "basis": "name",
+          "source": "openlineage"
+        }
+      ]
     },
     {
       "id": "iceberg://lake.example.com/sales.orders@103",
       "kind": "dataset",
       "kind_assumed": true,
-      "version": "103",
-      "series": "iceberg://lake.example.com/sales.orders"
+      "series": [
+        {
+          "series": "iceberg://lake.example.com/sales.orders",
+          "version": "103",
+          "basis": "name",
+          "source": "openlineage"
+        }
+      ]
     },
     {
       "id": "s3://models/churn/v7",

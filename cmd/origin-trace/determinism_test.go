@@ -138,8 +138,8 @@ func canonical(t *testing.T, b []byte) string {
 	sort.Slice(g.Artifacts, func(i, j int) bool { return g.Artifacts[i].ID < g.Artifacts[j].ID })
 	for i := range g.Artifacts {
 		a := &g.Artifacts[i]
-		sort.Strings(a.Aliases)
-		sort.Slice(a.NameJoins, func(i, j int) bool { return key(a.NameJoins[i]) < key(a.NameJoins[j]) })
+		sort.Slice(a.Series, func(i, j int) bool { return key(a.Series[i]) < key(a.Series[j]) })
+		sort.Slice(a.Names, func(i, j int) bool { return key(a.Names[i]) < key(a.Names[j]) })
 	}
 	for i := range g.Edges {
 		evs := g.Edges[i].Evidence

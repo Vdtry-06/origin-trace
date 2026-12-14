@@ -244,7 +244,7 @@ func refClearedCaveat(ix *lineage.Index, src, dst string) string {
 		if !from[id] || !to[id] {
 			continue
 		}
-		if a, _ := ix.Artifact(id); a.Digest == "" {
+		if a, _ := ix.Artifact(id); a.Digest() == "" {
 			noDigest = append(noDigest, id)
 		}
 		for _, e := range ix.Out(id) {

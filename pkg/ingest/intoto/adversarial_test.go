@@ -44,7 +44,7 @@ func TestAdversarialShortIDCollisionNotMerged(t *testing.T) {
 	}
 	found := false
 	for _, i := range issues {
-		if i.Severity == "error" && strings.Contains(i.Message, `generated id "sha256:`+prefix+`" is already used`) {
+		if i.Severity == "error" && strings.Contains(i.Message, `ID "sha256:`+prefix+`" names two things`) {
 			found = true
 		}
 	}
@@ -73,7 +73,7 @@ func TestAdversarialDifferentDigestAlgorithmsNotMerged(t *testing.T) {
 	}
 	var ids []string
 	for _, a := range g.Artifacts {
-		ids = append(ids, a.ID+"="+a.Digest)
+		ids = append(ids, a.ID+"="+a.Digest())
 	}
 	want := []string{ // subjects are created before dependencies
 		"sha256:aaaaaaaaaaaa=sha256:" + sha,

@@ -66,17 +66,19 @@ func importAll(t *testing.T, g, root string, steps [][]string) string {
 
 // TestCycleF2: an OpenLineage run reads s3://b/x and writes the warehouse
 // table T (edge x -> T); a build of d1 from T, named by table without a
-// digest, gives the by_name edge T -> x. (a) x carries the digest facet
-// d1, and the build's subject is d1 without a uri; (b) x has no facet, and
-// the subject is d1 at s3://b/x, joined by URI. Each in both importer
-// orders: the by_name edge yields with a cycle warning, and the import
-// exits 0.
+// digest, gives the by_name edge T -> d1. (a) x carries the digest facet
+// d1, and the build's subject is d1 without a uri: x is d1, so the by_name
+// edge yields with a cycle warning. (b) x has no facet, and the subject is
+// d1 at s3://b/x: since format v1, d1 is a version of the place s3://b/x,
+// not the place itself, so there is no cycle (before, the two were joined
+// by URI). Each in both importer orders, and the import exits 0.
 func TestCycleF2(t *testing.T) {
 	for _, c := range []struct {
 		name, facet, subject string
+		cycle                bool
 	}{
-		{"a", hexD, desc("d1", "", hexD)},
-		{"b", "", desc("x", "s3://b/x", hexD)},
+		{"a", hexD, desc("d1", "", hexD), true},
+		{"b", "", desc("x", "s3://b/x", hexD), false},
 	} {
 		dir := t.TempDir()
 		atts, root := signedStatements(t, dir, map[string][2]string{"b": {c.subject, desc("orders", whTable, "")}})
@@ -86,8 +88,8 @@ func TestCycleF2(t *testing.T) {
 		b := []string{"import", "intoto", atts["b"]}
 		for name, steps := range map[string][][]string{"OB": {o, b}, "BO": {b, o}} {
 			out := importAll(t, filepath.Join(dir, name+".json"), root, steps)
-			if !strings.Contains(out, "removed: recorded only by records that name the input without a digest") {
-				t.Errorf("F2%s %s: no cycle warning:\n%s", c.name, name, out)
+			if got := strings.Contains(out, "removed: recorded only by records that name the input without a digest"); got != c.cycle {
+				t.Errorf("F2%s %s: cycle warning %v, want %v:\n%s", c.name, name, got, c.cycle, out)
 			}
 		}
 	}

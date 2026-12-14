@@ -134,6 +134,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	if *write {
+		if err := lineage.InPlaceError(*graph, g); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+	}
 	if _, issues := lineage.Build(g); lineage.HasErrors(issues) {
 		for _, i := range issues {
 			fmt.Fprintln(stderr, i)

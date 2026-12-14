@@ -31,6 +31,7 @@
     "graph_version": {
       "enum": [
         "origin-trace/v0",
+        "origin-trace/v1",
         "other"
       ]
     },

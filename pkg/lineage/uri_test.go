@@ -103,15 +103,14 @@ func TestNormalizeURIIssue32(t *testing.T) {
 }
 
 func TestNameJoinValidation(t *testing.T) {
-	ok := Artifact{ID: "a", Kind: "dataset", Digest: "sha256:ab", URI: "s3://b/x",
-		NameJoins: []NameJoin{{Source: "openlineage", Dataset: "s3://b/x", URI: "s3://b/x"}}}
+	ok := Artifact{ID: "a", Kind: "dataset", Digests: DigestSet("sha256:ab"), URI: "s3://b/x", Names: []Name{{Name: "s3://b/x", Basis: "uri", Source: "openlineage", URI: "s3://b/x"}}}
 	if _, issues := Build(&Graph{Version: Version, Artifacts: []Artifact{ok}}); HasErrors(issues) {
 		t.Fatal(issues)
 	}
 	for name, a := range map[string]Artifact{
-		"missing dataset": {ID: "a", Kind: "dataset", URI: "s3://b/x", NameJoins: []NameJoin{{Source: "openlineage", URI: "s3://b/x"}}},
-		"other uri":       {ID: "a", Kind: "dataset", URI: "s3://b/x", NameJoins: []NameJoin{{Source: "openlineage", Dataset: "d", URI: "s3://b/y"}}},
-		"no uri":          {ID: "a", Kind: "dataset", NameJoins: []NameJoin{{Source: "openlineage", Dataset: "d", URI: "s3://b/x"}}},
+		"missing dataset": {ID: "a", Kind: "dataset", URI: "s3://b/x", Names: []Name{{Name: "", Basis: "uri", Source: "openlineage", URI: "s3://b/x"}}},
+		"other uri":       {ID: "a", Kind: "dataset", URI: "s3://b/x", Names: []Name{{Name: "d", Basis: "uri", Source: "openlineage", URI: "s3://b/y"}}},
+		"no uri":          {ID: "a", Kind: "dataset", Names: []Name{{Name: "d", Basis: "uri", Source: "openlineage", URI: "s3://b/x"}}},
 	} {
 		if _, issues := Build(&Graph{Version: Version, Artifacts: []Artifact{a}}); !HasErrors(issues) {
 			t.Errorf("%s: no error", name)

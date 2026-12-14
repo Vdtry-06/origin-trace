@@ -191,7 +191,7 @@ What to expect, and what not to:
 - Datasets get the ID `namespace/name`. A dataset becomes versioned (`namespace/name@version`) only if its events carry the [version facet](importing.md#dataset-versions); whether they do depends on the operator.
 - OpenLineage events are not signed. Their edges are `unsigned`, and coverage lists them under `edges_without_valid_signed_evidence`.
 
-**For a file the job writes, add its digest.** The provider does not emit the `originTrace_digest` facet; without it, a file joins the build that used it only by URI, or not at all. Where your producer or a custom extractor builds the output dataset of an event, add the facet computed from the file it wrote. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) is one file, standard library only:
+**For a file the job writes, add its digest.** The provider does not emit the `originTrace_digest` facet; without it, the event names the file's location, not its content, and a build that names the file by digest gets only a version of that location: an event on the location makes what derives from the build needs review, not affected. Where your producer or a custom extractor builds the output dataset of an event, add the facet computed from the file it wrote. [`integrations/python/origin_trace_facet.py`](../integrations/python/origin_trace_facet.py) is one file, standard library only:
 
 ```python
 from origin_trace_facet import digest_facets
@@ -266,7 +266,7 @@ origin-trace audit -g graph.json -e "dataset_right_revoked:<dataset ID>" -format
 **How the OpenLineage part and the attested part join.**
 
 - **By digest**, when the dataset carries the `originTrace_digest` facet (step 5) and the predicate names the same file with `-dep-file` or a digest (step 6). This is the strong join.
-- **By URI**, when the dataset is in a file or object store (S3, GCS, HDFS, Azure Blob, files) and the predicate names the same location with `-dep` ([joining by URI](importing.md#joining-by-uri)). This is a join by name, weaker than by digest; `coverage` and the audit report mark it.
+- **By place**, when the dataset is in a file or object store (S3, GCS, HDFS, Azure Blob, files) without the digest facet and the predicate names the same location ([places and uris](importing.md#places-and-uris)). The dataset is the place; the file the predicate names with a digest is a version of it, and one it names with `-dep` without a digest is the place itself, by name. Either is weaker than a digest: an event on the place makes the model needs review at most, and `coverage` and the audit report mark it.
 - **By table name**, for a Postgres table named as OpenLineage names it ([joining warehouse tables](importing.md#joining-warehouse-tables)). Also a join by name. Without `-dataset-version`, an event on one version marks the model needs_review, since which version it read is not known.
 - **Not at all** otherwise, for example for another warehouse. The graph then has two disconnected parts, and an event on the table will not reach the model. `coverage` and the audit report show this: models without recorded inputs, edges without signed evidence, datasets without a version.
 

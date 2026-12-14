@@ -98,3 +98,59 @@ ee1fe74; before every run `free -m` showed 2.9–3.0 GiB free, 3.4 GiB available
 With ee1fe74, import is about 9% slower than v0.20.0 at the medians (−2% to +30% by round); peak RSS does not differ beyond the usual spread. One CPU profile of each gave 3.49 s and 3.70 s of CPU; of the 0.21 s more, 0.12 s is the sort and 0.05 s the JSON encoding of the graph, and the rest is spread across functions by a few hundredths each, in both directions. Importing into a graph already in canonical order checks each list once and does not sort it.
 
 `verify` of the signed 100,000-node graph was run once with each binary: 323 s with v0.20.0 and 480 s with 531cdc9, and earlier 5.1–8.8 min for the same binary across rounds. Verify does not sort or write the graph; nearly all its time is in re-checking each evidence record against the statements of its file, which has not changed since v0.20.0.
+
+## import openlineage, v0.21.0 and graph format v1
+
+From graph format v1, importers add fragments and one pass joins them over digests, versions and names, instead of joining each record as it comes. The 100,000-node events of `performance.md` (no evidence, seed 1, densities 1.5 and 5) were imported into an empty graph with v0.21.0 (A) and with the format v1 branch at 40ef996 (B), alternately, five rounds, one process per run, timed with `/usr/bin/time`. Both binaries were built from source with go1.27.4 before the runs, and nothing was built or run during them. Before every run `free -m` showed 435–573 MiB used, 3.3–3.5 GiB available. Times in seconds, peak RSS in MiB.
+
+Density 1.5:
+
+| Round | A v0.21.0 | B 40ef996 | B / A |
+|---|---:|---:|---:|
+| 1 | 4.08 s, 552 MiB | 4.51 s, 501 MiB | 1.11 |
+| 2 | 3.04 s, 522 MiB | 3.68 s, 436 MiB | 1.21 |
+| 3 | 8.29 s, 534 MiB | 8.69 s, 494 MiB | 1.05 |
+| 4 | 3.23 s, 486 MiB | 4.25 s, 522 MiB | 1.32 |
+| 5 | 4.72 s, 465 MiB | 4.65 s, 470 MiB | 0.99 |
+| Median | 4.08 s | 4.51 s | |
+
+Density 5:
+
+| Round | A v0.21.0 | B 40ef996 | B / A |
+|---|---:|---:|---:|
+| 1 | 6.93 s, 1244 MiB | 7.40 s, 1301 MiB | 1.07 |
+| 2 | 6.56 s, 1313 MiB | 17.58 s, 1165 MiB | 2.68 |
+| 3 | 7.37 s, 1196 MiB | 7.07 s, 1226 MiB | 0.96 |
+| 4 | 6.42 s, 1209 MiB | 9.09 s, 1140 MiB | 1.42 |
+| 5 | 8.95 s, 1008 MiB | 30.80 s, 1107 MiB | 3.44 |
+| Median | 6.93 s | 9.09 s | |
+
+At the medians, B is about 11% slower at density 1.5 and about 31% slower at density 5. At density 5 the runs of B spread from 7.07 s to 30.80 s, while those of A stay within 6.42–8.95 s; the two slow runs of B are not explained, and these figures do not say whether they come from the program or from the machine. In round 3 at density 1.5 both binaries took about twice as long; the cause is not known. Peak RSS does not differ beyond the usual spread.
+
+### After the import fixes (e78b0f2, 829e985)
+
+The same runs again, with v0.21.1 (A, the code of v0.21.0 built with Go 1.27.5) and the branch at 23f91ae (B, with the two fixes and main merged), so that both binaries use go1.27.5. Before every run `free -m` showed 441–573 MiB used, 3.3–3.5 GiB available. Times in seconds, peak RSS in MiB.
+
+Density 1.5:
+
+| Round | A v0.21.1 | B 23f91ae | B / A |
+|---|---:|---:|---:|
+| 1 | 3.40 s, 429 MiB | 3.90 s, 504 MiB | 1.15 |
+| 2 | 3.31 s, 485 MiB | 3.88 s, 475 MiB | 1.17 |
+| 3 | 6.62 s, 453 MiB | 7.59 s, 472 MiB | 1.15 |
+| 4 | 3.37 s, 450 MiB | 2.90 s, 488 MiB | 0.86 |
+| 5 | 3.53 s, 448 MiB | 3.80 s, 433 MiB | 1.08 |
+| Median | 3.40 s | 3.88 s | |
+
+Density 5:
+
+| Round | A v0.21.1 | B 23f91ae | B / A |
+|---|---:|---:|---:|
+| 1 | 7.06 s, 1159 MiB | 7.66 s, 1107 MiB | 1.08 |
+| 2 | 7.47 s, 1199 MiB | 7.74 s, 952 MiB | 1.04 |
+| 3 | 20.64 s, 1283 MiB | 7.36 s, 1113 MiB | 0.36 |
+| 4 | 7.08 s, 1180 MiB | 8.10 s, 1222 MiB | 1.14 |
+| 5 | 6.88 s, 1186 MiB | 6.51 s, 1118 MiB | 0.95 |
+| Median | 7.08 s | 7.66 s | |
+
+At the medians, B is about 14% slower at density 1.5 (3.88 s against 3.40 s) and about 8% slower at density 5 (7.66 s against 7.08 s); by round, from 0.86 to 1.17 times A, leaving out round 3 at density 5. In that round A, not B, took 20.64 s, about three times its other runs; with the two slow runs of B in the first measurement, this points to the machine rather than to either program, but the cause is not known. In round 3 at density 1.5 both binaries took about twice as long again. Peak RSS does not differ beyond the usual spread.
