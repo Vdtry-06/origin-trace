@@ -48,6 +48,18 @@ const SourceID = "id"
 // Errors (two digests in one algorithm, two things with one ID) leave g
 // unusable.
 func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
+	rename, _, issues := ReassembleIndexed(g, fresh)
+	return rename, issues
+}
+
+// EdgeKey identifies an edge by its ends and relation. It is not
+// Edge.Key(), whose text can be the same for two different edges.
+type EdgeKey struct{ From, To, Relation string }
+
+// ReassembleIndexed is Reassemble, and also returns the index in g.Edges
+// of each edge, by EdgeKey, so that a caller that adds to the edges next
+// does not index them again.
+func ReassembleIndexed(g *Graph, fresh int) (map[string]string, map[EdgeKey]int, []Issue) {
 	var issues []Issue
 	errf := func(code IssueCode, f string, a ...any) {
 		issues = append(issues, Issue{Severity: "error", Where: "graph", Message: fmt.Sprintf(f, a...), Code: code})
@@ -73,7 +85,7 @@ func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
 	asm, err := Assemble(claims)
 	if err != nil {
 		errf(CodeInvalidArtifact, "%v", err)
-		return nil, issues
+		return nil, nil, issues
 	}
 	members := make([][]int, len(asm.Clusters))
 	var order []int // clusters in the order of their first artifact
@@ -85,8 +97,9 @@ func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
 		members[k] = append(members[k], i)
 	}
 
-	rename := map[string]string{}
-	owner := map[string]int{} // new ID -> cluster
+	rename := make(map[string]string, len(g.Artifacts))
+	owner := make(map[string]int, len(order)) // new ID -> cluster
+	renamed := false
 	artifacts := make([]Artifact, 0, len(order))
 	for _, k := range order {
 		a, warn, code := mergeArtifacts(g.Artifacts, members[k], kept, asm.Clusters[k].ID, fresh)
@@ -104,16 +117,33 @@ func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
 				errf(CodeInvalidArtifact, "ID %q names two things, now %s and %s", old, prev, a.ID)
 			}
 			rename[old] = a.ID
+			renamed = renamed || old != a.ID
 		}
 		artifacts = append(artifacts, a)
 	}
 	if HasErrors(issues) {
-		return nil, issues
+		return nil, nil, issues
 	}
 	g.Artifacts = artifacts
 
-	type key struct{ from, to, relation string }
-	at := map[key]int{}
+	// No ID changed: the edges stay as they are, unless two of them are
+	// one edge already.
+	if !renamed {
+		at := make(map[EdgeKey]int, len(g.Edges))
+		dup := false
+		for i, e := range g.Edges {
+			k := EdgeKey{e.From, e.To, e.Relation}
+			if _, seen := at[k]; seen {
+				dup = true
+				break
+			}
+			at[k] = i
+		}
+		if !dup {
+			return rename, at, issues
+		}
+	}
+	at := make(map[EdgeKey]int, len(g.Edges))
 	edges := make([]Edge, 0, len(g.Edges))
 	for _, e := range g.Edges {
 		from, to := cmp.Or(rename[e.From], e.From), cmp.Or(rename[e.To], e.To)
@@ -123,7 +153,7 @@ func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
 			continue
 		}
 		e.From, e.To = from, to
-		k := key{from, to, e.Relation}
+		k := EdgeKey{from, to, e.Relation}
 		j, seen := at[k]
 		if !seen {
 			at[k] = len(edges)
@@ -139,7 +169,7 @@ func Reassemble(g *Graph, fresh int) (map[string]string, []Issue) {
 		}
 	}
 	g.Edges = edges
-	return rename, issues
+	return rename, at, issues
 }
 
 // derivedID reports whether a's ID is one its own keys give: the ID of one

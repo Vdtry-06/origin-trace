@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,4 +186,62 @@ func TestPropertyReassembleOrderFree(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestReassembleIndexed: the edge index names every edge at its position,
+// whether IDs changed or not, and edges that are one edge already are
+// joined even when no ID changes.
+func TestReassembleIndexed(t *testing.T) {
+	check := func(t *testing.T, g *Graph, at map[EdgeKey]int) {
+		t.Helper()
+		if len(at) != len(g.Edges) {
+			t.Fatalf("index %v for %d edges", at, len(g.Edges))
+		}
+		for i, e := range g.Edges {
+			if j, ok := at[EdgeKey{e.From, e.To, e.Relation}]; !ok || j != i {
+				t.Errorf("edge %d %s: index %d, %v", i, e.Key(), j, ok)
+			}
+		}
+	}
+	t.Run("no ID changes", func(t *testing.T) {
+		g := &Graph{Version: Version, Artifacts: []Artifact{{ID: "a", Kind: KindDataset}, {ID: "b", Kind: KindModel}, content("sha256:cccccccccccc", "c")},
+			Edges: []Edge{{From: "a", To: "b", Relation: "r"}, {From: "sha256:cccccccccccc", To: "b", Relation: "r"}}}
+		before := slices.Clone(g.Edges)
+		_, at, issues := ReassembleIndexed(g, 0)
+		if HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		if !reflect.DeepEqual(g.Edges, before) {
+			t.Errorf("edges changed: %+v", g.Edges)
+		}
+		check(t, g, at)
+	})
+	t.Run("IDs change", func(t *testing.T) {
+		g := &Graph{Version: Version, Artifacts: []Artifact{
+			version("ns/t@2", "ns/t", "2", ""), content("sha256:aaaaaaaaaaaa", "a"),
+			version("sha256:aaaaaaaaaaaa", "ns/t", "2", digestOf("a")), {ID: "out", Kind: KindModel}},
+			Edges: []Edge{{From: "ns/t@2", To: "out", Relation: "r"}, {From: "sha256:aaaaaaaaaaaa", To: "out", Relation: "r"}}}
+		_, at, issues := ReassembleIndexed(g, 0)
+		if HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		if len(g.Edges) != 1 {
+			t.Fatalf("edges %+v", g.Edges)
+		}
+		check(t, g, at)
+	})
+	t.Run("one edge twice, no ID changes", func(t *testing.T) {
+		g := &Graph{Version: Version, Artifacts: []Artifact{{ID: "a", Kind: KindDataset}, {ID: "b", Kind: KindModel}},
+			Edges: []Edge{
+				{From: "a", To: "b", Relation: "r", Evidence: []Evidence{execEv("run1", Unsigned)}},
+				{From: "a", To: "b", Relation: "r", Evidence: []Evidence{execEv("run2", Unsigned)}}}}
+		_, at, issues := ReassembleIndexed(g, 0)
+		if HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		if len(g.Edges) != 1 || len(g.Edges[0].Evidence) != 2 {
+			t.Fatalf("edges %+v", g.Edges)
+		}
+		check(t, g, at)
+	})
 }

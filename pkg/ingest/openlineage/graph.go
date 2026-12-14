@@ -96,7 +96,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	}
 	m := &merger{g: g, edges: map[edgeKey]int{}, fragments: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, e := range g.Edges {
-		k := edgeKey{e.From, e.To, e.Relation}
+		k := edgeKey{From: e.From, To: e.To, Relation: e.Relation}
 		if _, seen := m.edges[k]; !seen {
 			m.edges[k] = i // the first, as a scan of the edges finds
 		}
@@ -116,19 +116,13 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		return g, m.issues, st, m.examined
 	}
 	// Every run has added what it names; join what is one thing.
-	rename, issues := lineage.Reassemble(g, fresh)
+	rename, edges, issues := lineage.ReassembleIndexed(g, fresh)
 	m.issues = append(m.issues, issues...)
 	m.examined += len(g.Artifacts) + len(g.Edges)
 	if lineage.HasErrors(issues) {
 		return g, m.issues, st, m.examined
 	}
-	m.edges = map[edgeKey]int{}
-	for i, e := range g.Edges {
-		k := edgeKey{e.From, e.To, e.Relation}
-		if _, seen := m.edges[k]; !seen {
-			m.edges[k] = i
-		}
-	}
+	m.edges = edges
 	for i := range m.pending {
 		p := &m.pending[i]
 		p.from, p.to = cmp.Or(rename[p.from], p.from), cmp.Or(rename[p.to], p.to)
@@ -177,9 +171,8 @@ type merger struct {
 	warnedTable map[string]bool
 }
 
-// edgeKey identifies an edge. It is not Edge.Key(), whose text can be the
-// same for two different edges (#43).
-type edgeKey struct{ from, to, relation string }
+// edgeKey identifies an edge (lineage.EdgeKey).
+type edgeKey = lineage.EdgeKey
 
 // identity is what makes a dataset distinct: namespace, name and, when the
 // version facet is present, its version.
@@ -529,7 +522,7 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 		return false
 	}
 	completed := func(from, to string, p pendingEdge) bool {
-		i, ok := edgeAt(edgeKey{from, to, p.relation})
+		i, ok := edgeAt(edgeKey{From: from, To: to, Relation: p.relation})
 		if !ok {
 			return false
 		}
@@ -687,7 +680,7 @@ func (m *merger) checkTable(series, where string) {
 // needed. Evidence for the same run (type and ref) is updated in place.
 func (m *merger) attach(from, to, relation string, ev lineage.Evidence) {
 	m.examined++
-	k := edgeKey{from, to, relation}
+	k := edgeKey{From: from, To: to, Relation: relation}
 	idx, ok := m.edges[k]
 	if !ok {
 		m.g.Edges = append(m.g.Edges, lineage.Edge{From: from, To: to, Relation: relation})
