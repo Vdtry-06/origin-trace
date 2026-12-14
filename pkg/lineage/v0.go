@@ -33,8 +33,15 @@ type graphV0 struct {
 	Policies  []Policy     `json:"policies,omitempty"`
 }
 
-// upgradeV0 returns g in the current format. Each artifact keeps its ID,
-// kind, name and uri. Its digest becomes its digest set; its version and
+// upgradeV0 returns g in the current format. Each artifact keeps its
+// kind, name and uri, and its ID, except a place: format v0 gave a dataset
+// at a uri (an OpenLineage file or object, without a digest or a version)
+// the ID namespace/name, where format v1 gives it its normalized uri. Such
+// a place, and each version of it without content (place@version), takes
+// the ID format v1 gives it; the old ID stays a name of it (basis name,
+// SourceGraphV0), and edges, series and policies follow. Content with a
+// uri becomes a version of the place there, without a version (as import
+// records it now); if its ID was that uri, it takes the ID of its digest. Its digest becomes its digest set; its version and
 // series, and its aliases (the other versions with its content), become
 // memberships; its name joins become names joined by URI. The format did
 // not record the kind of record behind a version, an alias or a join:
@@ -68,8 +75,42 @@ func upgradeV0(g graphV0) (*Graph, error) {
 			aliasOf[al] = a.ID
 		}
 	}
+	// Places to rename: old ID -> uri, unless the uri is already an ID.
+	place := map[string]string{}
+	for _, a := range g.Artifacts {
+		if a.Digest == "" && a.Version == "" && a.Series == "" && a.URI != "" && a.URI != a.ID && !ids[a.URI] {
+			place[a.ID] = a.URI
+		}
+	}
+	rename := map[string]string{}
+	for old, uri := range place {
+		rename[old] = uri
+	}
+	for _, a := range g.Artifacts {
+		if uri, ok := place[a.Series]; ok && a.Digest == "" && a.Version != "" && a.ID == a.Series+"@"+a.Version && !ids[uri+"@"+a.Version] {
+			rename[a.ID] = uri + "@" + a.Version
+		}
+	}
+	// Content whose ID is its uri (a dataset v0.21 joined by its digest
+	// facet) takes the ID of its digest, so that the uri can name the place
+	// it is a version of.
+	for _, a := range g.Artifacts {
+		if _, _, ok := strings.Cut(a.Digest, ":"); ok && a.URI != "" && a.ID == a.URI && !ids[DigestID(a.Digest)] {
+			rename[a.ID] = DigestID(a.Digest)
+		}
+	}
+	seriesOf := func(s string) string {
+		if uri, ok := place[s]; ok {
+			return uri
+		}
+		return s
+	}
 	for _, a := range g.Artifacts {
 		n := Artifact{ID: a.ID, Kind: a.Kind, KindAssumed: a.KindAssumed, Name: a.Name, URI: a.URI}
+		if id, ok := rename[a.ID]; ok {
+			n.ID = id
+			n.Names = append(n.Names, Name{Name: a.ID, Basis: BasisName, Source: SourceGraphV0})
+		}
 		if a.Digest != "" {
 			// A digest without an algorithm is kept under "": format v0
 			// only warned about it, and so does Build.
@@ -84,20 +125,45 @@ func upgradeV0(g graphV0) (*Graph, error) {
 			basis = BasisDigest
 		}
 		if a.Series != "" || a.Version != "" {
-			n.Series = append(n.Series, Membership{Series: a.Series, Version: a.Version, Basis: basis, Source: SourceGraphV0})
+			n.Series = append(n.Series, Membership{Series: seriesOf(a.Series), Version: a.Version, Basis: basis, Source: SourceGraphV0})
 		}
 		for _, al := range a.Aliases {
 			v, ok := strings.CutPrefix(al, a.Series+"@")
 			if !ok || a.Series == "" || v == "" {
 				return nil, fmt.Errorf("artifact %s: alias %q is not a version of its series %q (series@version)", a.ID, al, a.Series)
 			}
-			n.Series = append(n.Series, Membership{Series: a.Series, Version: v, Basis: BasisDigest, Source: SourceGraphV0})
+			n.Series = append(n.Series, Membership{Series: seriesOf(a.Series), Version: v, Basis: BasisDigest, Source: SourceGraphV0})
+		}
+		if a.Digest != "" && a.URI != "" && a.URI != a.Series && (!ids[a.URI] || a.URI == a.ID && n.ID != a.ID) {
+			// Content at a uri is a version of the place there.
+			n.Series = append(n.Series, Membership{Series: a.URI, Basis: BasisDigest, Source: SourceGraphV0})
 		}
 		for _, j := range a.NameJoins {
 			// Format v0 wrote only "openlineage" here.
 			n.Names = append(n.Names, Name{Name: j.Dataset, Basis: BasisURI, Source: SourceGraphV0, URI: j.URI})
 		}
 		out.Artifacts = append(out.Artifacts, n)
+	}
+	if len(rename) > 0 {
+		to := func(id string) string {
+			if r, ok := rename[id]; ok {
+				return r
+			}
+			return id
+		}
+		out.Edges = make([]Edge, len(g.Edges))
+		for i, e := range g.Edges {
+			e.From, e.To = to(e.From), to(e.To)
+			out.Edges[i] = e
+		}
+		out.Policies = make([]Policy, len(g.Policies))
+		for i, p := range g.Policies {
+			p.Source = to(p.Source)
+			out.Policies[i] = p
+		}
+		if len(g.Policies) == 0 {
+			out.Policies = g.Policies
+		}
 	}
 	return out, nil
 }

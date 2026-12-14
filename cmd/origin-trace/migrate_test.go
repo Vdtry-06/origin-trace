@@ -90,15 +90,15 @@ func TestMigrateFromV0Joins(t *testing.T) {
 	}
 	write(t, in, old)
 	msg := runOK(t, 0, "migrate", in, "-o", out)
-	if !strings.Contains(msg, "note: 1 of 8 artifacts keep names, versions or joins made by format origin-trace/v0's rules") ||
+	if !strings.Contains(msg, "note: 3 of 8 artifacts keep names, versions or joins made by format origin-trace/v0's rules") ||
 		!strings.Contains(msg, "importing the source records again") {
 		t.Errorf("output: %s", msg)
 	}
-	if cov := runOK(t, 0, "coverage", "-g", out); !strings.Contains(cov, "artifacts_from_graph_v0") || !strings.Contains(cov, "1/8") {
+	if cov := runOK(t, 0, "coverage", "-g", out); !strings.Contains(cov, "artifacts_from_graph_v0") || !strings.Contains(cov, "3/8") {
 		t.Errorf("coverage:\n%s", cov)
 	}
 	audit := runOK(t, 3, "audit", "-g", out, "-e", photoUploads)
-	if !strings.Contains(audit, "1 artifact holds names") || !strings.Contains(audit, `(artifacts\_from\_graph\_v0)`) ||
+	if !strings.Contains(audit, "3 artifacts hold names") || !strings.Contains(audit, `(artifacts\_from\_graph\_v0)`) ||
 		!strings.Contains(audit, "joined to dataset s3://example-raw/photos-2026-10/ at s3://example-raw/photos-2026-10 in a graph in format v0") {
 		t.Errorf("audit:\n%s", audit)
 	}

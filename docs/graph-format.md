@@ -209,7 +209,14 @@ Evidence on one edge with the same `method` and `ref` is replaced on import; oth
 
 ## Format v0
 
-Releases before v0.22.0 wrote `origin-trace/v0`. This release reads it and converts it in memory: `digest` becomes `digests`; `version` and `series` (strings), and the `aliases` of an artifact (other versions with its content), become `series` memberships; `name_joins` (`{"source", "dataset", "uri"}`) become names with basis `uri`. Format v0 did not record the kind of record behind a version, an alias or a join, so those carry source `graph_v0`. Each artifact keeps its ID. `impact`, `coverage`, `audit`, `verify` and `validate` give the same results on a v0 graph as v0.21.0 did.
+Releases before v0.22.0 wrote `origin-trace/v0`. This release reads it and converts it in memory: `digest` becomes `digests`; `version` and `series` (strings), and the `aliases` of an artifact (other versions with its content), become `series` memberships; `name_joins` (`{"source", "dataset", "uri"}`) become names with basis `uri`. Format v0 did not record the kind of record behind a version, an alias or a join, so those carry source `graph_v0`. Each artifact keeps its ID, except where format v1 gives the same thing another ID, so that a later import finds it:
+
+- a dataset at a uri (an OpenLineage file or object without a digest or a version), which format v0 named `namespace/name` (`file//data/train.csv`), takes its normalized uri (`file:///data/train.csv`), and each of its versions without content `uri@version`;
+- content whose ID was its uri takes the ID of its digest.
+
+The old ID stays a name of the artifact (basis `name`, source `graph_v0`), so an event on it still finds it, and edges and policies follow. Content with a uri becomes a version, without a version, of the place at that uri, as `import` records it now.
+
+`impact`, `coverage`, `audit`, `verify` and `validate` give the same results on a v0 graph as v0.21.0 did, with one exception: an event reaches every artifact its target names. A v0 graph can hold one version of a dataset in two artifacts (`version_in_two_artifacts`); v0.21.0 applied an event on that version to one of them, this release to both.
 
 `import` and `origin-trace-keyless verify -write` refuse to write into a v0 graph (exit 1), with a hint: run `origin-trace migrate <graph.json> -o <new graph.json>` first ([commands](commands.md)). `migrate` writes a new file and leaves the old one as it is.
 

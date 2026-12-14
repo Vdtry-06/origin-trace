@@ -30,8 +30,11 @@ func TestParseV0Upgrades(t *testing.T) {
 		{ID: "ns/t@1", Kind: "dataset", KindAssumed: true, Name: "t", Digests: map[string]string{"sha256": "aa"},
 			Series: []Membership{{Series: "ns/t", Version: "1", Basis: BasisDigest, Source: SourceGraphV0}, {Series: "ns/t", Version: "3", Basis: BasisDigest, Source: SourceGraphV0}}},
 		{ID: "ns/t@2", Kind: "dataset", Series: []Membership{{Series: "ns/t", Version: "2", Basis: BasisName, Source: SourceGraphV0}}},
-		{ID: "s3://b/x", Kind: "model", Digests: map[string]string{"sha512": "bb"}, URI: "s3://b/x",
-			Names: []Name{{Name: "s3://b/x", Basis: BasisURI, Source: SourceGraphV0, URI: "s3://b/x"}}},
+		// Content whose ID was its uri takes the ID of its digest, and is
+		// a version of the place at the uri.
+		{ID: "sha512:bb", Kind: "model", Digests: map[string]string{"sha512": "bb"}, URI: "s3://b/x",
+			Names:  []Name{{Name: "s3://b/x", Basis: BasisName, Source: SourceGraphV0}, {Name: "s3://b/x", Basis: BasisURI, Source: SourceGraphV0, URI: "s3://b/x"}},
+			Series: []Membership{{Series: "s3://b/x", Basis: BasisDigest, Source: SourceGraphV0}}},
 		{ID: "odd", Kind: "dataset", Digests: map[string]string{"": "abcd"}},
 	}
 	if !reflect.DeepEqual(g.Artifacts, want) {
@@ -45,7 +48,7 @@ func TestParseV0Upgrades(t *testing.T) {
 	if !strings.Contains(issuesString(issues), `digest "abcd" is not <alg>:<lowercase hex>`) {
 		t.Errorf("issues %v", issues)
 	}
-	for target, want := range map[string]string{"ns/t@3": "ns/t@1", "ns/t": "ns/t@1 ns/t@2", "s3://b/x": "s3://b/x"} {
+	for target, want := range map[string]string{"ns/t@3": "ns/t@1", "ns/t": "ns/t@1 ns/t@2", "s3://b/x": "sha512:bb"} {
 		if got := strings.Join(ix.Resolve(target), " "); got != want {
 			t.Errorf("Resolve(%q) = %q, want %q", target, got, want)
 		}
