@@ -325,6 +325,12 @@
         "discrepancies": {
           "type": "integer"
         },
+        "needs_keyless": {
+          "type": "integer"
+        },
+        "needs_keyless_on_paths": {
+          "type": "integer"
+        },
         "needs_review": {
           "type": "integer"
         },
@@ -351,6 +357,8 @@
         "cleared",
         "verify_ran",
         "discrepancies",
+        "needs_keyless",
+        "needs_keyless_on_paths",
         "text"
       ],
       "type": "object"

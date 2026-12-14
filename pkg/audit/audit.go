@@ -258,6 +258,12 @@ type Summary struct {
 	Cleared       int  `json:"cleared"`
 	VerifyRan     bool `json:"verify_ran"`
 	Discrepancies int  `json:"discrepancies"`
+	// NeedsKeyless counts the evidence verify did not check because only
+	// origin-trace-keyless can (keyless Sigstore records); OnPaths those on
+	// an edge between artifacts the event reaches. Both 0 when verify did
+	// not run: then it is not known.
+	NeedsKeyless        int `json:"needs_keyless"`
+	NeedsKeylessOnPaths int `json:"needs_keyless_on_paths"`
 	// Text is the conclusion as sentences, the same in every format. It
 	// contains data (policy IDs), so renderers escape it as data.
 	Text []string `json:"text"`
@@ -424,6 +430,15 @@ func Build(in Input) *Report {
 		}
 		r.Verify = v
 		r.Summary.VerifyRan, r.Summary.Discrepancies = true, v.Discrepancies
+		for _, f := range v.Findings {
+			if f.Result != reverify.NeedsKeyless {
+				continue
+			}
+			r.Summary.NeedsKeyless++
+			if j := f.EdgeIndex; j >= 0 && j < len(in.Recorded.Edges) && reached[in.Recorded.Edges[j].From] && reached[in.Recorded.Edges[j].To] {
+				r.Summary.NeedsKeylessOnPaths++
+			}
+		}
 	}
 	r.Imports = importsOf(in.ImportReports)
 	r.Summary.Text = summaryText(r)
@@ -489,6 +504,14 @@ func summaryText(r *Report) []string {
 			r.Verify.Discrepancies, plural(r.Verify.Discrepancies, "discrepancy", "discrepancies"), r.Verify.Evidence))
 	default:
 		out = append(out, fmt.Sprintf("Verify re-read the source records of %d evidence and found no discrepancy.", r.Verify.Evidence))
+	}
+	if n := r.Summary.NeedsKeyless; n > 0 {
+		s := fmt.Sprintf("%d evidence (%d on the paths of this event) %s from keyless Sigstore records that verify did not check: only origin-trace-keyless can. Run origin-trace-keyless verify to check them",
+			n, r.Summary.NeedsKeylessOnPaths, plural(n, "comes", "come"))
+		if r.Settings.Reverify {
+			s += "; this analysis counted them as unverified"
+		}
+		out = append(out, s+".")
 	}
 	if n := len(r.Coverage.OnPaths); n > 0 {
 		out = append(out, fmt.Sprintf("%d coverage %s on the paths of this event (see Coverage).", n, plural(n, "gap lies", "gaps lie")))
