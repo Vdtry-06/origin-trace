@@ -104,3 +104,9 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 | 1000000 | 1499704 | 1.5 | signed | 1.18 GiB | impact | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
 | 1000000 | 4999985 | 5 | none | 530 MiB | impact | 1 (size 1000000: one run) | 1.7 min | 3.54 GiB | ok |
 | 1000000 | 4999985 | 5 | signed | 3.65 GiB | impact | 0 |  |  | not run: read + write graph.json OOM at 1000000 nodes |
+
+## Go benchmarks
+
+The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes and allocations are per operation; with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.
+
+Not measured yet.

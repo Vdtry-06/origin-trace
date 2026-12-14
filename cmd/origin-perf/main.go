@@ -94,6 +94,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		OneRunAfter: *oneRunAfter, SingleRunFrom: *singleRunFrom,
 		Command: fmt.Sprintf("origin-perf -bin bin/origin-trace -sizes %s -densities %s -reps %d -timeout %s -one-run-after %s -single-run-from %d -seed %d -hardware ...",
 			*sizes, *densities, *reps, *timeout, *oneRunAfter, *singleRunFrom, *seed)}
+	if meta.Bench, err = perf.ReadBench(filepath.Join(*out, perf.BenchDir)); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
 	var md bytes.Buffer
 	if err := perf.WriteMarkdown(&md, meta, perf.Aggregate(recs)); err != nil {
 		fmt.Fprintln(stderr, "error:", err)

@@ -19,6 +19,9 @@ type Meta struct {
 	// OneRunAfter and SingleRunFrom as in Options.
 	OneRunAfter   time.Duration
 	SingleRunFrom int
+	// Bench is the output of the Go benchmarks (ReadBench), shown in the
+	// section Go benchmarks.
+	Bench []BenchFile
 }
 
 // runs says how many runs a result has, and why when fewer than m.Reps.
@@ -109,5 +112,7 @@ func WriteMarkdown(w io.Writer, m Meta, results []Result) error {
 		p("| %d | %s | %g | %s | %s | %s | %s | %s | %s | %s |", r.Shape.Nodes, edges, r.Shape.Density, evidenceLabel(r.Shape),
 			size, r.Op, m.runs(r), t, rss, strings.ReplaceAll(r.Status, "|", `\|`))
 	}
-	return nil
+	p("")
+	_, err := io.WriteString(w, BenchSection(m.Bench))
+	return err
 }
