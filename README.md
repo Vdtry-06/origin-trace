@@ -37,6 +37,27 @@ flowchart LR
 
 ## How it works
 
+```mermaid
+flowchart LR
+    subgraph yours["Records your systems already produce"]
+        OL["OpenLineage events<br/>Airflow · Spark · dbt"]
+        AT["in-toto / SLSA attestations<br/>signed by your builds"]
+        TR["trust.json<br/>keys and identities you trust"]
+    end
+    OL -->|import openlineage| G[("graph.json<br/>artifacts · edges · evidence")]
+    AT -->|import intoto| G
+    TR -.->|signature checks| G
+    G --> V["verify<br/>does the graph match its records?"]
+    G --> C["coverage<br/>where is evidence missing?"]
+    EV["event<br/>e.g. dataset_right_revoked"] --> I["impact<br/>follows the evidence on each step"]
+    G --> I
+    V --> R["audit report · md / html / json<br/>affected · needs review · gaps<br/>exit code for CI"]
+    C --> R
+    I --> R
+```
+
+origin-trace reads these records; it does not collect them. Each result names the evidence it rests on.
+
 It reads two kinds of records. Data pipelines (Airflow, Spark, dbt) report what each run read and wrote as [OpenLineage](https://openlineage.io) events. Builds and training jobs can sign what they used as [in-toto / SLSA](https://slsa.dev) attestations. origin-trace joins both into one graph, matching files by their digest (a hash of the content). Then:
 
 - `verify` checks every recorded claim against its signed source record;
