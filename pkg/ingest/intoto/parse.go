@@ -42,7 +42,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
@@ -153,23 +156,53 @@ var ErrNoAttestation = errors.New("no in-toto attestation found")
 // unrecognized lines"). A recognised attestation that is malformed (bad
 // base64, wrong _type, subject without digest) is an error. Finding no
 // attestation at all is an error.
+//
+// The values are read in order, then parsed in parallel; the error, if any,
+// is the one for the first value that fails, as if they were parsed one by
+// one.
 func Parse(r io.Reader) ([]Statement, error) {
 	dec := json.NewDecoder(r)
-	var out []Statement
-	for n := 1; ; n++ {
+	var raws []json.RawMessage
+	var readErr error
+	for {
 		var raw json.RawMessage
 		err := dec.Decode(&raw)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("attestation %d: %w", n, err)
+			readErr = fmt.Errorf("attestation %d: %w", len(raws)+1, err)
+			break
 		}
-		sts, err := parseValue(raw)
-		if err != nil {
-			return nil, fmt.Errorf("attestation %d: %w", n, err)
+		raws = append(raws, raw)
+	}
+	sts, errs := make([][]Statement, len(raws)), make([]error, len(raws))
+	const chunk = 64
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), (len(raws)+chunk-1)/chunk) {
+		wg.Go(func() {
+			for {
+				lo := int(next.Add(chunk)) - chunk
+				if lo >= len(raws) {
+					return
+				}
+				for i := lo; i < min(lo+chunk, len(raws)); i++ {
+					sts[i], errs[i] = parseValue(raws[i])
+				}
+			}
+		})
+	}
+	wg.Wait()
+	var out []Statement
+	for i := range raws {
+		if errs[i] != nil {
+			return nil, fmt.Errorf("attestation %d: %w", i+1, errs[i])
 		}
-		out = append(out, sts...)
+		out = append(out, sts[i]...)
+	}
+	if readErr != nil {
+		return nil, readErr
 	}
 	if len(out) == 0 {
 		return nil, ErrNoAttestation
