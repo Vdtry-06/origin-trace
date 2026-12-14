@@ -294,14 +294,7 @@
             "by_format": {
               "type": "object",
               "propertyNames": {
-                "enum": [
-                  "intoto",
-                  "openlineage",
-                  "influence",
-                  "migrate",
-                  "keyless_write",
-                  "other"
-                ]
+                "pattern": "^[a-z0-9_]+$"
               },
               "additionalProperties": {
                 "type": "integer",
