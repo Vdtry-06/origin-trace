@@ -10,11 +10,12 @@ import (
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
-// TestVerifyByName: a dependency named by warehouse table without a
-// digest verifies; a graph that drops by_name from its evidence claims
-// more than the record, and verify exits 4.
+// TestVerifyByName: a dependency named without a digest, by warehouse
+// table or by the uri of a file (independent review of #84, finding 4),
+// verifies; a graph that drops by_name from its evidence claims more than
+// the record, and verify exits 4.
 func TestVerifyByName(t *testing.T) {
-	for _, dep := range []string{`{"uri":"` + whTable + `"}`} {
+	for _, dep := range []string{`{"uri":"` + whTable + `"}`, `{"name":"train","uri":"file:///data/train.csv"}`, `{"uri":"s3://B/x.csv"}`} {
 		dir := t.TempDir()
 		att, root := signedTrain(t, dir, dep)
 		g := filepath.Join(dir, "graph.json")

@@ -597,6 +597,24 @@ func namesTable(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 	return false
 }
 
+// namesLocation reports whether a dependency without a digest names the
+// place a stands for, as import intoto records it: a file or object at a
+// uri (not a warehouse table), named by that uri.
+func namesLocation(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
+	if a.URI == "" || len(a.Digests) > 0 || a.HasVersion() || lineage.IsWarehouseTable(a.URI) {
+		return false
+	}
+	for _, d := range deps {
+		if dgs, _ := lineage.AcceptedDigests(d.Digest); len(dgs) > 0 || d.URI == "" {
+			continue
+		}
+		if u, err := lineage.NormalizeURI(d.URI); err == nil && u == a.URI {
+			return true
+		}
+	}
+	return false
+}
+
 // checkIntoto lists how record s fails to produce evidence ev on edge e.
 func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Statement, actual lineage.Verification, signer string) []string {
 	prov, err := intoto.ParseProvenance(s)
@@ -607,10 +625,10 @@ func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Sta
 	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
 	// How the record names the input: by digest, or without one (a
-	// warehouse table). The evidence's by_name flag says which the import
-	// used.
+	// warehouse table, or a file or object by its uri). The evidence's
+	// by_name flag says which the import used.
 	byDigest := anyDigest(from, deps)
-	named := namesTable(prov.ResolvedDependencies, from)
+	named := namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from)
 	if !byDigest && !named || !anyDigest(to, subj) {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}

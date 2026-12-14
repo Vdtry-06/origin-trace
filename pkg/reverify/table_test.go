@@ -43,3 +43,28 @@ func TestNamesTable(t *testing.T) {
 		}
 	}
 }
+
+// TestNamesLocation: a record supports an edge from a file or object
+// recorded by its uri (independent review of #84, finding 4) when a
+// digest-less dependency names that uri, normalized.
+func TestNamesLocation(t *testing.T) {
+	place := lineage.Artifact{ID: "s3://b/x.csv", URI: "s3://b/x.csv"}
+	for _, c := range []struct {
+		name string
+		deps []intoto.ResourceDescriptor
+		a    lineage.Artifact
+		want bool
+	}{
+		{"uri", []intoto.ResourceDescriptor{{URI: "s3://b/x.csv"}}, place, true},
+		{"host case", []intoto.ResourceDescriptor{{URI: "s3://B/x.csv"}}, place, true},
+		{"other uri", []intoto.ResourceDescriptor{{URI: "s3://b/y.csv"}}, place, false},
+		{"with a digest", []intoto.ResourceDescriptor{{URI: "s3://b/x.csv", Digest: map[string]string{"sha256": "00"}}}, place, false},
+		{"content, not a place", []intoto.ResourceDescriptor{{URI: "s3://b/x.csv"}}, lineage.Artifact{ID: "sha256:aa", URI: "s3://b/x.csv", Digests: map[string]string{"sha256": "aa"}}, false},
+		{"a table", []intoto.ResourceDescriptor{{URI: "postgres://db.example.com:5432/shop.public.orders"}},
+			lineage.Artifact{ID: "postgres://db.example.com:5432/shop.public.orders", URI: "postgres://db.example.com:5432/shop.public.orders"}, false},
+	} {
+		if got := namesLocation(c.deps, c.a); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
