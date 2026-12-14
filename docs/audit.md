@@ -20,7 +20,7 @@ origin-trace audit -g graph.json -e <event_type>:<target> \
 | `-reverify` | Analyse with the re-verified statuses instead of the recorded ones (needs `-trust`), as `impact -reverify` does. |
 | `-base` | The only directory verify may read source records from (needs `-trust`); default: the graph's directory. |
 | `-mode`, `-policy` | As for `impact`. |
-| `-import-report` | A report that `import -report` wrote ([import reports](importing.md#import-reports)); repeat for each import that built the graph. The audit adds them up and lists what the imports left out, by reason. Without it, the report says that whether an import left out records is not known. A report that is not valid is an error (exit 1). |
+| `-import-report` | A report that `import -report` wrote ([import reports](importing.md#import-reports)), or `migrate -report` or `origin-trace-keyless verify -write -report`; repeat for each write that built the graph, in any order. The audit checks that they lead to the graph ([below](#import-reports-and-the-graph)), adds up those that do, and lists what the imports left out, by reason. Without it, the report says that whether an import left out records is not known. A report that is not valid is an error (exit 1). |
 | `-format` | `md` (default), `html` or `json`. |
 | `-o` | Write the report to this file, atomically; default: standard output. |
 
@@ -36,11 +36,11 @@ Markdown and HTML follow this order; JSON has the same content.
 2. **Conclusion.** Per policy, how many artifacts are `affected`, `needs_review` and `cleared`; whether verify ran and what it found; when verify met evidence from keyless Sigstore records that only `origin-trace-keyless` can check (`needs_keyless`), how many, and how many of them lie on the event's paths (in JSON, `summary.needs_keyless` and `summary.needs_keyless_on_paths`, 0 when verify did not run); how many coverage gaps lie on the event's paths. Notes from impact follow, among them, when something is cleared, that clearances rest on influence measurements, which are experimental. In Markdown and HTML a cleared finding reads *CLEARED (influence, experimental)*; JSON keeps the status `cleared`.
 3. **Findings.** Per policy, a table of the reached artifacts (with the **version** of each dataset version, and the dataset it belongs to), then for each artifact its digest, any caveat, and its path hop by hop. Each hop lists every evidence on the edge: its type, the verification **recorded** in the graph, verify's result for it (and the actual status if it differs), the signer, and the source record. Evidence that `origin-trace-keyless` checked also shows its separate checks (for example *signature valid, identity revoked*, or why a keyless signature could not be checked) and its verified signing time ([keyless signatures](verification.md#three-separate-answers)). A path that continues another artifact's path prints only its own hops, after a line naming its length, its source and the artifact whose section holds the hops before (*Path: 3 hops from D. Hops 1–2 are the path of M2.*, a link to that section), so the report grows with the graph, not with the square of its depth. Sections are anchored by position (`p1-f2`: policy 1, finding 2), never by ID. Changed after v0.13.0 ([#35](https://github.com/Vdtry-06/origin-trace/issues/35)): earlier reports printed every path in full. The JSON report keeps every path in full, unchanged.
 4. **Coverage.** First the gaps that lie on the event's paths (edges between reached artifacts, and the reached artifacts themselves; since v0.14.0 also the table-level artifact a path starts from when the event is on one version, and since v0.20.0 the table or version a path starts from when a path reaches the other side, see [propagation](propagation.md#events-on-one-version-of-a-table)), then the whole graph's metrics, then, when there are any, the [provenance conflicts](coverage.md#provenance-conflicts) and the provenance not compared because the output is known by name only. Each row and section appears only when it is not empty; the JSON report always has them.
-5. **Imports.** With `-import-report`: how many reports, records read, records or parts of records left out (with a table by reason code), and failed imports. Without it: that no import report was given. In JSON, `imports` is always there; `reports: 0` means not known, not that nothing was left out.
+5. **Imports.** With `-import-report`: how many reports, records read, records or parts of records left out (with a table by reason code), and failed imports, counting only the reports on the graph's chain; and whether the chain is complete. Without it: that no import report was given. In JSON, `imports` is always there; `reports: 0` means not known, not that nothing was left out.
 6. **Verify.** The counts, and every result other than `ok` and `skipped`; discrepancies are marked.
 7. **Limitations.** Fixed statements, plus statements that depend on how the report was produced:
    - `cleared` holds only within the lineage the graph records;
-   - without import reports, that whether an import left out records is not known, and to pass them with `-import-report`; with them, how many records or parts of records the imports left out, by reason code ([issue codes](importing.md#issue-codes)), which imports failed, and that origin-trace cannot check that the reports are of the imports that built this graph;
+   - without import reports, that whether an import left out records is not known, and to pass them with `-import-report`; with them, how many records or parts of records the imports left out, by reason code ([issue codes](importing.md#issue-codes)), which imports failed, whether the reports lead to this graph, and how many reports are not on its chain and were not counted;
    - influence evidence does not compose over several steps ([case study](case-study.md), [RFC 0001 results](rfc/0001-dev-results.md));
    - when a path crosses an artifact that a record names by URI alone, that naming a location does not say which content was there (the finding itself says *Named by URI alone (a name, not a digest)*);
    - when a path crosses a warehouse table that a build names without a version, that it may have used any version, so such artifacts are needs review for an event on one version;
@@ -53,6 +53,21 @@ Markdown and HTML follow this order; JSON has the same content.
    - when verify did not run, recorded statuses are not proof; when it ran without `-reverify`, the analysis used the recorded statuses;
    - when verify met evidence from keyless Sigstore bundles (`needs_keyless`), that only `origin-trace-keyless` can check it and verify did not, and with `-reverify` that the analysis counted it as unverified;
    - in `ancestry` mode, every descendant is reported affected.
+
+## Import reports and the graph
+
+Every report written by `import -report`, `migrate -report` or `origin-trace-keyless verify -write -report` holds the sha256 of the graph file before and after the write ([import reports](importing.md#import-reports)). The reports of every write to a graph form a chain: the first starts from no graph, each next one where the one before ended, and the last ends at the graph as it is. The audit walks that chain back from the sha256 of the graph it reads (the `graph.sha256` of the report), and forward from no graph, whatever the order the reports are given in. `imports.chain.status` is:
+
+| Status | Meaning |
+|---|---|
+| `complete` | The reports lead from no graph to this one: every write to it has a report here. |
+| `stale` | No report ends at this graph: it was written after the last of them, by a write without `-report` or by hand, or the reports are of another graph. |
+| `broken` | Reports end at this graph but do not lead back to its start: an earlier write has no report here. |
+| `unknown` | No report was given, or one holds no digest (written by a release before v0.24.0). |
+
+A report that changed nothing (the same digest before and after) is on the chain where its state is; a failed import is when it started from a state on the chain. A report not on the chain is **stray**: it is of another graph, it was given twice, or it lies between two writes that have no report, where it cannot be placed. Stray reports are not counted (`imports.chain.stray`); when the status is `unknown` every report is counted, as before v0.24.0. `imports.chain.gaps` is 0 when the chain is complete and 1 otherwise.
+
+The reports are not signed: a complete chain shows that the reports fit the graph, not who wrote them.
 
 ## Exit codes
 

@@ -202,8 +202,8 @@ jobs:
 
   import-report:
     # import-report: the audit lists what the imports left out, from the
-    # reports given; without them it says that is not known; a path that
-    # is not a file stops the step.
+    # reports given, and finds that they lead to the graph; without them it
+    # says that is not known; a path that is not a file stops the step.
     runs-on: ubuntu-latest
     env:
       EVENT: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
@@ -261,7 +261,8 @@ jobs:
           with_, without = (json.load(open(f))["imports"] for f in sys.argv[1:3])
           print("with:", with_, "without:", without)
           assert with_["reports"] == 2 and with_["records_read"] > 0, with_
-          assert without["reports"] == 0, without
+          assert with_["chain"] == {"status": "complete", "on_chain": 2, "gaps": 0, "stray": 0}, with_
+          assert without["reports"] == 0 and without["chain"]["status"] == "unknown", without
           EOF
           grep -q "2 import reports given" "$WITH/audit.md"
           grep -q "No import report was given" "$WITHOUT/audit.md"

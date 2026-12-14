@@ -687,6 +687,12 @@
   },
   "imports": {
     "reports": 0,
+    "chain": {
+      "status": "unknown",
+      "on_chain": 0,
+      "gaps": 0,
+      "stray": 0
+    },
     "failed": 0,
     "failed_kinds": {},
     "records_read": 0,

@@ -293,9 +293,13 @@ type Report struct {
 
 // Imports adds up the import reports given to the audit (import -report).
 // Reports is 0 when none was given: whether an import left out records is
-// then not known, not "none".
+// then not known, not "none". The counts are of the reports on the chain
+// (Chain): a stray report is of another graph's history, or cannot be
+// placed in this one's.
 type Imports struct {
 	Reports int `json:"reports"`
+	// Chain says whether the reports lead to the audited graph.
+	Chain ImportChain `json:"chain"`
 	// Failed counts imports that failed, by error kind in FailedKinds:
 	// their records are not in the graph.
 	Failed      int            `json:"failed"`
@@ -307,10 +311,27 @@ type Imports struct {
 	Skipped map[string]int `json:"skipped"`
 }
 
-// importsOf adds the reports up.
-func importsOf(reports []*importreport.Report) Imports {
-	im := Imports{Reports: len(reports), FailedKinds: map[string]int{}, Skipped: map[string]int{}}
-	for _, r := range reports {
+// ImportChain is importreport.Chain of the reports against the audited
+// graph: its status (importreport.ChainUnknown, ChainComplete, ChainStale
+// or ChainBroken), how many reports are on the chain, the breaks in it,
+// and how many reports are stray, not counted.
+type ImportChain struct {
+	Status  string `json:"status"`
+	OnChain int    `json:"on_chain"`
+	Gaps    int    `json:"gaps"`
+	Stray   int    `json:"stray"`
+}
+
+// importsOf adds up the reports on the chain that leads to the graph whose
+// file has the sha256 graph (hex).
+func importsOf(reports []*importreport.Report, graph string) Imports {
+	ch := importreport.Chain(reports, "sha256:"+graph)
+	im := Imports{Reports: len(reports), FailedKinds: map[string]int{}, Skipped: map[string]int{},
+		Chain: ImportChain{Status: ch.Status, OnChain: len(reports) - ch.Stray(), Gaps: ch.Gaps, Stray: ch.Stray()}}
+	for i, r := range reports {
+		if !ch.OnChain[i] {
+			continue
+		}
 		if r.Outcome == importreport.Error {
 			im.Failed++
 			im.FailedKinds[r.ErrorKind]++
@@ -440,7 +461,7 @@ func Build(in Input) *Report {
 			}
 		}
 	}
-	r.Imports = importsOf(in.ImportReports)
+	r.Imports = importsOf(in.ImportReports, in.Graph.SHA256)
 	r.Summary.Text = summaryText(r)
 	r.Limitations = limitations(r)
 	return r
@@ -608,11 +629,17 @@ func importLimitations(im Imports) []string {
 	if im.Reports == 0 {
 		return []string{"Whether an import left out records is not known: no import report was given. Pass the reports `import -report` wrote with `-import-report`."}
 	}
-	head := fmt.Sprintf("%d import %s given: ", im.Reports, plural(im.Reports, "report", "reports"))
 	var out []string
-	if im.LeftOut == 0 {
+	n, stray := im.Chain.OnChain, im.Chain.Stray
+	head := fmt.Sprintf("%d import %s given: ", n, plural(n, "report", "reports"))
+	if stray > 0 {
+		head = fmt.Sprintf("%d import %s on this graph's chain: ", n, plural(n, "report", "reports"))
+	}
+	switch {
+	case n == 0:
+	case im.LeftOut == 0:
 		out = append(out, head+"no record was left out.")
-	} else {
+	default:
 		out = append(out, head+fmt.Sprintf("%d %s left out (%s; see docs/importing.md#issue-codes). Lineage in them is not in the graph.",
 			im.LeftOut, plural(im.LeftOut, "record or part of a record", "records or parts of records"), countList(im.Skipped)))
 	}
@@ -620,7 +647,24 @@ func importLimitations(im Imports) []string {
 		out = append(out, fmt.Sprintf("%d %s failed (%s): %s records are not in the graph.",
 			im.Failed, plural(im.Failed, "import", "imports"), countList(im.FailedKinds), plural(im.Failed, "its", "their")))
 	}
-	return append(out, "The import reports are not tied to this graph: origin-trace cannot check that they are of the imports that built it.")
+	out = append(out, chainLimitation[im.Chain.Status])
+	if stray > 0 {
+		out = append(out, fmt.Sprintf("%d import %s not on this graph's chain, and not counted: of another graph, given twice, or between two writes that have no report.",
+			stray, plural(stray, "report is", "reports are")))
+	}
+	return out
+}
+
+// chainLimitation says, by importreport.Chain status, what the digests in
+// the import reports tell of the reports and the graph.
+var chainLimitation = map[string]string{
+	importreport.ChainUnknown: "At least one import report holds no graph digest (written by a release before v0.24.0): origin-trace cannot check that the reports are of the imports that built this graph.",
+	importreport.ChainComplete: "The import reports lead from no graph to this one: every write to it by `import`, `migrate` or `origin-trace-keyless verify -write` has a report here. " +
+		"The reports are not signed: this shows that they fit the graph, not who wrote them.",
+	importreport.ChainStale: "No import report given ends at this graph: it was written after the last of them (by a write without `-report`, or by hand), or they are of another graph. " +
+		"What was left out since is not known.",
+	importreport.ChainBroken: "The import reports given do not lead back to the start of this graph: at least one earlier write to it has no report here. " +
+		"What that write left out is not known.",
 }
 
 func verifyCount(v *Verify, r reverify.Result) int {
