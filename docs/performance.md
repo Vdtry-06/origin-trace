@@ -109,6 +109,22 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes allocated and allocations are per operation (bytes allocated in total, not peak memory: see the table above for peak RSS); with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.
 
+### actions-ubuntu-24.04
+
+- Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
+- Commit: 17f737e0d9dd9b73ee1f4c1a0a4af93c20cc97f0; run 49331700493, 2026-12-14
+- Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
+- Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average.
+- CPU (go test): Intel(R) Xeon(R) 6975P-C
+
+| Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |
+|---|---:|---:|---:|---:|---:|
+| Load | 1000000 | 1 | 9.56 s | 4.90 GiB | 21,823,951 |
+| Resolve | 1000000 | 1 | 4.4 µs | 16 B | 1 |
+| Impact | 1000000 | 1 | 4.88 s | 714 MiB | 2,016,437 |
+| Coverage | 1000000 | 1 | 1.70 s | 1.02 GiB | 7,999,610 |
+| Verify | 1000000 | 1 | 2.7 min | 20.15 GiB | 139,114,877 |
+
 ### wsl
 
 - Machine: WSL2 (kernel 5.15.153.1-microsoft-standard-WSL2) on an AMD Ryzen 7 6800H host: 2 CPUs, 3.8 GiB memory, 2.0 GiB swap; go1.27.5
