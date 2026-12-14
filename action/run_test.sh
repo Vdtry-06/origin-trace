@@ -20,7 +20,7 @@ expect() { # name, want ("ok" or "fail"), command...
 base_inputs() {
 	OT_GRAPH=g.json OT_EVENT=dataset_right_revoked:x OT_FAIL_ON=discrepancy
 	OT_REVERIFY=false OT_KEYLESS=false OT_UPLOAD=true OT_ARTIFACT_NAME=origin-trace-audit
-	OT_VERSION=v0.18.0 OT_BINARY_PATH= OT_KEYLESS_BINARY_PATH= OT_TRUST=
+	OT_VERSION=v0.18.0 OT_BINARY_PATH= OT_KEYLESS_BINARY_PATH= OT_TRUST= OT_IMPORT_REPORT=
 }
 inputs() { (base_inputs; eval "$1"; check_inputs); }
 
@@ -49,6 +49,23 @@ expect "inputs: artifact-name with .." fail inputs "OT_ARTIFACT_NAME=../x"
 expect "inputs: artifact-name with /" fail inputs "OT_ARTIFACT_NAME=a/b"
 expect "inputs: artifact-name starting with ." fail inputs "OT_ARTIFACT_NAME=.x"
 expect "inputs: artifact-name empty" fail inputs "OT_ARTIFACT_NAME="
+
+expect "inputs: import-report, v0.23.0" ok inputs "OT_VERSION=v0.23.0 OT_IMPORT_REPORT=r.json"
+expect "inputs: import-report, v1.0.0" ok inputs "OT_VERSION=v1.0.0 OT_IMPORT_REPORT=r.json"
+expect "inputs: import-report, v0.22.0" fail inputs "OT_VERSION=v0.22.0 OT_IMPORT_REPORT=r.json"
+expect "inputs: import-report, binary-path (checked when run)" ok inputs "OT_VERSION= OT_BINARY_PATH=/bin/ot OT_IMPORT_REPORT=r.json"
+msg=$( (base_inputs; OT_VERSION=v0.22.0 OT_IMPORT_REPORT=r.json; check_inputs) 2>&1)
+[[ $msg == *"needs origin-trace v0.23.0 or later"* && $msg == *"uses v0.22.0"* && $msg == *"leave import-report out"* ]] &&
+	pass "message: import-report with an old release says which and what to do" ||
+	fail "message: import-report with an old release: $msg"
+# One path per line: blank lines, CRs and surrounding spaces are dropped;
+# spaces inside a path are kept.
+got=$(OT_IMPORT_REPORT=$'a.json\r\n\n  dir with space/b.json  \n\t\n'; import_reports; printf '<%s>' "${REPORTS[@]}")
+[[ $got == "<a.json><dir with space/b.json>" ]] && pass "import-report: one path per line" || fail "import-report: one path per line: $got"
+got=$(OT_IMPORT_REPORT=; import_reports; echo "${#REPORTS[@]}")
+[[ $got == 0 ]] && pass "import-report: empty gives none" || fail "import-report: empty: $got"
+blank_reports_old() { (base_inputs; OT_VERSION=v0.22.0 OT_IMPORT_REPORT=$'\n  \n'; check_inputs); }
+expect "inputs: import-report blank lines only, v0.22.0" ok blank_reports_old
 
 msg=$( (base_inputs; OT_KEYLESS=true OT_REVERIFY=true OT_TRUST=t.json; check_inputs) 2>&1)
 [[ $msg == *"counts every keyless record as unverified"* && $msg == *"set reverify: false"* ]] &&
@@ -212,6 +229,30 @@ for c in "v0.20.0 old" "v0.21.0 new" "dev new"; do
 		fail "binary $1: exit $rc; $(tr '\n' '|' <"$log")"
 	fi
 done
+
+# import-report with a binary-path binary: passed to all three audits when
+# the binary is v0.23.0 or later (or a local build); refused, before the
+# audit runs, when it is older or a path is not a file.
+printf '{}\n' >"$sb/work/r1.json"
+printf '{}\n' >"$sb/work/r 2.json"
+for c in "v0.23.0 ok" "dev ok" "v0.22.0 refused"; do
+	set -- $c
+	log="$sb/reports-$1.log"
+	rm -f "$log"
+	out=$(run_main RUNNER_TEMP="$sb/tmp" FAKE_VERSION="$1" FAKE_LOG="$log" OT_IMPORT_REPORT=$'r1.json\n\nr 2.json\n' 2>&1; echo "rc=$?")
+	if [[ $2 == ok ]]; then
+		[[ $out == *rc=0 && $(grep -c -- "-import-report r1.json -import-report r 2.json" "$log") == 3 ]]
+	else
+		[[ $out != *rc=0 && ! -s $log ]]
+	fi && pass "import-report, binary $1: $2" || fail "import-report, binary $1: $out; $(tr '\n' '|' <"$log" 2>/dev/null)"
+done
+log="$sb/reports-missing.log"
+out=$(run_main RUNNER_TEMP="$sb/tmp" FAKE_LOG="$log" OT_IMPORT_REPORT=missing.json 2>&1; echo "rc=$?")
+[[ $out != *rc=0 && ! -s $log ]] && pass "import-report: a path that is not a file stops before the audit" ||
+	fail "import-report: missing file: $out"
+log="$sb/reports-none.log"
+run_main RUNNER_TEMP="$sb/tmp" FAKE_LOG="$log"
+[[ $? == 0 && $(grep -c -- "-import-report" "$log") == 0 ]] && pass "import-report: none, no flag" || fail "import-report: none"
 
 # With a real binary (OT_TEST_BINARY, set in CI), the action's log has no
 # deprecation warning.
