@@ -254,6 +254,42 @@ log="$sb/reports-none.log"
 run_main RUNNER_TEMP="$sb/tmp" FAKE_LOG="$log"
 [[ $? == 0 && $(grep -c -- "-import-report" "$log") == 0 ]] && pass "import-report: none, no flag" || fail "import-report: none"
 
+# keyless with import reports: verify -write also writes a report, passed
+# to the audit after the others, when origin-trace-keyless is v0.24.0 or
+# later (or a local build); an older one writes none; without import
+# reports, none is asked for.
+cat >"$sb/fake-keyless-ok" <<'EOF'
+#!/usr/bin/env bash
+# version prints origin-trace-keyless $FAKE_KVERSION. verify logs its
+# arguments to $FAKE_KLOG and writes the file after -report.
+[[ ${1:-} == version ]] && { echo "origin-trace-keyless ${FAKE_KVERSION:-dev}"; exit 0; }
+echo "$*" >>"$FAKE_KLOG"
+while (($#)); do
+	if [[ $1 == -report ]]; then shift; printf '{}\n' >"$1"; fi
+	shift
+done
+exit 0
+EOF
+chmod +x "$sb/fake-keyless-ok"
+kr="$sb/tmp/origin-trace-action/mine/import-keyless.json"
+for c in "dev r1.json asked" "v0.24.0 r1.json asked" "v0.23.0 r1.json not" "dev _ not"; do
+	set -- $c
+	klog="$sb/k-$1-$2.log" log="$sb/a-$1-$2.log"
+	rm -f "$klog" "$log" "$kr"
+	touch "$klog" "$log"
+	reports=${2#_}
+	run_main RUNNER_TEMP="$sb/tmp" OT_KEYLESS=true OT_TRUST="$sb/work/graph.json" OT_KEYLESS_BINARY_PATH="$sb/fake-keyless-ok" \
+		FAKE_KVERSION="$1" FAKE_KLOG="$klog" FAKE_LOG="$log" OT_IMPORT_REPORT="$reports"
+	rc=$?
+	if [[ $3 == asked ]]; then
+		[[ $rc == 0 && $(grep -c -- "-write -report $kr" "$klog") == 1 && -f $kr &&
+			$(grep -c -- "-import-report r1.json -import-report $kr" "$log") == 3 ]]
+	else
+		[[ $rc == 0 && $(grep -c -- "-report" "$klog") == 0 && $(grep -c -- "import-keyless" "$log") == 0 ]]
+	fi && pass "keyless $1, import reports '${reports}': report $3" ||
+		fail "keyless $1, import reports '${reports}': exit $rc; $(tr '\n' '|' <"$klog") $(tr '\n' '|' <"$log")"
+done
+
 # With a real binary (OT_TEST_BINARY, set in CI), the action's log has no
 # deprecation warning.
 if [[ -n ${OT_TEST_BINARY:-} ]]; then

@@ -119,3 +119,52 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return b
 }
+
+// TestMigrateReport: migrate -report writes a report of format migrate
+// with the digests of the v0 graph and of the file written, so an import
+// into the new graph carries the chain on; a graph already in the current
+// format is not written (no after); errors are recorded; -report may not
+// name the graph or -o.
+func TestMigrateReport(t *testing.T) {
+	dir := t.TempDir()
+	v0 := filepath.Join(dir, "v0.json")
+	write(t, v0, mustRead(t, v021Graph))
+	v1 := filepath.Join(dir, "v1.json")
+	rep := func(name string) string { return filepath.Join(dir, name) }
+
+	runOK(t, 0, "migrate", v0, "-o", v1, "-report", rep("m.json"))
+	m := readReport(t, rep("m.json"))
+	if m.Format != importreport.FormatMigrate || m.Outcome != importreport.OK ||
+		*m.Graph != (importreport.Graph{Before: digestOf(t, v0), After: digestOf(t, v1)}) ||
+		m.Artifacts.Before == 0 || m.Artifacts.Before != m.Artifacts.After || m.Artifacts.Created != 0 {
+		t.Errorf("migrate report %+v %+v", m, m.Graph)
+	}
+
+	ev := filepath.Join(dir, "e.jsonl")
+	write(t, ev, []byte(runEvent("r9")))
+	runOK(t, 0, "import", "openlineage", ev, "-into", v1, "-report", rep("i.json"))
+	if i := readReport(t, rep("i.json")); i.Graph.Before != m.Graph.After {
+		t.Errorf("import after migrate starts at %s, want %s", i.Graph.Before, m.Graph.After)
+	}
+
+	// Already in the current format: nothing written, no after.
+	runOK(t, 0, "migrate", v1, "-o", rep("again.json"), "-report", rep("n.json"))
+	if n := readReport(t, rep("n.json")); n.Outcome != importreport.OK || *n.Graph != (importreport.Graph{Before: digestOf(t, v1)}) {
+		t.Errorf("nothing to migrate: %+v", n.Graph)
+	}
+
+	// -o exists: a write error, no after.
+	runOK(t, 1, "migrate", v0, "-o", v1, "-report", rep("e.json"))
+	if e := readReport(t, rep("e.json")); e.ErrorKind != importreport.ErrWrite || e.Graph.After != "" || e.Graph.Before != digestOf(t, v0) {
+		t.Errorf("-o exists: %+v %+v", e, e.Graph)
+	}
+	// The graph cannot be read.
+	runOK(t, 1, "migrate", rep("missing.json"), "-o", rep("x.json"), "-report", rep("r.json"))
+	if r := readReport(t, rep("r.json")); r.ErrorKind != importreport.ErrRead || *r.Graph != (importreport.Graph{}) {
+		t.Errorf("missing graph: %+v %+v", r, r.Graph)
+	}
+
+	for _, bad := range []string{v0, rep("y.json")} {
+		runOK(t, 2, "migrate", v0, "-o", rep("y.json"), "-report", bad)
+	}
+}

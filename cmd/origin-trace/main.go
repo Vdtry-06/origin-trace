@@ -48,7 +48,7 @@ Usage:
   origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
   origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
   origin-trace dot <graph.json>
-  origin-trace migrate <graph.json> -o <new graph.json>
+  origin-trace migrate <graph.json> -o <new graph.json> [-report <report.json>]
   origin-trace version
 
 import intoto reads in-toto Statements carrying SLSA Provenance v1, bare or in

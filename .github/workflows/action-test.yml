@@ -183,6 +183,37 @@ jobs:
           EOF
           # No copy left next to the graph.
           test "$(ls -A "$KL" | grep -c '^\.origin-trace-action')" = 0
+      - name: import again with a report
+        run: |
+          mkdir -p "$RUNNER_TEMP/klr"
+          cp "$KL"/origin-trace_v0.12.0.intoto.jsonl "$KL"/trust.json "$KL"/trusted_root.json "$RUNNER_TEMP/klr/"
+          bin/origin-trace import intoto "$RUNNER_TEMP/klr/origin-trace_v0.12.0.intoto.jsonl" -into "$RUNNER_TEMP/klr/graph.json" -report "$RUNNER_TEMP/klr/import.json"
+          echo "KLR=$RUNNER_TEMP/klr" >> "$GITHUB_ENV"
+      - id: keyless_reports
+        uses: ./
+        with:
+          binary-path: bin/origin-trace
+          keyless-binary-path: bin/origin-trace-keyless
+          graph: ${{ env.KLR }}/graph.json
+          event: key_revoked:origin-trace-release
+          trust: ${{ env.KLR }}/trust.json
+          trusted-root: ${{ env.KLR }}/trusted_root.json
+          keyless: true
+          import-report: ${{ env.KLR }}/import.json
+          fail-on: discrepancy
+          artifact-name: audit-keyless-reports
+      - name: the keyless write's report keeps the chain complete
+        env:
+          DIR: ${{ steps.keyless_reports.outputs.report-dir }}
+        run: |
+          test -s "$DIR/import-keyless.json"
+          python3 - "$DIR/audit.json" <<'EOF'
+          import json, sys
+          im = json.load(open(sys.argv[1]))["imports"]
+          print(im)
+          assert im["reports"] == 2, im
+          assert im["chain"] == {"status": "complete", "on_chain": 2, "gaps": 0, "stray": 0}, im
+          EOF
       - id: keyless_reverify
         uses: ./
         continue-on-error: true

@@ -67,7 +67,7 @@ Every report written by `import -report`, `migrate -report` or `origin-trace-key
 
 A report that changed nothing (the same digest before and after) is on the chain where its state is; a failed import is when it started from a state on the chain. A report not on the chain is **stray**: it is of another graph, it was given twice, or it lies between two writes that have no report, where it cannot be placed. Stray reports are not counted (`imports.chain.stray`); when the status is `unknown` every report is counted, as before v0.24.0. `imports.chain.gaps` is 0 when the chain is complete and 1 otherwise.
 
-The reports are not signed: a complete chain shows that the reports fit the graph, not who wrote them.
+The reports are not signed: a complete chain shows that the reports fit the graph, not who wrote them. The GitHub Action, with `keyless: true` and `import-report`, passes the report of its own `-write` on its copy of the graph to the audit, so the chain reaches that copy.
 
 ## Exit codes
 

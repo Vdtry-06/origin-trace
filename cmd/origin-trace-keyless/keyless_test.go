@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
@@ -309,6 +310,10 @@ func TestUsage(t *testing.T) {
 		{"verify", "-g", "g.json", "-trust", "t.json", "-tuf", "-trusted-root", "r.json"},
 		{"verify", "-g", "g.json", "-trust", "t.json", "-trusted-root", "r.json", "-tuf-cache", "d"},
 		{"verify", "-trust", "t.json", "-tuf"},
+		{"verify", "-g", "g.json", "-trust", "t.json", "-tuf", "-report", "r.json"},
+		{"verify", "-g", "g.json", "-trust", "t.json", "-tuf", "-write", "-report", "g.json"},
+		{"verify", "-g", "g.json", "-trust", "t.json", "-tuf", "-write", "-report", "t.json"},
+		{"verify", "-g", "g.json", "-trust", "t.json", "-tuf", "-write", "-o", "o.json", "-report", "o.json"},
 	} {
 		if code := run(args, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -417,4 +422,60 @@ func TestWriteRefusesOlderFormat(t *testing.T) {
 	if code := run(args[:len(args)-1], &out, &errb); code != 0 {
 		t.Errorf("without -write: exit %d\n%s%s", code, out.String(), errb.String())
 	}
+}
+
+// TestWriteReport: verify -write -report writes a report of format
+// keyless_write with the graph's digest before and after the write, so
+// the chain of reports goes on; a failure is recorded with its kind.
+func TestWriteReport(t *testing.T) {
+	dir := setup(t, identity(nil), nil)
+	path := filepath.Join(dir, "graph.json")
+	before := importreport.Digest(readFile(t, path))
+	rp := filepath.Join(dir, "kw.json")
+	if code, out, _ := verifyIn(t, dir, "-write", "-report", rp); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	r := readReport(t, rp)
+	after := importreport.Digest(readFile(t, path))
+	if r.Format != importreport.FormatKeyless || r.Outcome != importreport.OK || before == after ||
+		*r.Graph != (importreport.Graph{Before: before, After: after}) || r.Artifacts.Before == 0 || r.Artifacts.Created != 0 {
+		t.Errorf("report %+v %+v", r, r.Graph)
+	}
+	if ch := importreport.Chain([]*importreport.Report{r}, after); ch.Status != importreport.ChainBroken || ch.Stray() != 0 {
+		t.Errorf("chain %+v", ch)
+	}
+
+	// A trust root that cannot be read: kind trust, no digests.
+	bad := filepath.Join(dir, "kw-bad.json")
+	args := []string{"verify", "-g", path, "-trust", filepath.Join(dir, "missing-trust.json"),
+		"-trusted-root", filepath.Join(dir, "trusted_root.json"), "-write", "-report", bad}
+	if code := run(args, &bytes.Buffer{}, &bytes.Buffer{}); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if r := readReport(t, bad); r.ErrorKind != importreport.ErrTrust || *r.Graph != (importreport.Graph{}) {
+		t.Errorf("failed report %+v %+v", r, r.Graph)
+	}
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func readReport(t *testing.T, path string) *importreport.Report {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r, err := importreport.Read(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
