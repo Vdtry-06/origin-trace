@@ -131,7 +131,7 @@ func TestCheckDeviations(t *testing.T) {
 		}
 	}
 	write(filepath.Join(home, "audit.html"), "<p>3 affected, 0 needs review</p>")
-	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review\n- 2 import reports given: no record was left out.")
+	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review\n- 2 import reports given: no record was left out.\n- The import reports lead from no graph to this one: every write.")
 	write(filepath.Join(pilot, "stats.json"), "\xEF\xBB\xBF"+`{"import":{"records_read":5,"warnings":{"intoto_dependency_recorded_as_table":1,"table_with_and_without_version":1}}}`)
 	good := strings.Join([]string{
 		"doc-test: page docs/getting-started.md", "doc-test: block docs/getting-started.md:3",
@@ -163,6 +163,11 @@ func TestCheckDeviations(t *testing.T) {
 		if !strings.Contains(dev, want) {
 			t.Errorf("deviations lack %q:\n%s", want, dev)
 		}
+	}
+	// An audit.md without a complete chain of import reports is a deviation.
+	write(filepath.Join(pilot, "audit.md"), "0 affected, 1 needs review\n- 2 import reports given: no record was left out.")
+	if dev := Check(blocks, "linux", good, work, home, ""); !strings.Contains(strings.Join(dev, "\n"), "lead from no graph to this one") {
+		t.Errorf("no complete chain not reported: %q", dev)
 	}
 	// audit exiting with anything but 3 is a deviation.
 	other := strings.Replace(good, "exit 3 from: origin-trace audit", "exit 1 from: origin-trace audit", 1)

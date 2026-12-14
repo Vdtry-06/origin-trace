@@ -315,6 +315,9 @@ func Check(blocks []Block, system, transcript, work, home, latest string) []stri
 		if !bytes.Contains(b, []byte("2 import reports given: no record was left out.")) {
 			add("pilot: audit.md does not say that the 2 import reports left out no record")
 		}
+		if !bytes.Contains(b, []byte("The import reports lead from no graph to this one")) {
+			add("pilot: audit.md does not say that the import reports lead from no graph to this one")
+		}
 	}
 	var st struct {
 		Import *struct {
