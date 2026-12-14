@@ -12,7 +12,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 ## Machine
 
-- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35, and import openlineage after #34, on the same machine and settings; the other operations are from the earlier run (their code did not change). verify below is from before 5968358, which finds each evidence's record by digest: at 100000 nodes, density 1.5, signed, its median went from 405.33 s to 23.40 s in three alternating rounds, with the same report byte for byte ([perf/notes.md](perf/notes.md#verify-and-the-record-index)); the table was not measured again, and the Go benchmarks below are after it. import openlineage at 1000000 nodes, density 5, ran out of memory after 7.6 min: the importer reads every event into memory before it builds the graph, and the events and the graph together do not fit in this 3.8 GiB limit. import openlineage at 100000 nodes, density 5 took 4.94, 5.13 and 13.37 s (median 5.13 s); a first measurement the same day took 6.16, 17.5 and 23.8 s. This spread is not explained. Peak RSS of one command on one graph varies by about 40-90 MiB from run to run, so a difference under about 100 MiB between rows is not a measured difference; see [perf/notes.md](perf/notes.md), which also has import intoto and import influence before and after #34
+- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35, and import openlineage after #34, on the same machine and settings; the other operations are from the earlier run (their code did not change). verify below is from before 5968358, which finds each evidence's record by digest: at 100000 nodes, density 1.5, signed, its median went from 405.33 s to 23.40 s in three alternating rounds, and to 6.16 s from e17a279, which checks each record once and the evidence in parallel (from 20.44 s for 5968358 in that measurement), with the same report byte for byte ([perf/notes.md](perf/notes.md#verify-and-the-record-index)); the table was not measured again. import openlineage at 1000000 nodes, density 5, ran out of memory after 7.6 min: the importer reads every event into memory before it builds the graph, and the events and the graph together do not fit in this 3.8 GiB limit. import openlineage at 100000 nodes, density 5 took 4.94, 5.13 and 13.37 s (median 5.13 s); a first measurement the same day took 6.16, 17.5 and 23.8 s. This spread is not explained. Peak RSS of one command on one graph varies by about 40-90 MiB from run to run, so a difference under about 100 MiB between rows is not a measured difference; see [perf/notes.md](perf/notes.md), which also has import intoto and import influence before and after #34
 - Process: linux/amd64, 2 logical CPUs, go1.27.4
 - **Every *timeout* and *OOM* below is a limit of this configuration** (the CPUs and memory given to the measuring system, and the time limit), not of origin-trace in general. On a machine with more memory, a level marked *OOM* may run, and was not measured.
 - **A *timeout* near the memory limit is usually about memory, not a slow algorithm.** The system has swap: when a process nears the memory limit it starts swapping and slows down sharply, so it may hit the time limit before it runs out of memory. Peak RSS of the smaller levels shows how close a level comes to the limit.
@@ -114,7 +114,7 @@ The core operations in one process, without the CLI around them (`go test -bench
 - Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
 - Commit: 17f737e0d9dd9b73ee1f4c1a0a4af93c20cc97f0; run 49331700493, 2026-12-14
 - Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
-- Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average.
+- Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average. This run is from before d52ee85 to e17a279, which made Verify and Load faster; it was not run again.
 - CPU (go test): Intel(R) Xeon(R) 6975P-C
 
 | Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |
@@ -128,20 +128,20 @@ The core operations in one process, without the CLI around them (`go test -bench
 ### wsl
 
 - Machine: WSL2 (kernel 5.15.153.1-microsoft-standard-WSL2) on an AMD Ryzen 7 6800H host: 2 CPUs, 3.8 GiB memory, 2.0 GiB swap; go1.27.5
-- Commit: 5adfa2e (perf/verify-index); 2026-12-14
+- Commit: e17a279 (perf/verify-index); 2026-12-14
 - Command: go test ./pkg/perf -run '^$' -bench . -benchmem -count 3 (OT_BENCH_SIZES unset: 10000,100000)
-- Before the run free -m showed 448 MiB used, 3472 MiB available
+- Before the run free -m showed 460 MiB used, 3460 MiB available
 - CPU (go test): AMD Ryzen 7 6800H with Radeon Graphics
 
 | Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |
 |---|---:|---:|---:|---:|---:|
-| Load | 10000 | 3 | 73 ms | 47 MiB | 218,405 |
-| Load | 100000 | 3 | 892 ms | 467 MiB | 2,183,156 |
-| Resolve | 10000 | 3 | 75 ns | 16 B | 1 |
-| Resolve | 100000 | 3 | 72 ns | 16 B | 1 |
-| Impact | 10000 | 3 | 18 ms | 6 MiB | 20,187 |
-| Impact | 100000 | 3 | 326 ms | 65 MiB | 201,099 |
-| Coverage | 10000 | 3 | 10 ms | 10 MiB | 80,078 |
-| Coverage | 100000 | 3 | 151 ms | 104 MiB | 800,587 |
-| Verify | 10000 | 3 | 1.81 s | 199 MiB | 1,389,486 |
-| Verify | 100000 | 3 | 19.55 s | 1.91 GiB | 13,934,751 |
+| Load | 10000 | 3 | 63 ms | 47 MiB | 218,392 |
+| Load | 100000 | 3 | 765 ms | 467 MiB | 2,183,146 |
+| Resolve | 10000 | 3 | 79 ns | 16 B | 1 |
+| Resolve | 100000 | 3 | 77 ns | 16 B | 1 |
+| Impact | 10000 | 3 | 20 ms | 6 MiB | 20,187 |
+| Impact | 100000 | 3 | 335 ms | 65 MiB | 201,099 |
+| Coverage | 10000 | 3 | 11 ms | 10 MiB | 80,078 |
+| Coverage | 100000 | 3 | 138 ms | 104 MiB | 800,587 |
+| Verify | 10000 | 3 | 414 ms | 126 MiB | 674,469 |
+| Verify | 100000 | 3 | 4.62 s | 1.20 GiB | 6,758,163 |

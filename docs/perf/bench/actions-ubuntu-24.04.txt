@@ -1,7 +1,7 @@
 # Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
 # Commit: 17f737e0d9dd9b73ee1f4c1a0a4af93c20cc97f0; run 49331700493, 2026-12-14
 # Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
-# Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average.
+# Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average. This run is from before d52ee85 to e17a279, which made Verify and Load faster; it was not run again.
 goos: linux
 goarch: amd64
 pkg: github.com/Vdtry-06/origin-trace/pkg/perf

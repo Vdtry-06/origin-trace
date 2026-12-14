@@ -204,3 +204,18 @@ The session that ran the measurement ended during round 2, while A was running; 
 | Median | 405.33 s | 23.40 s | |
 
 At the medians B takes about a seventeenth of the time of A. A spread from 391 to 564 s; the slow first round is not explained. Peak RSS of B is 104–148 MiB lower than A's in each round; the cause was not measured. The report of every run (86,603,982 bytes of JSON, and the text output `verified 300436 evidence: ok=300436`) is byte for byte the same in all six runs.
+
+## verify: each record once, in parallel
+
+From d52ee85 `verify` checks each record's signature and parses its provenance once, however many evidence come from it, and checks the evidence in parallel; 702cae0 parses the values of an attestation file in parallel, and e17a279 reads `graph.json` once instead of twice and checks value forms without regular expressions. The same signed 100,000-node graph was verified with 5968358 (B, the record index only) and e17a279 (C), alternately, three rounds, as above, on the same 2 CPUs. Before every run `free -m` showed 445–488 MiB used.
+
+| Round | B 5968358 | C e17a279 | C / B |
+|---|---:|---:|---:|
+| 1 | 20.44 s, user 20.32 s, 1123 MiB | 6.12 s, user 9.73 s, 1020 MiB | 0.30 |
+| 2 | 20.11 s, user 20.50 s, 911 MiB | 6.16 s, user 9.77 s, 960 MiB | 0.31 |
+| 3 | 21.92 s, user 21.14 s, 1113 MiB | 6.92 s, user 9.84 s, 1309 MiB | 0.32 |
+| Median | 20.44 s | 6.16 s | |
+
+C takes about 0.3 of B's time, and about half its CPU time (user), which counts both CPUs. B's median here is 20.44 s; in the measurement above, in an earlier session, it was 23.40 s: the spread between sessions is recorded as is. Peak RSS spread from 911 to 1309 MiB over both and does not separate them. The report of all six runs is byte for byte the one from main at 62c4c67 above. On a graph of 3,000 nodes with changed evidence (8,996 evidence: ok, upgraded, content_mismatch, record_not_found, source_missing and outside_base), main, B and C wrote the same JSON report, text and warnings.
+
+What is left, from a CPU profile of the same command at 100,000 nodes with 2 CPUs: Ed25519 signature checks are about half the CPU time, one per record, which is as few as the standard library allows (it has no batch verification). Reading `graph.json` and building its index (about 1.1 s) and writing the JSON report (about 0.3 s) run on one CPU.
