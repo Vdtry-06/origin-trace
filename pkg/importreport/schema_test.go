@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/internal/schemacheck"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
-const schemaFile = "../../docs/schemas/import-report-v1.json"
+const schemaFile = "../../docs/schemas/import-report-v2.json"
 
 // openPattern is the pattern of open lists: issue codes and verification
 // statuses. A newer release may add values.
@@ -99,7 +100,11 @@ func TestWriteMatchesSchema(t *testing.T) {
 	failed := New("intoto", "dev")
 	failed.AddIssues([]lineage.Issue{{Severity: "error", Code: lineage.CodeCycle}})
 	failed.Fail(ErrInvalidGraph)
-	for i, r := range []*Report{ok, inf, failed, New("intoto", "dev")} {
+	ok.Graph.Before, ok.Graph.After = NoGraph, Digest([]byte("{}"))
+	failed.Graph.Before = Digest([]byte("x"))
+	mig := New(FormatMigrate, "dev")
+	mig.Graph.Before, mig.Graph.After = Digest([]byte("a")), Digest([]byte("b"))
+	for i, r := range []*Report{ok, inf, failed, New("intoto", "dev"), mig, New(FormatKeyless, "dev")} {
 		var b bytes.Buffer
 		if err := r.Write(&b); err != nil {
 			t.Fatal(err)
@@ -109,7 +114,20 @@ func TestWriteMatchesSchema(t *testing.T) {
 		}
 	}
 	// And the schema refuses what Read refuses.
-	if err := schemacheck.Validate(schema, []byte(`{"schema":"origin-trace/import-report/v1","extra":1}`)); err == nil {
+	if err := schemacheck.Validate(schema, []byte(`{"schema":"origin-trace/import-report/v2","extra":1}`)); err == nil {
 		t.Error("schema accepts an unknown field")
+	}
+	for _, g := range []string{`{"before":"sha256:AB"}`, `{"after":"none"}`, `{"x":1}`} {
+		var b bytes.Buffer
+		if err := New("intoto", "dev").Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		doc := strings.Replace(b.String(), `"graph": {}`, `"graph": `+g, 1)
+		if doc == b.String() {
+			t.Fatalf("no graph in %s", b.String())
+		}
+		if schemacheck.Validate(schema, []byte(doc)) == nil {
+			t.Errorf("schema accepts graph %s", g)
+		}
 	}
 }

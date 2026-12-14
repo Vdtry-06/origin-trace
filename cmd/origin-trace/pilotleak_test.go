@@ -6,10 +6,12 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/internal/schemacheck"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 )
 
 // leakInputs writes OpenLineage events, in-toto statements, an influence
@@ -221,7 +223,7 @@ func checkNoLeak(t *testing.T, seed int64) []string {
 		t.Fatalf("seed %d: stats exit %d: %s", seed, code, stderr.String())
 	}
 	outputs = append(outputs, stdout.String(), stderr.String())
-	reportSchema, err1 := os.ReadFile("../../docs/schemas/import-report-v1.json")
+	reportSchema, err1 := os.ReadFile("../../docs/schemas/import-report-v2.json")
 	statsSchema, err2 := os.ReadFile("../../docs/schemas/stats-v1.json")
 	if err1 != nil || err2 != nil {
 		t.Fatal(err1, err2)
@@ -234,6 +236,29 @@ func checkNoLeak(t *testing.T, seed int64) []string {
 	if code == 0 {
 		if err := schemacheck.Validate(statsSchema, stdout.Bytes()); err != nil {
 			t.Fatalf("seed %d: stats does not match its schema: %v", seed, err)
+		}
+	}
+	// The reports hold graph digests; stats copies none of them, nor the
+	// digest of the graph it reads.
+	digests := regexp.MustCompile(`sha256:[0-9a-f]{64}`)
+	var seen []string
+	for _, out := range outputs[:5] {
+		seen = append(seen, digests.FindAllString(out, -1)...)
+	}
+	if gb, err := os.ReadFile(graph); err == nil {
+		seen = append(seen, importreport.Digest(gb))
+	}
+	if len(seen) == 0 {
+		t.Fatalf("seed %d: no report holds a graph digest", seed)
+	}
+	for _, out := range outputs[5:] {
+		if strings.Contains(out, "sha256:") {
+			t.Fatalf("seed %d: stats output holds a digest:\n%s", seed, out)
+		}
+		for _, d := range seen {
+			if strings.Contains(out, strings.TrimPrefix(d, "sha256:")[:16]) {
+				t.Fatalf("seed %d: stats output holds part of digest %s:\n%s", seed, d, out)
+			}
 		}
 	}
 	for i, out := range outputs {

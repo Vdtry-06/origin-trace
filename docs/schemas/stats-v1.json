@@ -298,6 +298,8 @@
                   "intoto",
                   "openlineage",
                   "influence",
+                  "migrate",
+                  "keyless_write",
                   "other"
                 ]
               },

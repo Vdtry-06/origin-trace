@@ -12,6 +12,7 @@ import (
 func valid() map[string]any {
 	return map[string]any{
 		"schema": Schema, "tool_version": "v0.19.0", "format": "openlineage", "outcome": "ok",
+		"graph": map[string]any{"before": NoGraph, "after": digestA},
 		"files": 1, "records_read": 2,
 		"runs":           map[string]any{"total": 1, "complete": 1, "failed": 0, "skipped": 0, "static_events": 0},
 		"artifacts":      map[string]any{"before": 0, "after": 2, "created": 2},
@@ -20,6 +21,20 @@ func valid() map[string]any {
 		"skipped":  map[string]any{"openlineage_run_failed": 1},
 		"warnings": map[string]any{"joined_by_uri": 2}, "errors": map[string]any{},
 	}
+}
+
+const (
+	digestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	digestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+// validV1 is valid() as a release before v0.24.0 wrote it: schema v1, no
+// graph digests.
+func validV1() map[string]any {
+	m := valid()
+	m["schema"] = SchemaV1
+	delete(m, "graph")
+	return m
 }
 
 func encode(t *testing.T, m map[string]any) *bytes.Reader {
@@ -64,7 +79,14 @@ func TestReadRefuses(t *testing.T) {
 	const secret = "zzsecret42value"
 	cases := map[string]func(m map[string]any){
 		"unknown field":            func(m map[string]any) { m[secret] = 1 },
-		"other schema":             func(m map[string]any) { m["schema"] = "origin-trace/import-report/v2" },
+		"other schema":             func(m map[string]any) { m["schema"] = "something/else/v1" },
+		"newer schema":             func(m map[string]any) { m["schema"] = "origin-trace/import-report/v3" },
+		"v2 without digests":       func(m map[string]any) { delete(m, "graph") },
+		"malformed before":         func(m map[string]any) { m["graph"] = map[string]any{"before": secret} },
+		"malformed after":          func(m map[string]any) { m["graph"] = map[string]any{"after": "sha256:" + secret} },
+		"after none":               func(m map[string]any) { m["graph"] = map[string]any{"after": NoGraph} },
+		"upper-case digest":        func(m map[string]any) { m["graph"] = map[string]any{"after": strings.ToUpper(digestA)} },
+		"unknown graph field":      func(m map[string]any) { m["graph"] = map[string]any{secret: digestA} },
 		"unknown format":           func(m map[string]any) { m["format"] = secret },
 		"unknown outcome":          func(m map[string]any) { m["outcome"] = secret },
 		"error kind without error": func(m map[string]any) { m["error_kind"] = ErrParse },
@@ -99,6 +121,58 @@ func TestReadRefuses(t *testing.T) {
 	}
 }
 
+// TestReadV1: a report from a release before v0.24.0 is read, with no
+// graph digests; one that has them, or a format only v2 has, is refused.
+func TestReadV1(t *testing.T) {
+	r, err := Read(encode(t, validV1()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Graph != nil || r.Schema != SchemaV1 {
+		t.Errorf("v1 read as %+v", r)
+	}
+	m := validV1()
+	m["graph"] = map[string]any{"after": digestA}
+	if _, err := Read(encode(t, m)); err == nil {
+		t.Error("v1 with graph digests accepted")
+	}
+	for _, f := range []string{FormatMigrate, FormatKeyless} {
+		m := validV1()
+		m["format"] = f
+		if _, err := Read(encode(t, m)); err == nil {
+			t.Errorf("v1 of format %s accepted", f)
+		}
+		m = valid()
+		m["format"] = f
+		if _, err := Read(encode(t, m)); err != nil {
+			t.Errorf("v2 of format %s: %v", f, err)
+		}
+	}
+}
+
+// TestReadNewer: a field or a schema version this release does not know
+// is from a newer release, and the error says to upgrade, as for a graph,
+// without quoting the report.
+func TestReadNewer(t *testing.T) {
+	const secret = "zzsecret42value"
+	for name, change := range map[string]func(m map[string]any){
+		"field":  func(m map[string]any) { m[secret] = 1 },
+		"schema": func(m map[string]any) { m["schema"] = "origin-trace/import-report/v3" + secret },
+	} {
+		m := valid()
+		change(m)
+		_, err := Read(encode(t, m))
+		if err == nil || !strings.Contains(err.Error(), lineage.NewerHint) || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	m := valid()
+	m["schema"] = "something/else/v1"
+	if _, err := Read(encode(t, m)); err == nil || strings.Contains(err.Error(), lineage.NewerHint) {
+		t.Errorf("not a report: %v", err)
+	}
+}
+
 // TestRoundTrip: what Write writes, Read reads back unchanged.
 func TestRoundTrip(t *testing.T) {
 	r := New("intoto", "v0.19.0")
@@ -107,6 +181,7 @@ func TestRoundTrip(t *testing.T) {
 	r.AddVerification("made-up")
 	r.AddIssues([]lineage.Issue{{Severity: "warning", Code: lineage.CodeNotProvenance}})
 	r.Fail(ErrInvalidGraph)
+	r.Graph.Before = digestB
 	var b bytes.Buffer
 	if err := r.Write(&b); err != nil {
 		t.Fatal(err)
@@ -116,7 +191,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ErrorKind != ErrInvalidGraph || got.Verification["valid"] != 1 || got.Verification["other"] != 1 ||
-		got.Skipped[string(lineage.CodeNotProvenance)] != 1 {
+		got.Skipped[string(lineage.CodeNotProvenance)] != 1 || got.Graph == nil || *got.Graph != (Graph{Before: digestB}) {
 		t.Errorf("round trip: %+v", got)
 	}
 }
