@@ -133,7 +133,7 @@ func BenchSection(files []BenchFile) string {
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	p("## Go benchmarks")
 	p("")
-	p("The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes and allocations are per operation; with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.")
+	p("The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes allocated and allocations are per operation (bytes allocated in total, not peak memory: see the table above for peak RSS); with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.")
 	if len(files) == 0 {
 		p("")
 		p("Not measured yet.")
@@ -149,7 +149,7 @@ func BenchSection(files []BenchFile) string {
 			p("- CPU (go test): %s", f.CPU)
 		}
 		p("")
-		p("| Operation | Nodes | Runs | Time/op | Memory/op | Allocations/op |")
+		p("| Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |")
 		p("|---|---:|---:|---:|---:|---:|")
 		type key struct {
 			op    string

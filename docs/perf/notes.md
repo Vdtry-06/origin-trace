@@ -189,3 +189,18 @@ That is 1.6–2.0 GB/s. An import into an existing graph takes two digests: of t
 | 5 | 209.2 ms | 7.08 s (v0.21.1) | 3.0% |
 
 The import medians come from the runs above and in the section before; they were not taken again with the digests. The two digests are under 5% of an import at both densities, the share accepted for this change.
+
+## verify and the record index
+
+`verify` looked for each evidence's record by reading every record of its source file and comparing digests; with one attestation per node, that made it quadratic. From 5968358 each source file has an index from digest to its records, in file order. The signed 100,000-node graph of `performance.md` (density 1.5, seed 1: 150,218 edges, 300,436 evidence, a 121 MiB graph and an 87 MiB attestation file) was verified with main at 62c4c67 (A) and the branch at 5968358 (B), alternately, three rounds, one process per run, `origin-trace verify -g graph.json -trust trust.json -o report.json`, timed with `/usr/bin/time`. Both binaries were built from source with go1.27.5 before the runs. Before every run `free -m` showed 440–504 MiB used, 3.4–3.5 GiB available.
+
+The session that ran the measurement ended during round 2, while A was running; that run left no result. Rounds 2 and 3 were then run again from the start of round 2, on the same graph with the same binaries, in a later session.
+
+| Round | A 62c4c67 | B | B / A |
+|---|---:|---:|---:|
+| 1 | 564.27 s, 1112 MiB | 23.40 s, 964 MiB | 0.041 |
+| 2 | 391.03 s, 1073 MiB | 23.93 s, 969 MiB | 0.061 |
+| 3 | 405.33 s, 1079 MiB | 23.07 s, 951 MiB | 0.057 |
+| Median | 405.33 s | 23.40 s | |
+
+At the medians B takes about a seventeenth of the time of A. A spread from 391 to 564 s; the slow first round is not explained. Peak RSS of B is 104–148 MiB lower than A's in each round; the cause was not measured. The report of every run (86,603,982 bytes of JSON, and the text output `verified 300436 evidence: ok=300436`) is byte for byte the same in all six runs.

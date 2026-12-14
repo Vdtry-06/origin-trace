@@ -12,7 +12,7 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 ## Machine
 
-- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35, and import openlineage after #34, on the same machine and settings; the other operations are from the earlier run (their code did not change). import openlineage at 1000000 nodes, density 5, ran out of memory after 7.6 min: the importer reads every event into memory before it builds the graph, and the events and the graph together do not fit in this 3.8 GiB limit. import openlineage at 100000 nodes, density 5 took 4.94, 5.13 and 13.37 s (median 5.13 s); a first measurement the same day took 6.16, 17.5 and 23.8 s. This spread is not explained. Peak RSS of one command on one graph varies by about 40-90 MiB from run to run, so a difference under about 100 MiB between rows is not a measured difference; see [perf/notes.md](perf/notes.md), which also has import intoto and import influence before and after #34
+- Measured on: WSL2 (Ubuntu 24.04.3 LTS, kernel 5.15.153.1) with 2 vCPUs, a WSL memory limit of 3.8 GiB (not the host's 15.2 GiB of RAM) and 2 GiB of swap; host: AMD Ryzen 7 6800H, Windows 11. Nothing else ran in WSL during the measurement. impact was measured again after #35, and import openlineage after #34, on the same machine and settings; the other operations are from the earlier run (their code did not change). verify below is from before 5968358, which finds each evidence's record by digest: at 100000 nodes, density 1.5, signed, its median went from 405.33 s to 23.40 s in three alternating rounds, with the same report byte for byte ([perf/notes.md](perf/notes.md#verify-and-the-record-index)); the table was not measured again, and the Go benchmarks below are after it. import openlineage at 1000000 nodes, density 5, ran out of memory after 7.6 min: the importer reads every event into memory before it builds the graph, and the events and the graph together do not fit in this 3.8 GiB limit. import openlineage at 100000 nodes, density 5 took 4.94, 5.13 and 13.37 s (median 5.13 s); a first measurement the same day took 6.16, 17.5 and 23.8 s. This spread is not explained. Peak RSS of one command on one graph varies by about 40-90 MiB from run to run, so a difference under about 100 MiB between rows is not a measured difference; see [perf/notes.md](perf/notes.md), which also has import intoto and import influence before and after #34
 - Process: linux/amd64, 2 logical CPUs, go1.27.4
 - **Every *timeout* and *OOM* below is a limit of this configuration** (the CPUs and memory given to the measuring system, and the time limit), not of origin-trace in general. On a machine with more memory, a level marked *OOM* may run, and was not measured.
 - **A *timeout* near the memory limit is usually about memory, not a slow algorithm.** The system has swap: when a process nears the memory limit it starts swapping and slows down sharply, so it may hit the time limit before it runs out of memory. Peak RSS of the smaller levels shows how close a level comes to the limit.
@@ -107,6 +107,25 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 ## Go benchmarks
 
-The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes and allocations are per operation; with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.
+The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes allocated and allocations are per operation (bytes allocated in total, not peak memory: see the table above for peak RSS); with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.
 
-Not measured yet.
+### wsl
+
+- Machine: WSL2 (kernel 5.15.153.1-microsoft-standard-WSL2) on an AMD Ryzen 7 6800H host: 2 CPUs, 3.8 GiB memory, 2.0 GiB swap; go1.27.5
+- Commit: 5adfa2e (perf/verify-index); 2026-12-14
+- Command: go test ./pkg/perf -run '^$' -bench . -benchmem -count 3 (OT_BENCH_SIZES unset: 10000,100000)
+- Before the run free -m showed 448 MiB used, 3472 MiB available
+- CPU (go test): AMD Ryzen 7 6800H with Radeon Graphics
+
+| Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |
+|---|---:|---:|---:|---:|---:|
+| Load | 10000 | 3 | 73 ms | 47 MiB | 218,405 |
+| Load | 100000 | 3 | 892 ms | 467 MiB | 2,183,156 |
+| Resolve | 10000 | 3 | 75 ns | 16 B | 1 |
+| Resolve | 100000 | 3 | 72 ns | 16 B | 1 |
+| Impact | 10000 | 3 | 18 ms | 6 MiB | 20,187 |
+| Impact | 100000 | 3 | 326 ms | 65 MiB | 201,099 |
+| Coverage | 10000 | 3 | 10 ms | 10 MiB | 80,078 |
+| Coverage | 100000 | 3 | 151 ms | 104 MiB | 800,587 |
+| Verify | 10000 | 3 | 1.81 s | 199 MiB | 1,389,486 |
+| Verify | 100000 | 3 | 19.55 s | 1.91 GiB | 13,934,751 |
