@@ -539,7 +539,11 @@ func TestClearedLabel(t *testing.T) {
 	if !strings.Contains(md, "**CLEARED (influence, experimental)**") || !strings.Contains(md, "Note: 1 cleared result rests on influence measurements, which are experimental") {
 		t.Errorf("markdown:\n%s", md)
 	}
-	if strings.Contains(js, "influence, experimental") || !strings.Contains(js, `"status": "cleared"`) {
+	if strings.Contains(js, "influence, experimental") || !strings.Contains(js, `"status": "cleared",
+          "basis": "influence",`) {
 		t.Errorf("json:\n%s", js)
+	}
+	if n := strings.Count(js, `"basis"`); n != 1 {
+		t.Errorf("%d findings with a basis, want 1 (the cleared one):\n%s", n, js)
 	}
 }

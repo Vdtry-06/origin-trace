@@ -461,6 +461,7 @@
           "kind": "model",
           "digest": "sha256:6c61a0d5",
           "status": "cleared",
+          "basis": "influence",
           "reason": "influence 0 + margin 0.02 \u003c threshold 0.05 (unverified)",
           "path": [
             {

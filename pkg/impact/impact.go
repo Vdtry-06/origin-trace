@@ -224,9 +224,24 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Artifact string `json:"artifact"`
 		Status   Status `json:"status"`
+		Basis    string `json:"basis,omitempty"`
 		Path     []Hop  `json:"path,omitempty"`
 		Caveat   string `json:"caveat,omitempty"`
-	}{f.Artifact, f.Status, f.Path(), f.Caveat})
+	}{f.Artifact, f.Status, f.Basis(), f.Path(), f.Caveat})
+}
+
+// BasisInfluence is the basis of a cleared finding: an influence
+// measurement below the threshold, the only evidence that clears an edge
+// (decide). Influence is experimental (ClearedNote).
+const BasisInfluence = "influence"
+
+// Basis names the evidence a finding's status rests on, when that matters
+// to the reader: BasisInfluence for a cleared finding, "" otherwise.
+func (f Finding) Basis() string {
+	if f.Status == Cleared {
+		return BasisInfluence
+	}
+	return ""
 }
 
 // PolicyResult groups findings under one policy.

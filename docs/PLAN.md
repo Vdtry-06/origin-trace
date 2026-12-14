@@ -518,6 +518,8 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 - Backend PostgreSQL, multi-tenancy, phân quyền theo tổ chức: vượt sức một người làm và kéo theo nhiều dependency.
 - Nhiều integration MLOps cùng lúc (MLflow, Kubeflow, DVC, Feast, Hugging Face): tối đa một cái, sau v1.0.
 - Mọi câu chữ ngụ ý graph là *bằng chứng* (kiểu "prove why"): graph là bản ghi lại bằng chứng, có giới hạn của nó.
+- Mở rộng thành provenance tổng quát ("Universal Provenance": software supply chain, lineage doanh nghiệp, forensics, tài chính, sản xuất). Chỉ thêm một domain khi pilot cần và nó phục vụ trực tiếp câu hỏi thu hồi; GUAC, Marquez và DataHub đã phục vụ các domain đó.
+- Biểu diễn hoặc phân tích 3D trong lõi. Nếu báo cáo khó đọc khi graph lớn, cải thiện báo cáo 2D.
 
 ## Việc của người dùng (Claude không tự làm)
 
