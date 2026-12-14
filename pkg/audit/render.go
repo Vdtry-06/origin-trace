@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vdtry-06/origin-trace/pkg/coverage"
 	"github.com/Vdtry-06/origin-trace/pkg/impact"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/jsonstream"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
@@ -454,12 +455,23 @@ func importsLine(im Imports) string {
 	if im.Reports == 0 {
 		return "No import report was given: whether an import left out records is not known."
 	}
-	s := fmt.Sprintf("%d import %s: %d %s read, %d left out", im.Reports, plural(im.Reports, "report", "reports"),
-		im.RecordsRead, plural(im.RecordsRead, "record", "records"), im.LeftOut)
+	s := fmt.Sprintf("%d import %s", im.Reports, plural(im.Reports, "report", "reports"))
+	if im.Chain.Stray > 0 {
+		s += fmt.Sprintf(", %d on this graph's chain", im.Chain.OnChain)
+	}
+	s += fmt.Sprintf(": %d %s read, %d left out", im.RecordsRead, plural(im.RecordsRead, "record", "records"), im.LeftOut)
 	if im.Failed > 0 {
 		s += fmt.Sprintf(", %d failed", im.Failed)
 	}
-	return s + "."
+	return s + ". " + chainLine[im.Chain.Status]
+}
+
+// chainLine is the short form of chainLimitation.
+var chainLine = map[string]string{
+	importreport.ChainUnknown:  "Chain of reports: not known (a report holds no graph digest).",
+	importreport.ChainComplete: "Chain of reports: complete, from no graph to this one.",
+	importreport.ChainStale:    "Chain of reports: stale, none ends at this graph.",
+	importreport.ChainBroken:   "Chain of reports: broken, an earlier write has no report.",
 }
 
 func verifyLine(v *Verify) string {

@@ -115,7 +115,7 @@ For each model on your list or in the report, decide whether it really used the 
 - a **miss**: the model used the dataset, and the report does not say affected or needs review. Count misses from your list from Day 1, and from anything else the review finds;
 - the **manual review time**, in minutes, from opening the report to the last decision.
 
-**Day 5. Counts and the form.** Run `stats` with the import reports, fill in the form below, read every file you will send, and send it.
+**Day 5. Counts and the form.** Run `stats` with the import reports, fill in the form below, read every file you will send, and send it. Send `stats.json` only: the import reports stay with your team ([why](#import-reports-and-stats)).
 
 ```sh
 origin-trace stats -g graph.json -trust trust.json -import-report import-openlineage.json -import-report import-intoto.json > stats.json
@@ -195,14 +195,16 @@ Copy this, fill it in, and leave out anything you do not want to share. Name mod
 - Misses:
 - Manual review time (minutes):
 - What did not work, or was unclear:
-- Attached: stats.json, import reports (number):
+- Attached: stats.json
 ```
 
 ## Import reports and stats
 
 `import ... -report <file>` writes, for one import, how many records it read, what it added to the graph, and what it left out and why, as a count per reason. `stats` counts what the graph holds: artifacts by kind, edges, evidence by type and status, joins by name, the coverage figures, and the sum of the import reports you give it. Without `-import-report`, its `import` field is `null`: the graph alone does not say what an import left out.
 
-Both are JSON with a fixed schema ([import report](schemas/import-report-v1.json), [stats](schemas/stats-v1.json)). Every string in them is a field name or a value from a list that origin-trace defines; the rest are numbers. The schemas accept any lowercase code, metric or verification status (letters, digits, `_`), so that output from a newer release still validates; to check that a file holds nothing else, compare its codes with [Issue codes](importing.md#issue-codes) and its metrics with [coverage](coverage.md). They hold no ID, name, URI, namespace, kind, relation, signer, file path or error message. A test imports random inputs and checks that no input string appears in either.
+Both are JSON with a fixed schema ([import report](schemas/import-report-v2.json), [stats](schemas/stats-v1.json)). Every string in them is a field name or a value from a list that origin-trace defines, or, in an import report only, a digest; the rest are numbers. The schemas accept any lowercase code, metric, verification status or, in `stats`, import format (letters, digits, `_`), so that output from a newer release still validates; to check that a file holds nothing else, compare its codes with [Issue codes](importing.md#issue-codes) and its metrics with [coverage](coverage.md). They hold no ID, name, URI, namespace, kind, relation, signer, file path or error message. A test imports random inputs and checks that no input string appears in either.
+
+An import report also holds the sha256 of the graph file before and after the import, so that `audit` can tell whether the reports given lead to the graph it audits. A digest does not hold the graph, but whoever has it can check a guess of the graph's exact bytes, and can tell that two reports belong to the same graph. So **send `stats.json` only, and keep the import reports with your team**. `stats` copies no digest: a test checks that its output holds none, neither from the reports nor of the graph. (Before v0.24.0 reports held no digest, and the form asked for them too.)
 
 **This is not anonymization.** Counts still say how large your pipeline is and how it is built: how many runs, tables, models and joins it has, how many failed. Read both files before you send them, and leave out what you do not want to share.
 

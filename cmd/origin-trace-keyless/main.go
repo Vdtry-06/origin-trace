@@ -13,11 +13,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sigstore/sigstore-go/pkg/root"
 
 	"github.com/Vdtry-06/origin-trace/pkg/filelock"
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
@@ -28,7 +30,7 @@ const usage = `origin-trace-keyless — verify Sigstore bundles behind a graph's
 usage:
   origin-trace-keyless verify -g <graph.json> -trust <trust.json>
       (-trusted-root <trusted_root.json> | -tuf [-tuf-cache <dir>])
-      [-base <dir>] [-o <report.json>] [-write]
+      [-base <dir>] [-o <report.json>] [-write [-report <r.json>]]
   origin-trace-keyless version
 
 verify re-reads the source of every evidence, as origin-trace verify does,
@@ -51,7 +53,11 @@ TUF instead.
 
 Without -write the graph is not modified, and the exit code is 4 when the
 graph claims more than the records support. With -write the results replace
-the recorded ones and the exit code is 0.
+the recorded ones and the exit code is 0. -report, with -write only, also
+writes a report of format keyless_write, as origin-trace import -report
+does: the graph's digest before and after, and counts, no IDs or names.
+Give it to origin-trace audit -import-report with the import reports, so
+the chain of reports leads to the graph.
 
 Exit codes: 0 ok, 1 error, 2 usage, 4 discrepancy.
 `
@@ -82,6 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "directory source files may be read from (default: the graph's directory)")
 	out := fs.String("o", "", "write the full report as JSON here")
 	write := fs.Bool("write", false, "record the results in the graph")
+	reportPath := fs.String("report", "", "with -write: also write a report here (the graph's digest before and after, counts; no IDs or names)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
@@ -89,8 +96,50 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	tr, err := trust.Load(*trustPath)
+	if *reportPath != "" && !*write {
+		fmt.Fprintln(stderr, "verify: -report needs -write: without it the graph is not written")
+		return 2
+	}
+	if *reportPath != "" && (samePath(*reportPath, *graph) || samePath(*reportPath, *trustPath) || *out != "" && samePath(*reportPath, *out)) {
+		fmt.Fprintln(stderr, "verify: -report must not name the graph, the trust root or -o")
+		return 2
+	}
+	ir := importreport.New(importreport.FormatKeyless, version)
+	code := runVerify(verifyArgs{graph: *graph, trustPath: *trustPath, trustedRoot: *trustedRoot, useTUF: *useTUF, tufCache: *tufCache,
+		base: *base, out: *out, write: *write}, ir, stdout, stderr)
+	if *reportPath != "" {
+		var b strings.Builder
+		if err := ir.Write(&b); err == nil {
+			if err := writeFileAtomic(*reportPath, []byte(b.String())); err != nil {
+				fmt.Fprintln(stderr, "error: report:", err)
+				return 1
+			}
+		}
+	}
+	return code
+}
+
+// verifyArgs are the flags of verify.
+type verifyArgs struct {
+	graph, trustPath, trustedRoot string
+	useTUF                        bool
+	tufCache, base, out           string
+	write                         bool
+}
+
+// samePath reports whether a and b name the same path once cleaned.
+func samePath(a, b string) bool {
+	x, err1 := filepath.Abs(a)
+	y, err2 := filepath.Abs(b)
+	return err1 == nil && err2 == nil && strings.EqualFold(filepath.Clean(x), filepath.Clean(y))
+}
+
+// runVerify runs verify, recording in ir (written with -report) the graph's
+// digests, what -write changed, and why it failed.
+func runVerify(a verifyArgs, ir *importreport.Report, stdout, stderr io.Writer) int {
+	tr, err := trust.Load(a.trustPath)
 	if err != nil {
+		ir.Fail(importreport.ErrTrust)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
@@ -98,16 +147,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "warning: trust root:", w)
 	}
 	var roots []root.TrustedMaterial
-	if *useTUF {
-		r, err := fetchPublicGood(*tufCache)
+	if a.useTUF {
+		r, err := fetchPublicGood(a.tufCache)
 		if err != nil {
+			ir.Fail(importreport.ErrTrust)
 			fmt.Fprintln(stderr, "error: TUF:", err)
 			return 1
 		}
 		roots = append(roots, r)
 	} else {
-		trs, err := loadTrustedRoots(*trustedRoot)
+		trs, err := loadTrustedRoots(a.trustedRoot)
 		if err != nil {
+			ir.Fail(importreport.ErrTrust)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
@@ -117,72 +168,94 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	sv, err := newSigstoreVerifier(roots, tr)
 	if err != nil {
+		ir.Fail(importreport.ErrTrust)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 
-	if *write {
-		lock, err := filelock.Acquire(*graph, lockTimeout)
+	if a.write {
+		lock, err := filelock.Acquire(a.graph, lockTimeout)
 		if err != nil {
+			ir.Fail(importreport.ErrLock)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 		defer lock.Release()
 	}
-	g, err := lineage.Load(*graph)
+	// The digest of the bytes read; under the lock with -write, so no
+	// other write comes between.
+	raw, err := os.ReadFile(a.graph)
+	var g *lineage.Graph
+	if err == nil {
+		g, err = lineage.Load(a.graph)
+	}
 	if err != nil {
+		ir.Fail(importreport.ErrRead)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if *write {
-		if err := lineage.InPlaceError(*graph, g); err != nil {
+	ir.Graph.Before = importreport.Digest(raw)
+	if a.write {
+		if err := lineage.InPlaceError(a.graph, g); err != nil {
+			ir.Fail(importreport.ErrRead)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 	}
 	if _, issues := lineage.Build(g); lineage.HasErrors(issues) {
+		ir.AddIssues(issues)
+		ir.Fail(importreport.ErrInvalidGraph)
 		for _, i := range issues {
 			fmt.Fprintln(stderr, i)
 		}
 		return 1
 	}
-	rep, err := reverify.Verify(g, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: tr, Sigstore: sv})
+	rep, err := reverify.Verify(g, reverify.Options{GraphDir: filepath.Dir(a.graph), Base: a.base, Trust: tr, Sigstore: sv})
 	if err != nil {
+		ir.Fail(importreport.ErrRead)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	reverify.WriteText(stdout, rep)
-	if *out != "" {
+	if a.out != "" {
 		b, err := json.MarshalIndent(rep, "", "  ")
 		if err == nil {
-			err = writeFileAtomic(*out, append(b, '\n'))
+			err = writeFileAtomic(a.out, append(b, '\n'))
 		}
 		if err != nil {
+			ir.Fail(importreport.ErrWrite)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
 	}
-	if *write {
+	if a.write {
 		ng, err := reverify.Apply(g, rep)
 		if err == nil {
 			_, issues := lineage.Build(ng)
 			for _, i := range issues {
 				fmt.Fprintln(stderr, i)
 			}
+			ir.AddIssues(issues)
 			if lineage.HasErrors(issues) {
+				ir.Fail(importreport.ErrInvalidGraph)
 				fmt.Fprintln(stderr, "error: nothing written")
 				return 1
 			}
 			var b []byte
 			if b, err = lineage.Marshal(ng); err == nil {
-				err = writeFileAtomic(*graph, b)
+				err = writeFileAtomic(a.graph, b)
+			}
+			if err == nil {
+				ir.Compare(g, ng)
+				ir.Graph.After = importreport.Digest(b)
 			}
 		}
 		if err != nil {
+			ir.Fail(importreport.ErrWrite)
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "wrote %s\n", *graph)
+		fmt.Fprintf(stdout, "wrote %s\n", a.graph)
 		return 0
 	}
 	if rep.Discrepancies > 0 {

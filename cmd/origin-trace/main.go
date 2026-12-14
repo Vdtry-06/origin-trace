@@ -48,7 +48,7 @@ Usage:
   origin-trace predicate slsa -build-type <uri> -builder <uri> [-dep <uri>[=<alg>:<hex>]]... [-dep-file <path>]... [-dataset-version <table uri>=<v>]... [-param <name>=<value>]... [-started-on t] [-finished-on t] [-follow-symlinks] [-o predicate.json]
   origin-trace facet digest <file>... [-follow-symlinks] [-o facets.json]
   origin-trace dot <graph.json>
-  origin-trace migrate <graph.json> -o <new graph.json>
+  origin-trace migrate <graph.json> -o <new graph.json> [-report <report.json>]
   origin-trace version
 
 import intoto reads in-toto Statements carrying SLSA Provenance v1, bare or in
@@ -394,6 +394,21 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
+// loadDigest is lineage.Load, and also returns the digest of the file's
+// bytes as read (before any decoding), as an import report gives it.
+func loadDigest(path string) (*lineage.Graph, string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	digest := importreport.Digest(b)
+	if b, err = textenc.Bytes(path, b); err != nil {
+		return nil, "", err
+	}
+	g, err := lineage.Parse(b)
+	return g, digest, err
+}
+
 // sameFile reports whether a and b name the same path once cleaned.
 func sameFile(a, b string) bool {
 	x, err1 := filepath.Abs(a)
@@ -429,7 +444,12 @@ func runImport(format string, files []string, into, dest string, trustPath *stri
 	}
 
 	var existing *lineage.Graph
-	if g, err := lineage.Load(into); err == nil {
+	g, digest, err := loadDigest(into)
+	if errors.Is(err, os.ErrNotExist) {
+		rep.Graph.Before = importreport.NoGraph
+	}
+	if err == nil {
+		rep.Graph.Before = digest
 		if err := lineage.InPlaceError(into, g); err != nil {
 			rep.Fail(importreport.ErrRead)
 			fmt.Fprintln(stderr, "error:", err)
@@ -692,6 +712,7 @@ func saveGraph(g *lineage.Graph, issues []lineage.Issue, existing *lineage.Graph
 		return false
 	}
 	rep.Compare(existing, g)
+	rep.Graph.After = importreport.Digest(b)
 	if afterSave != nil {
 		afterSave()
 	}

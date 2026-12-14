@@ -204,9 +204,36 @@
       ],
       "type": "object"
     },
+    "audit.ImportChain": {
+      "additionalProperties": false,
+      "properties": {
+        "gaps": {
+          "type": "integer"
+        },
+        "on_chain": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "stray": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "on_chain",
+        "gaps",
+        "stray"
+      ],
+      "type": "object"
+    },
     "audit.Imports": {
       "additionalProperties": false,
       "properties": {
+        "chain": {
+          "$ref": "#/$defs/audit.ImportChain"
+        },
         "failed": {
           "type": "integer"
         },
@@ -248,6 +275,7 @@
       },
       "required": [
         "reports",
+        "chain",
         "failed",
         "failed_kinds",
         "records_read",

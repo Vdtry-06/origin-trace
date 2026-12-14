@@ -428,36 +428,100 @@ func TestImports(t *testing.T) {
 		t.Errorf("markdown:\n%s", md)
 	}
 
+	a, b := importreport.Digest([]byte("a")), importreport.Digest([]byte("b"))
+	hexOf := func(d string) string { return strings.TrimPrefix(d, "sha256:") }
 	ok1 := importreport.New("openlineage", "v")
 	ok1.RecordsRead = 10
 	ok1.Skipped = map[string]int{"openlineage_run_failed": 2, "openlineage_job_event": 1}
+	ok1.Graph.Before, ok1.Graph.After = importreport.NoGraph, a
 	ok2 := importreport.New("intoto", "v")
 	ok2.RecordsRead = 3
 	ok2.Skipped = map[string]int{"openlineage_run_failed": 1}
+	ok2.Graph.Before, ok2.Graph.After = a, b
 	failed := importreport.New("intoto", "v")
 	failed.Fail(importreport.ErrParse)
-	im := importsOf([]*importreport.Report{ok1, ok2, failed})
-	want := Imports{Reports: 3, Failed: 1, FailedKinds: map[string]int{"parse": 1}, RecordsRead: 13, LeftOut: 4,
+	failed.Graph.Before = b
+	// A stray report, of another graph: not counted.
+	stray := importreport.New("intoto", "v")
+	stray.RecordsRead = 100
+	stray.Skipped = map[string]int{"x": 7}
+	stray.Graph.Before, stray.Graph.After = importreport.Digest([]byte("x")), importreport.Digest([]byte("y"))
+	im := importsOf([]*importreport.Report{ok1, stray, ok2, failed}, hexOf(b))
+	want := Imports{Reports: 4, Chain: ImportChain{Status: importreport.ChainComplete, OnChain: 3, Stray: 1},
+		Failed: 1, FailedKinds: map[string]int{"parse": 1}, RecordsRead: 13, LeftOut: 4,
 		Skipped: map[string]int{"openlineage_run_failed": 3, "openlineage_job_event": 1}}
 	if !reflect.DeepEqual(im, want) {
 		t.Errorf("imports %+v, want %+v", im, want)
 	}
 	got := strings.Join(importLimitations(im), "\n")
 	for _, w := range []string{
-		"3 import reports given: 4 records or parts of records left out (`openlineage_job_event`: 1, `openlineage_run_failed`: 3; see docs/importing.md#issue-codes)",
+		"3 import reports on this graph's chain: 4 records or parts of records left out (`openlineage_job_event`: 1, `openlineage_run_failed`: 3; see docs/importing.md#issue-codes)",
 		"1 import failed (`parse`: 1): its records are not in the graph.",
-		"not tied to this graph",
+		"The import reports lead from no graph to this one",
+		"1 import report is not on this graph's chain, and not counted",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("limitations lack %q:\n%s", w, got)
 		}
 	}
-	got = strings.Join(importLimitations(importsOf([]*importreport.Report{importreport.New("intoto", "v")})), "\n")
-	if !strings.Contains(got, "1 import report given: no record was left out.") || strings.Contains(got, "failed") {
+	if s := importsLine(im); s != "4 import reports, 3 on this graph's chain: 13 records read, 4 left out, 1 failed. Chain of reports: complete, from no graph to this one." {
+		t.Errorf("imports line %q", s)
+	}
+	one := importreport.New("intoto", "v")
+	one.Graph.Before, one.Graph.After = importreport.NoGraph, a
+	got = strings.Join(importLimitations(importsOf([]*importreport.Report{one}, hexOf(a))), "\n")
+	if !strings.Contains(got, "1 import report given: no record was left out.") || strings.Contains(got, "failed") || strings.Contains(got, "chain, and not counted") {
 		t.Errorf("limitations:\n%s", got)
 	}
-	if s := importsLine(im); s != "3 import reports: 13 records read, 4 left out, 1 failed." {
-		t.Errorf("imports line %q", s)
+}
+
+// TestImportChainLimitations: each chain status has its own limitation and
+// line; a report without digests (v1) makes the chain unknown and every
+// report counts; when no report is on the chain, no count is given.
+func TestImportChainLimitations(t *testing.T) {
+	a, b := importreport.Digest([]byte("a")), importreport.Digest([]byte("b"))
+	rep := func(before, after string, read int) *importreport.Report {
+		r := importreport.New("openlineage", "v")
+		r.Graph.Before, r.Graph.After, r.RecordsRead = before, after, read
+		return r
+	}
+	v1 := rep("", "", 5)
+	v1.Schema, v1.Graph = importreport.SchemaV1, nil
+	for _, tc := range []struct {
+		name    string
+		reports []*importreport.Report
+		graph   string
+		status  string
+		read    int
+		want    []string
+		absent  []string
+	}{
+		{"stale", []*importreport.Report{rep(importreport.NoGraph, a, 2)}, b, importreport.ChainStale, 2,
+			[]string{"1 import report given: no record was left out.", "No import report given ends at this graph", "Chain of reports: stale"}, nil},
+		{"broken", []*importreport.Report{rep(a, b, 3)}, b, importreport.ChainBroken, 3,
+			[]string{"do not lead back to the start of this graph", "Chain of reports: broken"}, nil},
+		{"unknown", []*importreport.Report{rep(importreport.NoGraph, a, 2), v1}, b, importreport.ChainUnknown, 7,
+			[]string{"2 import reports given:", "holds no graph digest (written by a release before v0.24.0)", "Chain of reports: not known"}, []string{"chain, and not counted"}},
+		{"all stray", []*importreport.Report{rep(a, b, 3)}, importreport.Digest([]byte("c")), importreport.ChainStale, 0,
+			[]string{"No import report given ends at this graph", "1 import report is not on this graph's chain"}, []string{"no record was left out", "given: "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			im := importsOf(tc.reports, strings.TrimPrefix(tc.graph, "sha256:"))
+			if im.Chain.Status != tc.status || im.RecordsRead != tc.read {
+				t.Errorf("chain %+v, records read %d; want %s, %d", im.Chain, im.RecordsRead, tc.status, tc.read)
+			}
+			got := strings.Join(importLimitations(im), "\n") + "\n" + importsLine(im)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("lacks %q:\n%s", w, got)
+				}
+			}
+			for _, w := range tc.absent {
+				if strings.Contains(got, w) {
+					t.Errorf("has %q:\n%s", w, got)
+				}
+			}
+		})
 	}
 }
 

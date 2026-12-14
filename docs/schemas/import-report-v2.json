@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/schemas/import-report-v2.json",
+  "title": "origin-trace import report v2",
+  "description": "Written by origin-trace import -report, origin-trace migrate -report and origin-trace-keyless verify -write -report. Counts only: no IDs, names, URIs, namespaces, kinds, paths or messages. Every string is a field name, a value from a fixed list, or the sha256 of the graph file's bytes before and after the write (graph), which lets audit tell whether reports lead to the graph it audits.",
+  "$defs": {
+    "code": {
+      "description": "An issue code: lowercase letters, digits and underscores. The codes a release writes are listed in docs/importing.md#issue-codes; a newer release may add codes, so readers must accept codes they do not know.",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
+    },
+    "counts_by_code": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/code"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "origin-trace/import-report/v2"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "format": {
+      "enum": [
+        "intoto",
+        "openlineage",
+        "influence",
+        "migrate",
+        "keyless_write"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "ok",
+        "error"
+      ]
+    },
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "sha256 of the graph file's bytes. before: none when the write created the graph; absent when the graph could not be read. after: absent when nothing was written.",
+      "properties": {
+        "before": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/digest"
+            },
+            {
+              "const": "none"
+            }
+          ]
+        },
+        "after": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "error_kind": {
+      "enum": [
+        "read",
+        "parse",
+        "trust",
+        "invalid_graph",
+        "write",
+        "lock"
+      ]
+    },
+    "files": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "records_read": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "results": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "runs": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "complete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "static_events": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "complete",
+        "failed",
+        "skipped",
+        "static_events"
+      ],
+      "additionalProperties": false
+    },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "created"
+      ],
+      "additionalProperties": false
+    },
+    "edges": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "existing_with_new_evidence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "created",
+        "existing_with_new_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_added": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "verification": {
+      "type": "object",
+      "propertyNames": {
+        "description": "A verification status; a newer release may add statuses.",
+        "type": "string",
+        "pattern": "^[a-z0-9_]+$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "skipped": {
+      "$ref": "#/$defs/counts_by_code"
+    },
+    "warnings": {
+      "$ref": "#/$defs/counts_by_code"
+    },
+    "errors": {
+      "$ref": "#/$defs/counts_by_code"
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "format",
+    "outcome",
+    "graph",
+    "files",
+    "records_read",
+    "artifacts",
+    "edges",
+    "evidence_added",
+    "verification",
+    "skipped",
+    "warnings",
+    "errors"
+  ],
+  "additionalProperties": false
+}

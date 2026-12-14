@@ -39,8 +39,11 @@ func TestAuditImportReport(t *testing.T) {
 		t.Errorf("without reports: %v", im)
 	}
 	out := runOK(t, 3, "audit", "-g", graph, "-e", e, "-format", "json", "-import-report", report, "-import-report", report)
+	// The same report given twice is on the chain once: the second is stray.
 	im := imports(out)
-	if im["reports"] != 2.0 || im["records_read"] != 4.0 || im["skipped"].(map[string]any)["openlineage_dataset_event"] != 2.0 {
+	chain := im["chain"].(map[string]any)
+	if im["reports"] != 2.0 || im["records_read"] != 2.0 || im["skipped"].(map[string]any)["openlineage_dataset_event"] != 1.0 ||
+		chain["status"] != "complete" || chain["on_chain"] != 1.0 || chain["stray"] != 1.0 {
 		t.Errorf("imports %v", im)
 	}
 	md := runOK(t, 3, "audit", "-g", graph, "-e", e, "-import-report", report)
@@ -52,7 +55,7 @@ func TestAuditImportReport(t *testing.T) {
 
 	secret := "zz9secretvalue77"
 	bad := filepath.Join(dir, "bad.json")
-	write(t, bad, []byte(`{"schema":"origin-trace/import-report/v1","`+secret+`":1}`))
+	write(t, bad, []byte(`{"schema":"origin-trace/import-report/v2","`+secret+`":1}`))
 	for _, r := range []string{bad, filepath.Join(dir, "missing-"+secret+".json")} {
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"audit", "-g", graph, "-e", e, "-import-report", report, "-import-report", r}, &stdout, &stderr); code != 1 {

@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/Vdtry-06/origin-trace/pkg/importreport"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
@@ -20,6 +22,7 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	out := fl.String("o", "", "write the converted graph here (a new file)")
+	reportPath := fl.String("report", "", "also write a report here: the graph's digest before and after, and counts; no IDs or names")
 	var inputs []string
 	rest := args
 	for {
@@ -41,11 +44,35 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "migrate: -o must be a new file, not the graph itself")
 		return 2
 	}
-	g, err := lineage.Load(in)
+	if *reportPath != "" && (sameFile(*reportPath, in) || sameFile(*reportPath, *out)) {
+		fmt.Fprintln(stderr, "migrate: -report must not name the graph or -o")
+		return 2
+	}
+	rep := importreport.New(importreport.FormatMigrate, version)
+	code := migrate(in, *out, rep, stdout, stderr)
+	if *reportPath != "" {
+		var b strings.Builder
+		if err := rep.Write(&b); err == nil {
+			if err := writeFileAtomic(*reportPath, []byte(b.String())); err != nil {
+				fmt.Fprintln(stderr, "error: report:", err)
+				return 1
+			}
+		}
+	}
+	return code
+}
+
+// migrate converts the graph at in to the current format, written to out,
+// and records in rep the digests of both files and what failed.
+func migrate(in, out string, rep *importreport.Report, stdout, stderr io.Writer) int {
+	g, digest, err := loadDigest(in)
 	if err != nil {
+		rep.Fail(importreport.ErrRead)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	rep.Graph.Before = digest
+	rep.Compare(g, g)
 	if g.ReadFrom == "" {
 		fmt.Fprintf(stdout, "%s is already in format %s; nothing written\n", in, lineage.Version)
 		return 0
@@ -54,14 +81,18 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) int {
 	for _, i := range issues {
 		fmt.Fprintln(stderr, i)
 	}
+	rep.AddIssues(issues)
 	if lineage.HasErrors(issues) {
+		rep.Fail(importreport.ErrInvalidGraph)
 		fmt.Fprintln(stderr, "error: the graph has errors; nothing written")
 		return 1
 	}
-	if _, err := os.Lstat(*out); err == nil {
-		fmt.Fprintf(stderr, "error: %s exists; migrate writes a new file and does not overwrite one\n", *out)
+	if _, err := os.Lstat(out); err == nil {
+		rep.Fail(importreport.ErrWrite)
+		fmt.Fprintf(stderr, "error: %s exists; migrate writes a new file and does not overwrite one\n", out)
 		return 1
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		rep.Fail(importreport.ErrWrite)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
@@ -69,14 +100,16 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) int {
 	g.Version = lineage.Version
 	b, err := lineage.Marshal(g)
 	if err == nil {
-		err = writeFileAtomic(*out, b)
+		err = writeFileAtomic(out, b)
 	}
 	if err != nil {
+		rep.Fail(importreport.ErrWrite)
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	rep.Graph.After = importreport.Digest(b)
 	fmt.Fprintf(stdout, "ok: %s (%s) -> %s (%s): %d artifacts, %d edges, %d policies\n",
-		in, from, *out, lineage.Version, len(ix.Graph.Artifacts), len(ix.Graph.Edges), len(ix.Graph.Policies))
+		in, from, out, lineage.Version, len(ix.Graph.Artifacts), len(ix.Graph.Edges), len(ix.Graph.Policies))
 	if n := len(lineage.FromV0(ix.Graph)); n > 0 {
 		fmt.Fprintf(stdout, "note: %d of %d artifacts keep names, versions or joins made by format %s's rules (coverage: artifacts_from_graph_v0); "+
 			"importing the source records again into a new graph may join them otherwise and give other impact statuses: prefer that when the records are at hand\n",

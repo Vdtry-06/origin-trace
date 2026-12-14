@@ -46,13 +46,26 @@ func TestSchemaLists(t *testing.T) {
 					} `json:"by_verification"`
 				} `json:"properties"`
 			} `json:"evidence"`
+			Import struct {
+				OneOf []struct {
+					Properties struct {
+						ByFormat struct {
+							PropertyNames open `json:"propertyNames"`
+						} `json:"by_format"`
+					} `json:"properties"`
+				} `json:"oneOf"`
+			} `json:"import"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
 	}
+	if len(s.Properties.Import.OneOf) != 2 {
+		t.Fatalf("import: %+v", s.Properties.Import)
+	}
 	for name, o := range map[string]open{"code": s.Defs.Code, "coverage": s.Properties.Coverage.PropertyNames,
-		"by_verification": s.Properties.Evidence.Properties.ByVerification.PropertyNames} {
+		"by_verification": s.Properties.Evidence.Properties.ByVerification.PropertyNames,
+		"by_format":       s.Properties.Import.OneOf[1].Properties.ByFormat.PropertyNames} {
 		if o.Pattern != openPattern || o.Enum != nil {
 			t.Errorf("%s: %+v, want pattern %s", name, o, openPattern)
 		}
@@ -66,6 +79,7 @@ func TestSchemaLists(t *testing.T) {
 		values = append(values, string(v))
 	}
 	values = append(values, metrics...)
+	values = append(values, importreport.Formats...)
 	for _, v := range values {
 		if !re.MatchString(v) {
 			t.Errorf("%q does not match %s", v, openPattern)
@@ -131,5 +145,34 @@ func TestOutputMatchesSchema(t *testing.T) {
 	Compute(empty, nil, nil, "dev").Write(&b)
 	if err := schemacheck.Validate(schema, b.Bytes()); err != nil {
 		t.Errorf("empty graph: %v\n%s", err, b.String())
+	}
+}
+
+// TestSchemaFormats: the formats of import reports are an open list, like
+// codes and metrics: output with a format this release does not know
+// validates, one outside the pattern does not.
+func TestSchemaFormats(t *testing.T) {
+	b, err := os.ReadFile(schemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := Compute(index(t, graph()), nil, []*importreport.Report{importreport.New("openlineage", "dev")}, "dev").Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	formats := out["import"].(map[string]any)["by_format"].(map[string]any)
+	formats["a_newer_format"] = 1.0
+	newer, _ := json.Marshal(out)
+	if err := schemacheck.Validate(b, newer); err != nil {
+		t.Errorf("a newer format is refused: %v", err)
+	}
+	formats["Not-A-Format"] = 1.0
+	bad, _ := json.Marshal(out)
+	if schemacheck.Validate(b, bad) == nil {
+		t.Error("a format outside the pattern is accepted")
 	}
 }

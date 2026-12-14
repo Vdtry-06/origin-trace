@@ -154,3 +154,38 @@ Density 5:
 | Median | 7.08 s | 7.66 s | |
 
 At the medians, B is about 14% slower at density 1.5 (3.88 s against 3.40 s) and about 8% slower at density 5 (7.66 s against 7.08 s); by round, from 0.86 to 1.17 times A, leaving out round 3 at density 5. In that round A, not B, took 20.64 s, about three times its other runs; with the two slow runs of B in the first measurement, this points to the machine rather than to either program, but the cause is not known. In round 3 at density 1.5 both binaries took about twice as long again. Peak RSS does not differ beyond the usual spread.
+
+## import openlineage and graph digests in import reports
+
+From the chain of import reports, `import` takes the sha256 of the graph file it reads and of the file it writes, for the report (audit.md). The 100,000-node events of `performance.md` (density 1.5, no evidence, seed 1) were imported into an empty graph with `-report`, with main at 857ce7a (A) and the branch at 1186baf (B), alternately, five rounds, one process per run, timed with `/usr/bin/time`. Both binaries were built from source with go1.27.5 before the runs, and nothing was built or run during them. Before every run `free -m` showed 444–488 MiB used, 3.4–3.5 GiB available. The graph is new, so `before` is `none` and B hashed one file, the 64 MB graph it wrote; an import into an existing graph also hashes the graph it reads, and was not measured. Times in seconds, peak RSS in MiB.
+
+| Round | A 857ce7a | B 1186baf | B / A |
+|---|---:|---:|---:|
+| 1 | 3.99 s, 448 MiB | 3.93 s, 467 MiB | 0.98 |
+| 2 | 3.79 s, 485 MiB | 3.97 s, 536 MiB | 1.05 |
+| 3 | 3.85 s, 439 MiB | 5.92 s, 439 MiB | 1.54 |
+| 4 | 8.81 s, 422 MiB | 13.99 s, 538 MiB | 1.59 |
+| 5 | 8.47 s, 477 MiB | 4.70 s, 474 MiB | 0.55 |
+| Median | 3.99 s | 4.70 s | |
+
+The runs spread more than any difference between A and B: A took 8.47–8.81 s in rounds 4 and 5, against 3.79–3.99 s before; B took 13.99 s in round 4, and 3.93–5.92 s in its other rounds. The slow runs are not explained. In rounds 1 and 2, B was within 5% of A. These runs do not show what the two hashes cost. Peak RSS does not differ beyond the usual spread.
+
+### The digest alone
+
+So the hash was measured alone, with a Go benchmark (`BenchmarkGraphDigest` in `cmd/origin-trace`): it imports the same events (no evidence, seed 1) with `import openlineage`, untimed, and times `importreport.Digest` on the bytes of the graph that import wrote. One run of `go test -run '^$' -bench GraphDigest -count 5` in WSL, the test binary built from 25223d6 with go1.27.5 for linux/amd64; the CPU (AMD Ryzen 7 6800H) has SHA instructions (`sha_ni`). Before the run `free -m` showed 447 MiB used, 3.4 GiB available.
+
+| Density | Graph file | ms per digest (5 runs) | Median |
+|---|---:|---|---:|
+| 1.5 | 64,477,681 bytes (61.5 MiB) | 33.55, 34.93, 32.53, 33.83, 33.23 | 33.55 ms |
+| 5 | 188,994,733 bytes (180.2 MiB) | 98.26, 105.93, 98.75, 116.67, 104.58 | 104.58 ms |
+
+That is 1.6–2.0 GB/s. An import into an existing graph takes two digests: of the graph it reads and of the graph it writes, taken here as both the size of the graph written (the graph read is smaller). Two digests against the median time of the import:
+
+| Density | Two digests | Import median | Share |
+|---|---:|---:|---:|
+| 1.5 | 67.1 ms | 3.99 s (A above, 857ce7a) | 1.7% |
+| 1.5 | 67.1 ms | 3.40 s (v0.21.1, the fastest median recorded) | 2.0% |
+| 5 | 209.2 ms | 7.66 s (23f91ae, the last median recorded) | 2.7% |
+| 5 | 209.2 ms | 7.08 s (v0.21.1) | 3.0% |
+
+The import medians come from the runs above and in the section before; they were not taken again with the digests. The two digests are under 5% of an import at both densities, the share accepted for this change.

@@ -294,12 +294,7 @@
             "by_format": {
               "type": "object",
               "propertyNames": {
-                "enum": [
-                  "intoto",
-                  "openlineage",
-                  "influence",
-                  "other"
-                ]
+                "pattern": "^[a-z0-9_]+$"
               },
               "additionalProperties": {
                 "type": "integer",

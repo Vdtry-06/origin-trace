@@ -5,25 +5,65 @@
 // value from a fixed list, and the rest are counts. Counts can still show
 // how big a pipeline is and how it is built; see docs/pilot.md.
 //
-// The schema is docs/schemas/import-report-v1.json.
+// The schema is docs/schemas/import-report-v2.json; Read also reads
+// reports of docs/schemas/import-report-v1.json, written before v0.24.0.
+//
+// A v2 report also holds the sha256 of the graph file before and after the
+// write (Graph): a digest, not the graph, so audit can tell whether the
+// reports given lead to the graph it audits. It is not copied into stats.
 package importreport
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
-// Schema names this version of the report.
-const Schema = "origin-trace/import-report/v1"
+// Schema names this version of the report; SchemaV1 the one before, which
+// has no Graph.
+const (
+	Schema   = "origin-trace/import-report/v2"
+	SchemaV1 = "origin-trace/import-report/v1"
+	// schemaPrefix starts every version's name: another version is from a
+	// newer release.
+	schemaPrefix = "origin-trace/import-report/"
+)
 
-// Formats are the import formats.
-var Formats = []string{"intoto", "openlineage", "influence"}
+// Formats are what wrote a report: the import formats, and the two other
+// commands that write a graph, migrate and origin-trace-keyless verify
+// -write (v2 only).
+var Formats = []string{"intoto", "openlineage", "influence", FormatMigrate, FormatKeyless}
+
+// The formats of the commands that write a graph without importing.
+const (
+	FormatMigrate = "migrate"
+	FormatKeyless = "keyless_write"
+)
+
+// NoGraph is Graph.Before when the write created the graph.
+const NoGraph = "none"
+
+// Graph is the sha256 of the graph file's bytes before and after the write,
+// as "sha256:<hex>". Before is NoGraph when there was no graph, and empty
+// when it could not be read; After is empty when nothing was written.
+type Graph struct {
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+// Digest is the digest a report gives a graph file's bytes b.
+func Digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 // Outcomes of an import.
 const (
@@ -50,6 +90,8 @@ type Report struct {
 	ToolVersion string `json:"tool_version"`
 	Format      string `json:"format"`
 	Outcome     string `json:"outcome"`
+	// Graph is set in every v2 report; nil in v1.
+	Graph *Graph `json:"graph,omitempty"`
 	// ErrorKind is set when Outcome is "error".
 	ErrorKind string `json:"error_kind,omitempty"`
 	// Files is the number of input files given.
@@ -103,7 +145,7 @@ type Edges struct {
 
 // New returns an empty report for format, by tool version.
 func New(format, toolVersion string) *Report {
-	return &Report{Schema: Schema, ToolVersion: toolVersion, Format: format, Outcome: OK,
+	return &Report{Schema: Schema, ToolVersion: toolVersion, Format: format, Outcome: OK, Graph: &Graph{},
 		Verification: map[string]int{}, Skipped: map[string]int{}, Warnings: map[string]int{}, Errors: map[string]int{}}
 }
 
@@ -209,7 +251,11 @@ func Read(rd io.Reader) (*Report, error) {
 	dec.DisallowUnknownFields()
 	var r Report
 	if err := dec.Decode(&r); err != nil {
-		return nil, fmt.Errorf("not an import report (invalid JSON or unknown field)")
+		// The field's name is not quoted: it is the report's content.
+		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+			return nil, fmt.Errorf("import report: a field this release does not know; %s", lineage.NewerHint)
+		}
+		return nil, fmt.Errorf("not an import report (invalid JSON)")
 	}
 	if dec.More() {
 		return nil, fmt.Errorf("not an import report (more than one JSON value)")
@@ -222,8 +268,18 @@ func Read(rd io.Reader) (*Report, error) {
 
 func (r *Report) check() error {
 	switch {
-	case r.Schema != Schema:
-		return fmt.Errorf("not an import report of schema %s", Schema)
+	case r.Schema != Schema && r.Schema != SchemaV1 && strings.HasPrefix(r.Schema, schemaPrefix):
+		return fmt.Errorf("import report: a schema this release does not know; %s", lineage.NewerHint)
+	case r.Schema != Schema && r.Schema != SchemaV1:
+		return fmt.Errorf("not an import report of schema %s or %s", Schema, SchemaV1)
+	case r.Schema == SchemaV1 && r.Graph != nil:
+		return fmt.Errorf("import report: graph digests are not in schema %s", SchemaV1)
+	case r.Schema == Schema && r.Graph == nil:
+		return fmt.Errorf("import report: graph digests missing")
+	case r.Graph != nil && !(validDigest(r.Graph.Before) || r.Graph.Before == NoGraph || r.Graph.Before == "") || r.Graph != nil && !(validDigest(r.Graph.After) || r.Graph.After == ""):
+		return fmt.Errorf("import report: malformed graph digest")
+	case r.Schema == SchemaV1 && (r.Format == FormatMigrate || r.Format == FormatKeyless):
+		return fmt.Errorf("import report: unknown format")
 	case !in(r.Format, Formats):
 		return fmt.Errorf("import report: unknown format")
 	case r.Outcome != OK && r.Outcome != Error:
@@ -262,6 +318,10 @@ func (r *Report) check() error {
 	}
 	return nil
 }
+
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+func validDigest(s string) bool { return digestPattern.MatchString(s) }
 
 // Verifications lists the verification statuses a report counts by name.
 func Verifications() []lineage.Verification {

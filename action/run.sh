@@ -24,6 +24,9 @@ FLAGS_VERSION="v0.21.0"
 # IMPORT_REPORT_VERSION is the first release whose audit takes
 # -import-report.
 IMPORT_REPORT_VERSION="v0.23.0"
+# KEYLESS_REPORT_VERSION is the first release whose origin-trace-keyless
+# verify -write takes -report.
+KEYLESS_REPORT_VERSION="v0.24.0"
 # Largest audit summary written to $GITHUB_STEP_SUMMARY: GitHub refuses a
 # step summary over 1 MiB, so keep room for the note.
 SUMMARY_LIMIT=1000000
@@ -120,6 +123,13 @@ check_inputs() {
 # new_output_flags VERSION: true when origin-trace VERSION takes -format and
 # -o <file>. A version that is not a release (a local build prints "dev")
 # is taken to be current.
+# keyless_reports VERSION: whether origin-trace-keyless VERSION takes
+# -report with -write (a version that is not a release, such as dev, is
+# taken to).
+keyless_reports() {
+	valid_version "$1" || return 0
+	version_at_least "$1" "$KEYLESS_REPORT_VERSION"
+}
 new_output_flags() {
 	valid_version "$1" || return 0
 	version_at_least "$1" "$FLAGS_VERSION"
@@ -364,11 +374,23 @@ main() {
 			remove_copy "$copy"
 			die "cannot copy $OT_GRAPH"
 		}
+		# With import reports, -write writes one too, so that the chain of
+		# reports leads to the copy the audit reads.
+		local kreport=() kver=${OT_VERSION:-}
+		if ((${#REPORTS[@]} > 0)); then
+			[[ -n ${OT_KEYLESS_BINARY_PATH:-} ]] && kver=$("$keyless_bin" version 2>/dev/null | head -n 1 | sed 's/^origin-trace-keyless //')
+			if keyless_reports "$kver"; then
+				kreport=(-report "$out/import-keyless.json")
+			else
+				echo "note: origin-trace-keyless $kver writes no report with -write (needs $KEYLESS_REPORT_VERSION); the audit will find no import report that ends at the graph it reads"
+			fi
+		fi
 		keyless_args "$copy"
-		"$keyless_bin" verify "${KARGS[@]}" -write >/dev/null || {
+		"$keyless_bin" verify "${KARGS[@]}" -write ${kreport[@]+"${kreport[@]}"} >/dev/null || {
 			remove_copy "$copy"
 			die "origin-trace-keyless verify -write failed"
 		}
+		((${#kreport[@]} > 0)) && REPORTS+=("$out/import-keyless.json")
 		graph=$copy
 	fi
 
