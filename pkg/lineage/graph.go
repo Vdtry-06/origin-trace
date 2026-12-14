@@ -46,7 +46,7 @@ type Index struct {
 	in        map[string][]int
 	order     []string            // topological order
 	series    map[string][]string // series -> IDs of its versions, in graph order
-	versions  map[string]string   // series@version -> ID of the artifact that is it
+	versions  map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
 	names     map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
 	digests   map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
 }
@@ -116,7 +116,7 @@ func Build(g *Graph) (*Index, []Issue) {
 	}
 
 	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}, versions: map[string]string{}, names: map[string][]string{}, digests: map[string][]string{}}
+		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -151,11 +151,11 @@ func Build(g *Graph) (*Index, []Issue) {
 			if m.Version == "" {
 				continue
 			}
-			// Two artifacts can both be one version: one joined by digest,
-			// the other by name (import warns about it). The version names
-			// the first, in graph order.
-			if _, seen := ix.versions[m.Ref()]; !seen {
-				ix.versions[m.Ref()] = a.ID
+			// Two artifacts can both be one version (a graph from format v0,
+			// where one was joined by digest and the other by name): the
+			// version names both.
+			if !slices.Contains(ix.versions[m.Ref()], a.ID) {
+				ix.versions[m.Ref()] = append(ix.versions[m.Ref()], a.ID)
 			}
 		}
 		for _, n := range a.Names {
@@ -347,32 +347,31 @@ func (ix *Index) In(id string) []Edge { return ix.edges(ix.in[id]) }
 // Order returns artifact IDs in topological order (sources first).
 func (ix *Index) Order() []string { return ix.order }
 
-// Resolve returns the artifacts an event or policy target names: the
-// artifact with that ID, if any, and every version whose series is target,
-// in graph order; or the one artifact a version (series@version) names. A
-// target that is none of these resolves by the other names of an artifact:
-// a full digest ("<alg>:<hex>") and the names records joined it by; a
-// name of a place (an OpenLineage namespace/name for the place at a uri)
-// resolves as the place's ID does, with its versions. It is empty when
-// target names nothing.
+// Resolve returns every artifact an event or policy target names, by any
+// of the ways it can name one, together: every artifact that is the
+// version target (series@version); the artifact with ID target; every
+// version whose series is target; every artifact with the full digest
+// target ("<alg>:<hex>"); and every artifact a record named target, with
+// the versions of each (a name of a place, such as an OpenLineage
+// namespace/name, resolves as the place's ID does). Each artifact comes
+// once, in that order. It is empty when target names nothing.
 func (ix *Index) Resolve(target string) []string {
-	if id, ok := ix.versions[target]; ok {
-		return []string{id}
-	}
 	var out []string
-	if a, ok := ix.artifacts[target]; ok && !a.InSeries(target) {
-		out = append(out, target)
-	}
-	out = append(out, ix.series[target]...)
-	if len(out) > 0 {
-		return out
-	}
 	seen := map[string]bool{}
 	add := func(id string) {
 		if !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
+	}
+	for _, id := range ix.versions[target] {
+		add(id)
+	}
+	if a, ok := ix.artifacts[target]; ok && !a.InSeries(target) {
+		add(target)
+	}
+	for _, id := range ix.series[target] {
+		add(id)
 	}
 	for _, id := range ix.digests[target] {
 		add(id)
@@ -406,11 +405,14 @@ func (ix *Index) VersionNames(series string) []string {
 }
 
 // AliasOf returns the artifact a version names, if target is a version
-// (series@version) of an artifact with another ID: a version a producer
-// declared with the same content as another (an alias).
+// (series@version) of exactly one artifact, with another ID: a version a
+// producer declared with the same content as another (an alias).
 func (ix *Index) AliasOf(target string) (string, bool) {
-	id, ok := ix.versions[target]
-	return id, ok && id != target
+	ids := ix.versions[target]
+	if len(ids) != 1 || ids[0] == target {
+		return "", false
+	}
+	return ids[0], true
 }
 
 // PoliciesFor returns the policies attached to source.

@@ -159,8 +159,8 @@ func TestArtifactVersions(t *testing.T) {
 	}
 }
 
-// TestResolveOtherNames: a target that is no ID, series or version resolves
-// by a full digest and by the names records join an artifact by.
+// TestResolveOtherNames: a target resolves by a full digest and by the
+// names records join an artifact by, together with an ID it also is.
 func TestResolveOtherNames(t *testing.T) {
 	g := &Graph{Version: Version, Artifacts: []Artifact{
 		{ID: "sha256:aaaaaaaaaaaa", Kind: "dataset", Digests: DigestSet("sha256:"+strings.Repeat("a", 64), "sha512:bb"),
@@ -176,7 +176,7 @@ func TestResolveOtherNames(t *testing.T) {
 	for target, want := range map[string]string{
 		"sha512:bb":                         "sha256:aaaaaaaaaaaa",
 		"sha256:" + strings.Repeat("a", 64): "sha256:aaaaaaaaaaaa",
-		"ns/x":                              "ns/x", // an ID first
+		"ns/x":                              "ns/x sha256:aaaaaaaaaaaa", // an ID and a name
 		"shared":                            "m n",
 		"sha256:ab":                         "",
 	} {
@@ -209,13 +209,13 @@ func TestBuildMembershipsAndNames(t *testing.T) {
 		t.Errorf("open values: %v", issues)
 	}
 	// Two artifacts can both be one version (one joined by digest, the
-	// other by name): the version names the first.
+	// other by name, in a graph from format v0): the version names both.
 	two := []Artifact{{ID: "s@1", Kind: "d", Series: []Membership{ok}}, {ID: "sha256:aa", Kind: "d", Series: []Membership{ok}}}
 	ix, issues := Build(&Graph{Version: Version, Artifacts: two})
 	if HasErrors(issues) {
 		t.Fatal(issues)
 	}
-	if got := strings.Join(ix.Resolve("s@1"), " "); got != "s@1" {
+	if got := strings.Join(ix.Resolve("s@1"), " "); got != "s@1 sha256:aa" {
 		t.Errorf("Resolve(s@1) = %q", got)
 	}
 	if got := strings.Join(ix.Resolve("s"), " "); got != "s@1 sha256:aa" {
