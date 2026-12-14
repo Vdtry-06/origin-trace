@@ -308,8 +308,13 @@ func Check(blocks []Block, system, transcript, work, home, latest string) []stri
 	pilot := filepath.Join(work, Section(Docs[1]), "pilot-try")
 	if b, err := os.ReadFile(filepath.Join(pilot, "audit.md")); err != nil {
 		add("pilot: %v", err)
-	} else if !bytes.Contains(b, []byte("0 affected, 1 needs review")) {
-		add("pilot: audit.md does not say 0 affected, 1 needs review")
+	} else {
+		if !bytes.Contains(b, []byte("0 affected, 1 needs review")) {
+			add("pilot: audit.md does not say 0 affected, 1 needs review")
+		}
+		if !bytes.Contains(b, []byte("2 import reports given: no record was left out.")) {
+			add("pilot: audit.md does not say that the 2 import reports left out no record")
+		}
 	}
 	var st struct {
 		Import *struct {
