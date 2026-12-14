@@ -18,6 +18,7 @@
 - Verify found 1 discrepancy in 1 evidence: the graph claims more than its records support.
 - 11 coverage gaps lie on the paths of this event (see Coverage).
 - Note: 2 models have no recorded inputs and cannot be evaluated: M0, M3
+- Note: 1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)
 
 ## Findings
 
@@ -87,7 +88,7 @@ trigger influence, source D, threshold 0.05, clear\_margin 0.02, influence\_meth
 | **NEEDS_REVIEW** | M2 | vit-merged | model |  | evidence \[declared,integrity\] not accepted by policy |
 | **NEEDS_REVIEW** | M4 | vit-tiny-distill | model |  | evidence \[declared,integrity\] not accepted by policy |
 | **NEEDS_REVIEW** | M7 | partner-model | model |  | evidence \[declared\] not accepted by policy |
-| **CLEARED** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
+| **CLEARED (influence, experimental)** | M6 | nsfw-filter | model |  | influence 0 + margin 0.02 &lt; threshold 0.05 (unverified) |
 
 #### AFFECTED: M1 <a id="p2-f1"></a>
 
@@ -125,7 +126,7 @@ Digest: sha256:7a7b7c7d
 1. D -\[trained\_on\]-&gt; M7 **\[needs_review\]**: evidence \[declared\] not accepted by policy
    - declared; recorded verification: none; ref partner-disclosure.pdf
 
-#### CLEARED: M6 <a id="p2-f5"></a>
+#### CLEARED (influence, experimental): M6 <a id="p2-f5"></a>
 
 Digest: sha256:6c61a0d5
 

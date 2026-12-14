@@ -460,3 +460,22 @@ func TestImports(t *testing.T) {
 		t.Errorf("imports line %q", s)
 	}
 }
+
+// TestClearedLabel: in Markdown, a cleared finding reads as resting on
+// influence, which is experimental; other statuses and JSON are unchanged.
+func TestClearedLabel(t *testing.T) {
+	if s := statusLabel(impact.Cleared); s != "CLEARED (influence, experimental)" {
+		t.Errorf("cleared label %q", s)
+	}
+	if s := statusLabel(impact.NeedsReview); s != "NEEDS_REVIEW" {
+		t.Errorf("needs review label %q", s)
+	}
+	r := fixture(t, nil)
+	md, js := render(t, r, "md"), render(t, r, "json")
+	if !strings.Contains(md, "**CLEARED (influence, experimental)**") || !strings.Contains(md, "Note: 1 cleared result rests on influence measurements, which are experimental") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	if strings.Contains(js, "influence, experimental") || !strings.Contains(js, `"status": "cleared"`) {
+		t.Errorf("json:\n%s", js)
+	}
+}

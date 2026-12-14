@@ -125,7 +125,15 @@ func mdProse(s string) string {
 	return strings.Join(parts, "")
 }
 
-func statusLabel(s impact.Status) string { return strings.ToUpper(s.String()) }
+// statusLabel is a finding's status for people. A cleared finding rests on
+// an influence measurement, which is experimental (impact.ClearedNote): the
+// label says so. JSON keeps the status itself.
+func statusLabel(s impact.Status) string {
+	if s == impact.Cleared {
+		return "CLEARED (influence, experimental)"
+	}
+	return strings.ToUpper(s.String())
+}
 
 // Markdown writes the report as GitHub-flavoured Markdown.
 func (r *Report) Markdown(w io.Writer) error {

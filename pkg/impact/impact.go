@@ -419,7 +419,31 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		}
 		rep.Results = append(rep.Results, res)
 	}
+	if n := rep.Count(Cleared); n > 0 {
+		rep.Notes = append(rep.Notes, ClearedNote(n))
+	}
 	return rep, nil
+}
+
+// ClearedNote says that n cleared findings rest on influence, which is
+// experimental. Only a measured influence below the threshold clears an
+// edge (decide), so every cleared finding rests on one.
+func ClearedNote(n int) string {
+	return fmt.Sprintf("%d cleared %s on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)",
+		n, plural(n, "result rests", "results rest"))
+}
+
+// Count is the number of findings with status s, over every policy.
+func (r *Report) Count(s Status) int {
+	n := 0
+	for _, pr := range r.Results {
+		for _, f := range pr.Findings {
+			if f.Status == s {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // unknownTarget explains a target that names nothing: for name@version

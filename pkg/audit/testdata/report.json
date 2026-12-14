@@ -33,7 +33,8 @@
     ]
   },
   "notes": [
-    "2 models have no recorded inputs and cannot be evaluated: M0, M3"
+    "2 models have no recorded inputs and cannot be evaluated: M0, M3",
+    "1 cleared result rests on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)"
   ],
   "policies": [
     {

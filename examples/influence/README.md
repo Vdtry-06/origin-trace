@@ -45,6 +45,7 @@ The committed report was produced with scikit-learn 1.7.1 and numpy 2.2.6. Other
 $ origin-trace impact -g graph.json -e dataset_right_revoked:D -policy consent-D
 event: dataset_right_revoked D   mode: evidence
 note:  2 models have no recorded inputs and cannot be evaluated: M0, M3
+note:  2 cleared results rest on influence measurements, which are experimental: a per-edge score does not compose over several steps, so check a clearance before relying on it (docs/limits.md)
 
 policy consent-D (trigger=influence, threshold=0.05)  affected=2 needs_review=1 cleared=2
   AFFECTED      M1  influence 0.31 >= threshold 0.05
@@ -54,6 +55,6 @@ policy consent-D (trigger=influence, threshold=0.05)  affected=2 needs_review=1 
   CLEARED       M7  influence 0.0008 + margin 0.02 < threshold 0.05
 ```
 
-The note comes from the model-lineage graph. M0 and M3 are models whose own inputs are not recorded, so the analysis cannot tell whether D reached them. It changes no result.
+The first note comes from the model-lineage graph. M0 and M3 are models whose own inputs are not recorded, so the analysis cannot tell whether D reached them. It changes no result. The second note says that the two clearances rest on influence measurements, which are experimental.
 
 M7's clearance has no `(unverified)` mark: it rests on a measurement whose signature verified. M6's rests on the unsigned report in the original graph.
