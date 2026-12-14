@@ -57,22 +57,42 @@ type Cluster struct {
 // Assembly is the result of Assemble.
 type Assembly struct {
 	Clusters []Cluster // sorted by ID
-	byKey    map[string]int
+	byKey    map[key]int
+}
+
+// key is one key of a claim: a digest ("<alg>:<hex>"), a version
+// ("series@version") or a name. A struct, not a string with a prefix, so
+// that a digest or a name key allocates nothing.
+type key struct {
+	kind byte // keyDigest, keyVersion or keyName
+	s    string
+}
+
+const (
+	keyDigest  = 'd'
+	keyVersion = 'v'
+	keyName    = 'n'
+)
+
+func compareKeys(x, y key) int {
+	return cmp.Or(cmp.Compare(x.kind, y.kind), cmp.Compare(x.s, y.s))
 }
 
 // ByDigest returns the ID of the cluster with digest d ("<alg>:<hex>").
-func (a *Assembly) ByDigest(d string) (string, bool) { return a.id("d " + d) }
+func (a *Assembly) ByDigest(d string) (string, bool) { return a.id(key{keyDigest, d}) }
 
 // ByVersion returns the ID of the cluster that is version v.
-func (a *Assembly) ByVersion(v VersionRef) (string, bool) { return a.id("v " + v.String()) }
+func (a *Assembly) ByVersion(v VersionRef) (string, bool) {
+	return a.id(key{keyVersion, v.String()})
+}
 
 // ByName returns the ID of the cluster with name n.
-func (a *Assembly) ByName(n string) (string, bool) { return a.id("n " + n) }
+func (a *Assembly) ByName(n string) (string, bool) { return a.id(key{keyName, n}) }
 
 // Cluster returns the index in Clusters of the cluster of claim c, which
 // must be one of the claims assembled and have a key.
 func (a *Assembly) Cluster(c Claim) int {
-	for _, k := range claimKeys(c) {
+	for _, k := range claimKeys(c, nil) {
 		if i, ok := a.byKey[k]; ok {
 			return i
 		}
@@ -80,8 +100,8 @@ func (a *Assembly) Cluster(c Claim) int {
 	return -1
 }
 
-func (a *Assembly) id(key string) (string, bool) {
-	i, ok := a.byKey[key]
+func (a *Assembly) id(k key) (string, bool) {
+	i, ok := a.byKey[k]
 	if !ok {
 		return "", false
 	}
@@ -114,9 +134,13 @@ func (e *AssemblyError) Error() string {
 // error is the first in ID order, so it does not depend on the order of the
 // claims either.
 func Assemble(claims []Claim) (*Assembly, error) {
-	uf := map[string]string{}
-	var find func(string) string
-	find = func(k string) string {
+	n := 0
+	for _, c := range claims {
+		n += len(c.Digests) + len(c.Versions) + len(c.Names)
+	}
+	uf := make(map[key]key, n)
+	var find func(key) key
+	find = func(k key) key {
 		p, ok := uf[k]
 		if !ok {
 			uf[k] = k
@@ -129,20 +153,21 @@ func Assemble(claims []Claim) (*Assembly, error) {
 		uf[k] = r
 		return r
 	}
-	union := func(a, b string) {
+	union := func(a, b key) {
 		ra, rb := find(a), find(b)
 		if ra == rb {
 			return
 		}
 		// The smaller key is the root: any root works for the components,
 		// and a fixed choice keeps the work the same in every order.
-		if rb < ra {
+		if compareKeys(rb, ra) < 0 {
 			ra, rb = rb, ra
 		}
 		uf[rb] = ra
 	}
+	var keys []key
 	for _, c := range claims {
-		keys := claimKeys(c)
+		keys = claimKeys(c, keys[:0])
 		for _, k := range keys {
 			find(k)
 		}
@@ -150,7 +175,7 @@ func Assemble(claims []Claim) (*Assembly, error) {
 			union(keys[0], k)
 		}
 	}
-	members := map[string][]string{}
+	members := make(map[key][]key, len(uf))
 	for k := range uf {
 		r := find(k)
 		members[r] = append(members[r], k)
@@ -158,22 +183,22 @@ func Assemble(claims []Claim) (*Assembly, error) {
 	versions := map[string]VersionRef{}
 	for _, c := range claims {
 		for _, v := range c.Versions {
-			versions["v "+v.String()] = v
+			versions[v.String()] = v
 		}
 	}
-	out := &Assembly{byKey: map[string]int{}}
+	out := &Assembly{Clusters: make([]Cluster, 0, len(members)), byKey: make(map[key]int, len(uf))}
 	var errs []error
 	for _, keys := range members {
-		slices.Sort(keys)
+		slices.SortFunc(keys, compareKeys)
 		var cl Cluster
 		for _, k := range keys {
-			switch {
-			case strings.HasPrefix(k, "d "):
-				cl.Digests = append(cl.Digests, k[2:])
-			case strings.HasPrefix(k, "v "):
-				cl.Versions = append(cl.Versions, versions[k])
+			switch k.kind {
+			case keyDigest:
+				cl.Digests = append(cl.Digests, k.s)
+			case keyVersion:
+				cl.Versions = append(cl.Versions, versions[k.s])
 			default:
-				cl.Names = append(cl.Names, k[2:])
+				cl.Names = append(cl.Names, k.s)
 			}
 		}
 		slices.SortFunc(cl.Versions, func(x, y VersionRef) int {
@@ -204,14 +229,8 @@ func Assemble(claims []Claim) (*Assembly, error) {
 			errs = append(errs, fmt.Errorf("ID %q names two things: %s and %s", cl.ID,
 				describeCluster(out.Clusters[i-1]), describeCluster(cl)))
 		}
-		for _, d := range cl.Digests {
-			out.byKey["d "+d] = i
-		}
-		for _, v := range cl.Versions {
-			out.byKey["v "+v.String()] = i
-		}
-		for _, n := range cl.Names {
-			out.byKey["n "+n] = i
+		for _, k := range claimKeys(Claim{Digests: cl.Digests, Versions: cl.Versions, Names: cl.Names}, keys[:0]) {
+			out.byKey[k] = i
 		}
 	}
 	if len(errs) > 0 {
@@ -221,18 +240,17 @@ func Assemble(claims []Claim) (*Assembly, error) {
 	return out, nil
 }
 
-// claimKeys are the keys of c: "d <digest>", "v <series@version>" and
-// "n <name>".
-func claimKeys(c Claim) []string {
-	var keys []string
+// claimKeys appends the keys of c to keys: its digests, versions and
+// names.
+func claimKeys(c Claim, keys []key) []key {
 	for _, d := range c.Digests {
-		keys = append(keys, "d "+d)
+		keys = append(keys, key{keyDigest, d})
 	}
 	for _, v := range c.Versions {
-		keys = append(keys, "v "+v.String())
+		keys = append(keys, key{keyVersion, v.String()})
 	}
 	for _, n := range c.Names {
-		keys = append(keys, "n "+n)
+		keys = append(keys, key{keyName, n})
 	}
 	return keys
 }
