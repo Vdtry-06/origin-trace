@@ -59,3 +59,5 @@ go run ./cmd/origin-trace impact -g examples/model-lineage/graph.json -e dataset
 ## Commit message
 
 Theo Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `ci:`. Viết tiếng Anh, dòng đầu ≤ 72 ký tự.
+
+Không thêm dòng `Co-Authored-By:` hay bất kỳ dòng attribution nào khác vào commit message.
