@@ -169,3 +169,23 @@ From the chain of import reports, `import` takes the sha256 of the graph file it
 | Median | 3.99 s | 4.70 s | |
 
 The runs spread more than any difference between A and B: A took 8.47–8.81 s in rounds 4 and 5, against 3.79–3.99 s before; B took 13.99 s in round 4, and 3.93–5.92 s in its other rounds. The slow runs are not explained. In rounds 1 and 2, B was within 5% of A. These runs do not show what the two hashes cost. Peak RSS does not differ beyond the usual spread.
+
+### The digest alone
+
+So the hash was measured alone, with a Go benchmark (`BenchmarkGraphDigest` in `cmd/origin-trace`): it imports the same events (no evidence, seed 1) with `import openlineage`, untimed, and times `importreport.Digest` on the bytes of the graph that import wrote. One run of `go test -run '^$' -bench GraphDigest -count 5` in WSL, the test binary built from 25223d6 with go1.27.5 for linux/amd64; the CPU (AMD Ryzen 7 6800H) has SHA instructions (`sha_ni`). Before the run `free -m` showed 447 MiB used, 3.4 GiB available.
+
+| Density | Graph file | ms per digest (5 runs) | Median |
+|---|---:|---|---:|
+| 1.5 | 64,477,681 bytes (61.5 MiB) | 33.55, 34.93, 32.53, 33.83, 33.23 | 33.55 ms |
+| 5 | 188,994,733 bytes (180.2 MiB) | 98.26, 105.93, 98.75, 116.67, 104.58 | 104.58 ms |
+
+That is 1.6–2.0 GB/s. An import into an existing graph takes two digests: of the graph it reads and of the graph it writes, taken here as both the size of the graph written (the graph read is smaller). Two digests against the median time of the import:
+
+| Density | Two digests | Import median | Share |
+|---|---:|---:|---:|
+| 1.5 | 67.1 ms | 3.99 s (A above, 857ce7a) | 1.7% |
+| 1.5 | 67.1 ms | 3.40 s (v0.21.1, the fastest median recorded) | 2.0% |
+| 5 | 209.2 ms | 7.66 s (23f91ae, the last median recorded) | 2.7% |
+| 5 | 209.2 ms | 7.08 s (v0.21.1) | 3.0% |
+
+The import medians come from the runs above and in the section before; they were not taken again with the digests. The two digests are under 5% of an import at both densities, the share accepted for this change.
