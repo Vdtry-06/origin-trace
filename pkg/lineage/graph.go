@@ -172,6 +172,11 @@ func Build(g *Graph) (*Index, []Issue) {
 				ix.names[n.Name] = append(ix.names[n.Name], a.ID)
 			}
 		}
+		// The record's name for the artifact names it too: a graph from
+		// format v0 kept a descriptor's name only there.
+		if a.Name != "" && !slices.Contains(ix.names[a.Name], a.ID) {
+			ix.names[a.Name] = append(ix.names[a.Name], a.ID)
+		}
 		for _, alg := range sortedKeys(a.Digests) {
 			d := joinDigest(alg, a.Digests[alg])
 			ix.digests[d] = append(ix.digests[d], a.ID)

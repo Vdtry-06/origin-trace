@@ -1,0 +1,32 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "s3://c//y.csv",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://c/y.csv"
+    },
+    {
+      "id": "s3://m/model-1",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://m/model-1"
+    }
+  ],
+  "edges": [
+    {
+      "from": "s3://c//y.csv",
+      "to": "s3://m/model-1",
+      "relation": "jobs/job-r1",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "r1",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T01:00:00Z"
+        }
+      ]
+    }
+  ]
+}

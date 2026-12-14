@@ -1,0 +1,93 @@
+{
+  "version": "origin-trace/v0",
+  "artifacts": [
+    {
+      "id": "ns/T@5",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "version": "5",
+      "series": "ns/T"
+    },
+    {
+      "id": "s3://o/x-r1",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://o/x-r1"
+    },
+    {
+      "id": "s3://o/y",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "uri": "s3://o/y"
+    },
+    {
+      "id": "sha256:555555555555",
+      "kind": "artifact",
+      "name": "src",
+      "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "id": "sha256:eeeeeeeeeeee",
+      "kind": "dataset",
+      "kind_assumed": true,
+      "name": "T",
+      "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "version": "5",
+      "series": "ns/T"
+    }
+  ],
+  "edges": [
+    {
+      "from": "ns/T@5",
+      "to": "s3://o/y",
+      "relation": "jobs/job-r2",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "r2",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "from": "sha256:555555555555",
+      "to": "sha256:eeeeeeeeeeee",
+      "relation": "built_from",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "first/t.intoto.jsonl",
+          "builder": "https://example.com/builder",
+          "verification": "unverified",
+          "claimed_at": "2026-12-01T02:00:00Z",
+          "source": "first/t.intoto.jsonl",
+          "source_digest": "sha256:25709cf7d9493f72d67060193223b2964f63e42fde24299e516f7d346c7deb32"
+        },
+        {
+          "type": "integrity",
+          "ref": "first/t.intoto.jsonl",
+          "verification": "unverified",
+          "claimed_at": "2026-12-01T02:00:00Z",
+          "from_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "to_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "source": "first/t.intoto.jsonl",
+          "source_digest": "sha256:25709cf7d9493f72d67060193223b2964f63e42fde24299e516f7d346c7deb32"
+        }
+      ]
+    },
+    {
+      "from": "sha256:eeeeeeeeeeee",
+      "to": "s3://o/x-r1",
+      "relation": "jobs/job-r1",
+      "evidence": [
+        {
+          "type": "execution",
+          "ref": "r1",
+          "verification": "unsigned",
+          "claimed_at": "2026-12-01T01:00:00Z"
+        }
+      ]
+    }
+  ]
+}
