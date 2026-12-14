@@ -99,6 +99,9 @@
         "artifact": {
           "type": "string"
         },
+        "basis": {
+          "type": "string"
+        },
         "caveat": {
           "type": "string"
         },

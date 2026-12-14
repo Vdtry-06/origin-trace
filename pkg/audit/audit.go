@@ -117,6 +117,7 @@ type findingJSON struct {
 	Series    string             `json:"series,omitempty"`
 	Aliases   []string           `json:"aliases,omitempty"`
 	Status    impact.Status      `json:"status"`
+	Basis     string             `json:"basis,omitempty"`
 	Reason    string             `json:"reason"`
 	Caveat    string             `json:"caveat,omitempty"`
 	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
@@ -129,7 +130,7 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		return json.Marshal(f.hole)
 	}
 	return json.Marshal(findingJSON{Artifact: f.Artifact, Name: f.Name, Kind: f.Kind, Digest: f.Digest, Version: f.Version,
-		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Reason: f.Reason, Caveat: f.Caveat, NameJoins: f.NameJoins,
+		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Basis: f.imp.Basis(), Reason: f.Reason, Caveat: f.Caveat, NameJoins: f.NameJoins,
 		Path: f.Path()})
 }
 

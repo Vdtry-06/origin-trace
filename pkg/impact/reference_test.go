@@ -18,8 +18,10 @@ import (
 type refFinding struct {
 	Artifact string `json:"artifact"`
 	Status   Status `json:"status"`
-	Path     []Hop  `json:"path,omitempty"`
-	Caveat   string `json:"caveat,omitempty"`
+	// Basis is added to the old layout: "influence" on a cleared finding.
+	Basis  string `json:"basis,omitempty"`
+	Path   []Hop  `json:"path,omitempty"`
+	Caveat string `json:"caveat,omitempty"`
 }
 
 // Reason is the old Finding.Reason.
@@ -112,6 +114,9 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 			path[i], path[j] = path[j], path[i]
 		}
 		f := refFinding{Artifact: id, Status: s, Path: path}
+		if s == Cleared {
+			f.Basis = "influence"
+		}
 		if s == Cleared {
 			f.Caveat = refClearedCaveat(ix, src, id)
 		}

@@ -10,7 +10,7 @@ How a revocation event travels through the graph, a worked example, and when thi
 
 The result for each descendant is `affected`, `needs_review` or `cleared`, plus the exact path and the evidence that decided it.
 
-**Influence is experimental.** Only a measured influence below the threshold clears an edge, so every `cleared` result rests on an influence measurement. A per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source, and in the [case study](case-study.md) it cleared correctly only in narrow conditions ([limits](limits.md)). `impact` adds a note when a result is cleared, and `audit` labels such results *CLEARED (influence, experimental)*. Check a clearance before relying on it.
+**Influence is experimental.** Only a measured influence below the threshold clears an edge, so every `cleared` result rests on an influence measurement. A per-edge score says whether one step depends on its input, not whether a distant artifact depends on a source, and in the [case study](case-study.md) it cleared correctly only in narrow conditions ([limits](limits.md)). `impact` adds a note when a result is cleared, and `audit` labels such results *CLEARED (influence, experimental)*. In the JSON of both, a cleared finding has `"basis": "influence"`; other findings have no `basis`. Check a clearance before relying on it.
 
 ## How propagation works
 
