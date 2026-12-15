@@ -1222,10 +1222,14 @@ func (a *gapAnalysis) lifts(g *Gap, S []*Gap) bool {
 // filledGraph returns a copy of the graph with the records of the fills of
 // S imported.
 func (a *gapAnalysis) filledGraph(S []*Gap) (*lineage.Index, bool) {
-	c, err := a.ix.Graph.Clone()
-	if err != nil {
-		return nil, false
-	}
+	// A shallow copy: the fills replace edges and append artifacts and
+	// edges, and never write into what the copy shares with the graph
+	// (fillEdge and applyVersionFill append to clipped slices; Build reads
+	// only).
+	g := *a.ix.Graph
+	c := &g
+	c.Artifacts = slices.Clone(c.Artifacts)
+	c.Edges = slices.Clone(c.Edges)
 	applyVersionFill(c, a, S)
 	for j := range c.Edges {
 		jj := j
@@ -1251,11 +1255,7 @@ func (a *gapAnalysis) statusesUnder(S []*Gap) (map[string]Status, bool) {
 			srcs = append(srcs, a.order[i])
 		}
 	}
-	st := map[string]Status{}
-	for _, f := range propagate(ix, srcs, a.p, a.opt).Findings {
-		st[f.Artifact] = f.Status
-	}
-	return st, true
+	return propagateStatuses(ix, srcs, a.p, a.opt), true
 }
 
 // exactAffected is affectedUnder computed by impact on a filled copy.

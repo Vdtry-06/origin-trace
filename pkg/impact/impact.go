@@ -907,6 +907,21 @@ const (
 // this ends; each pass is a function of the roots alone, so the result does
 // not depend on how many passes it took.
 func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) PolicyResult {
+	isSrc, roots, status, nodes := propagateFixed(ix, srcs, p, opt)
+	return propagateResult(ix, isSrc, roots, status, nodes, p)
+}
+
+// propagateStatuses is propagate without the report: only the status of
+// each artifact reached (sources included), no paths sorted and no
+// caveats. The gap ranking uses it on copies of the graph.
+func propagateStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) map[string]Status {
+	_, _, status, _ := propagateFixed(ix, srcs, p, opt)
+	return status
+}
+
+// propagateFixed runs propagation passes until the table-scope roots no
+// longer change.
+func propagateFixed(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) (map[string]bool, map[string]scopeRoot, map[string]Status, map[string]*pathNode) {
 	isSrc := map[string]bool{}
 	for _, s := range srcs {
 		isSrc[s] = true
@@ -919,7 +934,7 @@ func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) 
 		status, nodes := propagatePass(ix, srcs, isSrc, roots, p, opt)
 		next := reachedRoots(ix, isSrc, roots, status)
 		if sameRoots(next, roots) {
-			return propagateResult(ix, isSrc, roots, status, nodes, p)
+			return isSrc, roots, status, nodes
 		}
 		roots = next
 	}
