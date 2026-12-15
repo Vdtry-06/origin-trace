@@ -1,0 +1,39 @@
+# Machine: WSL2 (kernel 5.15.153.1-microsoft-standard-WSL2) on an AMD Ryzen 7 6800H host: 2 CPUs, 3.8 GiB memory, 2.0 GiB swap; go1.27.5
+# Commit: e17a279 (perf/verify-index); 2026-12-14
+# Command: go test ./pkg/perf -run '^$' -bench . -benchmem -count 3 (OT_BENCH_SIZES unset: 10000,100000)
+# Before the run free -m showed 460 MiB used, 3460 MiB available
+goos: linux
+goarch: amd64
+pkg: github.com/Vdtry-06/origin-trace/pkg/perf
+cpu: AMD Ryzen 7 6800H with Radeon Graphics         
+BenchmarkLoad/nodes=10000-2         	      12	  83646817 ns/op	49421346 B/op	  218423 allocs/op
+BenchmarkLoad/nodes=10000-2         	      18	  62589706 ns/op	49418000 B/op	  218392 allocs/op
+BenchmarkLoad/nodes=10000-2         	      19	  62138812 ns/op	49418000 B/op	  218392 allocs/op
+BenchmarkLoad/nodes=100000-2        	       2	 786603151 ns/op	489501672 B/op	 2183134 allocs/op
+BenchmarkLoad/nodes=100000-2        	       2	 765171204 ns/op	489678116 B/op	 2183146 allocs/op
+BenchmarkLoad/nodes=100000-2        	       2	 755566164 ns/op	489747768 B/op	 2183146 allocs/op
+BenchmarkResolve/nodes=10000-2      	14746039	        78.90 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=10000-2      	13857972	        81.16 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=10000-2      	15259382	        79.37 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=100000-2     	15357253	        76.96 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=100000-2     	15461642	        77.06 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=100000-2     	14940627	        79.81 ns/op	      16 B/op	       1 allocs/op
+BenchmarkImpact/nodes=10000-2       	      54	  20355090 ns/op	 6533384 B/op	   20187 allocs/op
+BenchmarkImpact/nodes=10000-2       	      58	  18959715 ns/op	 6533384 B/op	   20187 allocs/op
+BenchmarkImpact/nodes=10000-2       	      56	  19769930 ns/op	 6533384 B/op	   20187 allocs/op
+BenchmarkImpact/nodes=100000-2      	       3	 350939839 ns/op	67691528 B/op	  201099 allocs/op
+BenchmarkImpact/nodes=100000-2      	       4	 335055886 ns/op	67691528 B/op	  201099 allocs/op
+BenchmarkImpact/nodes=100000-2      	       4	 319130564 ns/op	67691528 B/op	  201099 allocs/op
+BenchmarkCoverage/nodes=10000-2     	     100	  11380296 ns/op	10071056 B/op	   80078 allocs/op
+BenchmarkCoverage/nodes=10000-2     	      94	  12081324 ns/op	10071056 B/op	   80078 allocs/op
+BenchmarkCoverage/nodes=10000-2     	      97	  10701425 ns/op	10071056 B/op	   80078 allocs/op
+BenchmarkCoverage/nodes=100000-2    	       8	 137708104 ns/op	109282640 B/op	  800587 allocs/op
+BenchmarkCoverage/nodes=100000-2    	       8	 139408267 ns/op	109282640 B/op	  800587 allocs/op
+BenchmarkCoverage/nodes=100000-2    	       8	 138050095 ns/op	109282640 B/op	  800587 allocs/op
+BenchmarkVerify/nodes=10000-2       	       3	 414232041 ns/op	132303528 B/op	  674574 allocs/op
+BenchmarkVerify/nodes=10000-2       	       3	 413477575 ns/op	132294789 B/op	  674443 allocs/op
+BenchmarkVerify/nodes=10000-2       	       3	 434322744 ns/op	132299642 B/op	  674469 allocs/op
+BenchmarkVerify/nodes=100000-2      	       1	4740479852 ns/op	1286280744 B/op	 6758163 allocs/op
+BenchmarkVerify/nodes=100000-2      	       1	4545960631 ns/op	1286272648 B/op	 6758111 allocs/op
+BenchmarkVerify/nodes=100000-2      	       1	4623156645 ns/op	1286282024 B/op	 6758185 allocs/op
+PASS

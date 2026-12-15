@@ -21,8 +21,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 
@@ -104,6 +107,9 @@ type Outcome struct {
 // SigstoreVerifier verifies a Sigstore bundle (keyless or signed with a
 // key) that should produce evidence ev, whose subject is the artifact with
 // digest toDigest. origin-trace-keyless implements it with sigstore-go.
+// The outcome must depend on the bundle and toDigest only: Verify asks once
+// for each record and digest, one call at a time, and gives the outcome to
+// every evidence from that record about that artifact.
 type SigstoreVerifier interface {
 	VerifyBundle(bundle []byte, ev lineage.Evidence, toDigest string) Outcome
 }
@@ -187,23 +193,60 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	defer root.Close()
 
 	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
-		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}}
+		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
+		digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
 		if a.Digest() != "" {
 			v.byDigest[normDigest(a.Digest())] = a
 		}
 	}
-	rep := &Report{Schema: Schema, Base: filepath.ToSlash(opt.Base)}
-	for ei, e := range g.Edges {
-		for vi, ev := range e.Evidence {
-			f := v.check(e, ev)
-			f.Edge, f.EdgeIndex, f.EvidenceIndex, f.Type = e.Key(), ei, vi, ev.Type
-			f.Stored = ev.Verification
-			if f.Discrepancy {
-				rep.Discrepancies++
+	for id, a := range v.byID {
+		for alg, hex := range a.Digests {
+			if alg != "" {
+				v.digests[id] = append(v.digests[id], normDigest(alg+":"+hex))
 			}
-			rep.Findings = append(rep.Findings, f)
+		}
+	}
+	rep := &Report{Schema: Schema, Base: filepath.ToSlash(opt.Base)}
+	type at struct{ ei, vi int }
+	var all []at
+	for ei, e := range g.Edges {
+		for vi := range e.Evidence {
+			all = append(all, at{ei, vi})
+		}
+	}
+	// Each evidence is checked on its own: the files, signatures and
+	// provenance it reads are shared, loaded and verified once each (see
+	// parsed). So the evidence are checked in parallel, in chunks, and each
+	// finding goes to its place: findings stay in graph order.
+	rep.Findings = make([]Finding, len(all))
+	const chunk = 64
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), (len(all)+chunk-1)/chunk) {
+		wg.Go(func() {
+			for {
+				lo := int(next.Add(chunk)) - chunk
+				if lo >= len(all) {
+					return
+				}
+				for j := lo; j < min(lo+chunk, len(all)); j++ {
+					x := all[j]
+					e := &g.Edges[x.ei]
+					ev := &e.Evidence[x.vi]
+					f := v.check(e, ev)
+					f.Edge, f.EdgeIndex, f.EvidenceIndex, f.Type = e.Key(), x.ei, x.vi, ev.Type
+					f.Stored = ev.Verification
+					rep.Findings[j] = f
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for _, f := range rep.Findings {
+		if f.Discrepancy {
+			rep.Discrepancies++
 		}
 	}
 	rep.Evidence = len(rep.Findings)
@@ -255,10 +298,59 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	return out, nil
 }
 
+// parsed is one source file, read once (once) by whichever check needs it
+// first, while the others wait. Each record's signature, and each
+// statement's provenance, is worked out once, when an evidence first needs
+// it: it depends on the record and the trust root, not on the evidence.
 type parsed struct {
+	once    sync.Once
 	stmts   []intoto.Statement
 	reports []influence.Report
 	err     error
+	// byDigest indexes stmts or reports by their digest: the positions of
+	// the records with that digest, in file order. An evidence names its
+	// record by source_digest, so it is found without reading the others.
+	byDigest map[string][]int
+	sigs     []recordSig  // per record, as stmts or reports
+	provs    []recordProv // per statement
+}
+
+// recordSig is the outcome of verifying one record's signature.
+type recordSig struct {
+	once   sync.Once
+	status lineage.Verification
+	signer string
+}
+
+// recordProv is one statement's SLSA provenance, and the digests it names.
+type recordProv struct {
+	once       sync.Once
+	prov       intoto.Provenance
+	err        error
+	deps, subj map[string]bool
+}
+
+// bundleKey names a Sigstore verification: a record, and the digest of the
+// artifact it should be about.
+type bundleKey struct {
+	p        *parsed
+	i        int
+	toDigest string
+}
+
+// records returns the positions, in file order, of the records an evidence
+// with source_digest digest may come from: those with that digest, or every
+// record when the evidence names none (graphs from before source_digest).
+func (p *parsed) records(digest string) []int {
+	if digest != "" {
+		return p.byDigest[digest]
+	}
+	n := len(p.stmts) + len(p.reports) // one of them is empty
+	all := make([]int, n)
+	for i := range all {
+		all[i] = i
+	}
+	return all
 }
 
 type verifier struct {
@@ -271,7 +363,16 @@ type verifier struct {
 	trust          *trust.Root
 	sigstore       SigstoreVerifier
 	byID, byDigest map[string]lineage.Artifact
-	files          map[string]*parsed
+	// digests holds each artifact's digests as "<alg>:<hex>", normalized.
+	digests map[string][]string
+	// paths holds within's answer for each source path seen (a pathResult).
+	paths   sync.Map
+	filesMu sync.Mutex
+	files   map[string]*parsed
+	// bundles holds the Sigstore verifications done so far; bundlesMu also
+	// keeps the SigstoreVerifier to one call at a time.
+	bundlesMu sync.Mutex
+	bundles   map[bundleKey]Outcome
 }
 
 func stored(ev lineage.Evidence) lineage.Verification {
@@ -299,8 +400,8 @@ func verifiedBy(s lineage.Verification) bool {
 	return s == lineage.SignatureValid || s == lineage.RevokedKey || s == lineage.ValidAtSigningRevokedNow
 }
 
-func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
-	st := stored(ev)
+func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
+	st := stored(*ev)
 	// valid: the graph claims the signature verified with a trusted signer,
 	// now or when it was made.
 	valid := st == lineage.SignatureValid || st == lineage.ValidAtSigningRevokedNow
@@ -358,11 +459,8 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 	var sig *Outcome
 	found := false
 	if k == "intoto" {
-		for i := range p.stmts {
-			s := p.stmts[i]
-			if ev.SourceDigest != "" && s.Digest != ev.SourceDigest {
-				continue
-			}
+		for _, i := range p.records(ev.SourceDigest) {
+			s := &p.stmts[i]
 			if v.sigstore == nil && (s.Keyless || ev.Checks != nil) {
 				f.Result, f.Reason = NeedsKeyless, "Sigstore bundle signed keyless; "+KeylessHint
 				if !s.Keyless {
@@ -374,12 +472,12 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			var a lineage.Verification
 			var signer string
 			if v.sigstore != nil && s.Bundle != nil {
-				out := v.sigstore.VerifyBundle(s.Bundle, ev, v.byID[e.To].Digest())
+				out := v.verifyBundle(p, i, *ev, v.byID[e.To].Digest())
 				o, a, signer = &out, out.Status, out.Signer
 			} else {
-				a, signer = v.verifyStatement(s)
+				a, signer = v.statementSig(p, i)
 			}
-			m := v.checkIntoto(e, ev, s, a, signer)
+			m := v.checkIntoto(e, ev, p, i, a, signer)
 			if o != nil && ev.SignedAt != "" && a == st && ev.SignedAt != o.SignedAt {
 				m = append(m, fmt.Sprintf("signed_at %q, record %q", ev.SignedAt, o.SignedAt))
 			}
@@ -391,12 +489,9 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 			}
 		}
 	} else {
-		for i := range p.reports {
-			r := p.reports[i]
-			if ev.SourceDigest != "" && r.Digest != ev.SourceDigest {
-				continue
-			}
-			a, signer := v.verifyReport(r)
+		for _, i := range p.records(ev.SourceDigest) {
+			r := &p.reports[i]
+			a, signer := v.reportSig(p, i)
 			m := v.checkInfluence(e, ev, r, a, signer)
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
 				actual, actualSigner, mismatch, found = a, signer, m, true
@@ -437,10 +532,10 @@ func (v *verifier) check(e lineage.Edge, ev lineage.Evidence) Finding {
 		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
 	case actual == lineage.SignatureValid:
 		f.Result = Upgraded
-		f.Reason = statusReason(ev, st, actual, actualSigner)
+		f.Reason = statusReason(*ev, st, actual, actualSigner)
 	default:
 		f.Result = StatusChanged
-		f.Reason = statusReason(ev, st, actual, actualSigner)
+		f.Reason = statusReason(*ev, st, actual, actualSigner)
 	}
 	if sig != nil && sig.Reason != "" && actual != lineage.SignatureValid {
 		f.Reason = strings.TrimPrefix(f.Reason+"; "+sig.Reason, "; ")
@@ -463,6 +558,21 @@ func statusReason(ev lineage.Evidence, st, actual lineage.Verification, signer s
 // separators) to a path relative to the base, or false if it would leave
 // the base. Absolute paths are rejected.
 func (v *verifier) within(path string) (string, bool) {
+	if r, ok := v.paths.Load(path); ok {
+		pr := r.(pathResult)
+		return pr.rel, pr.ok
+	}
+	rel, ok := v.withinBase(path)
+	v.paths.Store(path, pathResult{rel, ok})
+	return rel, ok
+}
+
+type pathResult struct {
+	rel string
+	ok  bool
+}
+
+func (v *verifier) withinBase(path string) (string, bool) {
 	p := filepath.FromSlash(path)
 	if filepath.IsAbs(p) || filepath.VolumeName(p) != "" || strings.HasPrefix(path, "/") {
 		return "", false
@@ -498,15 +608,22 @@ func isEscape(err error) bool {
 
 func (v *verifier) load(rel, k string) *parsed {
 	key := k + "\x00" + rel
-	if p, ok := v.files[key]; ok {
-		return p
+	v.filesMu.Lock()
+	p, ok := v.files[key]
+	if !ok {
+		p = &parsed{}
+		v.files[key] = p
 	}
-	p := &parsed{}
-	v.files[key] = p
+	v.filesMu.Unlock()
+	p.once.Do(func() { v.read(p, rel, k) })
+	return p
+}
+
+func (v *verifier) read(p *parsed, rel, k string) {
 	f, err := v.root.Open(rel)
 	if err != nil {
 		p.err = err
-		return p
+		return
 	}
 	data, err := io.ReadAll(f)
 	f.Close()
@@ -515,32 +632,84 @@ func (v *verifier) load(rel, k string) *parsed {
 	}
 	if err != nil {
 		p.err = err
-		return p
+		return
 	}
+	p.byDigest = map[string][]int{}
 	if k == "intoto" {
 		p.stmts, p.err = intoto.Parse(bytes.NewReader(data))
+		for i := range p.stmts {
+			p.byDigest[p.stmts[i].Digest] = append(p.byDigest[p.stmts[i].Digest], i)
+		}
+		p.sigs, p.provs = make([]recordSig, len(p.stmts)), make([]recordProv, len(p.stmts))
 	} else {
 		p.reports, _, p.err = influence.Parse(bytes.NewReader(data))
+		for i := range p.reports {
+			p.byDigest[p.reports[i].Digest] = append(p.byDigest[p.reports[i].Digest], i)
+		}
+		p.sigs = make([]recordSig, len(p.reports))
 	}
-	return p
 }
 
-func (v *verifier) verifyStatement(s intoto.Statement) (lineage.Verification, string) {
-	ss := []intoto.Statement{s}
-	intoto.Verify(ss, v.trust)
-	return ss[0].Verification, ss[0].Signer
+// statementSig verifies statement i of p, once. It verifies a copy:
+// intoto.Verify records the result in the statement it is given.
+func (v *verifier) statementSig(p *parsed, i int) (lineage.Verification, string) {
+	r := &p.sigs[i]
+	r.once.Do(func() {
+		ss := []intoto.Statement{p.stmts[i]}
+		intoto.Verify(ss, v.trust)
+		r.status, r.signer = ss[0].Verification, ss[0].Signer
+	})
+	return r.status, r.signer
 }
 
-func (v *verifier) verifyReport(r influence.Report) (lineage.Verification, string) {
-	rs := []influence.Report{r}
-	influence.Verify(rs, v.trust)
-	return rs[0].Verification, rs[0].Signer
+// reportSig verifies report i of p, once, as statementSig does.
+func (v *verifier) reportSig(p *parsed, i int) (lineage.Verification, string) {
+	r := &p.sigs[i]
+	r.once.Do(func() {
+		rs := []influence.Report{p.reports[i]}
+		influence.Verify(rs, v.trust)
+		r.status, r.signer = rs[0].Verification, rs[0].Signer
+	})
+	return r.status, r.signer
+}
+
+// verifyBundle verifies the Sigstore bundle of statement i of p for an
+// artifact with digest toDigest, once per record and digest: the outcome
+// depends on nothing else. The SigstoreVerifier gets one call at a time.
+// Each caller gets its own copy of Checks.
+func (v *verifier) verifyBundle(p *parsed, i int, ev lineage.Evidence, toDigest string) Outcome {
+	key := bundleKey{p, i, toDigest}
+	v.bundlesMu.Lock()
+	o, ok := v.bundles[key]
+	if !ok {
+		o = v.sigstore.VerifyBundle(p.stmts[i].Bundle, ev, toDigest)
+		v.bundles[key] = o
+	}
+	v.bundlesMu.Unlock()
+	if o.Checks != nil {
+		c := *o.Checks
+		o.Checks = &c
+	}
+	return o
+}
+
+// provenance parses statement i of p as SLSA provenance, once, with the
+// digests of its dependencies and subjects.
+func (v *verifier) provenance(p *parsed, i int) *recordProv {
+	r := &p.provs[i]
+	r.once.Do(func() {
+		r.prov, r.err = intoto.ParseProvenance(p.stmts[i])
+		if r.err == nil {
+			r.deps, r.subj = digestSet(r.prov.ResolvedDependencies), digestSet(p.stmts[i].Subject)
+		}
+	})
+	return r
 }
 
 // signerMismatch: a stored signer is only checked when the graph claims a
 // verified key (valid or revoked_key).
-func signerMismatch(ev lineage.Evidence, actual lineage.Verification, signer string) string {
-	st := stored(ev)
+func signerMismatch(ev *lineage.Evidence, actual lineage.Verification, signer string) string {
+	st := stored(*ev)
 	if verifiedBy(st) && actual == st && ev.Signer != signer {
 		return fmt.Sprintf("signer %q, record %q", ev.Signer, signer)
 	}
@@ -558,10 +727,10 @@ func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
 	return out
 }
 
-// anyDigest reports whether one of a's digests is in set.
-func anyDigest(a lineage.Artifact, set map[string]bool) bool {
-	for alg, hex := range a.Digests {
-		if alg != "" && set[normDigest(alg+":"+hex)] {
+// anyDigest reports whether one of artifact id's digests is in set.
+func (v *verifier) anyDigest(id string, set map[string]bool) bool {
+	for _, d := range v.digests[id] {
+		if set[d] {
 			return true
 		}
 	}
@@ -616,20 +785,26 @@ func namesLocation(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 }
 
 // checkIntoto lists how record s fails to produce evidence ev on edge e.
-func (v *verifier) checkIntoto(e lineage.Edge, ev lineage.Evidence, s intoto.Statement, actual lineage.Verification, signer string) []string {
-	prov, err := intoto.ParseProvenance(s)
-	if err != nil {
-		return []string{"record is not SLSA provenance: " + err.Error()}
+func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed, i int, actual lineage.Verification, signer string) []string {
+	rp := v.provenance(p, i)
+	if rp.err != nil {
+		return []string{"record is not SLSA provenance: " + rp.err.Error()}
 	}
+	prov := &rp.prov
 	var m []string
 	from, to := v.byID[e.From], v.byID[e.To]
-	deps, subj := digestSet(prov.ResolvedDependencies), digestSet(s.Subject)
+	deps, subj := rp.deps, rp.subj
 	// How the record names the input: by digest, or without one (a
 	// warehouse table, or a file or object by its uri). The evidence's
 	// by_name flag says which the import used.
-	byDigest := anyDigest(from, deps)
-	named := namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from)
-	if !byDigest && !named || !anyDigest(to, subj) {
+	// named is only needed when the input is not named by digest, or the
+	// evidence says it is named without one.
+	byDigest := v.anyDigest(e.From, deps)
+	named := false
+	if !byDigest || ev.ByName {
+		named = namesTable(prov.ResolvedDependencies, from) || namesLocation(prov.ResolvedDependencies, from)
+	}
+	if !byDigest && !named || !v.anyDigest(e.To, subj) {
 		return []string{fmt.Sprintf("wrong edge: the record does not derive %s from %s", e.To, e.From)}
 	}
 	claimed := prov.FinishedOn
@@ -688,7 +863,7 @@ func (v *verifier) resolve(val string) string {
 }
 
 // checkInfluence lists how report r fails to produce evidence ev on edge e.
-func (v *verifier) checkInfluence(e lineage.Edge, ev lineage.Evidence, r influence.Report, actual lineage.Verification, signer string) []string {
+func (v *verifier) checkInfluence(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report, actual lineage.Verification, signer string) []string {
 	var res *influence.Result
 	for i := range r.Results {
 		x := &r.Results[i]

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"iter"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -19,11 +18,19 @@ import (
 // VersionV0, and converts it in memory.
 const Version = "origin-trace/v1"
 
-// enumRE is the form of an open enum value (a basis, a source): values a
-// later release adds still match it.
-var enumRE = regexp.MustCompile(`^[a-z0-9_]+$`)
-
-func openEnum(s string) bool { return enumRE.MatchString(s) }
+// openEnum reports whether s has the form of an open enum value (a basis,
+// a source), ^[a-z0-9_]+$: values a later release adds still have it.
+func openEnum(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
@@ -34,9 +41,26 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-// digestRE is the conventional artifact digest form: <alg>:<lowercase hex>,
-// with in-toto DigestSet algorithm names (sha256, sha3_256, gitCommit, ...).
-var digestRE = regexp.MustCompile(`^[A-Za-z0-9_-]+:[0-9a-f]+$`)
+// digestForm reports whether d has the conventional artifact digest form,
+// <alg>:<lowercase hex> (^[A-Za-z0-9_-]+:[0-9a-f]+$), with in-toto DigestSet
+// algorithm names (sha256, sha3_256, gitCommit, ...).
+func digestForm(d string) bool {
+	alg, hex, ok := strings.Cut(d, ":")
+	if alg == "" || hex == "" || !ok {
+		return false
+	}
+	for i := 0; i < len(alg); i++ {
+		if c := alg[i]; !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	for i := 0; i < len(hex); i++ {
+		if c := hex[i]; !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // Index is a validated, queryable view of a Graph.
 type Index struct {
@@ -66,17 +90,25 @@ func Load(path string) (*Graph, error) {
 // Parse decodes a JSON lineage document, rejecting unknown fields. A
 // document in format origin-trace/v0, or without a version, is converted to
 // the current format (Graph.ReadFrom says so).
+//
+// The document is decoded as the current format first, and probed for its
+// version only when that fails or finds version v0 or none: the same result
+// as probing first, without reading a current graph twice.
 func Parse(b []byte) (*Graph, error) {
-	var probe struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(b, &probe); err == nil && (probe.Version == VersionV0 || probe.Version == "") {
-		return parseV0(b)
-	}
 	var g Graph
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&g); err != nil {
+	err := dec.Decode(&g)
+	if err == nil && g.Version != VersionV0 && g.Version != "" {
+		return &g, nil
+	}
+	var probe struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(b, &probe) == nil && (probe.Version == VersionV0 || probe.Version == "") {
+		return parseV0(b)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("parse lineage: %w", UnknownField(err))
 	}
 	return &g, nil
@@ -126,7 +158,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			errf("artifact "+a.ID, "duplicate id")
 		}
 		for _, alg := range sortedKeys(a.Digests) {
-			if d := joinDigest(alg, a.Digests[alg]); !digestRE.MatchString(d) {
+			if d := joinDigest(alg, a.Digests[alg]); !digestForm(d) {
 				warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", d)
 			}
 		}
@@ -255,7 +287,7 @@ func Build(g *Graph) (*Index, []Issue) {
 				errf(where, "outcome set on %s evidence; only execution evidence has one", ev.Type)
 			}
 			if ev.SourceDigest != "" {
-				if alg, _, _ := strings.Cut(ev.SourceDigest, ":"); alg != "sha256" || !digestRE.MatchString(ev.SourceDigest) {
+				if alg, _, _ := strings.Cut(ev.SourceDigest, ":"); alg != "sha256" || !digestForm(ev.SourceDigest) {
 					errf(where, "source_digest %q is not sha256:<lowercase hex>", ev.SourceDigest)
 				}
 				if ev.Source == "" {

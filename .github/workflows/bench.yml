@@ -1,0 +1,48 @@
+name: bench
+# The Go benchmarks of docs/performance.md (pkg/perf/bench_test.go) at sizes
+# too large for the measuring machine, on a GitHub-hosted runner. Not part of
+# the main CI: it runs by hand, and on pull requests that change it. The
+# output is uploaded as an artifact, to be committed to docs/perf/bench/.
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: Node counts, comma-separated
+        default: "1000000"
+  pull_request:
+    # Only the workflow and the benchmarks themselves: not a required check,
+    # and not run for other changes.
+    paths:
+      - ".github/workflows/bench.yml"
+      - "pkg/perf/bench_test.go"
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    # 1M nodes, set-up included; the go test timeout below is shorter.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: go test -bench
+        env:
+          OT_BENCH_SIZES: ${{ inputs.sizes || '1000000' }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          out="$RUNNER_TEMP/actions-ubuntu-24.04.txt"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          {
+            echo "# Machine: GitHub Actions runner ubuntu-24.04: $(nproc) CPUs ($(lscpu | sed -n 's/^Model name: *//p')), $(free -m | awk '/Mem/{printf "%.1f", $2/1024}') GiB memory, $(free -m | awk '/Swap/{printf "%.1f", $2/1024}') GiB swap; $(go version | awk '{print $3}')"
+            echo "# Commit: $COMMIT; run $GITHUB_RUN_ID, $(date -u +%Y-%m-%d)"
+            echo "# Command: OT_BENCH_SIZES=$OT_BENCH_SIZES go test ./pkg/perf -run '^\$' -bench . -benchmem -benchtime 1x -count 1"
+          } > "$out"
+          go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1 -timeout 280m | tee -a "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench
+          path: ${{ env.OUT }}
+          if-no-files-found: error

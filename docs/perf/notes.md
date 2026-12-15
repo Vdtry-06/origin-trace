@@ -189,3 +189,33 @@ That is 1.6–2.0 GB/s. An import into an existing graph takes two digests: of t
 | 5 | 209.2 ms | 7.08 s (v0.21.1) | 3.0% |
 
 The import medians come from the runs above and in the section before; they were not taken again with the digests. The two digests are under 5% of an import at both densities, the share accepted for this change.
+
+## verify and the record index
+
+`verify` looked for each evidence's record by reading every record of its source file and comparing digests; with one attestation per node, that made it quadratic. From 5968358 each source file has an index from digest to its records, in file order. The signed 100,000-node graph of `performance.md` (density 1.5, seed 1: 150,218 edges, 300,436 evidence, a 121 MiB graph and an 87 MiB attestation file) was verified with main at 62c4c67 (A) and the branch at 5968358 (B), alternately, three rounds, one process per run, `origin-trace verify -g graph.json -trust trust.json -o report.json`, timed with `/usr/bin/time`. Both binaries were built from source with go1.27.5 before the runs. Before every run `free -m` showed 440–504 MiB used, 3.4–3.5 GiB available.
+
+The session that ran the measurement ended during round 2, while A was running; that run left no result. Rounds 2 and 3 were then run again from the start of round 2, on the same graph with the same binaries, in a later session.
+
+| Round | A 62c4c67 | B | B / A |
+|---|---:|---:|---:|
+| 1 | 564.27 s, 1112 MiB | 23.40 s, 964 MiB | 0.041 |
+| 2 | 391.03 s, 1073 MiB | 23.93 s, 969 MiB | 0.061 |
+| 3 | 405.33 s, 1079 MiB | 23.07 s, 951 MiB | 0.057 |
+| Median | 405.33 s | 23.40 s | |
+
+At the medians B takes about a seventeenth of the time of A. A spread from 391 to 564 s; the slow first round is not explained. Peak RSS of B is 104–148 MiB lower than A's in each round; the cause was not measured. The report of every run (86,603,982 bytes of JSON, and the text output `verified 300436 evidence: ok=300436`) is byte for byte the same in all six runs.
+
+## verify: each record once, in parallel
+
+From d52ee85 `verify` checks each record's signature and parses its provenance once, however many evidence come from it, and checks the evidence in parallel; 702cae0 parses the values of an attestation file in parallel, and e17a279 reads `graph.json` once instead of twice and checks value forms without regular expressions. The same signed 100,000-node graph was verified with 5968358 (B, the record index only) and e17a279 (C), alternately, three rounds, as above, on the same 2 CPUs. Before every run `free -m` showed 445–488 MiB used.
+
+| Round | B 5968358 | C e17a279 | C / B |
+|---|---:|---:|---:|
+| 1 | 20.44 s, user 20.32 s, 1123 MiB | 6.12 s, user 9.73 s, 1020 MiB | 0.30 |
+| 2 | 20.11 s, user 20.50 s, 911 MiB | 6.16 s, user 9.77 s, 960 MiB | 0.31 |
+| 3 | 21.92 s, user 21.14 s, 1113 MiB | 6.92 s, user 9.84 s, 1309 MiB | 0.32 |
+| Median | 20.44 s | 6.16 s | |
+
+C takes about 0.3 of B's time, and about half its CPU time (user), which counts both CPUs. B's median here is 20.44 s; in the measurement above, in an earlier session, it was 23.40 s: the spread between sessions is recorded as is. Peak RSS spread from 911 to 1309 MiB over both and does not separate them. The report of all six runs is byte for byte the one from main at 62c4c67 above. On a graph of 3,000 nodes with changed evidence (8,996 evidence: ok, upgraded, content_mismatch, record_not_found, source_missing and outside_base), main, B and C wrote the same JSON report, text and warnings.
+
+What is left, from a CPU profile of the same command at 100,000 nodes with 2 CPUs: Ed25519 signature checks are about half the CPU time, one per record, which is as few as the standard library allows (it has no batch verification). Reading `graph.json` and building its index (about 1.1 s) and writing the JSON report (about 0.3 s) run on one CPU.

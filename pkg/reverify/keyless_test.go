@@ -105,8 +105,20 @@ func TestSigstoreHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fs.calls != rep.Evidence || rep.N(StatusChanged) != rep.Evidence {
-		t.Fatalf("calls %d, counts %+v", fs.calls, rep.Counts)
+	// One call per record and subject digest, however many evidence come
+	// from it.
+	asked := map[string]bool{}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			asked[ev.Source+" "+ev.SourceDigest+" "+e.To] = true
+		}
+	}
+	if fs.calls != len(asked) || fs.calls >= rep.Evidence || rep.N(StatusChanged) != rep.Evidence {
+		t.Fatalf("calls %d for %d records and digests, counts %+v", fs.calls, len(asked), rep.Counts)
+	}
+	// Each finding has its own copy of the checks.
+	if rep.Findings[0].Checks == rep.Findings[1].Checks || *rep.Findings[0].Checks != *fs.out.Checks {
+		t.Fatalf("checks %p %p %+v", rep.Findings[0].Checks, rep.Findings[1].Checks, rep.Findings[0].Checks)
 	}
 	for _, d := range fs.to {
 		if !strings.HasPrefix(d, "sha256:") {
