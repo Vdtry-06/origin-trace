@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review. No code. |
+| Status | Accepted (implementation for v0.25.0). |
 | Created | 2026-12-15 |
 | Depends on | [`impact` verdicts and caps](../propagation.md), [coverage](../coverage.md), [audit report](../audit.md) |
 
