@@ -10,7 +10,7 @@
 origin-trace audit -g graph.json -e <event_type>:<target> \
   [-trust trust.json [-reverify] [-base dir]] \
   [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... \
-  [-gaps-k N] [-format md|html|json] [-o file]
+  [-gaps-k N] [-gaps-exact N] [-format md|html|json] [-o file]
 ```
 
 | Flag | Meaning |
@@ -22,6 +22,7 @@ origin-trace audit -g graph.json -e <event_type>:<target> \
 | `-mode`, `-policy` | As for `impact`. |
 | `-import-report` | A report that `import -report` wrote ([import reports](importing.md#import-reports)), or `migrate -report` or `origin-trace-keyless verify -write -report`; repeat for each write that built the graph, in any order. The audit checks that they lead to the graph ([below](#import-reports-and-the-graph)), adds up those that do, and lists what the imports left out, by reason. Without it, the report says that whether an import left out records is not known. A report that is not valid is an error (exit 1). |
 | `-gaps-k` | How many gaps the suggestion in [Gaps to fill first](#gaps-to-fill-first) may combine (default 3; 0 or 1: no suggestion). Negative is a usage error (exit 2). |
+| `-gaps-exact` | How many gaps whose fill must be analysed on a copy of the graph the ranking analyses at most (default 8; 0: none). The others are not ranked, as too costly ([below](#cost)). Negative is a usage error (exit 2). |
 | `-format` | `md` (default), `html` or `json`. |
 | `-o` | Write the report to this file, atomically; default: standard output. |
 
@@ -83,7 +84,7 @@ What import really does sets three of the actions:
 - **`influence_close` replaces a measurement.** A new report with another ref is added next to the old measurement, which still keeps the edge from clearing. A report with the same method and ref replaces it, so the action lists them. An unsigned report, or one with an invalid signature, does not replace a measurement with a valid signature: the action then asks for a signed report.
 - **`invalid_by_name` is not ranked.** A valid record that binds the input by digest adds an edge from a new version of the input, and the record with the invalid signature stays on the edge from the input and keeps it from clearing; the two records of `by_name` do not change that.
 
-**Gaps not ranked.** A gap whose fill no import gives today, or whose fill cannot be named, gets no numbers. The report counts these gaps under *Not ranked*, by kind and reason, and JSON lists each in `not_ranked` with the reason: `invalid_by_name`; `by_name` gaps where the input is not a place or table, has several versions in the graph, no run in the graph wrote it (the source itself), several runs wrote it, or the run that wrote it has no run ID; and `unverified` and `not_accepted` gaps whose edges all end at a place that has no version in the graph, or several.
+**Gaps not ranked.** A gap whose fill no import gives today, or whose fill cannot be named, gets no numbers. The report counts these gaps under *Not ranked*, by kind and reason, and JSON lists each in `not_ranked` with the reason: `invalid_by_name`; `by_name` gaps where the input is not a place or table, has several versions in the graph, no run in the graph wrote it (the source itself), several runs wrote it, or the run that wrote it has no run ID; `unverified` and `not_accepted` gaps whose edges all end at a place that has no version in the graph, or several; and gaps too costly to predict exactly ([cost](#cost)), which keep their action.
 
 Gaps are ranked by *either way*, then *if confirmed*, then *if refuted*. Gaps that settle nothing on their own are counted (`no_leverage`), not listed, unless the suggestion includes them. Then a **suggestion**: up to `-gaps-k` gaps chosen together, and how many findings filling all of them would make affected. It is greedy and labelled so: at each step it adds the gap that settles the most further findings. It may miss a better combination, in particular two gaps in series that each settle nothing alone, since choosing the best k gaps is NP-hard.
 
@@ -93,7 +94,13 @@ The numbers are exact, not estimates: tests compare them, on generated graphs, w
 
 After filling a `version_unknown` gap the table itself stays a finding: the run's earlier record still names it, so it keeps its edges, and what derives from the version now does too. That is expected, not an error. In [`examples/uri-join`](../examples/uri-join/README.md) the export run's event without a digest leaves both models `needs_review`; the report names that run and the facet to add ([audit.md](../examples/uri-join/audit.md)). Importing the event again with the facet makes both models affected.
 
-Markdown and HTML list up to 20 gaps per policy and name the rest; JSON lists every ranked gap. Ranking takes about as long as `impact` on a graph of 100,000 nodes where every edge is a gap, and longer under an influence trigger with no measurement ([notes](perf/notes.md#gap-ranking-at-100k)).
+Markdown and HTML list up to 20 gaps per policy and name the rest; JSON lists every ranked gap.
+
+### Cost
+
+On a graph of 100,000 nodes where every edge is a gap, ranking takes about 1.2 to 1.5 times as long as `impact`, and about 4 to 5 times under an influence trigger with no measurement ([notes](perf/notes.md#gap-ranking-at-100k)).
+
+Some fills cannot be counted that way: one that lowers an edge (it copies records into an edge that exists, a record of a failed run among them), or one that raises a cleared edge into an artifact the event does not reach. Each such gap is analysed by running `impact` on a copy of the graph with its records added, five times (once for its own numbers, once more, and once per step of the suggestion), about 10 times the cost of `impact` in all. `-gaps-exact N` (default 8) analyses at most N such gaps per policy: those that can settle the most, by an upper bound (the needs_review findings reachable from their edges, counted by paths), then by key. The others are listed under *Not ranked* as "too costly to predict exactly (raise -gaps-exact)", with the action that fills each (Markdown and HTML show 20; JSON lists all in `not_ranked`, and gives the limit as `exact_limit`), and are not in the suggestion. `-gaps-exact 0` analyses none. In the worst case measured, 100 such gaps on 100,000 nodes, the default limit kept the section to 23 s, against 282 s without it ([notes](perf/notes.md#gap-ranking-the-worst-case)).
 
 ## Import reports and the graph
 
