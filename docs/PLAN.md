@@ -481,6 +481,12 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 
 ---
 
+## Việc chờ (theo thứ tự)
+
+1. Sau v0.25.0: so sánh khả năng với Marquez và GUAC trên `examples/openlineage` (nhánh `docs/capability-comparison`, script trong `e2e/compare/`, workflow chạy tay riêng; cập nhật `docs/comparison.md`).
+2. Dependabot #18 (`dnspython` trong `e2e/requirements-airflow.txt`): nâng nếu constraints của Airflow cho phép, nếu không thì ghi lý do (chỉ e2e dùng, không có trong bản phát hành nào).
+3. Chạy e2e special_names với provider lấy từ nhánh của PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) (ghim d131b19), báo outputs của 3 ca, soạn nháp comment cho PR để người dùng duyệt. Không đổi pin e2e chính trước khi PR được merge và có bản phát hành provider chứa nó.
+
 ## Để sau (chỉ đưa lại khi đủ điều kiện)
 
 | Việc | Điều kiện |
