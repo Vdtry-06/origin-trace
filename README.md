@@ -156,7 +156,7 @@ Pin the action to a commit SHA and set `version` to the same release ([GitHub Ac
 - **Signatures**: DSSE signatures are checked against a trust root you control; keyless Sigstore signatures with `origin-trace-keyless` ([verification](docs/verification.md)).
 - **`verify`**: re-checks recorded evidence against its source records, so an edited graph shows up ([verification](docs/verification.md#re-verifying-recorded-evidence)).
 - **`coverage`**: lists what the graph does not back, such as unsigned steps, missing digests and models without recorded inputs ([coverage](docs/coverage.md)).
-- **`audit`**: one report for an event, joining verify, coverage and impact, and, given the import reports, what the imports left out and whether the reports lead to the graph it reads ([audit](docs/audit.md)).
+- **`audit`**: one report for an event, joining verify, coverage and impact, and, given the import reports, what the imports left out and whether the reports lead to the graph it reads. When something needs review, it ranks the missing records by how many findings each would settle, with the action that fills it ([audit](docs/audit.md), [gaps to fill first](docs/audit.md#gaps-to-fill-first)).
 - **Impact analysis**: follows an event through the evidence on each step, under the policies you set ([propagation](docs/propagation.md)).
 - **Provenance and facets**: writes the SLSA predicate a build signs and the digest facet a pipeline adds ([getting started](docs/getting-started.md#6-github-actions-attest-what-the-build-used)).
 - **Pilot kit**: `stats` holds counts only, so a team can share it; import reports also hold the graph's digests and stay with the team ([pilot](docs/pilot.md)).

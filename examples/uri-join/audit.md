@@ -20,6 +20,26 @@
 - Note: no policy attached to postgres://db.example.com:5432/app.public.photo\_uploads; defaulting to use trigger
 - Note: the event reaches s3://example-raw/photos-2026-10, which is in the graph without a version; what was derived from its versions (sha256:840bef319f51) is marked needs\_review at least, since which version the event concerns is not known
 
+## Gaps to fill first
+
+Each gap is a record the graph does not have. Importing it settles some needs\_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why "if refuted" is mostly n/a. Gaps that no import fills today, or whose fill cannot be named, are not ranked: they are counted with the reason.
+
+### Policy builtin:default-use
+
+2 findings need review; 1 gap settles at least one of them.
+
+| # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
+|---:|---|---|---:|---:|---:|---|---|
+| 1 | version\_unknown | s3://example-raw/photos-2026-10, version sha256:840bef319f51; run 0193a1c0-5c2e-7d40-9f00-00000000aa02 | 2 | 2 | n/a | sha256:2329964a2db7, sha256:a3bc7702f692 | record which version of s3://example-raw/photos-2026-10 run 0193a1c0-5c2e-7d40-9f00-00000000aa02 wrote: add the originTrace\_digest facet (or a dataset version facet) to that output in the run's event, and import the event again. After the import, s3://example-raw/photos-2026-10 itself stays a finding: the run's earlier record still names it, so it keeps its edges. That is expected, not an error |
+
+How to read these numbers:
+
+- settles\_if\_confirmed counts the needs\_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count.
+- a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version\_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs\_review; settles\_if\_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence\_missing; influence\_close when the new measurement has the same method and ref as the old one, so that it replaces it).
+- settles\_either\_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive.
+- the suggestion is greedy and may miss a better combination: two gaps that each settle nothing alone are never chosen; choosing the best k gaps is NP-hard; it counts the findings that become affected.
+- the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world.
+
 ## Findings
 
 ### Policy builtin:default-use

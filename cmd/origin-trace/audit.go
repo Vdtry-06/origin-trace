@@ -60,6 +60,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "with -trust: directory source files may be read from (default: the graph's directory)")
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
+	gapsK := fs.Int("gaps-k", 3, "size of the suggested combination of gaps to fill (greedy); 0 for none")
 	var reportPaths multiFlag
 	fs.Var(&reportPaths, "import-report", "an import report written by import -report, to list records left out at import; repeat for several")
 	outFlags := addOutputFlags(fs, "audit", []string{"md", "html", "json"}, true)
@@ -73,6 +74,10 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	}
 	format, outPath, ok := outFlags.resolve(fs, stderr)
 	if !ok {
+		return 2
+	}
+	if *gapsK < 0 {
+		fmt.Fprintln(stderr, "audit: -gaps-k must be 0 or more")
 		return 2
 	}
 	if *trustPath == "" && (*reverifyFlag || *base != "") {
@@ -143,7 +148,8 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ev := lineage.Event{Type: lineage.EventType(typ), Target: target}
-	imp, err := impact.Analyze(ix, ev, impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root, Reverified: *reverifyFlag})
+	opts := impact.Options{Mode: impact.Mode(*mode), PolicyID: *policy, Trust: root, Reverified: *reverifyFlag}
+	imp, err := impact.Analyze(ix, ev, opts)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -154,6 +160,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		Event:    ev, Recorded: recorded, Impact: imp,
 		Coverage: coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag}),
 		Verify:   vr, ImportReports: reports,
+		Gaps: impact.RankGaps(ix, imp, opts, *gapsK),
 	})
 
 	// The report is written as it is rendered, never held whole in memory:

@@ -57,6 +57,28 @@
 <li>Note: no policy attached to postgres://db.example.com:5432/shop.public.orders@2026-11-28; defaulting to use trigger</li>
 </ul>
 
+<h2>Gaps to fill first</h2>
+<p>Each gap is a record the graph does not have. Importing it settles some needs_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why &#34;if refuted&#34; is mostly n/a. Gaps that no import fills today, or whose fill cannot be named, are not ranked: they are counted with the reason.</p>
+
+<h3>Policy <span class="id">builtin:default-use</span></h3>
+<p>1 finding needs review; 1 gap settles at least one of them.</p>
+<table>
+<tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
+<tr><td>1</td><td><code>version_unknown</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders, version postgres://db.example.com:5432/shop.public.orders@2026-11-28; run train.intoto.jsonl</td><td>1</td><td>1</td><td>n/a</td><td class="id">sha256:e72a7bee38a9</td><td>record which version of postgres://db.example.com:5432/shop.public.orders the record in train.intoto.jsonl read: a dataset version facet with a digest on that input, or an attestation that lists the digest</td></tr>
+</table>
+
+<p>Not ranked:</p>
+<ul>
+<li>1 by_name gap: no run in the graph wrote the input, so no import can record where the version that was read came from.</li>
+</ul>
+<p>How to read these numbers:</p>
+<ul>
+<li>settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count.</li>
+<li>a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run&#39;s earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it).</li>
+<li>settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive.</li>
+<li>the suggestion is greedy and may miss a better combination: two gaps that each settle nothing alone are never chosen; choosing the best k gaps is NP-hard; it counts the findings that become affected.</li>
+<li>the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world.</li>
+</ul>
 <h2>Findings</h2>
 
 <h3>Policy <span class="id">builtin:default-use</span></h3>

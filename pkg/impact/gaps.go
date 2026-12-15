@@ -1,0 +1,2231 @@
+package impact
+
+// Gap leverage (docs/rfc/0002-gap-leverage.md): name each uncertainty the
+// analysis of one event already has as a gap, and count, for each gap, the
+// needs_review findings that filling it would settle.
+//
+// The model follows impact's own rules, so that the numbers are exact (the
+// property tests fill each gap in the graph and run Analyze again):
+//
+//   - an artifact is affected exactly when a path of affected edges leads to
+//     it from a source: table scope only ever raises a status to
+//     needs_review. So "affected if g is confirmed" is reachability over the
+//     edges that are affected once g's fill is added (L⁺), counted 64 gaps
+//     at a time with one word per artifact;
+//   - an artifact is reached (needs_review or affected) exactly when the
+//     support graph reaches it: edges whose verdict is needs_review or
+//     affected, and table scope, which reaches everything derived from a
+//     scope root whatever the edges say. A gap is a label on the support it
+//     stands on, and "every path to f passes g" is g ∈ must(f), with
+//     must(v) = ∩ over v's support in-edges (u, labels) of must(u) ∪ labels.
+//     This intersection is the label form of dominance: unlike a dominator
+//     tree it is exact when one gap (the signature of one run) labels many
+//     edges, which do not share a node. It costs the same as L⁺, 64 gaps per
+//     pass.
+//
+// Settles if refuted (L⁻) is |NR ∩ must| over the labels a recorded refutation
+// removes; settles either way (L±) is |NR ∩ C ∩ must| over the labels of the
+// support a negative answer would take away. Each finding is in L± of at most
+// one gap (RFC 0002 §3.2, lemma); a test checks it.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math/bits"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+)
+
+// GapKind names an uncertainty impact already reports (RFC 0002, §2.2).
+type GapKind string
+
+// The gap kinds, each raised by a rule of the analysis.
+const (
+	// GapByName: input X of run R is named without a digest (the by_name cap).
+	GapByName GapKind = "by_name"
+	// GapIncompleteRun: the edge is recorded only by runs that did not complete.
+	GapIncompleteRun GapKind = "incomplete_run"
+	// GapUnverified: the policy requires verified evidence and the records of
+	// run R (or report R) are not valid.
+	GapUnverified GapKind = "unverified"
+	// GapNotAccepted: the edge has no evidence of a type the policy accepts.
+	GapNotAccepted GapKind = "not_accepted"
+	// GapVersionUnknown: table scope; which version of a table a step wrote
+	// or read is not known.
+	GapVersionUnknown GapKind = "version_unknown"
+	// GapInfluenceMissing: influence trigger, and no accepted measurement.
+	GapInfluenceMissing GapKind = "influence_missing"
+	// GapInfluenceClose: influence trigger, and the measurement is too close
+	// to the threshold to clear.
+	GapInfluenceClose GapKind = "influence_close"
+	// GapInvalidByName: a measurement would clear the edge, but a record
+	// with an invalid signature names the input without a digest.
+	GapInvalidByName GapKind = "invalid_by_name"
+)
+
+// confirms reports whether a fill of this kind can make its part of a path
+// propagate. An invalid_by_name fill lets a measurement clear the edge: it
+// can only refute.
+func (k GapKind) confirms() bool { return k != GapInvalidByName }
+
+// refutes reports whether a record added today can show that a path does not
+// go through the gap: only a measurement below the threshold blocks an edge.
+// Import adds records next to existing ones and never replaces one, so for
+// the other kinds a refuting record changes nothing.
+func (k GapKind) refutes() bool {
+	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName
+}
+
+// eitherWay reports whether settles_either_way is given: for the kinds that
+// can only confirm. A measurement can be inconclusive (still too close), so
+// for influence kinds it is not given (RFC 0002 §3.4).
+func (k GapKind) eitherWay() bool { return k.confirms() && !k.refutes() }
+
+// GapAt says where a gap sits: the fields that apply to its kind.
+type GapAt struct {
+	Run      string `json:"run,omitempty"`
+	Step     string `json:"step,omitempty"`
+	Input    string `json:"input,omitempty"`
+	Edge     string `json:"edge,omitempty"`
+	Artifact string `json:"artifact,omitempty"`
+	Version  string `json:"version,omitempty"`
+	// WrittenBy: by_name, the run that wrote the input.
+	WrittenBy string `json:"written_by,omitempty"`
+}
+
+// Gap is one gap of an event, with what filling it would settle. A count is
+// nil when it does not apply to the kind.
+type Gap struct {
+	Kind   GapKind `json:"gap"`
+	At     GapAt   `json:"at"`
+	Action string  `json:"action"`
+	// IfConfirmed: needs_review findings that get a certain verdict once the
+	// record the gap asks for is imported: affected, or, under an influence
+	// trigger, cleared when the record lets an existing measurement count.
+	IfConfirmed *int `json:"settles_if_confirmed"`
+	// IfRefuted: needs_review findings that become cleared or unreached once
+	// a record refuting the gap is imported.
+	IfRefuted *int `json:"settles_if_refuted"`
+	// EitherWay: needs_review findings that depend on this gap alone: they
+	// are settled if it is confirmed, and every path to them passes it.
+	EitherWay *int `json:"settles_either_way"`
+	// Findings settled if confirmed, and if refuted; at most gapListCap each.
+	Findings          []string `json:"findings"`
+	FindingsIfRefuted []string `json:"findings_if_refuted,omitempty"`
+
+	key            string
+	id             int
+	ref            string     // ref-level kinds: the records' ref
+	edge           int        // edge-level kinds, and ref-level kinds whose records have no ref; else -1
+	input          string     // by_name
+	table, version string     // version_unknown
+	virt           []int      // version_unknown: indices into gapAnalysis.virt
+	edges          []int      // the edges its fill changes, ascending
+	nec            []int      // confirm-only: edges with no record outside the gap
+	group          *nameGroup // by_name: the two records its fill needs
+	reach          []string   // unverified, not_accepted: "place\x00version" its record names instead of the place
+	na             string     // not ranked: why
+	confirmed      int
+	refuted        int
+	either         int
+	inSuggestion   bool
+}
+
+// GapReport is the ranking for one policy result.
+type GapReport struct {
+	NeedsReview int `json:"findings_needs_review"`
+	// Ranked lists the gaps that settle at least one finding, most settled
+	// first (settles_either_way, then settles_if_confirmed, then
+	// settles_if_refuted).
+	Ranked []Gap `json:"ranked"`
+	// NoLeverage counts the gaps found on the event's paths that settle no
+	// finding on their own and are not in the suggestion.
+	NoLeverage int `json:"no_leverage"`
+	// NotRanked lists the gaps found whose fill no import gives today, or
+	// gives in a way the ranking cannot name, with the reason: they get no
+	// numbers.
+	NotRanked  []NotRankedGap `json:"not_ranked,omitempty"`
+	Suggestion *Suggestion    `json:"suggestion,omitempty"`
+	Limits     []string       `json:"limits"`
+
+	all []*Gap // every gap found, ranked or not (tests)
+}
+
+// NotRankedGap is a gap the report does not rank, and why.
+type NotRankedGap struct {
+	Kind   GapKind `json:"gap"`
+	At     GapAt   `json:"at"`
+	Reason string  `json:"reason"`
+}
+
+// Suggestion is a greedy combination of gaps: at each step, the gap that
+// settles the most further findings if confirmed. It is a suggestion:
+// choosing the best k gaps is NP-hard (RFC 0002 §4).
+type Suggestion struct {
+	K int `json:"k"`
+	// Gaps are indices into Ranked, in the order greedy chose them.
+	Gaps    []int  `json:"gaps"`
+	Settles int    `json:"settles"`
+	Method  string `json:"method"`
+}
+
+// gapListCap bounds the findings listed per gap; the counts are exact.
+var gapListCap = 20
+
+// GapLimits are the limits stated with every ranking.
+var GapLimits = []string{
+	"settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
+	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
+	"settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
+	"the suggestion is greedy and may miss a better combination: two gaps that each settle nothing alone are never chosen; choosing the best k gaps is NP-hard; it counts the findings that become affected",
+	"the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world",
+}
+
+// RankGaps ranks the gaps of each policy result of rep, the report Analyze
+// returned for ix and opt: one GapReport per result, nil for a result
+// without needs_review findings, and all nil for key_revoked events and in
+// ancestry mode. k is the size of the greedy suggestion; 0 or 1 gives none.
+func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
+	out := make([]*GapReport, len(rep.Results))
+	if opt.Mode == "" {
+		opt.Mode = ModeEvidence
+	}
+	if rep.Event.Type == lineage.KeyRevoked || opt.Mode != ModeEvidence {
+		return out
+	}
+	sources := rep.Sources
+	if sources == nil {
+		sources = ix.Resolve(rep.Event.Target)
+	}
+	for i, res := range rep.Results {
+		if res.Count(NeedsReview) == 0 {
+			continue
+		}
+		a := newGapAnalysis(ix, policySources(ix, res.Policy, rep.Event.Target, sources), res, opt)
+		out[i] = a.report(k)
+	}
+	return out
+}
+
+// gapAnalysis holds one policy result's support graph. Artifacts are
+// numbered by their position in ix.Order(); support node 2i is "artifact i
+// is reached" and 2i+1 "artifact i carries table scope" (it derives from a
+// scope root, or is one).
+type gapAnalysis struct {
+	ix       *lineage.Index
+	p        lineage.Policy
+	opt      Options
+	order    []string
+	pos      map[string]int
+	noDigest []bool // artifact i has no digest: a place or table (intoPlace)
+	isSrc    []bool
+	r0       []bool // affected; sources included
+	reach    []bool // needs_review or affected; sources included
+	rt       []bool // carries table scope
+	nr       []int  // needs_review findings, by position, in report order
+	verd     []Status
+	edges    []lineage.Edge
+	gaps     []*Gap
+	byKey    map[string]*Gap
+	touch    [][]int32 // per edge: gaps whose fill changes it
+	nec      [][]int32 // per edge: confirm-only gaps every record of it belongs to
+	virt     []virtEdge
+	vin      [][]int32 // per artifact: new virtual edges into it
+	sup      [][]supIn // per support node: support in-edges
+	back     bool      // some virtual edge goes against ix.Order()
+	tail     []int32   // per edge: position of From
+	head     []int32   // per edge: position of To
+	inE      [][]int   // per artifact: its in-edges
+	bit      []uint64  // per gap: its bit in the chunk mustPass works on
+	outE     [][]int   // per artifact: its out-edges
+
+	// The must pass, built on first use (prepareMust).
+	supOut  [][]int32   // per support node: the nodes it has support edges to
+	supBack bool        // some support edge does not go forward (n → m, m <= n)
+	labelAt [][]int32   // per gap: the support nodes with an in-edge it labels
+	blockAt [][]int32   // per gap: the support nodes with an in-edge it blocks
+	mustBuf [2][]uint64 // must, block
+	mustT   [2][]int32
+	nrRank  []int // per artifact: its place in nr, -1 if not needs_review
+}
+
+// denseGapPasses makes the passes visit every node (tests compare).
+var denseGapPasses = false
+
+// virtEdge is an edge a version_unknown fill adds: the run that wrote the
+// table wrote the version (X → version), or the run that read the table
+// read the version (version → Y). When the graph has that edge already,
+// the copies are added to it (existing >= 0).
+type virtEdge struct {
+	gap      int32
+	from, to int
+	existing int
+	edge     lineage.Edge
+	// chain, when set, replaces edge: the artifact the fill adds between
+	// from and to (a by_name group's version), as the two edges through it.
+	chain []lineage.Edge
+}
+
+// supIn is a support in-edge. labels: the gaps whose negative answer
+// (confirm-only kinds) or recorded refutation (the others) removes it;
+// blocks: the gaps whose confirming record clears it (an existing
+// measurement then counts).
+type supIn struct {
+	from   int32
+	labels []int32
+	blocks []int32
+}
+
+const unreached Status = -1
+
+func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Options) *gapAnalysis {
+	order := ix.Order()
+	n := len(order)
+	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n),
+		isSrc: make([]bool, n), r0: make([]bool, n), reach: make([]bool, n), rt: make([]bool, n),
+		edges: ix.Graph.Edges, byKey: map[string]*Gap{}}
+	for i, id := range order {
+		a.pos[id] = i
+	}
+	a.tail, a.head, a.inE = make([]int32, len(a.edges)), make([]int32, len(a.edges)), make([][]int, n)
+	for j := range a.edges {
+		a.tail[j], a.head[j] = int32(a.pos[a.edges[j].From]), int32(a.pos[a.edges[j].To])
+	}
+	a.outE = make([][]int, n)
+	for i, id := range order {
+		a.inE[i], a.outE[i] = ix.InEdgeIndices(id), ix.OutEdgeIndices(id)
+	}
+	for _, f := range res.Findings {
+		i := a.pos[f.Artifact]
+		a.reach[i] = f.Status >= NeedsReview
+		a.r0[i] = f.Status == Affected
+		if f.Status == NeedsReview {
+			a.nr = append(a.nr, i)
+		}
+	}
+	for _, s := range srcs {
+		i := a.pos[s]
+		a.isSrc[i], a.reach[i], a.r0[i] = true, true, true
+	}
+	a.noDigest = make([]bool, n)
+	for i, id := range a.order {
+		art, _ := ix.Artifact(id)
+		a.noDigest[i] = !slices.ContainsFunc(lineage.AcceptedDigestAlgorithms, func(alg string) bool { _, ok := art.Digests[alg]; return ok })
+	}
+	a.verd = make([]Status, len(a.edges))
+	a.touch = make([][]int32, len(a.edges))
+	a.nec = make([][]int32, len(a.edges))
+	a.sup = make([][]supIn, 2*n)
+	a.vin = make([][]int32, n)
+
+	a.scope(srcs)
+	// Verdicts of the edges that leave what the event reaches or what
+	// carries scope; no other edge is on a path.
+	for j := range a.edges {
+		a.verd[j] = unreached
+		u, v := a.pos[a.edges[j].From], a.pos[a.edges[j].To]
+		if !a.isSrc[v] && (a.reach[u] || a.rt[u]) {
+			a.verd[j], _ = verdict(ix, a.edges[j], a.p, opt)
+		}
+	}
+	// The gaps each needs_review edge raises.
+	found := make([][]*Gap, len(a.edges))
+	for j, v := range a.verd {
+		if v == NeedsReview {
+			found[j] = a.findGaps(j)
+		}
+	}
+	// What each fill touches, and the labels of the support graph. A run's
+	// fill adds its records wherever the run has records: on an edge where
+	// it raised no gap, and on a cleared edge, where a measurement that now
+	// counts can lift the edge. A cleared edge is not support.
+	for j, v := range a.verd {
+		if v == Affected {
+			if u := a.pos[a.edges[j].From]; a.reach[u] {
+				w := a.pos[a.edges[j].To]
+				a.sup[2*w] = append(a.sup[2*w], supIn{from: int32(2 * u)})
+			}
+			continue
+		}
+		if v != NeedsReview && v != Cleared {
+			continue
+		}
+		gs := found[j]
+		for _, ev := range a.edges[j].Evidence {
+			for _, kind := range []GapKind{GapByName, GapIncompleteRun, GapUnverified, GapInvalidByName} {
+				key := string(kind) + "\x00r\x00" + ev.Ref
+				if ev.Ref == "" {
+					continue
+				}
+				if kind == GapByName {
+					key += "\x00" + a.edges[j].From
+				}
+				if g, ok := a.byKey[key]; ok && !slices.Contains(gs, g) {
+					gs = append(gs, g)
+				}
+			}
+		}
+		labels, blocks := a.labelEdge(j, gs)
+		if v == Cleared {
+			continue
+		}
+		u, w := a.pos[a.edges[j].From], a.pos[a.edges[j].To]
+		if a.reach[u] {
+			a.sup[2*w] = append(a.sup[2*w], supIn{from: int32(2 * u), labels: labels, blocks: blocks})
+		}
+	}
+	// Table scope passes every edge, whatever its verdict; only the support
+	// a negative answer removes (the edge itself) labels it.
+	for j, v := range a.verd {
+		u, w := a.pos[a.edges[j].From], a.pos[a.edges[j].To]
+		if v == unreached || !a.rt[u] {
+			continue
+		}
+		a.sup[2*w+1] = append(a.sup[2*w+1], supIn{from: int32(2*u + 1), labels: a.nec[j]})
+		a.sup[2*w] = append(a.sup[2*w], supIn{from: int32(2*u + 1), labels: a.nec[j]})
+	}
+	for _, g := range a.gaps {
+		switch g.Kind {
+		case GapVersionUnknown:
+			a.versionEdges(g)
+		case GapByName:
+			a.nameGroup(g)
+		case GapInvalidByName:
+			g.na = naInvalidByName
+		case GapUnverified, GapNotAccepted:
+			a.placeEdges(g)
+		}
+	}
+	return a
+}
+
+// scope finds the scope roots, as propagate does, and adds their triggers to
+// the support graph: a source that is a version of a table without one,
+// and every reached artifact that is a version of such a table, or is a
+// table with versions. Each trigger is labelled with the version_unknown gap
+// of its table and version. It also marks which artifacts carry scope.
+func (a *gapAnalysis) scope(srcs []string) {
+	var roots []int
+	trigger := func(from int, table, version string, root string) {
+		g := a.gap(GapVersionUnknown, "v\x00"+table+"\x00"+version, func(g *Gap) { g.table, g.version = table, version })
+		r := a.pos[root]
+		a.sup[2*r+1] = append(a.sup[2*r+1], supIn{from: int32(2 * from), labels: []int32{int32(g.id)}})
+		roots = append(roots, r)
+	}
+	tableOf := func(series string) bool {
+		t, ok := a.ix.Artifact(series)
+		return ok && len(t.Series) == 0 && !a.isSrc[a.pos[series]]
+	}
+	for _, s := range srcs {
+		art, _ := a.ix.Artifact(s)
+		for _, series := range seriesOf(art) {
+			if tableOf(series) {
+				trigger(a.pos[s], series, s, series)
+			}
+		}
+	}
+	for i, id := range a.order {
+		if !a.reach[i] || a.isSrc[i] {
+			continue
+		}
+		art, _ := a.ix.Artifact(id)
+		if len(art.Series) > 0 {
+			for _, series := range seriesOf(art) {
+				if tableOf(series) {
+					trigger(i, series, id, series)
+				}
+			}
+			continue
+		}
+		for _, v := range a.ix.Versions(id) {
+			if !a.isSrc[a.pos[v]] {
+				trigger(i, id, v, v)
+			}
+		}
+	}
+	// Scope reaches everything derived from a root, except sources.
+	stack := roots
+	for _, r := range roots {
+		a.rt[r] = true
+	}
+	for len(stack) > 0 {
+		u := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, j := range a.ix.OutEdgeIndices(a.order[u]) {
+			v := a.pos[a.edges[j].To]
+			if !a.rt[v] && !a.isSrc[v] {
+				a.rt[v] = true
+				stack = append(stack, v)
+			}
+		}
+	}
+}
+
+// gap returns the gap with key, creating it with init.
+func (a *gapAnalysis) gap(kind GapKind, key string, init func(*Gap)) *Gap {
+	key = string(kind) + "\x00" + key
+	if g, ok := a.byKey[key]; ok {
+		return g
+	}
+	g := &Gap{Kind: kind, key: key, id: len(a.gaps), edge: -1}
+	if init != nil {
+		init(g)
+	}
+	a.gaps = append(a.gaps, g)
+	a.byKey[key] = g
+	return g
+}
+
+func decideStatus(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) Status {
+	s, _ := decide(ix, e, p, opt)
+	return s
+}
+
+// refGap returns the gap of kind for the records with ref on edge j: one
+// gap per ref, or per edge when the records have no ref.
+func (a *gapAnalysis) refGap(kind GapKind, ref string, j int, input string) *Gap {
+	key := "r\x00" + ref
+	edge := -1
+	if ref == "" {
+		key, edge = "e\x00"+strconv.Itoa(j), j
+	}
+	if kind == GapByName {
+		key += "\x00" + input
+	}
+	return a.gap(kind, key, func(g *Gap) { g.ref, g.edge, g.input = ref, edge, input })
+}
+
+func (a *gapAnalysis) edgeGap(kind GapKind, j int) *Gap {
+	return a.gap(kind, "e\x00"+strconv.Itoa(j), func(g *Gap) { g.edge = j })
+}
+
+// matches reports whether record ev on edge j (-1: an edge a fill adds)
+// belongs to ref-level gap g.
+func (g *Gap) matches(ev lineage.Evidence, j int) bool {
+	if g.ref != "" {
+		return ev.Ref == g.ref
+	}
+	return ev.Ref == "" && j >= 0 && j == g.edge
+}
+
+// findGaps returns the gaps that make needs_review edge j need review,
+// creating them.
+func (a *gapAnalysis) findGaps(j int) []*Gap {
+	e := a.edges[j]
+	kept, _ := dropInvalid(e.Evidence)
+	ek := e
+	ek.Evidence = kept
+	counted := countedEvidence(a.ix, ek, a.p, a.opt)
+	var found []*Gap
+	add := func(g *Gap) {
+		if !slices.Contains(found, g) {
+			found = append(found, g)
+		}
+	}
+	if onlyByName(kept, counted) {
+		for _, ev := range kept {
+			if ev.ByName {
+				add(a.refGap(GapByName, ev.Ref, j, e.From))
+			}
+		}
+	}
+	if notComplete(kept, counted) != nil {
+		for _, ev := range kept {
+			if ev.Outcome != "" {
+				add(a.refGap(GapIncompleteRun, ev.Ref, j, ""))
+			}
+		}
+	}
+	invalidByName := slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool {
+		return ev.Verification == lineage.InvalidSignature && ev.ByName
+	})
+	if invalidByName && onlyByName(e.Evidence, counted) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared {
+		for _, ev := range e.Evidence {
+			if ev.Verification == lineage.InvalidSignature && ev.ByName {
+				add(a.refGap(GapInvalidByName, ev.Ref, j, e.From))
+			}
+		}
+	}
+	// What decide saw.
+	accepted, scored, notVerified, otherMethods := false, false, false, false
+	var best, upper *float64
+	for _, ev := range kept {
+		if !a.ix.ValidEvidence(ek, ev) {
+			continue
+		}
+		if !a.p.Accepts(ev.Type) {
+			continue
+		}
+		if ev.Type == lineage.Influence && !a.p.AcceptsMethod(ev.Method) {
+			otherMethods = true
+			continue
+		}
+		if a.p.RequireVerified && effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
+			notVerified = true
+			add(a.refGap(GapUnverified, ev.Ref, j, ""))
+			continue
+		}
+		accepted = true
+		if ev.Type == lineage.Influence && ev.Score != nil {
+			scored = true
+			if best == nil || *ev.Score > *best {
+				s := *ev.Score
+				best = &s
+			}
+			if u := *ev.Score + clearMargin(ev, a.p); upper == nil || u > *upper {
+				upper = &u
+			}
+		}
+	}
+	switch {
+	case a.p.Trigger != lineage.TriggerUse:
+		if !scored {
+			add(a.edgeGap(GapInfluenceMissing, j))
+		} else if *best < a.p.Threshold && *upper >= a.p.Threshold {
+			add(a.edgeGap(GapInfluenceClose, j))
+		}
+	case !accepted && !notVerified && !otherMethods:
+		add(a.edgeGap(GapNotAccepted, j))
+	}
+
+	return found
+}
+
+// labelEdge adds edge j to the touch lists of gs, the gaps whose fill
+// changes it, and returns the labels of its support: confirm-only gaps
+// every record of j belongs to (a negative answer leaves the edge without a
+// record), refutable gaps whose refuting record drops it below
+// needs_review, and, in blocks, gaps whose confirming record does.
+func (a *gapAnalysis) labelEdge(j int, gs []*Gap) (labels, blocks []int32) {
+	kept, _ := dropInvalid(a.edges[j].Evidence)
+	for _, g := range gs {
+		a.touch[j] = append(a.touch[j], int32(g.id))
+		g.edges = append(g.edges, j)
+		if a.verd[j] != NeedsReview {
+			continue
+		}
+		if g.Kind.refutes() && a.verdictWith(a.refuteEdge(j, g), nil) < NeedsReview {
+			labels = append(labels, int32(g.id))
+		}
+		// Only an influence measurement below the threshold clears an
+		// edge, and only under an influence trigger (decide).
+		if g.Kind.confirms() && a.p.Trigger != lineage.TriggerUse && a.verdictWith(a.fillEdge(a.edges[j], j, []*Gap{g}), nil) < NeedsReview {
+			blocks = append(blocks, int32(g.id))
+		}
+		if !g.Kind.refutes() && a.necessary(g, j, kept) {
+			labels = append(labels, int32(g.id))
+			a.nec[j] = append(a.nec[j], int32(g.id))
+			g.nec = append(g.nec, j)
+		}
+	}
+	return labels, blocks
+}
+
+// necessary reports whether every record kept on edge j belongs to
+// confirm-only gap g: then a negative answer to g leaves j without support.
+func (a *gapAnalysis) necessary(g *Gap, j int, kept []lineage.Evidence) bool {
+	for _, ev := range kept {
+		if g.Kind == GapNotAccepted {
+			return true
+		}
+		if !g.matches(ev, j) {
+			return false
+		}
+	}
+	return true
+}
+
+// addVirt adds e to the edges g's fill adds, merged into an existing edge
+// with the same ends and relation. An edge that would close a cycle is
+// left out (an import would refuse it); it reports whether e was added.
+func (a *gapAnalysis) addVirt(g *Gap, e lineage.Edge) bool {
+	u, w := a.pos[e.From], a.pos[e.To]
+	if u == w || a.isSrc[w] || len(e.Evidence) == 0 || (u > w && a.reaches(w, u)) {
+		return false
+	}
+	ve := virtEdge{gap: int32(g.id), from: u, to: w, existing: -1, edge: e}
+	for _, j := range a.ix.InEdgeIndices(e.To) {
+		if a.edges[j].From == e.From && a.edges[j].Relation == e.Relation {
+			ve.existing = j
+		}
+	}
+	g.virt = append(g.virt, len(a.virt))
+	a.virt = append(a.virt, ve)
+	if ve.existing >= 0 {
+		if !slices.Contains(a.touch[ve.existing], int32(g.id)) {
+			a.touch[ve.existing] = append(a.touch[ve.existing], int32(g.id))
+			g.edges = append(g.edges, ve.existing)
+			slices.Sort(g.edges)
+		}
+	} else {
+		a.vin[w] = append(a.vin[w], int32(len(a.virt)-1))
+		if u > w {
+			a.back = true
+		}
+	}
+	return true
+}
+
+// intoPlace reports whether e ends at an artifact of the graph without a
+// digest: a place or table. An attestation names its output by digest, so
+// no signed record of a run can end there; only an OpenLineage event (not
+// signed) or an influence report can.
+func (a *gapAnalysis) intoPlace(e lineage.Edge) bool {
+	i, ok := a.pos[e.To]
+	return ok && a.noDigest[i]
+}
+
+// placeEdges handles the edges into a place of an unverified or
+// not_accepted gap. The record its action asks for is an attestation,
+// whose output has a digest: it reaches the content, not the place. When
+// the place has one version in the graph, the action names it, and the
+// fill adds the edge into that version (the place stays a finding: the
+// run's earlier record names it). Otherwise the edge is not filled; a gap
+// none of whose edges can be filled is not ranked.
+func (a *gapAnalysis) placeEdges(g *Gap) {
+	fillable, why := false, ""
+	for _, j := range g.edges { // addVirt may append to g.edges: range reads it once
+		e := a.edges[j]
+		if !a.intoPlace(e) {
+			fillable = true
+			continue
+		}
+		switch g.Kind {
+		case GapUnverified:
+			if slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool { return g.matches(ev, j) && ev.Type == lineage.Influence }) {
+				fillable = true // a signed influence report can name the place
+				continue
+			}
+		case GapNotAccepted:
+			if _, ok := a.acceptedRecord(e); ok {
+				fillable = true
+				continue
+			}
+		}
+		vs := a.ix.Versions(e.To)
+		if len(vs) == 1 {
+			if d, _ := a.ix.Artifact(vs[0]); d.Digest() == "" {
+				vs = nil // no digest for the attestation to name
+			}
+		}
+		if len(vs) != 1 {
+			if why == "" || len(vs) > 1 {
+				why = naIntoPlace
+				if len(vs) > 1 {
+					why = naPlaceVersions
+				}
+			}
+			continue
+		}
+		v := e
+		v.To = vs[0]
+		v.Evidence = nil
+		switch g.Kind {
+		case GapUnverified:
+			for _, ev := range e.Evidence {
+				if g.matches(ev, j) && ev.Type != lineage.Integrity && ev.Type != lineage.Influence {
+					ev.FromDigest, ev.ToDigest = "", ""
+					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks = lineage.SignatureValid, "", "", nil
+					v.Evidence = append(v.Evidence, ev)
+				}
+			}
+		case GapNotAccepted:
+			if r, ok := a.acceptedRecord(v); ok {
+				v.Evidence = []lineage.Evidence{r}
+			}
+		}
+		if a.addVirt(g, v) {
+			fillable = true
+			if !slices.Contains(g.reach, e.To+"\x00"+v.To) {
+				g.reach = append(g.reach, e.To+"\x00"+v.To)
+			}
+		}
+	}
+	if !fillable {
+		if why == "" {
+			why = naIntoPlace
+		}
+		g.na = why
+	}
+}
+
+// versionEdges computes the edges a version_unknown fill adds: for every
+// edge into the table, the same run's records onto the version; for every
+// edge out of it, the reading run's records from the version, now binding it
+// by digest. Integrity records commit to the table's digests and are not
+// copied. An edge that would close a cycle is left out (an import would
+// refuse it).
+func (a *gapAnalysis) versionEdges(g *Gap) {
+	t, v := g.table, g.version
+	copies := func(e lineage.Edge, read bool) lineage.Edge {
+		var evs []lineage.Evidence
+		for _, ev := range e.Evidence {
+			if ev.Type == lineage.Integrity {
+				continue
+			}
+			ev.FromDigest, ev.ToDigest = "", ""
+			if read {
+				ev.ByName = false
+			}
+			evs = append(evs, ev)
+		}
+		e.Evidence = evs
+		return e
+	}
+	add := func(e lineage.Edge) { a.addVirt(g, e) }
+	for _, j := range a.ix.InEdgeIndices(t) {
+		e := a.edges[j]
+		if e.From != v {
+			e.To = v
+			add(copies(e, false))
+		}
+	}
+	for _, j := range a.ix.OutEdgeIndices(t) {
+		e := a.edges[j]
+		if e.To != v {
+			e.From = v
+			add(copies(e, true))
+		}
+	}
+}
+
+// reaches reports whether artifact from reaches artifact to in the graph.
+func (a *gapAnalysis) reaches(from, to int) bool {
+	seen := map[int]bool{from: true}
+	stack := []int{from}
+	for len(stack) > 0 {
+		u := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if u == to {
+			return true
+		}
+		for _, j := range a.ix.OutEdgeIndices(a.order[u]) {
+			if w := a.pos[a.edges[j].To]; !seen[w] {
+				seen[w] = true
+				stack = append(stack, w)
+			}
+		}
+	}
+	return false
+}
+
+// nameGroup is what filling a by_name gap takes by import (RFC 0002 §11).
+// Record R names input X, a place or table, by name. An attestation that
+// lists X's digest does not change the edge X → Y: it adds the content D,
+// a version of X, and an edge D → Y. D is then reached only by table scope,
+// unless a record says which run wrote it: the run W that wrote X, its
+// event again with D's digest on that output, adds W's edges into D. So
+// the fill is both records, and is modelled as such: for each edge w → X of
+// W and X → Y of R, a virtual edge w → Y through D. Its verdict is the
+// lower of the two copies: W's records, and R's records now binding X by
+// digest. The existing edges stay as they are.
+type nameGroup struct {
+	writer   string // W's ref
+	olWriter bool   // W is recorded by OpenLineage
+	id       string // D: X's one version, or a digest no artifact has
+	existing bool   // D is in the graph
+	writes   []lineage.Edge
+	reads    []lineage.Edge
+}
+
+// Why a gap is not ranked.
+const (
+	naInvalidByName = "no import refutes it today: a valid record that binds the input by digest adds an edge from a new version of the input, while the record with the invalid signature stays on the edge from the input and keeps it from clearing"
+	naNotPlace      = "the input is not a place or table without a version, so the fill cannot be named"
+	naNoWriter      = "no run in the graph wrote the input, so no import can record where the version that was read came from"
+	naManyWriters   = "several runs wrote the input; which of them wrote the version that was read is not known"
+	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
+	naCycle         = "the records would close a cycle, which import refuses"
+	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
+	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
+	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
+)
+
+func (a *gapAnalysis) nameGroup(g *Gap) {
+	x, ok := a.ix.Artifact(g.input)
+	if !ok || x.Digest() != "" || len(x.Series) > 0 {
+		g.na = naNotPlace
+		return
+	}
+	writers := map[string]bool{}
+	for _, j := range a.ix.InEdgeIndices(g.input) {
+		for _, ev := range a.edges[j].Evidence {
+			if ev.Type == lineage.Influence {
+				continue // a measurement, not a run
+			}
+			if ev.Ref == "" {
+				g.na = naWriterNoRef
+				return
+			}
+			writers[ev.Ref] = true
+		}
+	}
+	switch {
+	case len(writers) == 0:
+		g.na = naNoWriter
+		return
+	case len(writers) > 1:
+		g.na = naManyWriters
+		return
+	}
+	gr := &nameGroup{olWriter: true}
+	for w := range writers {
+		gr.writer = w
+	}
+	// The version read: the one X has in the graph, which import joins by
+	// its digest; or, when X has none, content import adds.
+	switch vs := a.ix.Versions(g.input); len(vs) {
+	case 0:
+		sum := sha256.Sum256([]byte("origin-trace/gap-fill\x00" + g.key))
+		gr.id = "sha256:" + hex.EncodeToString(sum[:])
+	case 1:
+		if d, _ := a.ix.Artifact(vs[0]); d.Digest() == "" {
+			g.na = naNotPlace
+			return
+		}
+		gr.id, gr.existing = vs[0], true
+	default:
+		g.na = naNameVersions
+		return
+	}
+	of := func(e lineage.Edge, ref string, read bool) lineage.Edge {
+		var evs []lineage.Evidence
+		for _, ev := range e.Evidence {
+			if ev.Ref != ref {
+				continue
+			}
+			if read {
+				ev.ByName = false
+			}
+			evs = append(evs, ev)
+		}
+		e.Evidence = evs
+		return e
+	}
+	var wj, rj []int
+	for _, j := range a.ix.InEdgeIndices(g.input) {
+		e := of(a.edges[j], gr.writer, false)
+		e.To = gr.id // into the version, which has a digest
+		for _, ev := range e.Evidence {
+			if ev.Type != lineage.Execution || ev.Source != "" || ev.Verification != lineage.Unsigned {
+				gr.olWriter = false
+			}
+		}
+		gr.writes, wj = append(gr.writes, e), append(wj, j)
+	}
+	for _, j := range g.edges {
+		if a.edges[j].From != g.input {
+			continue
+		}
+		if e := of(a.edges[j], g.ref, true); len(e.Evidence) > 0 {
+			gr.reads, rj = append(gr.reads, e), append(rj, j)
+		}
+	}
+	for _, w := range wj {
+		for _, r := range rj {
+			if u, v := int(a.tail[w]), int(a.head[r]); u == v || a.isSrc[v] || a.reaches(v, u) {
+				g.na = naCycle
+				return
+			}
+		}
+	}
+	g.group = gr
+	if gr.existing {
+		// D is in the graph: the two records add edges into it and out of
+		// it, as version_unknown copies do.
+		for _, e := range gr.writes {
+			a.addVirt(g, e)
+		}
+		d, _ := a.ix.Artifact(gr.id)
+		for _, e := range gr.reads {
+			e.From = gr.id
+			e.Evidence = slices.Clone(e.Evidence)
+			for i := range e.Evidence {
+				if e.Evidence[i].Type == lineage.Integrity {
+					e.Evidence[i].FromDigest = d.Digest()
+				}
+			}
+			a.addVirt(g, e)
+		}
+		return
+	}
+	for wi, w := range wj {
+		for ri, r := range rj {
+			ve := virtEdge{gap: int32(g.id), from: int(a.tail[w]), to: int(a.head[r]), existing: -1,
+				chain: []lineage.Edge{gr.writes[wi], gr.reads[ri]}}
+			g.virt = append(g.virt, len(a.virt))
+			a.virt = append(a.virt, ve)
+			a.vin[ve.to] = append(a.vin[ve.to], int32(len(a.virt)-1))
+			if ve.from > ve.to {
+				a.back = true
+			}
+		}
+	}
+}
+
+// virtVerdict is the verdict of virtual edge ve with the records of the
+// fills S: for a chain, the lowest of its edges.
+func (a *gapAnalysis) virtVerdict(ve virtEdge, S []*Gap) Status {
+	if ve.chain == nil {
+		return a.verdictWith(a.fillEdge(ve.edge, -1, S), S)
+	}
+	s := Affected
+	for _, e := range ve.chain {
+		s = min(s, a.verdictWith(a.fillEdge(e, -1, S), S))
+	}
+	return s
+}
+
+// verdictWith is the verdict of e, an edge with the records of the fills S.
+func (a *gapAnalysis) verdictWith(e lineage.Edge, S []*Gap) Status {
+	s, _ := verdict(a.ix, e, a.p, a.opt)
+	return s
+}
+
+// edgeUnder returns edge j with the fills of S: version copies first, then
+// the records each other gap adds.
+func (a *gapAnalysis) edgeUnder(j int, S []*Gap) lineage.Edge {
+	e := a.edges[j]
+	for _, g := range S {
+		for _, vi := range g.virt {
+			if a.virt[vi].existing == j {
+				e.Evidence = append(slices.Clip(e.Evidence), a.virt[vi].edge.Evidence...)
+			}
+		}
+	}
+	return a.fillEdge(e, j, S)
+}
+
+// fillEdge returns e (edge j, or -1 for an edge a fill adds) with the
+// records that confirm the gaps of S added. A record of run R that several
+// gaps of S concern gets one copy with all their changes: bound by digest,
+// completed, signed.
+func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
+	var add []lineage.Evidence
+	for _, ev := range e.Evidence {
+		if ev.Verification == lineage.InvalidSignature {
+			continue
+		}
+		c, changed := ev, false
+		for _, g := range S {
+			if !g.matches(ev, j) {
+				continue
+			}
+			// A by_name fill changes no existing record: it adds the
+			// edges of its group (nameGroup).
+			switch g.Kind {
+			case GapIncompleteRun:
+				if c.Outcome != "" {
+					c.Outcome, changed = "", true
+				}
+			case GapUnverified:
+				if c.Type != lineage.Influence && a.intoPlace(e) {
+					break // placeEdges: the attestation reaches a version
+				}
+				if effective(c, a.opt.Trust, a.p) != lineage.SignatureValid {
+					c.Verification, c.Signer, c.SignedAt, c.Checks, changed = lineage.SignatureValid, "", "", nil, true
+				}
+			}
+		}
+		if changed {
+			add = append(add, c)
+		}
+	}
+	for _, g := range S {
+		if g.edge != j || j < 0 {
+			continue
+		}
+		switch g.Kind {
+		case GapNotAccepted:
+			if r, ok := a.acceptedRecord(e); ok {
+				add = append(add, r)
+			}
+		case GapInfluenceMissing, GapInfluenceClose:
+			add = append(add, a.measurement(a.p.Threshold))
+		}
+	}
+	if len(add) == 0 {
+		return e
+	}
+	e.Evidence = append(slices.Clip(e.Evidence), add...)
+	return e
+}
+
+// refuteEdge returns edge j with the record that refutes g: a measurement
+// below the threshold (influence_missing), each accepted measurement
+// measured again below it (influence_close: import replaces a measurement
+// with the same method and ref), or a valid record of the run that binds
+// the input by digest (invalid_by_name).
+func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
+	e := a.edges[j]
+	switch g.Kind {
+	case GapInfluenceMissing:
+		e.Evidence = append(slices.Clip(e.Evidence), a.measurement(0))
+	case GapInfluenceClose:
+		evs := slices.Clone(e.Evidence)
+		for i, ev := range evs {
+			if ev.Type == lineage.Influence && a.ix.ValidEvidence(e, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
+				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
+				zero := 0.0
+				evs[i].Score, evs[i].StdErr = &zero, nil
+			}
+		}
+		e.Evidence = evs
+	case GapInvalidByName:
+		e.Evidence = append(slices.Clip(e.Evidence), lineage.Evidence{Type: lineage.Execution, Ref: g.ref, Verification: lineage.SignatureValid})
+	}
+	return e
+}
+
+// acceptedRecord is a signed record of e of a type the policy accepts: a
+// run record when it can be one. An integrity record commits to the
+// artifacts' digests, so it needs one of them to have a digest.
+func (a *gapAnalysis) acceptedRecord(e lineage.Edge) (lineage.Evidence, bool) {
+	place := a.intoPlace(e)
+	for _, t := range []lineage.EvidenceType{lineage.Execution, lineage.Integrity, lineage.Declared, lineage.Influence} {
+		if !a.p.Accepts(t) {
+			continue
+		}
+		ev := lineage.Evidence{Type: t, Ref: "gap-fill", Verification: lineage.SignatureValid}
+		if place {
+			// Into a place, import adds an OpenLineage event (not signed)
+			// or an influence report, nothing else.
+			switch {
+			case t == lineage.Execution && !a.p.RequireVerified:
+				ev.Verification = lineage.Unsigned
+			case t != lineage.Influence:
+				continue
+			}
+		}
+		switch t {
+		case lineage.Integrity:
+			from, _ := a.ix.Artifact(e.From)
+			to, _ := a.ix.Artifact(e.To)
+			ev.FromDigest, ev.ToDigest = from.Digest(), to.Digest()
+			if ev.FromDigest == "" && ev.ToDigest == "" {
+				continue
+			}
+		case lineage.Influence:
+			ev = a.measurement(1)
+		}
+		return ev, true
+	}
+	return lineage.Evidence{}, false
+}
+
+// measurement is a signed influence measurement with score s, by a method
+// the policy accepts.
+func (a *gapAnalysis) measurement(s float64) lineage.Evidence {
+	m := "gap-fill"
+	if len(a.p.InfluenceMethods) > 0 {
+		m = a.p.InfluenceMethods[0]
+	}
+	return lineage.Evidence{Type: lineage.Influence, Ref: "gap-fill", Method: m, Score: &s, Verification: lineage.SignatureValid}
+}
+
+// chunks calls f for each group of up to 64 gaps, by id.
+func chunks(n int, f func(base, size int)) {
+	for base := 0; base < n; base += 64 {
+		f(base, min(64, n-base))
+	}
+}
+
+// affectedUnder returns which artifacts are affected once the fills of S
+// are imported, computed from the sources: a version fill can also lower an
+// edge (its copies name an input without a digest, which caps the edge
+// they are added to).
+func (a *gapAnalysis) affectedUnder(S []*Gap) []bool {
+	if len(S) == 0 {
+		return slices.Clone(a.r0)
+	}
+	aff := slices.Clone(a.isSrc)
+	vS := a.verdictsUnder(S)
+	var vnew []int
+	for _, g := range S {
+		for _, vi := range g.virt {
+			if a.virt[vi].existing < 0 {
+				vnew = append(vnew, vi)
+			}
+		}
+	}
+	for {
+		changed := false
+		for i := range a.order {
+			if aff[i] {
+				continue
+			}
+			for _, j := range a.inE[i] {
+				if aff[a.tail[j]] && vS(j) == Affected {
+					aff[i], changed = true, true
+					break
+				}
+			}
+			if aff[i] {
+				continue
+			}
+			for _, vi := range a.vin[i] {
+				ve := a.virt[vi]
+				if slices.Contains(vnew, int(vi)) && aff[ve.from] && a.virtVerdict(ve, S) == Affected {
+					aff[i], changed = true, true
+					break
+				}
+			}
+		}
+		if !changed || (!a.back && len(vnew) == 0) {
+			return aff
+		}
+	}
+}
+
+// lowers reports whether adding g's fill to those of S lowers the verdict
+// of an edge: only a fill that copies records into an existing edge can
+// (version_unknown, a by_name group on a version in the graph, an
+// attestation that reaches a version), by adding records that cap it.
+func (a *gapAnalysis) lowers(g *Gap, S []*Gap, vS func(int) Status) bool {
+	if len(g.virt) == 0 {
+		return false
+	}
+	with := append(slices.Clip(S), g)
+	for _, vi := range g.virt {
+		if j := a.virt[vi].existing; j >= 0 && a.verdictWith(a.edgeUnder(j, with), with) < vS(j) {
+			return true
+		}
+	}
+	return false
+}
+
+// lifts reports whether adding g's fill to those of S raises a cleared edge
+// into an artifact the event does not reach now. The edges out of that
+// artifact have no verdict in the model (only edges out of what the event
+// reaches do), so such a fill is analysed on a copy of the graph.
+func (a *gapAnalysis) lifts(g *Gap, S []*Gap) bool {
+	var with []*Gap
+	for _, j := range g.edges {
+		if a.verd[j] != Cleared || a.reach[a.head[j]] {
+			continue
+		}
+		if with == nil {
+			with = append(slices.Clip(S), g)
+		}
+		if a.verdictWith(a.edgeUnder(j, with), with) >= NeedsReview {
+			return true
+		}
+	}
+	return false
+}
+
+// filledGraph returns a copy of the graph with the records of the fills of
+// S imported.
+func (a *gapAnalysis) filledGraph(S []*Gap) (*lineage.Index, bool) {
+	c, err := a.ix.Graph.Clone()
+	if err != nil {
+		return nil, false
+	}
+	applyVersionFill(c, a, S)
+	for j := range c.Edges {
+		jj := j
+		if j >= len(a.edges) {
+			jj = -1
+		}
+		c.Edges[j] = a.fillEdge(c.Edges[j], jj, S)
+	}
+	ix, issues := lineage.Build(c)
+	return ix, !lineage.HasErrors(issues)
+}
+
+// statusesUnder returns the status of each artifact once the fills of S
+// are imported, by impact itself; ok is false if the copy does not build.
+func (a *gapAnalysis) statusesUnder(S []*Gap) (map[string]Status, bool) {
+	ix, ok := a.filledGraph(S)
+	if !ok {
+		return nil, false
+	}
+	var srcs []string
+	for i, src := range a.isSrc {
+		if src {
+			srcs = append(srcs, a.order[i])
+		}
+	}
+	st := map[string]Status{}
+	for _, f := range propagate(ix, srcs, a.p, a.opt).Findings {
+		st[f.Artifact] = f.Status
+	}
+	return st, true
+}
+
+// exactAffected is affectedUnder computed by impact on a filled copy.
+func (a *gapAnalysis) exactAffected(S []*Gap) []bool {
+	st, ok := a.statusesUnder(S)
+	if !ok {
+		return slices.Clone(a.r0)
+	}
+	aff := slices.Clone(a.isSrc)
+	for i, id := range a.order {
+		if st[id] == Affected {
+			aff[i] = true
+		}
+	}
+	return aff
+}
+
+// verdictsUnder returns the verdict of each edge once the fills of S are
+// imported: computed again only for the edges S touches.
+func (a *gapAnalysis) verdictsUnder(S []*Gap) func(j int) Status {
+	changed := map[int]Status{}
+	for _, g := range S {
+		for _, j := range g.edges {
+			if _, ok := changed[j]; !ok {
+				changed[j] = a.verdictWith(a.edgeUnder(j, S), S)
+			}
+		}
+	}
+	return func(j int) Status {
+		if s, ok := changed[j]; ok {
+			return s
+		}
+		return a.verd[j]
+	}
+}
+
+// confirmer computes, 64 gaps at a time, which artifacts are affected once
+// the fills of S and one more gap are imported. base is affectedUnder(S).
+type confirmer struct {
+	a       *gapAnalysis
+	S       []*Gap
+	base    []bool
+	vS      func(int) Status
+	inS     map[int32]bool
+	vnewS   bool
+	words   []uint64
+	mask    []uint64
+	touched []int32 // the artifacts whose word is not 0
+	inQ     []bool
+	sv      []vlink // the new virtual edges of S that are affected under S
+}
+
+// vlink is a virtual edge in a pass: bits of mask flow from → to.
+type vlink struct {
+	from, to int
+	mask     uint64
+}
+
+func (a *gapAnalysis) newConfirmer(S []*Gap, base []bool) *confirmer {
+	c := &confirmer{a: a, S: S, base: base, vS: a.verdictsUnder(S), inS: map[int32]bool{},
+		words: make([]uint64, len(a.order)), mask: make([]uint64, len(a.edges)), inQ: make([]bool, len(a.order))}
+	for _, g := range S {
+		c.inS[int32(g.id)] = true
+		for _, vi := range g.virt {
+			if ve := a.virt[vi]; ve.existing < 0 {
+				c.vnewS = true
+				if a.virtVerdict(ve, S) == Affected {
+					c.sv = append(c.sv, vlink{ve.from, ve.to, ^uint64(0)})
+				}
+			}
+		}
+	}
+	return c
+}
+
+// opens reports whether the fill of g, imported with those of S, can make
+// any artifact affected that is not affected under S. The first artifact
+// that becomes affected on any new path is entered by an edge from an
+// affected one whose verdict the fill raises to affected: an edge of g, or
+// an edge g's version fill adds. Without one the fill settles nothing by
+// confirming, and the bit-parallel pass can skip g. A fill that lowers an
+// edge is analysed on its own and always kept.
+func (c *confirmer) opens(g *Gap) bool {
+	a, S := c.a, c.S
+	if a.lowers(g, S, c.vS) || a.lifts(g, S) {
+		return true
+	}
+	with := append(slices.Clip(S), g)
+	for _, j := range g.edges {
+		if !c.base[a.tail[j]] || c.base[a.head[j]] || c.vS(j) == Affected {
+			continue
+		}
+		if a.verdictWith(a.edgeUnder(j, with), with) == Affected {
+			return true
+		}
+	}
+	for _, vi := range g.virt {
+		ve := a.virt[vi]
+		if ve.existing >= 0 || !c.base[ve.from] || c.base[ve.to] {
+			continue
+		}
+		if a.virtVerdict(ve, with) == Affected {
+			return true
+		}
+	}
+	return false
+}
+
+// chunk returns one word per artifact: bit c set when the artifact is
+// affected once the fills of S and chunk[c] are imported (and not before).
+// Only the words of artifacts not affected under S are meaningful, and only
+// those in touched are not 0. A fill that lowers an edge is computed on its
+// own, from the sources; such an artifact can then also lose its status
+// (exact[c], nil otherwise). The words are reused by the next call.
+//
+// The pass is sparse: bits start at the edges the fills open, from an
+// affected artifact, and flow along the edges that pass them, so it visits
+// only what the fills can reach. Bits only ever join a word, so the order
+// of the visits does not change the result.
+func (c *confirmer) chunk(chunk []*Gap) (words []uint64, touched []int32, exact [][]bool) {
+	a, S := c.a, c.S
+	all := ^uint64(0) >> (64 - len(chunk))
+	words, mask := c.words, c.mask
+	for _, i := range c.touched {
+		words[i] = 0
+	}
+	c.touched = c.touched[:0]
+	exact = make([][]bool, len(chunk))
+	var dirty []int
+	vlinks := slices.Clone(c.sv)
+	for i := range vlinks {
+		vlinks[i].mask = all
+	}
+	for b, g := range chunk {
+		if a.lowers(g, S, c.vS) {
+			exact[b] = a.affectedUnder(append(slices.Clip(S), g))
+			continue
+		}
+		if a.lifts(g, S) {
+			exact[b] = a.exactAffected(append(slices.Clip(S), g))
+			continue
+		}
+		with := append(slices.Clip(S), g)
+		for _, j := range g.edges {
+			if c.vS(j) == Affected {
+				continue
+			}
+			if a.verdictWith(a.edgeUnder(j, with), with) == Affected {
+				if mask[j] == 0 {
+					dirty = append(dirty, j)
+				}
+				mask[j] |= 1 << b
+			}
+		}
+		for _, vi := range g.virt {
+			if ve := a.virt[vi]; ve.existing < 0 && a.virtVerdict(ve, with) == Affected {
+				vlinks = append(vlinks, vlink{ve.from, ve.to, 1 << b})
+			}
+		}
+	}
+	defer func() {
+		for _, j := range dirty {
+			mask[j] = 0
+		}
+	}()
+	edgeMask := func(j int) uint64 {
+		if c.vS(j) == Affected {
+			return all
+		}
+		return mask[j]
+	}
+	var vout map[int][]vlink
+	if len(vlinks) > 0 {
+		vout = map[int][]vlink{}
+		for _, l := range vlinks {
+			vout[l.from] = append(vout[l.from], l)
+		}
+	}
+	var queue []int32
+	push := func(i int, m uint64) {
+		if m == 0 || c.base[i] || a.isSrc[i] || words[i]|m == words[i] {
+			return
+		}
+		if words[i] == 0 {
+			c.touched = append(c.touched, int32(i))
+		}
+		words[i] |= m
+		if !c.inQ[i] {
+			c.inQ[i] = true
+			queue = append(queue, int32(i))
+		}
+	}
+	if denseGapPasses {
+		for i := range a.order {
+			if c.base[i] {
+				for _, j := range a.outE[i] {
+					push(int(a.head[j]), edgeMask(j))
+				}
+				for _, l := range vout[i] {
+					push(l.to, l.mask)
+				}
+			}
+		}
+	} else {
+		for _, j := range dirty {
+			if c.base[a.tail[j]] {
+				push(int(a.head[j]), mask[j])
+			}
+		}
+		for _, l := range vlinks {
+			if c.base[l.from] {
+				push(l.to, l.mask)
+			}
+		}
+	}
+	for len(queue) > 0 {
+		i := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		c.inQ[i] = false
+		w := words[i]
+		for _, j := range a.outE[i] {
+			push(int(a.head[j]), w&edgeMask(j))
+		}
+		for _, l := range vout[int(i)] {
+			push(l.to, w&l.mask)
+		}
+	}
+	for b, ex := range exact {
+		if ex == nil {
+			continue
+		}
+		for i := range words {
+			if ex[i] && !c.base[i] {
+				if words[i] == 0 {
+					c.touched = append(c.touched, int32(i))
+				}
+				words[i] |= 1 << b
+			}
+		}
+	}
+	return words, c.touched, exact
+}
+
+// prepareMust builds what the must pass needs: the support graph's out-
+// edges, whether it only goes forward, and where each gap labels it.
+func (a *gapAnalysis) prepareMust() {
+	if a.supOut != nil {
+		return
+	}
+	a.supOut = make([][]int32, len(a.sup))
+	a.labelAt = make([][]int32, len(a.gaps))
+	a.blockAt = make([][]int32, len(a.gaps))
+	for n, ins := range a.sup {
+		for _, in := range ins {
+			a.supOut[in.from] = append(a.supOut[in.from], int32(n))
+			if int(in.from) >= n {
+				a.supBack = true
+			}
+			for _, l := range in.labels {
+				if at := a.labelAt[l]; len(at) == 0 || at[len(at)-1] != int32(n) {
+					a.labelAt[l] = append(at, int32(n))
+				}
+			}
+			for _, l := range in.blocks {
+				if at := a.blockAt[l]; len(at) == 0 || at[len(at)-1] != int32(n) {
+					a.blockAt[l] = append(at, int32(n))
+				}
+			}
+		}
+	}
+	a.mustBuf = [2][]uint64{make([]uint64, len(a.sup)), make([]uint64, len(a.sup))}
+}
+
+// mustPass computes must(v) for each support node, restricted to the gaps
+// of chunk: bit c set when every support path to v passes a label of
+// chunk[c] (blocks: a block). It returns the nodes whose must is not 0, or
+// nil when it visited every node; both are reused by the next call with
+// the same blocks.
+//
+// must is the greatest fixed point, from all-ones, which is exact on a
+// support graph with cycles too (table scope can point back); that is the
+// dense pass. When every support edge goes forward, must(v) is 0 unless v
+// is reached from an edge a gap of chunk labels, and the nodes can be
+// visited once each, in order, from those edges: the sparse pass.
+func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
+	a.prepareMust()
+	all := ^uint64(0) >> (64 - len(chunk))
+	if a.bit == nil {
+		a.bit = make([]uint64, len(a.gaps))
+	}
+	bit := a.bit
+	for c, g := range chunk {
+		bit[g.id] = 1 << c
+	}
+	defer func() {
+		for _, g := range chunk {
+			bit[g.id] = 0
+		}
+	}()
+	labelMask := func(labels []int32) uint64 {
+		var m uint64
+		for _, l := range labels {
+			m |= bit[l]
+		}
+		return m
+	}
+	meet := func(must []uint64, n int) uint64 {
+		w := all
+		for _, in := range a.sup[n] {
+			l := in.labels
+			if blocks {
+				l = in.blocks
+			}
+			if w &= must[in.from] | labelMask(l); w == 0 {
+				break
+			}
+		}
+		return w
+	}
+	if a.supBack || denseGapPasses {
+		must := make([]uint64, len(a.sup))
+		for i := range must {
+			must[i] = all
+		}
+		for i := range a.order {
+			if a.isSrc[i] {
+				must[2*i] = 0
+			}
+		}
+		for {
+			changed := false
+			for n := range a.sup {
+				if (n%2 == 0 && a.isSrc[n/2]) || len(a.sup[n]) == 0 {
+					continue
+				}
+				if w := meet(must, n); w != must[n] {
+					must[n], changed = w, true
+				}
+			}
+			if !changed {
+				return must, nil
+			}
+		}
+	}
+	k := 0
+	if blocks {
+		k = 1
+	}
+	must, touched := a.mustBuf[k], a.mustT[k]
+	for _, n := range touched {
+		must[n] = 0
+	}
+	touched = touched[:0]
+	defer func() { a.mustT[k] = touched }()
+	var h nodeHeap
+	queued := map[int32]bool{}
+	enqueue := func(n int32) {
+		if !queued[n] {
+			queued[n] = true
+			h.push(n)
+		}
+	}
+	for _, g := range chunk {
+		at := a.labelAt[g.id]
+		if blocks {
+			at = a.blockAt[g.id]
+		}
+		for _, n := range at {
+			enqueue(n)
+		}
+	}
+	for h.len() > 0 {
+		n := h.pop()
+		if n%2 == 0 && a.isSrc[n/2] {
+			continue
+		}
+		if w := meet(must, int(n)); w != 0 {
+			must[n] = w
+			touched = append(touched, n)
+			for _, m := range a.supOut[n] {
+				enqueue(m)
+			}
+		}
+	}
+	return must, touched
+}
+
+// nodeHeap is a min-heap of support nodes.
+type nodeHeap []int32
+
+func (h nodeHeap) len() int { return len(h) }
+
+func (h *nodeHeap) push(n int32) {
+	*h = append(*h, n)
+	s := *h
+	for i := len(s) - 1; i > 0; {
+		p := (i - 1) / 2
+		if s[p] <= s[i] {
+			break
+		}
+		s[p], s[i] = s[i], s[p]
+		i = p
+	}
+}
+
+func (h *nodeHeap) pop() int32 {
+	s := *h
+	n := s[0]
+	last := len(s) - 1
+	s[0] = s[last]
+	s = s[:last]
+	for i := 0; ; {
+		l, r, m := 2*i+1, 2*i+2, i
+		if l < len(s) && s[l] < s[m] {
+			m = l
+		}
+		if r < len(s) && s[r] < s[m] {
+			m = r
+		}
+		if m == i {
+			break
+		}
+		s[i], s[m] = s[m], s[i]
+		i = m
+	}
+	*h = s
+	return n
+}
+
+// count fills in the three numbers of every gap, 64 gaps at a time. A
+// finding is settled by a confirming record when it becomes affected, or
+// when every path to it passes an edge the record clears. A version fill
+// that lowers an edge it adds records to is analysed on its own (settled).
+//
+// Each pass runs only for the gaps whose numbers it can change: the
+// affected pass for fills that open an edge (confirmer.opens), the block
+// pass for gaps that label a block, the must pass for gaps that can refute
+// and for either-way gaps with something to settle. The gaps are grouped
+// by the passes they need, so that a chunk runs no pass for nothing.
+func (a *gapAnalysis) count() {
+	conf := a.newConfirmer(nil, a.r0)
+	hasBlock := make([]bool, len(a.gaps))
+	for _, ins := range a.sup {
+		for _, in := range ins {
+			for _, l := range in.blocks {
+				hasBlock[l] = true
+			}
+		}
+	}
+	var groups [8][]*Gap
+	for _, g := range a.gaps {
+		cf := g.Kind.confirms() && conf.opens(g)
+		bl := g.Kind.confirms() && hasBlock[g.id]
+		mu := g.Kind.refutes() || (g.Kind.eitherWay() && (cf || bl))
+		key := 0
+		if cf {
+			key |= 1
+		}
+		if bl {
+			key |= 2
+		}
+		if mu {
+			key |= 4
+		}
+		groups[key] = append(groups[key], g)
+	}
+	at := func(w []uint64, i int) uint64 {
+		if w == nil {
+			return 0
+		}
+		return w[i]
+	}
+	for key, gs := range groups[1:] {
+		key++
+		chunks(len(gs), func(off, size int) {
+			chunk := gs[off : off+size]
+			var aff, must, block []uint64
+			var exact [][]bool
+			cand := newCandidates(a)
+			if key&1 != 0 {
+				var t []int32
+				aff, t, exact = conf.chunk(chunk)
+				cand.add(t, 1)
+			}
+			if key&2 != 0 {
+				var t []int32
+				block, t = a.mustPass(chunk, true)
+				cand.add(t, 2)
+			}
+			if key&4 != 0 {
+				var t []int32
+				must, t = a.mustPass(chunk, false)
+				cand.add(t, 2)
+			}
+			var settled [64][]bool
+			var lowering uint64
+			for c, ex := range exact {
+				if ex != nil {
+					settled[c], lowering = a.settledBy(chunk[c]), lowering|1<<c
+					cand.everything()
+				}
+			}
+			for _, f := range cand.findings() {
+				af, mf, bf := at(aff, f), at(must, 2*f), at(block, 2*f)
+				for w := af | mf | bf | lowering; w != 0; w &= w - 1 {
+					c := bits.TrailingZeros64(w)
+					g := chunk[c]
+					isC := (af|bf)>>c&1 == 1
+					if settled[c] != nil {
+						isC = settled[c][f]
+					}
+					isM := mf>>c&1 == 1
+					if isC && g.Kind.confirms() {
+						g.confirmed++
+						if len(g.Findings) < gapListCap {
+							g.Findings = append(g.Findings, a.order[f])
+						}
+					}
+					if isM && g.Kind.refutes() {
+						g.refuted++
+						if len(g.FindingsIfRefuted) < gapListCap {
+							g.FindingsIfRefuted = append(g.FindingsIfRefuted, a.order[f])
+						}
+					}
+					if isC && isM && g.Kind.eitherWay() {
+						g.either++
+					}
+				}
+			}
+		})
+	}
+}
+
+// candidates collects the needs_review findings a chunk's passes touched,
+// to visit only those, in report order.
+type candidates struct {
+	a   *gapAnalysis
+	set map[int]bool
+	all bool
+}
+
+func newCandidates(a *gapAnalysis) *candidates {
+	if a.nrRank == nil {
+		a.nrRank = make([]int, len(a.order))
+		for i := range a.nrRank {
+			a.nrRank[i] = -1
+		}
+		for r, f := range a.nr {
+			a.nrRank[f] = r
+		}
+	}
+	return &candidates{a: a, set: map[int]bool{}}
+}
+
+// add adds the touched nodes: artifacts (step 1) or support nodes, whose
+// "reached" layer is the artifact's (step 2). nil means every node.
+func (c *candidates) add(touched []int32, step int) {
+	if touched == nil {
+		c.all = true
+		return
+	}
+	for _, n := range touched {
+		if int(n)%step == 0 {
+			if f := int(n) / step; c.a.nrRank[f] >= 0 {
+				c.set[f] = true
+			}
+		}
+	}
+}
+
+func (c *candidates) everything() { c.all = true }
+
+func (c *candidates) findings() []int {
+	if c.all {
+		return c.a.nr
+	}
+	out := make([]int, 0, len(c.set))
+	for f := range c.set {
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(x, y int) int { return c.a.nrRank[x] - c.a.nrRank[y] })
+	return out
+}
+
+// settledBy returns, by position, the artifacts whose status is no longer
+// needs_review once the fill of g is imported, from a copy of the graph with
+// the fill, analysed again. Used for the fills the counting passes cannot
+// model: a version fill that lowers an edge, which can change table scope.
+func (a *gapAnalysis) settledBy(g *Gap) []bool {
+	out := make([]bool, len(a.order))
+	st, ok := a.statusesUnder([]*Gap{g})
+	if !ok {
+		return out
+	}
+	for _, f := range a.nr {
+		if s, ok := st[a.order[f]]; !ok || s != NeedsReview {
+			out[f] = true
+		}
+	}
+	return out
+}
+
+// applyVersionFill adds to g, the graph a was computed on, the records the
+// version_unknown fills among S add: copies merged into an existing edge,
+// or new edges appended after the existing ones.
+func applyVersionFill(g *lineage.Graph, a *gapAnalysis, S []*Gap) {
+	for _, x := range S {
+		if gr := x.group; gr != nil && !gr.existing {
+			applyNameGroup(g, x, gr)
+			continue
+		}
+		for _, vi := range x.virt {
+			ve := a.virt[vi]
+			if ve.existing >= 0 {
+				g.Edges[ve.existing].Evidence = append(slices.Clip(g.Edges[ve.existing].Evidence), ve.edge.Evidence...)
+			} else {
+				e := ve.edge
+				e.Evidence = slices.Clone(e.Evidence)
+				g.Edges = append(g.Edges, e)
+			}
+		}
+	}
+}
+
+// applyNameGroup adds to g what the two records of a by_name group add:
+// the version D of the input, W's edges into it, and R's edges out of it,
+// binding it by digest.
+func applyNameGroup(g *lineage.Graph, x *Gap, gr *nameGroup) {
+	kind := ""
+	for _, art := range g.Artifacts {
+		if art.ID == x.input {
+			kind = art.Kind
+		}
+	}
+	_, hexd, _ := strings.Cut(gr.id, ":")
+	g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: gr.id, Kind: kind, Digests: map[string]string{"sha256": hexd},
+		Series: []lineage.Membership{{Series: x.input, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}})
+	for _, e := range gr.writes {
+		e.To, e.Evidence = gr.id, slices.Clone(e.Evidence)
+		g.Edges = append(g.Edges, e)
+	}
+	for _, e := range gr.reads {
+		e.From, e.Evidence = gr.id, slices.Clone(e.Evidence)
+		for i := range e.Evidence {
+			if e.Evidence[i].Type == lineage.Integrity {
+				e.Evidence[i].FromDigest = gr.id
+			}
+		}
+		g.Edges = append(g.Edges, e)
+	}
+}
+
+// report counts, ranks and phrases the gaps.
+func (a *gapAnalysis) report(k int) *GapReport {
+	a.count()
+	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, all: a.gaps}
+	var sug []*Gap
+	settles := 0
+	if k > 1 {
+		sug, settles = a.greedy(k)
+		if len(sug) < 2 {
+			sug = nil
+		}
+		for _, g := range sug {
+			g.inSuggestion = true
+		}
+	}
+	var ranked []*Gap
+	for _, g := range a.gaps {
+		if g.na != "" {
+			a.finish(g)
+			r.NotRanked = append(r.NotRanked, NotRankedGap{Kind: g.Kind, At: g.At, Reason: g.na})
+			continue
+		}
+		if g.confirmed > 0 || g.refuted > 0 || g.inSuggestion {
+			a.finish(g)
+			ranked = append(ranked, g)
+		} else {
+			r.NoLeverage++
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		x, y := ranked[i], ranked[j]
+		if x.either != y.either {
+			return x.either > y.either
+		}
+		if x.confirmed != y.confirmed {
+			return x.confirmed > y.confirmed
+		}
+		if x.refuted != y.refuted {
+			return x.refuted > y.refuted
+		}
+		return x.key < y.key
+	})
+	idx := map[*Gap]int{}
+	for i, g := range ranked {
+		idx[g] = i
+		r.Ranked = append(r.Ranked, *g)
+	}
+	if sug != nil {
+		s := &Suggestion{K: k, Settles: settles, Method: "greedy"}
+		for _, g := range sug {
+			s.Gaps = append(s.Gaps, idx[g])
+		}
+		r.Suggestion = s
+	}
+	return r
+}
+
+// finish sets the public counts, place and action of g. Only ranked gaps
+// are finished: the others are counted, not shown.
+func (a *gapAnalysis) finish(g *Gap) {
+	num := func(n int) *int { return &n }
+	if g.Kind.confirms() {
+		g.IfConfirmed = num(g.confirmed)
+	}
+	if g.Kind.refutes() {
+		g.IfRefuted = num(g.refuted)
+	}
+	if g.Kind.eitherWay() {
+		g.EitherWay = num(g.either)
+	}
+	if g.Findings == nil {
+		g.Findings = []string{}
+	}
+	var first *lineage.Edge
+	if len(g.edges) > 0 {
+		first = &a.edges[g.edges[0]]
+	}
+	step := func() string {
+		if first != nil && strings.Contains(first.Relation, "://") {
+			return first.Relation
+		}
+		return ""
+	}
+	switch g.Kind {
+	case GapByName:
+		g.At = GapAt{Run: g.ref, Step: step(), Input: g.input}
+		if gr := g.group; gr != nil {
+			g.At.WrittenBy = gr.writer
+			wrote := fmt.Sprintf("add the originTrace_digest facet with that digest to %s in the event of run %s, which wrote it, and import that event again", g.input, gr.writer)
+			if !gr.olWriter {
+				wrote = fmt.Sprintf("import a record of %s that names that version of %s as its output, by digest", runName(gr.writer), g.input)
+			}
+			g.Action = fmt.Sprintf("record which version of %s %s read, and where it came from: list its digest, with its uri, for that input in %s and import it again; and %s. Both records are needed: either alone settles nothing",
+				g.input, runName(g.ref), runName(g.ref), wrote)
+		}
+	case GapIncompleteRun:
+		g.At = GapAt{Run: g.ref, Step: step()}
+		g.Action = fmt.Sprintf("import the record of a completed run of %s (%s did not complete)", stepName(step()), runName(g.ref))
+	case GapUnverified:
+		g.At = GapAt{Run: g.ref, Step: step()}
+		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
+			g.Action = fmt.Sprintf("sign influence report %s with a key in the trust root and import it with -trust", g.ref)
+		} else if isFileRef(g.ref) {
+			g.Action = fmt.Sprintf("sign the attestations in %s with a key in the trust root and import them again with -trust", g.ref)
+		} else {
+			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with a key in the trust root and import it with -trust", runName(g.ref))
+		}
+		g.Action += a.reachClause(g)
+	case GapNotAccepted:
+		g.At = GapAt{Edge: first.Key()}
+		switch {
+		case len(g.reach) > 0:
+			_, v, _ := strings.Cut(g.reach[0], "\x00")
+			g.Action = fmt.Sprintf("record %s -[%s]-> %s with evidence the policy accepts (%s)", first.From, first.Relation, v, acceptedTypes(a.p))
+		case a.intoPlace(*first):
+			g.Action = fmt.Sprintf("record %s with evidence the policy accepts that can name an output without a digest: an influence report, or an OpenLineage event if execution is accepted (%s)", first.Key(), acceptedTypes(a.p))
+		default:
+			g.Action = fmt.Sprintf("record %s with evidence the policy accepts (%s)", first.Key(), acceptedTypes(a.p))
+		}
+		g.Action += a.reachClause(g)
+	case GapVersionUnknown:
+		g.At = GapAt{Artifact: g.table, Version: g.version}
+		var wrote, read []string
+		for _, vi := range g.virt {
+			ve := a.virt[vi]
+			for _, ev := range ve.edge.Evidence {
+				if ev.Ref == "" {
+					continue
+				}
+				if ve.to == a.pos[g.version] && !slices.Contains(wrote, ev.Ref) {
+					wrote = append(wrote, ev.Ref)
+				} else if ve.from == a.pos[g.version] && !slices.Contains(read, ev.Ref) {
+					read = append(read, ev.Ref)
+				}
+			}
+		}
+		if len(wrote) > 0 {
+			g.At.Run = wrote[0]
+		} else if len(read) > 0 {
+			g.At.Run = read[0]
+		}
+		var parts []string
+		if len(wrote) > 0 {
+			parts = append(parts, fmt.Sprintf("record which version of %s %s wrote: add the originTrace_digest facet (or a dataset version facet) to that output in the run's event, and import the event again. After the import, %s itself stays a finding: the run's earlier record still names it, so it keeps its edges. That is expected, not an error",
+				g.table, runList(wrote), g.table))
+		}
+		if len(read) > 0 {
+			parts = append(parts, fmt.Sprintf("record which version of %s %s read: a dataset version facet with a digest on that input, or an attestation that lists the digest", g.table, runList(read)))
+		}
+		if len(parts) == 0 {
+			parts = append(parts, fmt.Sprintf("record which version of %s the steps that wrote or read it used", g.table))
+		}
+		g.Action = strings.Join(parts, "; ")
+	case GapInfluenceMissing:
+		g.At = GapAt{Edge: first.Key()}
+		g.Action = fmt.Sprintf("measure the influence of %s on %s%s and import the report", first.From, first.To, methodClause(a.p))
+	case GapInfluenceClose:
+		g.At = GapAt{Edge: first.Key()}
+		var ms []string
+		signed := false
+		for _, ev := range first.Evidence {
+			if ev.Type == lineage.Influence && a.ix.ValidEvidence(*first, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
+				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
+				ms = append(ms, fmt.Sprintf("method %s, ref %s", ev.Method, ev.Ref))
+				signed = signed || ev.Verification == lineage.SignatureValid
+			}
+		}
+		g.Action = fmt.Sprintf("measure the influence of %s on %s again with a smaller error (threshold %.3g)%s, and import it with the same method and ref as the measurement it replaces (%s), so that it replaces it: a report with another ref is added next to the old measurement, which still keeps the edge from clearing",
+			first.From, first.To, a.p.Threshold, methodClause(a.p), strings.Join(ms, "; "))
+		if signed {
+			g.Action += "; sign it with a key in the trust root and import it with -trust, since an unsigned report does not replace a signed one"
+		}
+	case GapInvalidByName:
+		g.At = GapAt{Run: g.ref, Input: g.input}
+		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
+	}
+}
+
+// reachClause says, for a gap whose record reaches a version instead of a
+// place, which version the record names and that the place stays a finding.
+func (a *gapAnalysis) reachClause(g *Gap) string {
+	if len(g.reach) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, r := range g.reach {
+		p, v, _ := strings.Cut(r, "\x00")
+		parts = append(parts, fmt.Sprintf("%s as %s, its version in the graph", p, v))
+	}
+	return fmt.Sprintf(". The record names the output by digest: %s. %s itself stays a finding, since the run's earlier record names it",
+		strings.Join(parts, "; "), strings.Join(placesOf(g.reach), ", "))
+}
+
+func placesOf(reach []string) []string {
+	var out []string
+	for _, r := range reach {
+		p, _, _ := strings.Cut(r, "\x00")
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// runName names the records with ref: a run (OpenLineage run ID), or the
+// file an attestation was imported from.
+func runName(ref string) string {
+	switch {
+	case ref == "":
+		return "the record of this edge"
+	case isFileRef(ref):
+		return "the record in " + ref
+	}
+	return "run " + ref
+}
+
+func isFileRef(ref string) bool {
+	return !strings.Contains(ref, "://") && (strings.HasSuffix(ref, ".json") || strings.HasSuffix(ref, ".jsonl"))
+}
+
+func runList(refs []string) string {
+	if len(refs) == 1 {
+		return runName(refs[0])
+	}
+	names := make([]string, len(refs))
+	for i, r := range refs {
+		names[i] = runName(r)
+	}
+	return strings.Join(names, ", ")
+}
+
+func stepName(step string) string {
+	if step == "" {
+		return "the same step"
+	}
+	return step
+}
+
+func acceptedTypes(p lineage.Policy) string {
+	if len(p.AcceptEvidence) == 0 {
+		return "any type"
+	}
+	var ts []string
+	for _, t := range p.AcceptEvidence {
+		ts = append(ts, string(t))
+	}
+	s := strings.Join(ts, ", ")
+	if p.RequireVerified {
+		s += "; signed with a key in the trust root"
+	}
+	return s
+}
+
+func methodClause(p lineage.Policy) string {
+	if len(p.InfluenceMethods) == 0 {
+		return ""
+	}
+	return " with a method in influence_methods (" + strings.Join(p.InfluenceMethods, ", ") + ")"
+}
+
+// greedy chooses up to k gaps that can confirm: at each step the one that
+// settles the most further needs_review findings if confirmed together with
+// those chosen before. It stops when no gap adds any.
+func (a *gapAnalysis) greedy(k int) ([]*Gap, int) {
+	var S []*Gap
+	settled := 0
+	for len(S) < k {
+		base := a.affectedUnder(S)
+		conf := a.newConfirmer(S, base)
+		var cands []*Gap
+		for _, g := range a.gaps {
+			if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) && conf.opens(g) {
+				cands = append(cands, g)
+			}
+		}
+		var best *Gap
+		bestN := 0
+		chunks(len(cands), func(off, size int) {
+			chunk := cands[off : off+size]
+			words, touched, exact := conf.chunk(chunk)
+			cand := newCandidates(a)
+			cand.add(touched, 1)
+			var n [64]int
+			for _, f := range cand.findings() {
+				for w := words[f]; w != 0; w &= w - 1 {
+					n[bits.TrailingZeros64(w)]++
+				}
+			}
+			for c, ex := range exact {
+				if ex == nil {
+					continue
+				}
+				// A fill that lowers an edge can also unsettle: its gain
+				// is what it settles in all, minus what S settles.
+				n[c] = -settled
+				for _, f := range a.nr {
+					if ex[f] {
+						n[c]++
+					}
+				}
+			}
+			for c, g := range chunk {
+				if n[c] > bestN {
+					best, bestN = g, n[c]
+				}
+			}
+		})
+		if best == nil {
+			break
+		}
+		S = append(S, best)
+		settled = 0
+		aff := a.affectedUnder(S)
+		for _, f := range a.nr {
+			if aff[f] {
+				settled++
+			}
+		}
+	}
+	return S, settled
+}

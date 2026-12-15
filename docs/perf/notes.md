@@ -233,3 +233,19 @@ The bench workflow ran by hand on main at f0a1f38 (run 49469451320), after #97, 
 | Verify | 161.05 s, 20.15 GiB allocated | 32.84 s, 12.63 GiB allocated |
 
 Verify takes about a fifth of the time it took. Load reads the graph once instead of twice since e17a279; Impact, Coverage and Resolve did not change between the two commits, so their differences (5–22%) are the spread between two single runs on shared runners, and Load's 15% cannot be told apart from it.
+
+## Gap ranking at 100K
+
+The audit's section *Gaps to fill first* runs `impact.RankGaps` after `impact`. `BenchmarkRankGaps` (pkg/perf) times it on the generated graphs of density 1.5, seed 1, which have no evidence: every edge needs review and is a gap of its own, as many gaps as edges, the most a graph of this size can have. *trigger=use* ranks the graph's one policy (trigger `use`); *trigger=influence* adds a policy with trigger `influence` and no measurement anywhere, so every edge also has an influence gap that can refute, and ranks both policies. At 10,000 nodes the use policy has 14,988 gaps and ranks 15; the influence policy has 14,988 and ranks 5,024.
+
+Measured once at 0c0c0ce, in WSL (2 CPUs, 3.8 GiB, `free -m` showed 993 MiB used before the run), nothing else running; `BenchmarkImpact` in the same run for scale.
+
+| Operation | 10,000 nodes | 100,000 nodes |
+|---|---:|---:|
+| Impact | 19.7 ms | 378 ms |
+| RankGaps, trigger=use | 26.7 ms, 18.8 MB allocated | 450 ms, 183 MB allocated |
+| RankGaps, trigger=influence (both policies) | 89.5 ms, 76.1 MB allocated | 1.46 s, 783 MB allocated |
+
+From 10,000 to 100,000 nodes the ranking grows 16 to 17 times, `impact` 19 times. With trigger `use` the section takes 1.19 times what `impact` takes at 100,000 nodes; RFC 0002 §7 set the target at no more than `impact` itself, for up to 1,024 gaps, and this graph has about 150,000. With both policies it takes 3.85 times. One run on the Windows host just before (16 threads; the ranking runs on one) gave 344 ms for `impact`, 392 ms and 1.32 s at 100,000 nodes.
+
+Before 0c0c0ce the passes visited the whole graph for every 64 gaps. On the Windows host, one iteration at 10,000 nodes took 959 ms (`impact`: 14.2 ms in the same run); 100,000 nodes was not run. Now a gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach. What is left is linear: building the support graph and the verdict of each edge under each fill.

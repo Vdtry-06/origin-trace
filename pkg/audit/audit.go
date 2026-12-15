@@ -229,6 +229,9 @@ type PolicyResult struct {
 	NeedsReview int            `json:"needs_review"`
 	Cleared     int            `json:"cleared"`
 	Findings    []Finding      `json:"findings"`
+	// Gaps ranks what to fill first; present only when the policy has
+	// needs_review findings (docs/rfc/0002-gap-leverage.md).
+	Gaps *impact.GapReport `json:"gaps,omitempty"`
 }
 
 // Gap is a coverage gap that lies on a path the event reaches.
@@ -372,6 +375,9 @@ type Input struct {
 	// ImportReports are the reports import -report wrote; none means not
 	// known.
 	ImportReports []*importreport.Report
+	// Gaps is impact.RankGaps of Impact: one entry per result, nil when
+	// none was ranked.
+	Gaps []*impact.GapReport
 }
 
 // Build joins the analyses into one report.
@@ -403,6 +409,9 @@ func Build(in Input) *Report {
 	}
 	for k, pr := range in.Impact.Results {
 		res := PolicyResult{Policy: pr.Policy, Findings: []Finding{}}
+		if k < len(in.Gaps) {
+			res.Gaps = in.Gaps[k]
+		}
 		anchors := map[string]string{}
 		for i, f := range pr.Findings {
 			anchors[f.Artifact] = fmt.Sprintf("p%d-f%d", k+1, i+1)

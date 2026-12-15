@@ -306,6 +306,9 @@
             }
           ]
         },
+        "gaps": {
+          "$ref": "#/$defs/impact.GapReport"
+        },
         "needs_review": {
           "type": "integer"
         },
@@ -664,6 +667,213 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "impact.Gap": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/impact.GapAt"
+        },
+        "findings": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "findings_if_refuted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "gap": {
+          "type": "string"
+        },
+        "settles_either_way": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "settles_if_confirmed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "settles_if_refuted": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        }
+      },
+      "required": [
+        "gap",
+        "at",
+        "action",
+        "settles_if_confirmed",
+        "settles_if_refuted",
+        "settles_either_way",
+        "findings"
+      ],
+      "type": "object"
+    },
+    "impact.GapAt": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "edge": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "written_by": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "impact.GapReport": {
+      "additionalProperties": false,
+      "properties": {
+        "findings_needs_review": {
+          "type": "integer"
+        },
+        "limits": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "no_leverage": {
+          "type": "integer"
+        },
+        "not_ranked": {
+          "items": {
+            "$ref": "#/$defs/impact.NotRankedGap"
+          },
+          "type": "array"
+        },
+        "ranked": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/impact.Gap"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "suggestion": {
+          "$ref": "#/$defs/impact.Suggestion"
+        }
+      },
+      "required": [
+        "findings_needs_review",
+        "ranked",
+        "no_leverage",
+        "limits"
+      ],
+      "type": "object"
+    },
+    "impact.NotRankedGap": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/impact.GapAt"
+        },
+        "gap": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gap",
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "impact.Suggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "gaps": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "k": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "string"
+        },
+        "settles": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "k",
+        "gaps",
+        "settles",
+        "method"
+      ],
       "type": "object"
     },
     "lineage.Checks": {

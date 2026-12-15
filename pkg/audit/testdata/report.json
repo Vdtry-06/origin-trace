@@ -260,7 +260,33 @@
             }
           ]
         }
-      ]
+      ],
+      "gaps": {
+        "findings_needs_review": 1,
+        "ranked": [
+          {
+            "gap": "not_accepted",
+            "at": {
+              "edge": "D -[trained_on]-\u003e M7"
+            },
+            "action": "record D -[trained_on]-\u003e M7 with evidence the policy accepts (integrity, execution, influence)",
+            "settles_if_confirmed": 1,
+            "settles_if_refuted": null,
+            "settles_either_way": 1,
+            "findings": [
+              "M7"
+            ]
+          }
+        ],
+        "no_leverage": 0,
+        "limits": [
+          "settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
+          "a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
+          "settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
+          "the suggestion is greedy and may miss a better combination: two gaps that each settle nothing alone are never chosen; choosing the best k gaps is NP-hard; it counts the findings that become affected",
+          "the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world"
+        ]
+      }
     },
     {
       "policy": {
@@ -484,7 +510,77 @@
             }
           ]
         }
-      ]
+      ],
+      "gaps": {
+        "findings_needs_review": 3,
+        "ranked": [
+          {
+            "gap": "influence_missing",
+            "at": {
+              "edge": "M1 -[merged_from]-\u003e M2"
+            },
+            "action": "measure the influence of M1 on M2 with a method in influence_methods (ablation-retrain) and import the report",
+            "settles_if_confirmed": 1,
+            "settles_if_refuted": 2,
+            "settles_either_way": null,
+            "findings": [
+              "M2"
+            ],
+            "findings_if_refuted": [
+              "M2",
+              "M4"
+            ]
+          },
+          {
+            "gap": "influence_missing",
+            "at": {
+              "edge": "D -[trained_on]-\u003e M7"
+            },
+            "action": "measure the influence of D on M7 with a method in influence_methods (ablation-retrain) and import the report",
+            "settles_if_confirmed": 1,
+            "settles_if_refuted": 1,
+            "settles_either_way": null,
+            "findings": [
+              "M7"
+            ],
+            "findings_if_refuted": [
+              "M7"
+            ]
+          },
+          {
+            "gap": "influence_missing",
+            "at": {
+              "edge": "M2 -[distilled_from]-\u003e M4"
+            },
+            "action": "measure the influence of M2 on M4 with a method in influence_methods (ablation-retrain) and import the report",
+            "settles_if_confirmed": 0,
+            "settles_if_refuted": 1,
+            "settles_either_way": null,
+            "findings": [],
+            "findings_if_refuted": [
+              "M4"
+            ]
+          }
+        ],
+        "no_leverage": 0,
+        "suggestion": {
+          "k": 3,
+          "gaps": [
+            0,
+            2,
+            1
+          ],
+          "settles": 3,
+          "method": "greedy"
+        },
+        "limits": [
+          "settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
+          "a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
+          "settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
+          "the suggestion is greedy and may miss a better combination: two gaps that each settle nothing alone are never chosen; choosing the best k gaps is NP-hard; it counts the findings that become affected",
+          "the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world"
+        ]
+      }
     }
   ],
   "coverage": {

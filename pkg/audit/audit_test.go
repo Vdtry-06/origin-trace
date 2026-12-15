@@ -48,6 +48,7 @@ func fixture(t *testing.T, verify *reverify.Report) *Report {
 		Event:    ev, Recorded: g, Impact: imp,
 		Coverage: coverage.Compute(ix, coverage.Options{}),
 		Verify:   verify,
+		Gaps:     impact.RankGaps(ix, imp, impact.Options{Mode: impact.ModeEvidence}, 3),
 	}
 	if verify != nil {
 		in.Trust = &File{Path: "trust.json", SHA256: strings.Repeat("cd", 32)}
@@ -545,5 +546,40 @@ func TestClearedLabel(t *testing.T) {
 	}
 	if n := strings.Count(js, `"basis"`); n != 1 {
 		t.Errorf("%d findings with a basis, want 1 (the cleared one):\n%s", n, js)
+	}
+}
+
+// Gaps not ranked are counted by kind and reason in Markdown and HTML.
+func TestGapsNotRankedRender(t *testing.T) {
+	r := fixture(t, oneDiscrepancy(t))
+	var g *impact.GapReport
+	for i := range r.Policies {
+		if r.Policies[i].Gaps != nil {
+			g = r.Policies[i].Gaps
+			break
+		}
+	}
+	if g == nil {
+		t.Fatal("no gap ranking in the fixture")
+	}
+	g.NotRanked = []impact.NotRankedGap{
+		{Kind: impact.GapUnverified, At: impact.GapAt{Run: "r1"}, Reason: "its edges end at a place <x>"},
+		{Kind: impact.GapUnverified, At: impact.GapAt{Run: "r2"}, Reason: "its edges end at a place <x>"},
+		{Kind: impact.GapInvalidByName, At: impact.GapAt{Run: "r3"}, Reason: "no import refutes it today"},
+	}
+	md := render(t, r, "md")
+	for _, want := range []string{"Not ranked:", "- 2 unverified gaps: its edges end at a place &lt;x&gt;.", "- 1 invalid\\_by\\_name gap: no import refutes it today."} {
+		if !strings.Contains(md, want) {
+			t.Errorf("Markdown lacks %q", want)
+		}
+	}
+	html := render(t, r, "html")
+	for _, want := range []string{"<p>Not ranked:</p>", "<li>2 unverified gaps: its edges end at a place &lt;x&gt;.</li>", "<li>1 invalid_by_name gap: no import refutes it today.</li>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q", want)
+		}
+	}
+	if !strings.Contains(render(t, r, "json"), `"not_ranked"`) {
+		t.Error("JSON lacks not_ranked")
 	}
 }

@@ -1,0 +1,597 @@
+package impact
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+)
+
+// RFC 0002, acceptance criterion 1: for random graphs of up to 12 nodes with
+// gaps of every kind, fill each gap in the graph itself, run Analyze again,
+// and compare with what the ranking predicted.
+
+// genLeverageCase is genCase with what makes gaps: records that share a run
+// (ref), and tables with versions (table scope).
+func genLeverageCase(r *rand.Rand) *propCase {
+	c := genCase(r)
+	g := c.g
+	n := len(g.Artifacts)
+	refs := []string{"", "r1", "r2", "r3"}
+	for j := range g.Edges {
+		e := &g.Edges[j]
+		for k := range e.Evidence {
+			ev := &e.Evidence[k]
+			ev.Ref = refs[r.IntN(len(refs))]
+			if ev.Type == lineage.Influence && ev.Ref != "" {
+				ev.Ref = "report-" + ev.Ref
+			}
+		}
+	}
+	// A record with an invalid signature that names a digest-less input
+	// without a digest, next to a measurement (invalid_by_name).
+	for j := range g.Edges {
+		e := &g.Edges[j]
+		if artifact(g, e.From).Digest() == "" && slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool { return ev.Type == lineage.Influence }) && r.IntN(2) == 0 {
+			e.Evidence = append(e.Evidence, lineage.Evidence{Type: lineage.Execution, Ref: refs[1+r.IntN(3)], ByName: true, Verification: lineage.InvalidSignature})
+		}
+	}
+	// Tables with versions: T (no series) and one or two of its versions.
+	// Sometimes T is a place, without a digest, with one version: the
+	// attestation an unverified or not_accepted gap into T asks for names
+	// that version (placeEdges).
+	if n >= 3 && r.IntN(2) == 0 {
+		t := 1 + r.IntN(n-1)
+		g.Artifacts[t].Series = nil
+		nv := 1 + r.IntN(2)
+		if r.IntN(2) == 0 {
+			nv = 1
+			id := g.Artifacts[t].ID
+			g.Artifacts[t].Digests = nil
+			for j := range g.Edges {
+				e := &g.Edges[j]
+				var kept []lineage.Evidence
+				for _, ev := range e.Evidence {
+					if ev.Type == lineage.Integrity {
+						if e.From == id {
+							ev.FromDigest = ""
+						}
+						if e.To == id {
+							ev.ToDigest = ""
+						}
+						if ev.FromDigest == "" && ev.ToDigest == "" {
+							continue
+						}
+					}
+					kept = append(kept, ev)
+				}
+				e.Evidence = kept
+			}
+		}
+		vs := r.Perm(n)[:nv]
+		if g.Artifacts[t].Digests == nil {
+			// The version: another artifact, content with a digest.
+			v := (t + 1 + r.IntN(n-1)) % n
+			if len(g.Artifacts[v].Digests) == 0 {
+				g.Artifacts[v].Digests = map[string]string{"sha256": fmt.Sprintf("%064x", v+1)}
+			}
+			vs = []int{v}
+		}
+		for k, v := range vs {
+			if v == t {
+				continue
+			}
+			g.Artifacts[v].Series = []lineage.Membership{{Series: g.Artifacts[t].ID, Version: fmt.Sprintf("v%d", k),
+				Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
+		}
+	}
+	return c
+}
+
+type gapCase struct {
+	ix  *lineage.Index
+	rep *Report
+	a   *gapAnalysis
+	r   *GapReport
+}
+
+// gapsOf analyses c and ranks its gaps; nil when the analysis has no
+// needs_review finding.
+func gapsOf(t *testing.T, g *lineage.Graph, ev lineage.Event, k int) *gapCase {
+	t.Helper()
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatalf("generated graph is invalid: %v", issues)
+	}
+	rep, err := Analyze(ix, ev, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Results[0].Count(NeedsReview) == 0 {
+		return nil
+	}
+	srcs := rep.Sources
+	if srcs == nil {
+		srcs = ix.Resolve(rep.Event.Target)
+	}
+	a := newGapAnalysis(ix, policySources(ix, rep.Results[0].Policy, rep.Event.Target, srcs), rep.Results[0], Options{Mode: ModeEvidence})
+	return &gapCase{ix: ix, rep: rep, a: a, r: a.report(k)}
+}
+
+// statusesOf analyses g, which must be valid; ok is false when it is not
+// (a fill closed a cycle).
+func statusesOf(t *testing.T, g *lineage.Graph, ev lineage.Event) (map[string]Status, bool) {
+	t.Helper()
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		return nil, false
+	}
+	rep, err := Analyze(ix, ev, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Status{}
+	for _, f := range rep.Results[0].Findings {
+		out[f.Artifact] = f.Status
+	}
+	return out, true
+}
+
+// applyGaps returns g with the fills of S, as an import would add them:
+// the version copies, the digests, then the records.
+func applyGaps(t *testing.T, a *gapAnalysis, g0 *lineage.Graph, S []*Gap) *lineage.Graph {
+	t.Helper()
+	g := clone(t, g0)
+	applyVersionFill(g, a, S)
+	for j := range g.Edges {
+		jj := j
+		if j >= len(a.edges) {
+			jj = -1
+		}
+		g.Edges[j] = a.fillEdge(g.Edges[j], jj, S)
+	}
+	return g
+}
+
+// applyRefute returns g with the record that refutes x.
+func applyRefute(t *testing.T, a *gapAnalysis, g0 *lineage.Graph, x *Gap) *lineage.Graph {
+	g := clone(t, g0)
+	for _, j := range x.edges {
+		g.Edges[j] = a.refuteEdge(j, x)
+	}
+	return g
+}
+
+// applyNegative returns g as it would be if the answer to confirm-only gap
+// x were no: the edges with no record outside the gap are gone, and a
+// version is no longer one of the table's.
+func applyNegative(t *testing.T, x *Gap, g0 *lineage.Graph) *lineage.Graph {
+	g := clone(t, g0)
+	var edges []lineage.Edge
+	for j, e := range g.Edges {
+		if !slices.Contains(x.nec, j) {
+			edges = append(edges, e)
+		}
+	}
+	g.Edges = edges
+	if x.Kind == GapVersionUnknown {
+		for i := range g.Artifacts {
+			if g.Artifacts[i].ID == x.version {
+				g.Artifacts[i].Series = slices.DeleteFunc(g.Artifacts[i].Series, func(m lineage.Membership) bool { return m.Series == x.table })
+			}
+		}
+	}
+	return g
+}
+
+func needsReview(s map[string]Status) []string {
+	var out []string
+	for id, st := range s {
+		if st == NeedsReview {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sorted(xs []string) []string {
+	out := slices.Clone(xs)
+	sort.Strings(out)
+	return out
+}
+
+func TestPropertyGapLeverageExhaustive(t *testing.T) {
+	defer func(c int) { gapListCap = c }(gapListCap)
+	gapListCap = 1 << 30
+	var stats [3]int
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		gc := gapsOf(t, c.g, c.event, 0)
+		if gc == nil {
+			return ""
+		}
+		before, _ := statusesOf(t, c.g, c.event)
+		nr := needsReview(before)
+		if gc.r.NeedsReview != len(nr) {
+			return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
+		}
+		eitherOf := map[string][]string{}
+		for _, g := range gc.r.all {
+			var confirmed []string
+			affected := map[string]bool{}
+			if g.Kind.confirms() {
+				after, ok := statusesOf(t, applyGaps(t, gc.a, c.g, []*Gap{g}), c.event)
+				if !ok {
+					return fmt.Sprintf("%s: the fill makes the graph invalid", g.key)
+				}
+				for _, f := range nr {
+					if s, ok := after[f]; !ok || s != NeedsReview {
+						confirmed = append(confirmed, f)
+						if s == Affected {
+							affected[f] = true
+						}
+					}
+				}
+				if g.confirmed != len(confirmed) || !slices.Equal(sorted(g.Findings), confirmed) {
+					return fmt.Sprintf("%s %q: settles_if_confirmed %d %v, filled graph %v", g.Kind, g.key, g.confirmed, g.Findings, confirmed)
+				}
+				stats[0]++
+			}
+			if g.Kind.refutes() {
+				after, _ := statusesOf(t, applyRefute(t, gc.a, c.g, g), c.event)
+				var refuted []string
+				for _, f := range nr {
+					if s, ok := after[f]; !ok || s == Cleared {
+						refuted = append(refuted, f)
+					}
+				}
+				if g.refuted != len(refuted) || !slices.Equal(sorted(g.FindingsIfRefuted), refuted) {
+					return fmt.Sprintf("%s %q: settles_if_refuted %d %v, refuted graph %v", g.Kind, g.key, g.refuted, g.FindingsIfRefuted, refuted)
+				}
+				stats[1]++
+			}
+			if g.Kind.eitherWay() {
+				after, _ := statusesOf(t, applyNegative(t, g, c.g), c.event)
+				var either []string
+				for _, f := range confirmed {
+					if s, ok := after[f]; !ok || s == Cleared {
+						either = append(either, f)
+						if affected[f] {
+							eitherOf[f] = append(eitherOf[f], fmt.Sprint(g.nec, g.table, g.version))
+						}
+					}
+				}
+				if g.either != len(either) {
+					return fmt.Sprintf("%s %q: settles_either_way %d, filled and negated graphs give %v", g.Kind, g.key, g.either, either)
+				}
+				stats[2]++
+			}
+		}
+		// RFC 0002 §3.2: a finding that becomes affected is settled either
+		// way by one gap at most. Two questions about the same records (by_name
+		// and unverified of one run) stand on the same support and count as
+		// one; two gaps in series can each clear it.
+		for f, gs := range eitherOf {
+			if gs = slices.Compact(sorted(gs)); len(gs) > 1 {
+				return fmt.Sprintf("%s is settled either way by %d gaps: %q", f, len(gs), gs)
+			}
+		}
+		return ""
+	})
+	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+}
+
+// The sparse passes give what the dense ones give: every number, finding
+// and the suggestion. Most generated support graphs only go forward, where
+// the sparse must pass runs; the others check the dense one against itself.
+func TestPropertyGapPassesSparseDense(t *testing.T) {
+	forward := 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		sparse := gapsOf(t, c.g, c.event, 3)
+		if sparse == nil {
+			return ""
+		}
+		if !sparse.a.supBack {
+			forward++
+		}
+		denseGapPasses = true
+		dense := gapsOf(t, c.g, c.event, 3)
+		denseGapPasses = false
+		js, _ := json.Marshal(sparse.r)
+		jd, _ := json.Marshal(dense.r)
+		if string(js) != string(jd) {
+			return fmt.Sprintf("sparse passes\n%s\ndense passes\n%s", js, jd)
+		}
+		return ""
+	})
+	t.Logf("%d cases with a forward support graph", forward)
+}
+
+// Every kind turns up in the generated cases, so the exhaustive test covers
+// each of them.
+func TestPropertyGapKindsCovered(t *testing.T) {
+	seen := map[GapKind]int{}
+	groups, groupsSettle := 0, 0
+	reach, na := map[GapKind]int{}, map[GapKind]int{}
+	reachSettle, groupsOnVersion := 0, 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		if gc := gapsOf(t, c.g, c.event, 0); gc != nil {
+			for _, g := range gc.r.all {
+				seen[g.Kind]++
+				if len(g.reach) > 0 {
+					reach[g.Kind]++
+					if g.confirmed > 0 {
+						reachSettle++
+					}
+				}
+				if g.na != "" {
+					na[g.Kind]++
+				}
+				if g.group != nil && g.group.existing {
+					groupsOnVersion++
+				}
+				if g.group != nil {
+					groups++
+					if g.confirmed > 0 {
+						groupsSettle++
+					}
+				}
+			}
+		}
+		return ""
+	})
+	// by_name gaps with the group a fill by import needs, some settling
+	// something, so that the exhaustive test checks the group's model.
+	if (groups == 0 || groupsSettle == 0) && *propCases >= 400 {
+		t.Errorf("by_name groups: %d, %d settling something, in %d cases", groups, groupsSettle, *propCases)
+	}
+	if reachSettle == 0 && *propCases >= 4000 {
+		t.Errorf("no gap reaching a version settles anything in %d cases", *propCases)
+	}
+	t.Logf("by_name groups: %d (%d on a version in the graph), %d settling something; reaching a version: %v, %d settling something; not ranked: %v", groups, groupsOnVersion, groupsSettle, reach, reachSettle, na)
+	for _, k := range []GapKind{GapByName, GapIncompleteRun, GapUnverified, GapNotAccepted, GapVersionUnknown,
+		GapInfluenceMissing, GapInfluenceClose, GapInvalidByName} {
+		if seen[k] == 0 && *propCases >= 400 {
+			t.Errorf("no %s gap in %d cases", k, *propCases)
+		}
+	}
+	t.Logf("gaps by kind: %v", seen)
+}
+
+// Filling every gap found on a needs_review edge makes it affected or
+// cleared: the gaps
+// found are all that stand between the edge and a certain verdict. Two
+// exceptions: an invalid_by_name gap can only refute, and when the policy
+// counts neither execution nor integrity evidence no record can bind the
+// input or record a completed run, so by_name and incomplete_run have no
+// fill. Nor is there one when the gap's own records are of a type the
+// policy does not count, or when the policy accepts no record the edge can
+// have (integrity evidence needs a digest).
+func TestPropertyGapsExplainEdges(t *testing.T) {
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		gc := gapsOf(t, c.g, c.event, 0)
+		if gc == nil {
+			return ""
+		}
+		a := gc.a
+		for j, v := range a.verd {
+			if v != NeedsReview {
+				continue
+			}
+			var S []*Gap
+			for _, id := range a.touch[j] {
+				if g := a.gaps[id]; g.Kind.confirms() {
+					S = append(S, g)
+				}
+			}
+			got := a.verdictWith(a.edgeUnder(j, S), S)
+			// A by_name or incomplete_run fill copies the run's own record:
+			// it counts only when the policy counts that record's type.
+			uncounted := func(g *Gap) bool {
+				for _, ev := range a.edges[j].Evidence {
+					capping := ev.Verification != lineage.InvalidSignature &&
+						((g.Kind == GapByName && ev.ByName) || (g.Kind == GapIncompleteRun && ev.Outcome != ""))
+					if g.matches(ev, j) && capping && a.p.Accepts(ev.Type) {
+						return false
+					}
+				}
+				return true
+			}
+			noFill := func(g *Gap) bool {
+				return len(a.fillEdge(a.edges[j], j, []*Gap{g}).Evidence) == len(a.edges[j].Evidence)
+			}
+			// Into a place, no fill signs a run's record (an attestation
+			// names its output by digest): one left unsigned may still cap
+			// the edge, as a record of a failed run does.
+			unsignable := a.intoPlace(a.edges[j]) && slices.ContainsFunc(a.edgeUnder(j, S).Evidence, func(ev lineage.Evidence) bool {
+				return ev.Type != lineage.Influence && effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid
+			})
+			if got != NeedsReview || unsignable || slices.ContainsFunc(a.touch[j], func(id int32) bool {
+				g := a.gaps[id]
+				return g.Kind == GapInvalidByName || noFill(g) || ((g.Kind == GapByName || g.Kind == GapIncompleteRun) && uncounted(g))
+			}) {
+				continue
+			}
+			_, note := verdict(a.ix, a.edgeUnder(j, S), a.p, a.opt)
+			return fmt.Sprintf("edge %s needs review (%s) and stays %v with all %d of its gaps filled: %s", a.edges[j].Key(), a.noteOf(j), got, len(S), note)
+		}
+		return ""
+	})
+}
+
+func (a *gapAnalysis) noteOf(j int) string {
+	_, note := verdict(a.ix, a.edges[j], a.p, a.opt)
+	return note
+}
+
+// RFC 0002, acceptance criterion 3: the greedy combination against the best
+// one found by enumeration, for k ≤ 3. The greedy count must be what the
+// filled graph gives; how far it is from the best is recorded, not tuned.
+func TestPropertyGapGreedy(t *testing.T) {
+	var cases, worse, lost int
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		gc := gapsOf(t, c.g, c.event, 3)
+		if gc == nil {
+			return ""
+		}
+		a := gc.a
+		var conf []*Gap
+		for _, g := range a.gaps {
+			if g.Kind.confirms() {
+				conf = append(conf, g)
+			}
+		}
+		if len(conf) > 14 {
+			return ""
+		}
+		before, _ := statusesOf(t, c.g, c.event)
+		nr := needsReview(before)
+		settles := func(S []*Gap) (int, bool) {
+			after, ok := statusesOf(t, applyGaps(t, a, c.g, S), c.event)
+			n := 0
+			for _, f := range nr {
+				if after[f] == Affected {
+					n++
+				}
+			}
+			return n, ok
+		}
+		sug, got := a.greedy(3)
+		n, ok := settles(sug)
+		if !ok {
+			return "" // the chosen version fills close a cycle together
+		}
+		if n != got {
+			return fmt.Sprintf("greedy %d gaps settle %d by the model, %d in the filled graph", len(sug), got, n)
+		}
+		best := 0
+		for i := range conf {
+			for j := i; j < len(conf); j++ {
+				for k := j; k < len(conf); k++ {
+					S := uniqGaps(conf[i], conf[j], conf[k])
+					if m, ok := settles(S); ok && m > best {
+						best = m
+					}
+				}
+			}
+		}
+		if len(conf) > 0 {
+			cases++
+		}
+		if got > best {
+			return fmt.Sprintf("greedy settles %d, more than the best combination %d", got, best)
+		}
+		if got < best {
+			worse++
+			lost += best - got
+		}
+		return ""
+	})
+	t.Logf("greedy k=3 below the best combination in %d of %d cases, %d findings in all", worse, cases, lost)
+}
+
+func uniqGaps(gs ...*Gap) []*Gap {
+	var out []*Gap
+	for _, g := range gs {
+		if !slices.Contains(out, g) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// chain is S → A → B, each edge recorded by one unsigned run, under a
+// policy that requires verified evidence.
+func chain(t *testing.T, byName bool) (*lineage.Index, *Report) {
+	t.Helper()
+	g := &lineage.Graph{Version: lineage.Version,
+		// A and B are content, with a digest: an attestation can name them.
+		Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset},
+			{ID: "A", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("a", 64)}},
+			{ID: "B", Kind: lineage.KindModel, Digests: map[string]string{"sha256": strings.Repeat("b", 64)}}},
+		Edges: []lineage.Edge{
+			{From: "S", To: "A", Relation: "airflow://x/job1", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "run-1", Verification: lineage.Unsigned, ByName: byName}}},
+			{From: "A", To: "B", Relation: "airflow://x/job2", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "run-2", Verification: lineage.Unsigned}}},
+		},
+		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerUse, RequireVerified: true}},
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ix, rep
+}
+
+func TestRankGapsRanksAndSuggests(t *testing.T) {
+	ix, rep := chain(t, false)
+	r := RankGaps(ix, rep, Options{}, 3)[0]
+	if r == nil || r.NeedsReview != 2 || len(r.Ranked) != 2 {
+		t.Fatalf("report %+v", r)
+	}
+	// run-1 settles A, and B through A once run-2 is signed too: alone, A.
+	first, second := r.Ranked[0], r.Ranked[1]
+	if first.Kind != GapUnverified || first.At.Run != "run-1" || *first.IfConfirmed != 1 || *first.EitherWay != 1 ||
+		first.IfRefuted != nil || !slices.Equal(first.Findings, []string{"A"}) || first.At.Step != "airflow://x/job1" {
+		t.Errorf("first %+v", first)
+	}
+	if second.At.Run != "run-2" || *second.IfConfirmed != 0 || *second.EitherWay != 0 || second.inSuggestion != true {
+		t.Errorf("second %+v", second)
+	}
+	if s := r.Suggestion; s == nil || s.K != 3 || !slices.Equal(s.Gaps, []int{0, 1}) || s.Settles != 2 || s.Method != "greedy" {
+		t.Errorf("suggestion %+v", r.Suggestion)
+	}
+	if !strings.Contains(first.Action, "sign an attestation of run run-1") {
+		t.Errorf("action %q", first.Action)
+	}
+}
+
+// Two unsigned runs in series settle nothing alone: greedy does not find
+// the pair, and says so in Limits. The input of the first is named without
+// a digest, and is the source itself, which no run wrote: that by_name gap
+// is not ranked.
+func TestRankGapsSeriesGreedyMisses(t *testing.T) {
+	ix, rep := chain(t, true)
+	r := RankGaps(ix, rep, Options{}, 3)[0]
+	if r.Suggestion != nil || len(r.Ranked) != 0 || r.NoLeverage != 2 {
+		t.Fatalf("report %+v", r)
+	}
+	if len(r.NotRanked) != 1 || r.NotRanked[0].Kind != GapByName || r.NotRanked[0].Reason != naNoWriter {
+		t.Errorf("not ranked %+v", r.NotRanked)
+	}
+	if !slices.ContainsFunc(r.Limits, func(l string) bool { return strings.Contains(l, "two gaps that each settle nothing alone") }) {
+		t.Error("limits do not say greedy misses pairs")
+	}
+}
+
+func TestRankGapsNone(t *testing.T) {
+	ix, rep := chain(t, false)
+	if r := RankGaps(ix, rep, Options{Mode: ModeAncestry}, 3); r[0] != nil {
+		t.Error("ancestry mode ranked gaps")
+	}
+	kr, err := Analyze(ix, lineage.Event{Type: lineage.KeyRevoked, Target: "k1"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := RankGaps(ix, kr, Options{}, 3); len(r) != 1 || r[0] != nil {
+		t.Error("key_revoked ranked gaps")
+	}
+	ix.Graph.Policies[0].RequireVerified = false
+	ok, _ := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Options{})
+	if r := RankGaps(ix, ok, Options{}, 3); r[0] != nil {
+		t.Error("ranked gaps without needs_review findings")
+	}
+}
