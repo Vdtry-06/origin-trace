@@ -467,6 +467,10 @@ func (ix *Index) PoliciesFor(source string) []Policy {
 // in graph order. The slice must not be modified.
 func (ix *Index) InEdgeIndices(id string) []int { return ix.in[id] }
 
+// OutEdgeIndices returns the indices into Graph.Edges of the edges out of
+// id, in graph order. The slice must not be modified.
+func (ix *Index) OutEdgeIndices(id string) []int { return ix.out[id] }
+
 // InEdges yields each edge into id, in graph order, without copying the
 // edges as In does: for hot loops over the whole graph. The edges must not
 // be modified.
