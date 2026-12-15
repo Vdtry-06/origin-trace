@@ -62,6 +62,7 @@
 
 <h3>Policy <span class="id">builtin:default-use</span></h3>
 <p>1 finding needs review; 1 gap settles at least one of them.</p>
+<p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
 <table>
 <tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
 <tr><td>1</td><td><code>version_unknown</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders, version postgres://db.example.com:5432/shop.public.orders@2026-11-28; run train.intoto.jsonl</td><td>1</td><td>1</td><td>n/a</td><td class="id">sha256:e72a7bee38a9</td><td>record which version of postgres://db.example.com:5432/shop.public.orders the record in train.intoto.jsonl read: a dataset version facet with a digest on that input, or an attestation that lists the digest</td></tr>

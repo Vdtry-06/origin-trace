@@ -28,6 +28,8 @@ Each gap is a record the graph does not have. Importing it settles some needs\_r
 
 1 finding needs review; 1 gap settles at least one of them.
 
+Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph's size).
+
 | # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
 |---:|---|---|---:|---:|---:|---|---|
 | 1 | not\_accepted | D -\[trained\_on\]-&gt; M7 | 1 | 1 | n/a | M7 | record D -\[trained\_on\]-&gt; M7 with evidence the policy accepts (integrity, execution, influence) |
@@ -35,6 +37,8 @@ Each gap is a record the graph does not have. Importing it settles some needs\_r
 ### Policy consent-D
 
 3 findings need review; 3 gaps settle at least one of them.
+
+Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph's size).
 
 | # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
 |---:|---|---|---:|---:|---:|---|---|

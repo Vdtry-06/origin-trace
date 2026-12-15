@@ -28,6 +28,8 @@ Each gap is a record the graph does not have. Importing it settles some needs\_r
 
 1 finding needs review; 1 gap settles at least one of them.
 
+Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph's size).
+
 | # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
 |---:|---|---|---:|---:|---:|---|---|
 | 1 | version\_unknown | postgres://db.example.com:5432/shop.public.orders, version postgres://db.example.com:5432/shop.public.orders@2026-11-28; run train.intoto.jsonl | 1 | 1 | n/a | sha256:e72a7bee38a9 | record which version of postgres://db.example.com:5432/shop.public.orders the record in train.intoto.jsonl read: a dataset version facet with a digest on that input, or an attestation that lists the digest |

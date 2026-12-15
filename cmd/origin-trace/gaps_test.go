@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,5 +113,82 @@ func TestGapsOpenLineageNone(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"audit", "-g", "../../examples/uri-join/graph.json", "-e", gapsEvent, "-gaps-k", "-1"}, &out, &errb); code != 2 {
 		t.Errorf("-gaps-k -1: exit %d", code)
+	}
+}
+
+// -gaps-exact bounds the gaps whose fill is analysed on a copy of the
+// graph: two reports whose signing raises a cleared edge, limit 1, 0, and
+// a negative value.
+func TestAuditGapsExact(t *testing.T) {
+	low, high := 0.1, 0.9
+	m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+	}
+	dig := func(c string) map[string]string { return map[string]string{"sha256": strings.Repeat(c, 64)} }
+	g := lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset, Digests: dig("0")}},
+		Policies:  []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+	for i, c := range []string{"1", "2"} {
+		x, z, rep := "X"+c, "Z"+c, "report-"+c
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset, Digests: dig(c)},
+			lineage.Artifact{ID: z, Kind: lineage.KindDataset, Digests: dig(string(rune('a' + i)))})
+		g.Edges = append(g.Edges,
+			lineage.Edge{From: "S", To: x, Relation: "r", Evidence: []lineage.Evidence{m("ok-"+c, &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
+			lineage.Edge{From: "S", To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
+	}
+	b, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "graph.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	count := func(limit string) (ranked, costly int, out string) {
+		var o, e bytes.Buffer
+		if code := run([]string{"audit", "-g", path, "-e", "dataset_right_revoked:S", "-format", "json", "-gaps-exact", limit}, &o, &e); code != 3 {
+			t.Fatalf("-gaps-exact %s: exit %d: %s", limit, code, e.String())
+		}
+		var r struct {
+			Policies []struct {
+				Gaps struct {
+					Ranked []struct {
+						Gap string `json:"gap"`
+					} `json:"ranked"`
+					NotRanked []struct {
+						Reason string `json:"reason"`
+						Action string `json:"action"`
+					} `json:"not_ranked"`
+					ExactLimit int `json:"exact_limit"`
+				} `json:"gaps"`
+			} `json:"policies"`
+		}
+		if err := json.Unmarshal(o.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		gp := r.Policies[0].Gaps
+		if fmt.Sprint(gp.ExactLimit) != limit {
+			t.Errorf("exact_limit %d, flag %s", gp.ExactLimit, limit)
+		}
+		for _, x := range gp.Ranked {
+			if x.Gap == "unverified" {
+				ranked++
+			}
+		}
+		for _, x := range gp.NotRanked {
+			if strings.Contains(x.Reason, "raise -gaps-exact") && x.Action != "" {
+				costly++
+			}
+		}
+		return ranked, costly, o.String()
+	}
+	for limit, want := range map[string][2]int{"2": {2, 0}, "1": {1, 1}, "0": {0, 2}} {
+		if r, c, _ := count(limit); r != want[0] || c != want[1] {
+			t.Errorf("-gaps-exact %s: %d ranked, %d too costly; want %v", limit, r, c, want)
+		}
+	}
+	var o, e bytes.Buffer
+	if code := run([]string{"audit", "-g", path, "-e", "dataset_right_revoked:S", "-gaps-exact", "-1"}, &o, &e); code != 2 || !strings.Contains(e.String(), "-gaps-exact must be 0 or more") {
+		t.Errorf("-gaps-exact -1: exit %d, %q", code, e.String())
 	}
 }

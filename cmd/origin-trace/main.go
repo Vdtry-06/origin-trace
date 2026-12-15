@@ -37,7 +37,7 @@ const usage = `origin-trace — integrate, verify and audit lineage for AI/ML ar
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... [-gaps-k N] [-format md|html|json] [-o file]
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... [-gaps-k N] [-gaps-exact N] [-format md|html|json] [-o file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text|json] [-o file]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json] [-report r.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json] [-report r.json]
@@ -101,7 +101,10 @@ its path, evidence and verification, the coverage gaps on those paths, the
 verify discrepancies, and the report's limits. When something needs review,
 it ranks the missing records by how many findings each would settle, with
 the action that fills it, and suggests -gaps-k of them together (default
-3). -format md (default), html (one self-contained page, no script) or
+3). A gap whose fill must be analysed on a copy of the graph is ranked
+only for the first -gaps-exact of them (default: 8, fewer on graphs of more
+than 156,250 artifacts and edges, down to 0); the others are listed as too
+costly. -format md (default), html (one self-contained page, no script) or
 json; -o writes a file. Paths are shown
 as given, with the sha256 of the bytes read. The time comes from
 SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,

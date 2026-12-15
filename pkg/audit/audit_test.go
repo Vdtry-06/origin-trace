@@ -566,6 +566,7 @@ func TestGapsNotRankedRender(t *testing.T) {
 		{Kind: impact.GapUnverified, At: impact.GapAt{Run: "r1"}, Reason: "its edges end at a place <x>"},
 		{Kind: impact.GapUnverified, At: impact.GapAt{Run: "r2"}, Reason: "its edges end at a place <x>"},
 		{Kind: impact.GapInvalidByName, At: impact.GapAt{Run: "r3"}, Reason: "no import refutes it today"},
+		{Kind: impact.GapUnverified, At: impact.GapAt{Run: "r4"}, Reason: "too costly to predict exactly (raise -gaps-exact)", Action: "sign report <r4>"},
 	}
 	md := render(t, r, "md")
 	for _, want := range []string{"Not ranked:", "- 2 unverified gaps: its edges end at a place &lt;x&gt;.", "- 1 invalid\\_by\\_name gap: no import refutes it today."} {
@@ -573,7 +574,14 @@ func TestGapsNotRankedRender(t *testing.T) {
 			t.Errorf("Markdown lacks %q", want)
 		}
 	}
+	if !strings.Contains(md, "- 1 unverified gap: too costly to predict exactly (raise -gaps-exact).") ||
+		!strings.Contains(md, "| unverified | run r4 | sign report &lt;r4&gt; |") {
+		t.Errorf("Markdown lacks the costly gap and its action:\n%s", md)
+	}
 	html := render(t, r, "html")
+	if !strings.Contains(html, "<tr><td><code>unverified</code></td><td class=\"id\">run r4</td><td>sign report &lt;r4&gt;</td></tr>") {
+		t.Error("HTML lacks the costly gap and its action")
+	}
 	for _, want := range []string{"<p>Not ranked:</p>", "<li>2 unverified gaps: its edges end at a place &lt;x&gt;.</li>", "<li>1 invalid_by_name gap: no import refutes it today.</li>"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("HTML lacks %q", want)

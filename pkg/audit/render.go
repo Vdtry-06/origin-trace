@@ -193,6 +193,8 @@ func (r *Report) Markdown(w io.Writer) error {
 			p("")
 			p("%s", mdText(gapsLine(g)))
 			p("")
+			p("%s", mdText(exactLine(g)))
+			p("")
 			if len(g.Ranked) > 0 {
 				p("| # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |")
 				p("|---:|---|---|---:|---:|---:|---|---|")
@@ -217,6 +219,20 @@ func (r *Report) Markdown(w io.Writer) error {
 					p("- %s", mdText(l))
 				}
 				p("")
+			}
+			if rows := costlyRows(g); len(rows) > 0 {
+				p("Too costly to predict, with the action that fills each:")
+				p("")
+				p("| Gap | Where | Action |")
+				p("|---|---|---|")
+				for _, x := range rows {
+					p("| %s | %s | %s |", mdText(string(x.Kind)), mdText(gapWhere(impact.Gap{At: x.At})), mdText(x.Action))
+				}
+				p("")
+				if n := costlyMore(g); n > 0 {
+					p("%d more in the JSON report.", n)
+					p("")
+				}
 			}
 		}
 		p("How to read these numbers:")
@@ -423,6 +439,38 @@ func gapWhere(g impact.Gap) string {
 		parts = append(parts, "step "+a.Step)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// exactLine says how many gaps whose fill is analysed on copies of the
+// graph the ranking analysed at most, and why that many.
+func exactLine(g *impact.GapReport) string {
+	why := "set by -gaps-exact"
+	if g.ExactLimitSource == impact.ExactLimitGraphSize {
+		why = "the default for this graph's size"
+	}
+	return fmt.Sprintf("Gaps whose fill must be predicted on a copy of the graph: at most %d analysed (%s).", g.ExactLimit, why)
+}
+
+// costlyRows lists the gaps not ranked as too costly to predict, with
+// their action, up to gapRows; JSON has them all.
+func costlyRows(g *impact.GapReport) []impact.NotRankedGap {
+	var out []impact.NotRankedGap
+	for _, x := range g.NotRanked {
+		if x.Action != "" && len(out) < gapRows {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func costlyMore(g *impact.GapReport) int {
+	n := 0
+	for _, x := range g.NotRanked {
+		if x.Action != "" {
+			n++
+		}
+	}
+	return n - len(costlyRows(g))
 }
 
 // notRankedLines counts the gaps not ranked, by kind and reason, in the
@@ -667,6 +715,10 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"gapWhere":       gapWhere,
 	"gapFindings":    gapFindings,
 	"notRanked":      notRankedLines,
+	"costlyRows":     costlyRows,
+	"exactLine":      exactLine,
+	"costlyMore":     costlyMore,
+	"gapWhereAt":     func(at impact.GapAt) string { return gapWhere(impact.Gap{At: at}) },
 	"suggestion":     suggestionLine,
 	"gapLimits":      func() []string { return impact.GapLimits },
 	"inc":            func(i int) int { return i + 1 },

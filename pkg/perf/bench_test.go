@@ -195,6 +195,94 @@ func BenchmarkRankGaps(b *testing.B) {
 	}
 }
 
+// BenchmarkRankGapsExact: the worst case of the ranking, fills that it
+// cannot count in its passes and analyses by impact on a copy of the graph
+// (a fill that raises a cleared edge into an artifact the event does not
+// reach, or that lowers an edge). The generated graph gets an influence
+// policy that requires verified evidence, and lifts=L pairs of edges from
+// the source: S -> X_i, cleared by a valid measurement of 0.1 next to one of
+// 0.9 whose key is unknown, and S -> Z_i, with only that second report.
+// Signing report i (an unverified gap) settles Z_i and raises S -> X_i, so
+// each of the L gaps is analysed on its own copy. exact=all analyses every
+// one (no limit); exact=8 and exact=default(N) (audit -gaps-exact's default
+// for the graph's size, when it is not 8) run only when L is above them.
+// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40).
+func BenchmarkRankGapsExact(b *testing.B) {
+	lifts := []int{0, 1, 10, 40}
+	if s := os.Getenv("OT_BENCH_LIFTS"); s != "" {
+		lifts = nil
+		for _, f := range strings.Split(s, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(f))
+			if err != nil || n < 0 {
+				b.Fatalf("OT_BENCH_LIFTS: %q", f)
+			}
+			lifts = append(lifts, n)
+		}
+	}
+	eachSize(b, func(b *testing.B, n int) {
+		base := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
+		for _, l := range lifts {
+			def := impact.DefaultGapsExact(base)
+			limits := []int{-1}
+			if l > impact.GapsExactMax {
+				limits = append(limits, impact.GapsExactMax)
+			}
+			if l > def && def != impact.GapsExactMax {
+				limits = append(limits, -2)
+			}
+			for _, limit := range limits {
+				name := fmt.Sprintf("lifts=%d/exact=%d", l, limit)
+				switch limit {
+				case -1:
+					name = fmt.Sprintf("lifts=%d/exact=all", l)
+				case -2:
+					name = fmt.Sprintf("lifts=%d/exact=default(%d)", l, def)
+				}
+				b.Run(name, func(b *testing.B) {
+					g := *base.Graph
+					g.Artifacts = slices.Clone(g.Artifacts)
+					g.Edges = slices.Clone(g.Edges)
+					g.Policies = []lineage.Policy{{ID: "influence", Source: ID(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}
+					low, high := 0.1, 0.9
+					m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
+						return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+					}
+					for i := range l {
+						x, z := fmt.Sprintf("X%06d", i), fmt.Sprintf("Z%06d", i)
+						rep := fmt.Sprintf("report-%d", i)
+						g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset}, lineage.Artifact{ID: z, Kind: lineage.KindDataset})
+						g.Edges = append(g.Edges,
+							lineage.Edge{From: ID(0), To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
+							lineage.Edge{From: ID(0), To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
+					}
+					ix, issues := lineage.Build(&g)
+					if lineage.HasErrors(issues) {
+						b.Fatal(issues)
+					}
+					rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: ID(0)}, impact.Options{})
+					if err != nil {
+						b.Fatal(err)
+					}
+					b.ReportAllocs()
+					b.ResetTimer()
+					exact := limit
+					switch limit {
+					case -1:
+						exact = l
+					case -2:
+						exact = -1 // the default for the graph's size
+					}
+					for b.Loop() {
+						if r := impact.RankGapsN(ix, rep, impact.Options{}, 3, exact); r[0] == nil {
+							b.Fatal("no gaps ranked")
+						}
+					}
+				})
+			}
+		}
+	})
+}
+
 // BenchmarkCoverage: the coverage report of the whole graph.
 func BenchmarkCoverage(b *testing.B) {
 	eachSize(b, func(b *testing.B, n int) {

@@ -61,6 +61,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
 	gapsK := fs.Int("gaps-k", 3, "size of the suggested combination of gaps to fill (greedy); 0 for none")
+	gapsExact := fs.Int("gaps-exact", -1, "how many gaps whose fill must be analysed on a copy of the graph to rank at most; 0: none (default: by the graph's size)")
 	var reportPaths multiFlag
 	fs.Var(&reportPaths, "import-report", "an import report written by import -report, to list records left out at import; repeat for several")
 	outFlags := addOutputFlags(fs, "audit", []string{"md", "html", "json"}, true)
@@ -79,6 +80,15 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	if *gapsK < 0 {
 		fmt.Fprintln(stderr, "audit: -gaps-k must be 0 or more")
 		return 2
+	}
+	exactSet := false
+	fs.Visit(func(f *flag.Flag) { exactSet = exactSet || f.Name == "gaps-exact" })
+	if exactSet && *gapsExact < 0 {
+		fmt.Fprintln(stderr, "audit: -gaps-exact must be 0 or more")
+		return 2
+	}
+	if !exactSet {
+		*gapsExact = -1 // the default for the graph's size
 	}
 	if *trustPath == "" && (*reverifyFlag || *base != "") {
 		fmt.Fprintln(stderr, "audit: -reverify and -base need -trust")
@@ -160,7 +170,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		Event:    ev, Recorded: recorded, Impact: imp,
 		Coverage: coverage.Compute(ix, coverage.Options{Trust: root, Reverified: *reverifyFlag}),
 		Verify:   vr, ImportReports: reports,
-		Gaps: impact.RankGaps(ix, imp, opts, *gapsK),
+		Gaps: impact.RankGapsN(ix, imp, opts, *gapsK, *gapsExact),
 	})
 
 	// The report is written as it is rendered, never held whole in memory:

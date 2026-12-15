@@ -772,6 +772,12 @@
     "impact.GapReport": {
       "additionalProperties": false,
       "properties": {
+        "exact_limit": {
+          "type": "integer"
+        },
+        "exact_limit_source": {
+          "type": "string"
+        },
         "findings_needs_review": {
           "type": "integer"
         },
@@ -818,6 +824,8 @@
         "findings_needs_review",
         "ranked",
         "no_leverage",
+        "exact_limit",
+        "exact_limit_source",
         "limits"
       ],
       "type": "object"
@@ -825,6 +833,9 @@
     "impact.NotRankedGap": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "type": "string"
+        },
         "at": {
           "$ref": "#/$defs/impact.GapAt"
         },

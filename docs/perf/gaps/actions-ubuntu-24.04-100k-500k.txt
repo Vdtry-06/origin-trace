@@ -1,0 +1,39 @@
+# Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (AMD EPYC 7763 64-Core Processor), 15.6 GiB memory, 3.0 GiB swap; go1.27.5
+# Commit: ffb7bf5483bab7392bfc052fef983bcd3d4f337c; run 49533949285, 2026-12-15
+# Command: OT_BENCH_SIZES=100000,500000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
+goos: linux
+goarch: amd64
+pkg: github.com/Vdtry-06/origin-trace/pkg/perf
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkLoad/nodes=100000-4         	       1	 839850196 ns/op	489394464 B/op	 2183485 allocs/op
+BenchmarkLoad/nodes=500000-4         	       1	4977490059 ns/op	2650322440 B/op	10910665 allocs/op
+BenchmarkResolve/nodes=100000-4      	       1	      3276 ns/op	      16 B/op	       1 allocs/op
+BenchmarkResolve/nodes=500000-4      	       1	      3546 ns/op	      16 B/op	       1 allocs/op
+BenchmarkImpact/nodes=100000-4       	       1	 365084630 ns/op	67691832 B/op	  201102 allocs/op
+BenchmarkImpact/nodes=500000-4       	       1	2517624329 ns/op	377735032 B/op	 1008271 allocs/op
+BenchmarkRankGaps/trigger=use/nodes=100000-4         	       1	 378725512 ns/op	192853304 B/op	 2197400 allocs/op
+BenchmarkRankGaps/trigger=use/nodes=500000-4         	       1	2776309197 ns/op	971084824 B/op	10956799 allocs/op
+BenchmarkRankGaps/trigger=influence/nodes=100000-4   	       1	1290297765 ns/op	817933848 B/op	 7229944 allocs/op
+BenchmarkRankGaps/trigger=influence/nodes=500000-4   	       1	9137762281 ns/op	4111941200 B/op	36078723 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=0/exact=all-4         	       1	 900112640 ns/op	625081640 B/op	 5032555 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=1/exact=all-4         	       1	4127720544 ns/op	2022170232 B/op	12447548 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=10/exact=all-4        	       1	32196076450 ns/op	14599118392 B/op	79196488 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=10/exact=8-4          	       1	27021350483 ns/op	11806265520 B/op	64364231 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=10/exact=default(4)-4 	       1	15051194460 ns/op	6215911792 B/op	34699544 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=40/exact=all-4        	       1	121299281462 ns/op	56539608336 B/op	301874800 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=40/exact=8-4          	       1	26254698477 ns/op	11809858360 B/op	64408530 allocs/op
+BenchmarkRankGapsExact/nodes=100000/lifts=40/exact=default(4)-4 	       1	14511842054 ns/op	6219087584 B/op	34725283 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=0/exact=all-4         	       1	6969629841 ns/op	3140930008 B/op	25121931 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=1/exact=all-4         	       1	32240679075 ns/op	11348507376 B/op	62199748 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=10/exact=all-4        	       1	239446397565 ns/op	85244772000 B/op	395914464 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=10/exact=8-4          	       1	174617669815 ns/op	68831413720 B/op	321756568 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=10/exact=default(1)-4 	       1	26665839307 ns/op	11356702976 B/op	62203370 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=40/exact=all-4        	       1	882700314584 ns/op	331575735920 B/op	1508478617 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=40/exact=8-4          	       1	183762382684 ns/op	68829199216 B/op	321800710 allocs/op
+BenchmarkRankGapsExact/nodes=500000/lifts=40/exact=default(1)-4 	       1	29900219247 ns/op	11357864072 B/op	62215037 allocs/op
+BenchmarkCoverage/nodes=100000-4                                	       1	 124189639 ns/op	109282640 B/op	  800587 allocs/op
+BenchmarkCoverage/nodes=500000-4                                	       1	 783394130 ns/op	544973968 B/op	 3999674 allocs/op
+BenchmarkVerify/nodes=100000-4                                  	       1	4455988623 ns/op	1286336376 B/op	 6758777 allocs/op
+BenchmarkVerify/nodes=500000-4                                  	       1	23360279186 ns/op	6732111112 B/op	33781073 allocs/op
+PASS
+ok  	github.com/Vdtry-06/origin-trace/pkg/perf	2111.115s

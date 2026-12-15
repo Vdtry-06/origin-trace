@@ -134,6 +134,7 @@ type Gap struct {
 	refuted        int
 	either         int
 	inSuggestion   bool
+	exactKept      bool // its fill is analysed on copies, within the limit
 }
 
 // GapReport is the ranking for one policy result.
@@ -149,9 +150,16 @@ type GapReport struct {
 	// NotRanked lists the gaps found whose fill no import gives today, or
 	// gives in a way the ranking cannot name, with the reason: they get no
 	// numbers.
-	NotRanked  []NotRankedGap `json:"not_ranked,omitempty"`
-	Suggestion *Suggestion    `json:"suggestion,omitempty"`
-	Limits     []string       `json:"limits"`
+	NotRanked []NotRankedGap `json:"not_ranked,omitempty"`
+	// ExactLimit is how many gaps whose fill had to be analysed on a copy
+	// of the graph the ranking analysed at most (audit -gaps-exact); the
+	// others are not ranked, as too costly.
+	ExactLimit int `json:"exact_limit"`
+	// ExactLimitSource says where ExactLimit comes from: ExactLimitGraphSize
+	// (the default) or ExactLimitFlag (audit -gaps-exact).
+	ExactLimitSource string      `json:"exact_limit_source"`
+	Suggestion       *Suggestion `json:"suggestion,omitempty"`
+	Limits           []string    `json:"limits"`
 
 	all []*Gap // every gap found, ranked or not (tests)
 }
@@ -161,6 +169,8 @@ type NotRankedGap struct {
 	Kind   GapKind `json:"gap"`
 	At     GapAt   `json:"at"`
 	Reason string  `json:"reason"`
+	// Action: for a gap too costly to predict, what fills it.
+	Action string `json:"action,omitempty"`
 }
 
 // Suggestion is a greedy combination of gaps: at each step, the gap that
@@ -190,7 +200,57 @@ var GapLimits = []string{
 // returned for ix and opt: one GapReport per result, nil for a result
 // without needs_review findings, and all nil for key_revoked events and in
 // ancestry mode. k is the size of the greedy suggestion; 0 or 1 gives none.
+// The default of audit -gaps-exact: how many gaps whose fill must be
+// analysed on a copy of the graph the ranking analyses at most. A copy
+// costs about ten times impact, which grows with the artifacts and edges
+// of the graph; so the default is the largest N, at most GapsExactMax,
+// with N × (artifacts + edges) at most GapsExactBudget, down to 0. On the
+// 4-CPU runner of the bench workflow a gap analysed on a copy cost about
+// 17.6 µs per artifact or edge, so the copies take at most about 22 s, and
+// the whole ranking, with its passes, about 30 s at the size where N is 1.
+// It depends on the graph only: the same graph gets the same limit, and
+// the same report, on any machine.
+const (
+	GapsExactMax    = 8
+	GapsExactBudget = 1_250_000
+)
+
+// Sources of the limit, in GapReport.ExactLimitSource.
+const (
+	ExactLimitGraphSize = "graph_size" // the default for the graph's size
+	ExactLimitFlag      = "flag"       // set by audit -gaps-exact
+)
+
+// DefaultGapsExact returns the default limit for the graph of ix.
+func DefaultGapsExact(ix *lineage.Index) int {
+	return gapsExactFor(len(ix.Graph.Artifacts) + len(ix.Graph.Edges))
+}
+
+func gapsExactFor(size int) int {
+	if size <= 0 {
+		return GapsExactMax
+	}
+	return min(GapsExactMax, GapsExactBudget/size)
+}
+
+// RankGaps is RankGapsN with the default limit for the graph's size.
 func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
+	return RankGapsN(ix, rep, opt, k, -1)
+}
+
+// RankGapsN ranks the gaps of each policy result with needs_review
+// findings, and suggests k of them together. A fill the passes cannot
+// count (it lowers an edge, or raises a cleared one into an artifact the
+// event does not reach) is analysed by impact on a copy of the graph; at
+// most exact such gaps are, chosen by a cheap upper bound of what they can
+// settle, then by key. The others are not ranked, as too costly. A
+// negative exact means the default for the graph's size
+// (DefaultGapsExact).
+func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*GapReport {
+	source := ExactLimitFlag
+	if exact < 0 {
+		exact, source = DefaultGapsExact(ix), ExactLimitGraphSize
+	}
 	out := make([]*GapReport, len(rep.Results))
 	if opt.Mode == "" {
 		opt.Mode = ModeEvidence
@@ -207,7 +267,9 @@ func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
 			continue
 		}
 		a := newGapAnalysis(ix, policySources(ix, res.Policy, rep.Event.Target, sources), res, opt)
+		a.exactLimit = exact
 		out[i] = a.report(k)
+		out[i].ExactLimitSource = source
 	}
 	return out
 }
@@ -223,26 +285,29 @@ type gapAnalysis struct {
 	order    []string
 	pos      map[string]int
 	noDigest []bool // artifact i has no digest: a place or table (intoPlace)
-	isSrc    []bool
-	r0       []bool // affected; sources included
-	reach    []bool // needs_review or affected; sources included
-	rt       []bool // carries table scope
-	nr       []int  // needs_review findings, by position, in report order
-	verd     []Status
-	edges    []lineage.Edge
-	gaps     []*Gap
-	byKey    map[string]*Gap
-	touch    [][]int32 // per edge: gaps whose fill changes it
-	nec      [][]int32 // per edge: confirm-only gaps every record of it belongs to
-	virt     []virtEdge
-	vin      [][]int32 // per artifact: new virtual edges into it
-	sup      [][]supIn // per support node: support in-edges
-	back     bool      // some virtual edge goes against ix.Order()
-	tail     []int32   // per edge: position of From
-	head     []int32   // per edge: position of To
-	inE      [][]int   // per artifact: its in-edges
-	bit      []uint64  // per gap: its bit in the chunk mustPass works on
-	outE     [][]int   // per artifact: its out-edges
+	// exactLimit bounds the gaps analysed on copies (RankGapsN); -1, as
+	// newGapAnalysis leaves it (tests), for no limit.
+	exactLimit int
+	isSrc      []bool
+	r0         []bool // affected; sources included
+	reach      []bool // needs_review or affected; sources included
+	rt         []bool // carries table scope
+	nr         []int  // needs_review findings, by position, in report order
+	verd       []Status
+	edges      []lineage.Edge
+	gaps       []*Gap
+	byKey      map[string]*Gap
+	touch      [][]int32 // per edge: gaps whose fill changes it
+	nec        [][]int32 // per edge: confirm-only gaps every record of it belongs to
+	virt       []virtEdge
+	vin        [][]int32 // per artifact: new virtual edges into it
+	sup        [][]supIn // per support node: support in-edges
+	back       bool      // some virtual edge goes against ix.Order()
+	tail       []int32   // per edge: position of From
+	head       []int32   // per edge: position of To
+	inE        [][]int   // per artifact: its in-edges
+	bit        []uint64  // per gap: its bit in the chunk mustPass works on
+	outE       [][]int   // per artifact: its out-edges
 
 	// The must pass, built on first use (prepareMust).
 	supOut  [][]int32   // per support node: the nodes it has support edges to
@@ -286,7 +351,7 @@ const unreached Status = -1
 func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Options) *gapAnalysis {
 	order := ix.Order()
 	n := len(order)
-	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n),
+	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n), exactLimit: -1,
 		isSrc: make([]bool, n), r0: make([]bool, n), reach: make([]bool, n), rt: make([]bool, n),
 		edges: ix.Graph.Edges, byKey: map[string]*Gap{}}
 	for i, id := range order {
@@ -842,6 +907,7 @@ const (
 	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
 	naCycle         = "the records would close a cycle, which import refuses"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
+	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
 	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
 	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
 )
@@ -1199,6 +1265,78 @@ func (a *gapAnalysis) lowers(g *Gap, S []*Gap, vS func(int) Status) bool {
 	return false
 }
 
+// limitExact marks the gaps whose fill alone must be analysed on copies:
+// within exactLimit, those with the highest upper bound of what they can
+// settle, then by key, are kept (exactKept); the others are not ranked.
+func (a *gapAnalysis) limitExact(conf *confirmer) {
+	var need []*Gap
+	for _, g := range a.gaps {
+		if g.na == "" && g.Kind.confirms() && (a.lowers(g, nil, conf.vS) || a.lifts(g, nil)) {
+			need = append(need, g)
+		}
+	}
+	if a.exactLimit < 0 || len(need) <= a.exactLimit {
+		for _, g := range need {
+			g.exactKept = true
+		}
+		return
+	}
+	ub := a.reachBound()
+	bound := func(g *Gap) int {
+		n := 0
+		for _, j := range g.edges {
+			n += ub[a.head[j]]
+		}
+		for _, vi := range g.virt {
+			n += ub[a.virt[vi].to]
+		}
+		return min(n, len(a.nr))
+	}
+	b := make(map[*Gap]int, len(need))
+	for _, g := range need {
+		b[g] = bound(g)
+	}
+	slices.SortStableFunc(need, func(x, y *Gap) int {
+		if b[x] != b[y] {
+			return b[y] - b[x]
+		}
+		return strings.Compare(x.key, y.key)
+	})
+	for i, g := range need {
+		if i < a.exactLimit {
+			g.exactKept = true
+		} else {
+			g.na = naTooCostly
+		}
+	}
+}
+
+// reachBound returns, for each artifact, an upper bound of the
+// needs_review findings reachable from it, itself included: the number of
+// paths to them, at most all of them. The graph is acyclic and a.order is
+// topological.
+func (a *gapAnalysis) reachBound() []int {
+	isNR := make([]bool, len(a.order))
+	for _, f := range a.nr {
+		isNR[f] = true
+	}
+	ub := make([]int, len(a.order))
+	for i := len(a.order) - 1; i >= 0; i-- {
+		n := 0
+		if isNR[i] {
+			n = 1
+		}
+		for _, j := range a.outE[i] {
+			n = min(n+ub[a.head[j]], len(a.nr))
+		}
+		ub[i] = n
+	}
+	return ub
+}
+
+// mayCopy reports whether g's fill may be analysed on a copy of the graph.
+func (a *gapAnalysis) mayCopy(g *Gap) bool { return a.exactLimit < 0 || g.exactKept }
+
 // lifts reports whether adding g's fill to those of S raises a cleared edge
 // into an artifact the event does not reach now. The edges out of that
 // artifact have no verdict in the model (only edges out of what the event
@@ -1222,10 +1360,14 @@ func (a *gapAnalysis) lifts(g *Gap, S []*Gap) bool {
 // filledGraph returns a copy of the graph with the records of the fills of
 // S imported.
 func (a *gapAnalysis) filledGraph(S []*Gap) (*lineage.Index, bool) {
-	c, err := a.ix.Graph.Clone()
-	if err != nil {
-		return nil, false
-	}
+	// A shallow copy: the fills replace edges and append artifacts and
+	// edges, and never write into what the copy shares with the graph
+	// (fillEdge and applyVersionFill append to clipped slices; Build reads
+	// only).
+	g := *a.ix.Graph
+	c := &g
+	c.Artifacts = slices.Clone(c.Artifacts)
+	c.Edges = slices.Clone(c.Edges)
 	applyVersionFill(c, a, S)
 	for j := range c.Edges {
 		jj := j
@@ -1251,11 +1393,7 @@ func (a *gapAnalysis) statusesUnder(S []*Gap) (map[string]Status, bool) {
 			srcs = append(srcs, a.order[i])
 		}
 	}
-	st := map[string]Status{}
-	for _, f := range propagate(ix, srcs, a.p, a.opt).Findings {
-		st[f.Artifact] = f.Status
-	}
-	return st, true
+	return propagateStatuses(ix, srcs, a.p, a.opt), true
 }
 
 // exactAffected is affectedUnder computed by impact on a filled copy.
@@ -1390,7 +1528,11 @@ func (c *confirmer) chunk(chunk []*Gap) (words []uint64, touched []int32, exact 
 		vlinks[i].mask = all
 	}
 	for b, g := range chunk {
-		if a.lowers(g, S, c.vS) {
+		low := a.lowers(g, S, c.vS)
+		if (low || a.lifts(g, S)) && !a.mayCopy(g) {
+			continue // beyond the limit: no bit, so it settles nothing more
+		}
+		if low {
 			exact[b] = a.affectedUnder(append(slices.Clip(S), g))
 			continue
 		}
@@ -1697,6 +1839,7 @@ func (h *nodeHeap) pop() int32 {
 // by the passes they need, so that a chunk runs no pass for nothing.
 func (a *gapAnalysis) count() {
 	conf := a.newConfirmer(nil, a.r0)
+	a.limitExact(conf)
 	hasBlock := make([]bool, len(a.gaps))
 	for _, ins := range a.sup {
 		for _, in := range ins {
@@ -1707,6 +1850,9 @@ func (a *gapAnalysis) count() {
 	}
 	var groups [8][]*Gap
 	for _, g := range a.gaps {
+		if g.na == naTooCostly {
+			continue
+		}
 		cf := g.Kind.confirms() && conf.opens(g)
 		bl := g.Kind.confirms() && hasBlock[g.id]
 		mu := g.Kind.refutes() || (g.Kind.eitherWay() && (cf || bl))
@@ -1911,7 +2057,7 @@ func applyNameGroup(g *lineage.Graph, x *Gap, gr *nameGroup) {
 // report counts, ranks and phrases the gaps.
 func (a *gapAnalysis) report(k int) *GapReport {
 	a.count()
-	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, all: a.gaps}
+	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, ExactLimit: a.exactLimit, all: a.gaps}
 	var sug []*Gap
 	settles := 0
 	if k > 1 {
@@ -1927,7 +2073,11 @@ func (a *gapAnalysis) report(k int) *GapReport {
 	for _, g := range a.gaps {
 		if g.na != "" {
 			a.finish(g)
-			r.NotRanked = append(r.NotRanked, NotRankedGap{Kind: g.Kind, At: g.At, Reason: g.na})
+			nr := NotRankedGap{Kind: g.Kind, At: g.At, Reason: g.na}
+			if g.na == naTooCostly {
+				nr.Action = g.Action
+			}
+			r.NotRanked = append(r.NotRanked, nr)
 			continue
 		}
 		if g.confirmed > 0 || g.refuted > 0 || g.inSuggestion {

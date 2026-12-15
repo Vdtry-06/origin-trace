@@ -1,9 +1,14 @@
 package impact
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -593,5 +598,160 @@ func TestRankGapsNone(t *testing.T) {
 	ok, _ := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Options{})
 	if r := RankGaps(ix, ok, Options{}, 3); r[0] != nil {
 		t.Error("ranked gaps without needs_review findings")
+	}
+}
+
+// liftGraph: an influence policy that requires verified evidence, and for
+// each i a pair of edges from S: S -> Xi, cleared by a valid measurement of
+// 0.1 next to one of 0.9 whose key is unknown, and S -> Zi with only that
+// report, followed by depth[i] more artifacts. Signing report i settles Zi
+// and what follows, and raises S -> Xi into Xi, which the event does not
+// reach: the fill is analysed on a copy.
+func liftGraph(t *testing.T, depth []int) (*lineage.Index, *Report) {
+	t.Helper()
+	dig := func(id string) map[string]string {
+		h := sha256.Sum256([]byte(id))
+		return map[string]string{"sha256": hex.EncodeToString(h[:])}
+	}
+	low, high := 0.1, 0.9
+	m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+	}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset, Digests: dig("S")}},
+		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+	for i, d := range depth {
+		x, z := fmt.Sprintf("X%d", i), fmt.Sprintf("Z%d", i)
+		rep := fmt.Sprintf("report-%d", i)
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset, Digests: dig(x)}, lineage.Artifact{ID: z, Kind: lineage.KindDataset, Digests: dig(z)})
+		g.Edges = append(g.Edges,
+			lineage.Edge{From: "S", To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
+			lineage.Edge{From: "S", To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
+		prev := z
+		for k := range d {
+			w := fmt.Sprintf("W%d-%d", i, k)
+			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: w, Kind: lineage.KindDataset, Digests: dig(w)})
+			g.Edges = append(g.Edges, lineage.Edge{From: prev, To: w, Relation: "r", Evidence: []lineage.Evidence{m("", &high, lineage.SignatureValid)}})
+			prev = w
+		}
+	}
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ix, rep
+}
+
+// -gaps-exact: the gaps analysed on copies are chosen by their upper bound
+// (findings reachable from their edges), then by key; the others are not
+// ranked, with their action, and are not in the suggestion. Those kept
+// have the numbers they have without a limit.
+func TestRankGapsExactLimit(t *testing.T) {
+	ix, rep := liftGraph(t, []int{0, 2, 1})
+	full := RankGapsN(ix, rep, Options{}, 3, 100)[0]
+	want := map[string]int{"report-0": 1, "report-1": 3, "report-2": 2}
+	got := map[string]int{}
+	for _, g := range full.Ranked {
+		if g.Kind == GapUnverified {
+			got[g.At.Run] = *g.IfConfirmed
+		} else {
+			t.Logf("also ranked: %s at %+v", g.Kind, g.At)
+		}
+	}
+	if !maps.Equal(got, want) || len(full.NotRanked) != 0 {
+		t.Fatalf("no limit: ranked %v, not ranked %+v", got, full.NotRanked)
+	}
+	for _, tc := range []struct {
+		limit int
+		kept  []string
+	}{{3, []string{"report-0", "report-1", "report-2"}}, {2, []string{"report-1", "report-2"}}, {1, []string{"report-1"}}, {0, nil}} {
+		r := RankGapsN(ix, rep, Options{}, 3, tc.limit)[0]
+		var kept []string
+		for _, g := range r.Ranked {
+			if g.Kind != GapUnverified {
+				continue
+			}
+			kept = append(kept, g.At.Run)
+			if *g.IfConfirmed != want[g.At.Run] {
+				t.Errorf("limit %d: %s settles %d, %d without a limit", tc.limit, g.At.Run, *g.IfConfirmed, want[g.At.Run])
+			}
+		}
+		slices.Sort(kept)
+		if !slices.Equal(kept, tc.kept) || r.ExactLimit != tc.limit {
+			t.Errorf("limit %d: ranked %v, want %v (exact_limit %d)", tc.limit, kept, tc.kept, r.ExactLimit)
+		}
+		if len(r.NotRanked) != 3-len(tc.kept) {
+			t.Errorf("limit %d: not ranked %+v", tc.limit, r.NotRanked)
+		}
+		for _, n := range r.NotRanked {
+			if n.Reason != naTooCostly || n.Action == "" || slices.Contains(tc.kept, n.At.Run) {
+				t.Errorf("limit %d: not ranked %+v", tc.limit, n)
+			}
+		}
+		if r.Suggestion != nil {
+			for _, i := range r.Suggestion.Gaps {
+				if x := r.Ranked[i]; x.Kind == GapUnverified && !slices.Contains(tc.kept, x.At.Run) {
+					t.Errorf("limit %d: suggestion has %s", tc.limit, r.Ranked[i].At.Run)
+				}
+			}
+		}
+	}
+	// Equal bounds: by key.
+	ix, rep = liftGraph(t, []int{1, 1, 1})
+	r := RankGapsN(ix, rep, Options{}, 3, 1)[0]
+	var kept []string
+	for _, g := range r.Ranked {
+		if g.Kind == GapUnverified {
+			kept = append(kept, g.At.Run)
+		}
+	}
+	if !slices.Equal(kept, []string{"report-0"}) {
+		t.Errorf("tie: ranked %v", kept)
+	}
+}
+
+// The default limit depends on the graph's size only.
+func TestGapsExactDefault(t *testing.T) {
+	for _, c := range []struct{ size, want int }{
+		{0, 8}, {156_250, 8}, {156_251, 7}, {250_000, 5}, {500_000, 2}, {625_001, 1}, {1_250_000, 1}, {1_250_001, 0}, {2_500_000, 0},
+	} {
+		if got := gapsExactFor(c.size); got != c.want {
+			t.Errorf("size %d: %d, want %d", c.size, got, c.want)
+		}
+	}
+	ix, rep := liftGraph(t, []int{0, 2, 1})
+	if r := RankGaps(ix, rep, Options{}, 3)[0]; r.ExactLimit != 8 || r.ExactLimitSource != ExactLimitGraphSize {
+		t.Errorf("default: %d, %q", r.ExactLimit, r.ExactLimitSource)
+	}
+	if r := RankGapsN(ix, rep, Options{}, 3, 1)[0]; r.ExactLimit != 1 || r.ExactLimitSource != ExactLimitFlag {
+		t.Errorf("set: %d, %q", r.ExactLimit, r.ExactLimitSource)
+	}
+}
+
+// The same graph gives the same report, whatever the machine: nothing in
+// the ranking depends on time or on the number of CPUs.
+func TestRankGapsDeterministic(t *testing.T) {
+	ix, rep := liftGraph(t, []int{0, 2, 1, 1, 3})
+	var want []byte
+	for _, procs := range []int{1, 2, 8} {
+		prev := runtime.GOMAXPROCS(procs)
+		for _, limit := range []int{-1, 0, 2} {
+			got, err := json.Marshal(RankGapsN(ix, rep, Options{}, 3, limit))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, byte(limit+'0'))
+			if procs == 1 {
+				want = append(want, got...)
+				continue
+			}
+			if !bytes.Contains(want, got) {
+				t.Errorf("GOMAXPROCS %d, limit %d: report differs", procs, limit)
+			}
+		}
+		runtime.GOMAXPROCS(prev)
 	}
 }
