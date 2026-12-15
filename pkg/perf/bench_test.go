@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -155,6 +156,43 @@ func BenchmarkImpact(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkRankGaps: the gap ranking of the audit (RFC 0002) after impact,
+// with the default suggestion of 3 gaps. The graph has no evidence: every
+// edge needs review for want of accepted evidence, a gap of its own, so
+// there are as many gaps as edges, the most a graph of this size can have.
+// trigger=influence adds an influence policy on the source with no
+// measurement anywhere: every edge then has an influence gap, which can
+// also refute, so every gap goes through the must pass.
+func BenchmarkRankGaps(b *testing.B) {
+	for _, trig := range []lineage.Trigger{lineage.TriggerUse, lineage.TriggerInfluence} {
+		b.Run("trigger="+string(trig), func(b *testing.B) {
+			eachSize(b, func(b *testing.B, n int) {
+				ix := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
+				if trig == lineage.TriggerInfluence {
+					g := *ix.Graph
+					g.Policies = append(slices.Clip(g.Policies), lineage.Policy{ID: "influence", Source: ID(0), Trigger: trig, Threshold: 0.5})
+					var issues []lineage.Issue
+					if ix, issues = lineage.Build(&g); lineage.HasErrors(issues) {
+						b.Fatal(issues)
+					}
+				}
+				ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: ID(0)}
+				rep, err := impact.Analyze(ix, ev, impact.Options{})
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					if r := impact.RankGaps(ix, rep, impact.Options{}, 3); r[0] == nil {
+						b.Fatal("no gaps ranked")
+					}
+				}
+			})
+		})
+	}
 }
 
 // BenchmarkCoverage: the coverage report of the whole graph.

@@ -1,6 +1,7 @@
 package impact
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -247,6 +248,33 @@ func TestPropertyGapLeverageExhaustive(t *testing.T) {
 		return ""
 	})
 	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+}
+
+// The sparse passes give what the dense ones give: every number, finding
+// and the suggestion. Most generated support graphs only go forward, where
+// the sparse must pass runs; the others check the dense one against itself.
+func TestPropertyGapPassesSparseDense(t *testing.T) {
+	forward := 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		c := genLeverageCase(r)
+		sparse := gapsOf(t, c.g, c.event, 3)
+		if sparse == nil {
+			return ""
+		}
+		if !sparse.a.supBack {
+			forward++
+		}
+		denseGapPasses = true
+		dense := gapsOf(t, c.g, c.event, 3)
+		denseGapPasses = false
+		js, _ := json.Marshal(sparse.r)
+		jd, _ := json.Marshal(dense.r)
+		if string(js) != string(jd) {
+			return fmt.Sprintf("sparse passes\n%s\ndense passes\n%s", js, jd)
+		}
+		return ""
+	})
+	t.Logf("%d cases with a forward support graph", forward)
 }
 
 // Every kind turns up in the generated cases, so the exhaustive test covers

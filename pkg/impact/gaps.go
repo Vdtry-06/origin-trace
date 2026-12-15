@@ -33,6 +33,7 @@ import (
 	"math/bits"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -218,7 +219,24 @@ type gapAnalysis struct {
 	vin   [][]int32 // per artifact: new virtual edges into it
 	sup   [][]supIn // per support node: support in-edges
 	back  bool      // some virtual edge goes against ix.Order()
+	tail  []int32   // per edge: position of From
+	head  []int32   // per edge: position of To
+	inE   [][]int   // per artifact: its in-edges
+	bit   []uint64  // per gap: its bit in the chunk mustPass works on
+	outE  [][]int   // per artifact: its out-edges
+
+	// The must pass, built on first use (prepareMust).
+	supOut  [][]int32   // per support node: the nodes it has support edges to
+	supBack bool        // some support edge does not go forward (n → m, m <= n)
+	labelAt [][]int32   // per gap: the support nodes with an in-edge it labels
+	blockAt [][]int32   // per gap: the support nodes with an in-edge it blocks
+	mustBuf [2][]uint64 // must, block
+	mustT   [2][]int32
+	nrRank  []int // per artifact: its place in nr, -1 if not needs_review
 }
+
+// denseGapPasses makes the passes visit every node (tests compare).
+var denseGapPasses = false
 
 // virtEdge is an edge a version_unknown fill adds: the run that wrote the
 // table wrote the version (X → version), or the run that read the table
@@ -251,6 +269,14 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 		edges: ix.Graph.Edges, byKey: map[string]*Gap{}}
 	for i, id := range order {
 		a.pos[id] = i
+	}
+	a.tail, a.head, a.inE = make([]int32, len(a.edges)), make([]int32, len(a.edges)), make([][]int, n)
+	for j := range a.edges {
+		a.tail[j], a.head[j] = int32(a.pos[a.edges[j].From]), int32(a.pos[a.edges[j].To])
+	}
+	a.outE = make([][]int, n)
+	for i, id := range order {
+		a.inE[i], a.outE[i] = ix.InEdgeIndices(id), ix.OutEdgeIndices(id)
 	}
 	for _, f := range res.Findings {
 		i := a.pos[f.Artifact]
@@ -421,13 +447,18 @@ func (a *gapAnalysis) gap(kind GapKind, key string, init func(*Gap)) *Gap {
 	return g
 }
 
+func decideStatus(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) Status {
+	s, _ := decide(ix, e, p, opt)
+	return s
+}
+
 // refGap returns the gap of kind for the records with ref on edge j: one
 // gap per ref, or per edge when the records have no ref.
 func (a *gapAnalysis) refGap(kind GapKind, ref string, j int, input string) *Gap {
 	key := "r\x00" + ref
 	edge := -1
 	if ref == "" {
-		key, edge = fmt.Sprintf("e\x00%d", j), j
+		key, edge = "e\x00"+strconv.Itoa(j), j
 	}
 	if kind == GapByName {
 		key += "\x00" + input
@@ -436,7 +467,7 @@ func (a *gapAnalysis) refGap(kind GapKind, ref string, j int, input string) *Gap
 }
 
 func (a *gapAnalysis) edgeGap(kind GapKind, j int) *Gap {
-	return a.gap(kind, fmt.Sprintf("e\x00%d", j), func(g *Gap) { g.edge = j })
+	return a.gap(kind, "e\x00"+strconv.Itoa(j), func(g *Gap) { g.edge = j })
 }
 
 // matches reports whether record ev on edge j (-1: an edge a fill adds)
@@ -476,7 +507,10 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			}
 		}
 	}
-	if s, _ := decide(a.ix, ek, a.p, a.opt); s == Cleared && onlyByName(e.Evidence, counted) {
+	invalidByName := slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool {
+		return ev.Verification == lineage.InvalidSignature && ev.ByName
+	})
+	if invalidByName && onlyByName(e.Evidence, counted) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared {
 		for _, ev := range e.Evidence {
 			if ev.Verification == lineage.InvalidSignature && ev.ByName {
 				add(a.refGap(GapInvalidByName, ev.Ref, j, e.From))
@@ -544,7 +578,9 @@ func (a *gapAnalysis) labelEdge(j int, gs []*Gap) (labels, blocks []int32) {
 		if g.Kind.refutes() && a.verdictWith(a.refuteEdge(j, g), nil) < NeedsReview {
 			labels = append(labels, int32(g.id))
 		}
-		if g.Kind.confirms() && a.verdictWith(a.fillEdge(a.edges[j], j, []*Gap{g}), nil) < NeedsReview {
+		// Only an influence measurement below the threshold clears an
+		// edge, and only under an influence trigger (decide).
+		if g.Kind.confirms() && a.p.Trigger != lineage.TriggerUse && a.verdictWith(a.fillEdge(a.edges[j], j, []*Gap{g}), nil) < NeedsReview {
 			blocks = append(blocks, int32(g.id))
 		}
 		if !g.Kind.refutes() && a.necessary(g, j, kept) {
@@ -817,12 +853,12 @@ func (a *gapAnalysis) affectedUnder(S []*Gap) []bool {
 	}
 	for {
 		changed := false
-		for i, id := range a.order {
+		for i := range a.order {
 			if aff[i] {
 				continue
 			}
-			for _, j := range a.ix.InEdgeIndices(id) {
-				if aff[a.pos[a.edges[j].From]] && vS(j) == Affected {
+			for _, j := range a.inE[i] {
+				if aff[a.tail[j]] && vS(j) == Affected {
 					aff[i], changed = true, true
 					break
 				}
@@ -882,44 +918,100 @@ func (a *gapAnalysis) verdictsUnder(S []*Gap) func(j int) Status {
 // confirmer computes, 64 gaps at a time, which artifacts are affected once
 // the fills of S and one more gap are imported. base is affectedUnder(S).
 type confirmer struct {
-	a     *gapAnalysis
-	S     []*Gap
-	base  []bool
-	vS    func(int) Status
-	inS   map[int32]bool
-	vnewS bool
-	words []uint64
-	mask  []uint64
+	a       *gapAnalysis
+	S       []*Gap
+	base    []bool
+	vS      func(int) Status
+	inS     map[int32]bool
+	vnewS   bool
+	words   []uint64
+	mask    []uint64
+	touched []int32 // the artifacts whose word is not 0
+	inQ     []bool
+	sv      []vlink // the new virtual edges of S that are affected under S
+}
+
+// vlink is a virtual edge in a pass: bits of mask flow from → to.
+type vlink struct {
+	from, to int
+	mask     uint64
 }
 
 func (a *gapAnalysis) newConfirmer(S []*Gap, base []bool) *confirmer {
 	c := &confirmer{a: a, S: S, base: base, vS: a.verdictsUnder(S), inS: map[int32]bool{},
-		words: make([]uint64, len(a.order)), mask: make([]uint64, len(a.edges))}
+		words: make([]uint64, len(a.order)), mask: make([]uint64, len(a.edges)), inQ: make([]bool, len(a.order))}
 	for _, g := range S {
 		c.inS[int32(g.id)] = true
 		for _, vi := range g.virt {
-			if a.virt[vi].existing < 0 {
+			if ve := a.virt[vi]; ve.existing < 0 {
 				c.vnewS = true
+				if a.verdictWith(a.fillEdge(ve.edge, -1, S), S) == Affected {
+					c.sv = append(c.sv, vlink{ve.from, ve.to, ^uint64(0)})
+				}
 			}
 		}
 	}
 	return c
 }
 
+// opens reports whether the fill of g, imported with those of S, can make
+// any artifact affected that is not affected under S. The first artifact
+// that becomes affected on any new path is entered by an edge from an
+// affected one whose verdict the fill raises to affected: an edge of g, or
+// an edge g's version fill adds. Without one the fill settles nothing by
+// confirming, and the bit-parallel pass can skip g. A fill that lowers an
+// edge is analysed on its own and always kept.
+func (c *confirmer) opens(g *Gap) bool {
+	a, S := c.a, c.S
+	if a.lowers(g, S, c.vS) {
+		return true
+	}
+	with := append(slices.Clip(S), g)
+	for _, j := range g.edges {
+		if !c.base[a.tail[j]] || c.base[a.head[j]] || c.vS(j) == Affected {
+			continue
+		}
+		if a.verdictWith(a.edgeUnder(j, with), with) == Affected {
+			return true
+		}
+	}
+	for _, vi := range g.virt {
+		ve := a.virt[vi]
+		if ve.existing >= 0 || !c.base[ve.from] || c.base[ve.to] {
+			continue
+		}
+		if a.verdictWith(a.fillEdge(ve.edge, -1, with), with) == Affected {
+			return true
+		}
+	}
+	return false
+}
+
 // chunk returns one word per artifact: bit c set when the artifact is
 // affected once the fills of S and chunk[c] are imported (and not before).
-// Only the words of artifacts not affected under S are meaningful. A fill
-// that lowers an edge is computed on its own, from the sources; such an
-// artifact can then also lose its status (exact[c], nil otherwise). The
-// words are reused by the next call.
-func (c *confirmer) chunk(chunk []*Gap) (words []uint64, exact [][]bool) {
+// Only the words of artifacts not affected under S are meaningful, and only
+// those in touched are not 0. A fill that lowers an edge is computed on its
+// own, from the sources; such an artifact can then also lose its status
+// (exact[c], nil otherwise). The words are reused by the next call.
+//
+// The pass is sparse: bits start at the edges the fills open, from an
+// affected artifact, and flow along the edges that pass them, so it visits
+// only what the fills can reach. Bits only ever join a word, so the order
+// of the visits does not change the result.
+func (c *confirmer) chunk(chunk []*Gap) (words []uint64, touched []int32, exact [][]bool) {
 	a, S := c.a, c.S
 	all := ^uint64(0) >> (64 - len(chunk))
 	words, mask := c.words, c.mask
-	clear(words)
+	for _, i := range c.touched {
+		words[i] = 0
+	}
+	c.touched = c.touched[:0]
 	exact = make([][]bool, len(chunk))
 	var dirty []int
-	var vnew [][2]int // virtual edge, bit
+	vlinks := slices.Clone(c.sv)
+	for i := range vlinks {
+		vlinks[i].mask = all
+	}
 	for b, g := range chunk {
 		if a.lowers(g, S, c.vS) {
 			exact[b] = a.affectedUnder(append(slices.Clip(S), g))
@@ -938,8 +1030,8 @@ func (c *confirmer) chunk(chunk []*Gap) (words []uint64, exact [][]bool) {
 			}
 		}
 		for _, vi := range g.virt {
-			if a.virt[vi].existing < 0 {
-				vnew = append(vnew, [2]int{vi, b})
+			if ve := a.virt[vi]; ve.existing < 0 && a.verdictWith(a.fillEdge(ve.edge, -1, with), with) == Affected {
+				vlinks = append(vlinks, vlink{ve.from, ve.to, 1 << b})
 			}
 		}
 	}
@@ -954,161 +1046,417 @@ func (c *confirmer) chunk(chunk []*Gap) (words []uint64, exact [][]bool) {
 		}
 		return mask[j]
 	}
-	for {
-		changed := false
-		for i, id := range a.order {
-			if c.base[i] || a.isSrc[i] {
-				continue
-			}
-			w := words[i]
-			for _, j := range a.ix.InEdgeIndices(id) {
-				m := edgeMask(j)
-				if m == 0 {
-					continue
+	var vout map[int][]vlink
+	if len(vlinks) > 0 {
+		vout = map[int][]vlink{}
+		for _, l := range vlinks {
+			vout[l.from] = append(vout[l.from], l)
+		}
+	}
+	var queue []int32
+	push := func(i int, m uint64) {
+		if m == 0 || c.base[i] || a.isSrc[i] || words[i]|m == words[i] {
+			return
+		}
+		if words[i] == 0 {
+			c.touched = append(c.touched, int32(i))
+		}
+		words[i] |= m
+		if !c.inQ[i] {
+			c.inQ[i] = true
+			queue = append(queue, int32(i))
+		}
+	}
+	if denseGapPasses {
+		for i := range a.order {
+			if c.base[i] {
+				for _, j := range a.outE[i] {
+					push(int(a.head[j]), edgeMask(j))
 				}
-				if u := a.pos[a.edges[j].From]; c.base[u] {
-					w |= m
-				} else {
-					w |= words[u] & m
+				for _, l := range vout[i] {
+					push(l.to, l.mask)
 				}
-			}
-			for _, vi := range a.vin[i] {
-				ve := a.virt[vi]
-				var m uint64
-				if c.inS[ve.gap] && a.verdictWith(a.fillEdge(ve.edge, -1, S), S) == Affected {
-					m = all
-				}
-				for _, vb := range vnew {
-					if vb[0] == int(vi) {
-						with := append(slices.Clip(S), chunk[vb[1]])
-						if a.verdictWith(a.fillEdge(ve.edge, -1, with), with) == Affected {
-							m |= 1 << vb[1]
-						}
-					}
-				}
-				if m == 0 {
-					continue
-				}
-				if c.base[ve.from] {
-					w |= m
-				} else {
-					w |= words[ve.from] & m
-				}
-			}
-			if w != words[i] {
-				words[i], changed = w, true
 			}
 		}
-		if !changed || (!a.back && !c.vnewS) {
-			break
+	} else {
+		for _, j := range dirty {
+			if c.base[a.tail[j]] {
+				push(int(a.head[j]), mask[j])
+			}
+		}
+		for _, l := range vlinks {
+			if c.base[l.from] {
+				push(l.to, l.mask)
+			}
+		}
+	}
+	for len(queue) > 0 {
+		i := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		c.inQ[i] = false
+		w := words[i]
+		for _, j := range a.outE[i] {
+			push(int(a.head[j]), w&edgeMask(j))
+		}
+		for _, l := range vout[int(i)] {
+			push(l.to, w&l.mask)
 		}
 	}
 	for b, ex := range exact {
+		if ex == nil {
+			continue
+		}
 		for i := range words {
-			if ex != nil && ex[i] && !c.base[i] {
+			if ex[i] && !c.base[i] {
+				if words[i] == 0 {
+					c.touched = append(c.touched, int32(i))
+				}
 				words[i] |= 1 << b
 			}
 		}
 	}
-	return words, exact
+	return words, c.touched, exact
+}
+
+// prepareMust builds what the must pass needs: the support graph's out-
+// edges, whether it only goes forward, and where each gap labels it.
+func (a *gapAnalysis) prepareMust() {
+	if a.supOut != nil {
+		return
+	}
+	a.supOut = make([][]int32, len(a.sup))
+	a.labelAt = make([][]int32, len(a.gaps))
+	a.blockAt = make([][]int32, len(a.gaps))
+	for n, ins := range a.sup {
+		for _, in := range ins {
+			a.supOut[in.from] = append(a.supOut[in.from], int32(n))
+			if int(in.from) >= n {
+				a.supBack = true
+			}
+			for _, l := range in.labels {
+				if at := a.labelAt[l]; len(at) == 0 || at[len(at)-1] != int32(n) {
+					a.labelAt[l] = append(at, int32(n))
+				}
+			}
+			for _, l := range in.blocks {
+				if at := a.blockAt[l]; len(at) == 0 || at[len(at)-1] != int32(n) {
+					a.blockAt[l] = append(at, int32(n))
+				}
+			}
+		}
+	}
+	a.mustBuf = [2][]uint64{make([]uint64, len(a.sup)), make([]uint64, len(a.sup))}
 }
 
 // mustPass computes must(v) for each support node, restricted to the gaps
-// base..base+size: bit c set when every support path to v passes a label
-// base+c (blocks: a block). Greatest fixed point, from all-ones: exact on a support graph
-// with cycles too (table scope can point back).
-func (a *gapAnalysis) mustPass(base, size int, blocks bool) []uint64 {
-	all := ^uint64(0) >> (64 - size)
-	must := make([]uint64, len(a.sup))
-	for i := range must {
-		must[i] = all
+// of chunk: bit c set when every support path to v passes a label of
+// chunk[c] (blocks: a block). It returns the nodes whose must is not 0, or
+// nil when it visited every node; both are reused by the next call with
+// the same blocks.
+//
+// must is the greatest fixed point, from all-ones, which is exact on a
+// support graph with cycles too (table scope can point back); that is the
+// dense pass. When every support edge goes forward, must(v) is 0 unless v
+// is reached from an edge a gap of chunk labels, and the nodes can be
+// visited once each, in order, from those edges: the sparse pass.
+func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
+	a.prepareMust()
+	all := ^uint64(0) >> (64 - len(chunk))
+	if a.bit == nil {
+		a.bit = make([]uint64, len(a.gaps))
 	}
-	for i := range a.order {
-		if a.isSrc[i] {
-			must[2*i] = 0
+	bit := a.bit
+	for c, g := range chunk {
+		bit[g.id] = 1 << c
+	}
+	defer func() {
+		for _, g := range chunk {
+			bit[g.id] = 0
 		}
-	}
+	}()
 	labelMask := func(labels []int32) uint64 {
 		var m uint64
 		for _, l := range labels {
-			if c := int(l) - base; c >= 0 && c < size {
-				m |= 1 << c
-			}
+			m |= bit[l]
 		}
 		return m
 	}
-	for {
-		changed := false
+	meet := func(must []uint64, n int) uint64 {
+		w := all
+		for _, in := range a.sup[n] {
+			l := in.labels
+			if blocks {
+				l = in.blocks
+			}
+			if w &= must[in.from] | labelMask(l); w == 0 {
+				break
+			}
+		}
+		return w
+	}
+	if a.supBack || denseGapPasses {
+		must := make([]uint64, len(a.sup))
+		for i := range must {
+			must[i] = all
+		}
 		for i := range a.order {
-			for layer := 0; layer < 2; layer++ {
-				n := 2*i + layer
-				if (layer == 0 && a.isSrc[i]) || len(a.sup[n]) == 0 {
+			if a.isSrc[i] {
+				must[2*i] = 0
+			}
+		}
+		for {
+			changed := false
+			for n := range a.sup {
+				if (n%2 == 0 && a.isSrc[n/2]) || len(a.sup[n]) == 0 {
 					continue
 				}
-				w := all
-				for _, in := range a.sup[n] {
-					l := in.labels
-					if blocks {
-						l = in.blocks
-					}
-					w &= must[in.from] | labelMask(l)
-				}
-				if w != must[n] {
+				if w := meet(must, n); w != must[n] {
 					must[n], changed = w, true
 				}
 			}
-		}
-		if !changed {
-			return must
+			if !changed {
+				return must, nil
+			}
 		}
 	}
+	k := 0
+	if blocks {
+		k = 1
+	}
+	must, touched := a.mustBuf[k], a.mustT[k]
+	for _, n := range touched {
+		must[n] = 0
+	}
+	touched = touched[:0]
+	defer func() { a.mustT[k] = touched }()
+	var h nodeHeap
+	queued := map[int32]bool{}
+	enqueue := func(n int32) {
+		if !queued[n] {
+			queued[n] = true
+			h.push(n)
+		}
+	}
+	for _, g := range chunk {
+		at := a.labelAt[g.id]
+		if blocks {
+			at = a.blockAt[g.id]
+		}
+		for _, n := range at {
+			enqueue(n)
+		}
+	}
+	for h.len() > 0 {
+		n := h.pop()
+		if n%2 == 0 && a.isSrc[n/2] {
+			continue
+		}
+		if w := meet(must, int(n)); w != 0 {
+			must[n] = w
+			touched = append(touched, n)
+			for _, m := range a.supOut[n] {
+				enqueue(m)
+			}
+		}
+	}
+	return must, touched
+}
+
+// nodeHeap is a min-heap of support nodes.
+type nodeHeap []int32
+
+func (h nodeHeap) len() int { return len(h) }
+
+func (h *nodeHeap) push(n int32) {
+	*h = append(*h, n)
+	s := *h
+	for i := len(s) - 1; i > 0; {
+		p := (i - 1) / 2
+		if s[p] <= s[i] {
+			break
+		}
+		s[p], s[i] = s[i], s[p]
+		i = p
+	}
+}
+
+func (h *nodeHeap) pop() int32 {
+	s := *h
+	n := s[0]
+	last := len(s) - 1
+	s[0] = s[last]
+	s = s[:last]
+	for i := 0; ; {
+		l, r, m := 2*i+1, 2*i+2, i
+		if l < len(s) && s[l] < s[m] {
+			m = l
+		}
+		if r < len(s) && s[r] < s[m] {
+			m = r
+		}
+		if m == i {
+			break
+		}
+		s[i], s[m] = s[m], s[i]
+		i = m
+	}
+	*h = s
+	return n
 }
 
 // count fills in the three numbers of every gap, 64 gaps at a time. A
 // finding is settled by a confirming record when it becomes affected, or
 // when every path to it passes an edge the record clears. A version fill
 // that lowers an edge it adds records to is analysed on its own (settled).
+//
+// Each pass runs only for the gaps whose numbers it can change: the
+// affected pass for fills that open an edge (confirmer.opens), the block
+// pass for gaps that label a block, the must pass for gaps that can refute
+// and for either-way gaps with something to settle. The gaps are grouped
+// by the passes they need, so that a chunk runs no pass for nothing.
 func (a *gapAnalysis) count() {
 	conf := a.newConfirmer(nil, a.r0)
-	chunks(len(a.gaps), func(base, size int) {
-		chunk := a.gaps[base : base+size]
-		aff, exact := conf.chunk(chunk)
-		must := a.mustPass(base, size, false)
-		block := a.mustPass(base, size, true)
-		var settled [64][]bool
-		var lowering uint64
-		for c, ex := range exact {
-			if ex != nil {
-				settled[c], lowering = a.settledBy(chunk[c]), lowering|1<<c
+	hasBlock := make([]bool, len(a.gaps))
+	for _, ins := range a.sup {
+		for _, in := range ins {
+			for _, l := range in.blocks {
+				hasBlock[l] = true
 			}
 		}
-		for _, f := range a.nr {
-			for w := aff[f] | must[2*f] | block[2*f] | lowering; w != 0; w &= w - 1 {
-				c := bits.TrailingZeros64(w)
-				g := chunk[c]
-				isC := (aff[f]|block[2*f])>>c&1 == 1
-				if settled[c] != nil {
-					isC = settled[c][f]
-				}
-				isM := must[2*f]>>c&1 == 1
-				if isC && g.Kind.confirms() {
-					g.confirmed++
-					if len(g.Findings) < gapListCap {
-						g.Findings = append(g.Findings, a.order[f])
-					}
-				}
-				if isM && g.Kind.refutes() {
-					g.refuted++
-					if len(g.FindingsIfRefuted) < gapListCap {
-						g.FindingsIfRefuted = append(g.FindingsIfRefuted, a.order[f])
-					}
-				}
-				if isC && isM && g.Kind.eitherWay() {
-					g.either++
+	}
+	var groups [8][]*Gap
+	for _, g := range a.gaps {
+		cf := g.Kind.confirms() && conf.opens(g)
+		bl := g.Kind.confirms() && hasBlock[g.id]
+		mu := g.Kind.refutes() || (g.Kind.eitherWay() && (cf || bl))
+		key := 0
+		if cf {
+			key |= 1
+		}
+		if bl {
+			key |= 2
+		}
+		if mu {
+			key |= 4
+		}
+		groups[key] = append(groups[key], g)
+	}
+	at := func(w []uint64, i int) uint64 {
+		if w == nil {
+			return 0
+		}
+		return w[i]
+	}
+	for key, gs := range groups[1:] {
+		key++
+		chunks(len(gs), func(off, size int) {
+			chunk := gs[off : off+size]
+			var aff, must, block []uint64
+			var exact [][]bool
+			cand := newCandidates(a)
+			if key&1 != 0 {
+				var t []int32
+				aff, t, exact = conf.chunk(chunk)
+				cand.add(t, 1)
+			}
+			if key&2 != 0 {
+				var t []int32
+				block, t = a.mustPass(chunk, true)
+				cand.add(t, 2)
+			}
+			if key&4 != 0 {
+				var t []int32
+				must, t = a.mustPass(chunk, false)
+				cand.add(t, 2)
+			}
+			var settled [64][]bool
+			var lowering uint64
+			for c, ex := range exact {
+				if ex != nil {
+					settled[c], lowering = a.settledBy(chunk[c]), lowering|1<<c
+					cand.everything()
 				}
 			}
+			for _, f := range cand.findings() {
+				af, mf, bf := at(aff, f), at(must, 2*f), at(block, 2*f)
+				for w := af | mf | bf | lowering; w != 0; w &= w - 1 {
+					c := bits.TrailingZeros64(w)
+					g := chunk[c]
+					isC := (af|bf)>>c&1 == 1
+					if settled[c] != nil {
+						isC = settled[c][f]
+					}
+					isM := mf>>c&1 == 1
+					if isC && g.Kind.confirms() {
+						g.confirmed++
+						if len(g.Findings) < gapListCap {
+							g.Findings = append(g.Findings, a.order[f])
+						}
+					}
+					if isM && g.Kind.refutes() {
+						g.refuted++
+						if len(g.FindingsIfRefuted) < gapListCap {
+							g.FindingsIfRefuted = append(g.FindingsIfRefuted, a.order[f])
+						}
+					}
+					if isC && isM && g.Kind.eitherWay() {
+						g.either++
+					}
+				}
+			}
+		})
+	}
+}
+
+// candidates collects the needs_review findings a chunk's passes touched,
+// to visit only those, in report order.
+type candidates struct {
+	a   *gapAnalysis
+	set map[int]bool
+	all bool
+}
+
+func newCandidates(a *gapAnalysis) *candidates {
+	if a.nrRank == nil {
+		a.nrRank = make([]int, len(a.order))
+		for i := range a.nrRank {
+			a.nrRank[i] = -1
 		}
-	})
+		for r, f := range a.nr {
+			a.nrRank[f] = r
+		}
+	}
+	return &candidates{a: a, set: map[int]bool{}}
+}
+
+// add adds the touched nodes: artifacts (step 1) or support nodes, whose
+// "reached" layer is the artifact's (step 2). nil means every node.
+func (c *candidates) add(touched []int32, step int) {
+	if touched == nil {
+		c.all = true
+		return
+	}
+	for _, n := range touched {
+		if int(n)%step == 0 {
+			if f := int(n) / step; c.a.nrRank[f] >= 0 {
+				c.set[f] = true
+			}
+		}
+	}
+}
+
+func (c *candidates) everything() { c.all = true }
+
+func (c *candidates) findings() []int {
+	if c.all {
+		return c.a.nr
+	}
+	out := make([]int, 0, len(c.set))
+	for f := range c.set {
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(x, y int) int { return c.a.nrRank[x] - c.a.nrRank[y] })
+	return out
 }
 
 // settledBy returns, by position, the artifacts whose status is no longer
@@ -1180,8 +1528,8 @@ func (a *gapAnalysis) report(k int) *GapReport {
 	}
 	var ranked []*Gap
 	for _, g := range a.gaps {
-		a.finish(g)
 		if g.confirmed > 0 || g.refuted > 0 || g.inSuggestion {
+			a.finish(g)
 			ranked = append(ranked, g)
 		} else {
 			r.NoLeverage++
@@ -1215,7 +1563,8 @@ func (a *gapAnalysis) report(k int) *GapReport {
 	return r
 }
 
-// finish sets the public counts, place and action of g.
+// finish sets the public counts, place and action of g. Only ranked gaps
+// are finished: the others are counted, not shown.
 func (a *gapAnalysis) finish(g *Gap) {
 	num := func(n int) *int { return &n }
 	if g.Kind.confirms() {
@@ -1368,20 +1717,22 @@ func (a *gapAnalysis) greedy(k int) ([]*Gap, int) {
 	settled := 0
 	for len(S) < k {
 		base := a.affectedUnder(S)
+		conf := a.newConfirmer(S, base)
 		var cands []*Gap
 		for _, g := range a.gaps {
-			if g.Kind.confirms() && !slices.Contains(S, g) {
+			if g.Kind.confirms() && !slices.Contains(S, g) && conf.opens(g) {
 				cands = append(cands, g)
 			}
 		}
 		var best *Gap
 		bestN := 0
-		conf := a.newConfirmer(S, base)
 		chunks(len(cands), func(off, size int) {
 			chunk := cands[off : off+size]
-			words, exact := conf.chunk(chunk)
+			words, touched, exact := conf.chunk(chunk)
+			cand := newCandidates(a)
+			cand.add(touched, 1)
 			var n [64]int
-			for _, f := range a.nr {
+			for _, f := range cand.findings() {
 				for w := words[f]; w != 0; w &= w - 1 {
 					n[bits.TrailingZeros64(w)]++
 				}
