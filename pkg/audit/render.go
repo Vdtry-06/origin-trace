@@ -218,6 +218,20 @@ func (r *Report) Markdown(w io.Writer) error {
 				}
 				p("")
 			}
+			if rows := costlyRows(g); len(rows) > 0 {
+				p("Too costly to predict, with the action that fills each:")
+				p("")
+				p("| Gap | Where | Action |")
+				p("|---|---|---|")
+				for _, x := range rows {
+					p("| %s | %s | %s |", mdText(string(x.Kind)), mdText(gapWhere(impact.Gap{At: x.At})), mdText(x.Action))
+				}
+				p("")
+				if n := costlyMore(g); n > 0 {
+					p("%d more in the JSON report.", n)
+					p("")
+				}
+			}
 		}
 		p("How to read these numbers:")
 		p("")
@@ -423,6 +437,28 @@ func gapWhere(g impact.Gap) string {
 		parts = append(parts, "step "+a.Step)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// costlyRows lists the gaps not ranked as too costly to predict, with
+// their action, up to gapRows; JSON has them all.
+func costlyRows(g *impact.GapReport) []impact.NotRankedGap {
+	var out []impact.NotRankedGap
+	for _, x := range g.NotRanked {
+		if x.Action != "" && len(out) < gapRows {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func costlyMore(g *impact.GapReport) int {
+	n := 0
+	for _, x := range g.NotRanked {
+		if x.Action != "" {
+			n++
+		}
+	}
+	return n - len(costlyRows(g))
 }
 
 // notRankedLines counts the gaps not ranked, by kind and reason, in the
@@ -667,6 +703,9 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"gapWhere":       gapWhere,
 	"gapFindings":    gapFindings,
 	"notRanked":      notRankedLines,
+	"costlyRows":     costlyRows,
+	"costlyMore":     costlyMore,
+	"gapWhereAt":     func(at impact.GapAt) string { return gapWhere(impact.Gap{At: at}) },
 	"suggestion":     suggestionLine,
 	"gapLimits":      func() []string { return impact.GapLimits },
 	"inc":            func(i int) int { return i + 1 },
