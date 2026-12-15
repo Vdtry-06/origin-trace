@@ -109,12 +109,28 @@ How long origin-trace takes, and how much memory it uses, on synthetic lineage g
 
 The core operations in one process, without the CLI around them (`go test -bench` in [`pkg/perf/bench_test.go`](../pkg/perf/bench_test.go)): *Load* reads `graph.json` and builds the index every command works on, *Resolve* finds an event's target by ID, *Impact* is `dataset_right_revoked` on the source in evidence mode, *Coverage* the whole report, and *Verify* re-verifies every evidence of the signed graph against its attestations. Graphs are those above at density 1.5, seed 1: without evidence, and signed for *Verify*. Time, bytes allocated and allocations are per operation (bytes allocated in total, not peak memory: see the table above for peak RSS); with several runs (`-count`), the median of each. The raw output is in [`perf/bench/`](perf/bench/), one file per machine.
 
+### actions-ubuntu-24.04-main
+
+- Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
+- Commit: f0a1f3868557f654c810e67456afbcc05cf87472; run 49469451320, 2026-12-15
+- Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
+- Added when committed: run by hand (workflow_dispatch) on main after #97, to compare with actions-ubuntu-24.04.txt, which ran before its verify changes on the same runner type. Each operation ran once, so the two runs show no spread.
+- CPU (go test): Intel(R) Xeon(R) 6975P-C
+
+| Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |
+|---|---:|---:|---:|---:|---:|
+| Load | 1000000 | 1 | 8.15 s | 4.90 GiB | 21,823,897 |
+| Resolve | 1000000 | 1 | 3.5 µs | 16 B | 1 |
+| Impact | 1000000 | 1 | 4.63 s | 715 MiB | 2,016,453 |
+| Coverage | 1000000 | 1 | 1.49 s | 1.02 GiB | 7,999,610 |
+| Verify | 1000000 | 1 | 32.84 s | 12.63 GiB | 67,568,093 |
+
 ### actions-ubuntu-24.04
 
 - Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
 - Commit: 17f737e0d9dd9b73ee1f4c1a0a4af93c20cc97f0; run 49331700493, 2026-12-14
 - Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
-- Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average. This run is from before d52ee85 to e17a279, which made Verify and Load faster; it was not run again.
+- Added when committed: the commit above is the pull request's merge ref (5adfa2e merged with main). With -benchtime 1x each operation ran once, so a fast one such as Resolve is a single call, not an average. This run is from before d52ee85 to e17a279, which made Verify and Load faster; actions-ubuntu-24.04-main.txt is the same benchmarks on main after them.
 - CPU (go test): Intel(R) Xeon(R) 6975P-C
 
 | Operation | Nodes | Runs | Time/op | Allocated/op | Allocations/op |

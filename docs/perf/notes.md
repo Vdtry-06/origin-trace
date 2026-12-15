@@ -219,3 +219,17 @@ From d52ee85 `verify` checks each record's signature and parses its provenance o
 C takes about 0.3 of B's time, and about half its CPU time (user), which counts both CPUs. B's median here is 20.44 s; in the measurement above, in an earlier session, it was 23.40 s: the spread between sessions is recorded as is. Peak RSS spread from 911 to 1309 MiB over both and does not separate them. The report of all six runs is byte for byte the one from main at 62c4c67 above. On a graph of 3,000 nodes with changed evidence (8,996 evidence: ok, upgraded, content_mismatch, record_not_found, source_missing and outside_base), main, B and C wrote the same JSON report, text and warnings.
 
 What is left, from a CPU profile of the same command at 100,000 nodes with 2 CPUs: Ed25519 signature checks are about half the CPU time, one per record, which is as few as the standard library allows (it has no batch verification). Reading `graph.json` and building its index (about 1.1 s) and writing the JSON report (about 0.3 s) run on one CPU.
+
+## Go benchmarks at 1M after the verify changes
+
+The bench workflow ran by hand on main at f0a1f38 (run 49469451320), after #97, on the same runner type as the run before it (run 49331700493 at c7834b6: 4 CPUs, Xeon 6975P-C, 15.3 GiB). Each operation ran once in each run, so neither shows its spread.
+
+| Operation | before (c7834b6) | after (f0a1f38) |
+|---|---:|---:|
+| Load | 9.56 s | 8.15 s |
+| Resolve | 4.4 µs | 3.5 µs |
+| Impact | 4.88 s | 4.63 s |
+| Coverage | 1.70 s | 1.49 s |
+| Verify | 161.05 s, 20.15 GiB allocated | 32.84 s, 12.63 GiB allocated |
+
+Verify takes about a fifth of the time it took. Load reads the graph once instead of twice since e17a279; Impact, Coverage and Resolve did not change between the two commits, so their differences (5–22%) are the spread between two single runs on shared runners, and Load's 15% cannot be told apart from it.
