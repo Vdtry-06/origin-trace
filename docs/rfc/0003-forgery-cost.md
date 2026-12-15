@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review. No code. |
+| Status | Accepted as design; implementation deferred pending RFC 0004 (identity scopes in the trust root). |
 | Created | 2026-12-15 |
 | Depends on | [verification and trust roots](../verification.md), [`impact` verdicts](../propagation.md), [audit report](../audit.md) |
 
