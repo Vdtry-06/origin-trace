@@ -63,7 +63,10 @@
 {{range $i, $g := gapRows .Gaps}}<tr><td>{{inc $i}}</td><td><code>{{$g.Kind}}</code></td><td class="id">{{vis (gapWhere $g)}}</td><td>{{gapNum $g.IfConfirmed}}</td><td>{{gapNum $g.EitherWay}}</td><td>{{gapNum $g.IfRefuted}}</td><td class="id">{{vis (gapFindings $g)}}</td><td>{{vis $g.Action}}</td></tr>
 {{end}}</table>
 {{with gapMore .Gaps}}<p>{{.}} more in the JSON report.</p>{{end}}{{end}}
-{{with suggestion .Gaps}}<p>{{vis .}}</p>{{end}}
+{{with suggestion .Gaps}}<p>{{vis .}}</p>{{end}}{{with notRanked .Gaps}}<p>Not ranked:</p>
+<ul>
+{{range .}}<li>{{vis .}}</li>
+{{end}}</ul>{{end}}
 {{end}}{{end}}<p>How to read these numbers:</p>
 <ul>
 {{range gapLimits}}<li>{{vis .}}.</li>

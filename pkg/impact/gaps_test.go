@@ -281,15 +281,28 @@ func TestPropertyGapPassesSparseDense(t *testing.T) {
 // each of them.
 func TestPropertyGapKindsCovered(t *testing.T) {
 	seen := map[GapKind]int{}
+	groups, groupsSettle := 0, 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
 		c := genLeverageCase(r)
 		if gc := gapsOf(t, c.g, c.event, 0); gc != nil {
 			for _, g := range gc.r.all {
 				seen[g.Kind]++
+				if g.group != nil {
+					groups++
+					if g.confirmed > 0 {
+						groupsSettle++
+					}
+				}
 			}
 		}
 		return ""
 	})
+	// by_name gaps with the group a fill by import needs, some settling
+	// something, so that the exhaustive test checks the group's model.
+	if (groups == 0 || groupsSettle == 0) && *propCases >= 400 {
+		t.Errorf("by_name groups: %d, %d settling something, in %d cases", groups, groupsSettle, *propCases)
+	}
+	t.Logf("by_name groups: %d, %d settling something", groups, groupsSettle)
 	for _, k := range []GapKind{GapByName, GapIncompleteRun, GapUnverified, GapNotAccepted, GapVersionUnknown,
 		GapInfluenceMissing, GapInfluenceClose, GapInvalidByName} {
 		if seen[k] == 0 && *propCases >= 400 {
@@ -483,13 +496,18 @@ func TestRankGapsRanksAndSuggests(t *testing.T) {
 	}
 }
 
-// Two gaps on one record (named without a digest, and unsigned) settle
-// nothing alone: greedy does not find the pair, and says so in Limits.
+// Two unsigned runs in series settle nothing alone: greedy does not find
+// the pair, and says so in Limits. The input of the first is named without
+// a digest, and is the source itself, which no run wrote: that by_name gap
+// is not ranked.
 func TestRankGapsSeriesGreedyMisses(t *testing.T) {
 	ix, rep := chain(t, true)
 	r := RankGaps(ix, rep, Options{}, 3)[0]
-	if r.Suggestion != nil || len(r.Ranked) != 0 || r.NoLeverage != 3 {
+	if r.Suggestion != nil || len(r.Ranked) != 0 || r.NoLeverage != 2 {
 		t.Fatalf("report %+v", r)
+	}
+	if len(r.NotRanked) != 1 || r.NotRanked[0].Kind != GapByName || r.NotRanked[0].Reason != naNoWriter {
+		t.Errorf("not ranked %+v", r.NotRanked)
 	}
 	if !slices.ContainsFunc(r.Limits, func(l string) bool { return strings.Contains(l, "two gaps that each settle nothing alone") }) {
 		t.Error("limits do not say greedy misses pairs")

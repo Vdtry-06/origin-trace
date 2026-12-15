@@ -210,6 +210,14 @@ func (r *Report) Markdown(w io.Writer) error {
 				p("%s", mdText(s))
 				p("")
 			}
+			if nr := notRankedLines(g); len(nr) > 0 {
+				p("Not ranked:")
+				p("")
+				for _, l := range nr {
+					p("- %s", mdText(l))
+				}
+				p("")
+			}
 		}
 		p("How to read these numbers:")
 		p("")
@@ -360,7 +368,7 @@ func (r *Report) Markdown(w io.Writer) error {
 
 // versionCell is the version of a finding and the dataset it belongs to.
 // gapsIntro opens the section; it contains no data.
-const gapsIntro = "Each gap is a record the graph does not have. Importing it settles some needs_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why \"if refuted\" is mostly n/a."
+const gapsIntro = "Each gap is a record the graph does not have. Importing it settles some needs_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why \"if refuted\" is mostly n/a. Gaps that no import fills today, or whose fill cannot be named, are not ranked: they are counted with the reason."
 
 // gapRows bounds the gaps listed in Markdown and HTML; JSON has them all.
 const gapRows = 20
@@ -408,10 +416,36 @@ func gapWhere(g impact.Gap) string {
 	if a.Run != "" {
 		parts = append(parts, "run "+a.Run)
 	}
+	if a.WrittenBy != "" {
+		parts = append(parts, "written by run "+a.WrittenBy)
+	}
 	if a.Step != "" {
 		parts = append(parts, "step "+a.Step)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// notRankedLines counts the gaps not ranked, by kind and reason, in the
+// order they were found; the JSON report lists each.
+func notRankedLines(g *impact.GapReport) []string {
+	type key struct {
+		kind   impact.GapKind
+		reason string
+	}
+	var order []key
+	n := map[key]int{}
+	for _, x := range g.NotRanked {
+		k := key{x.Kind, x.Reason}
+		if n[k] == 0 {
+			order = append(order, k)
+		}
+		n[k]++
+	}
+	var out []string
+	for _, k := range order {
+		out = append(out, fmt.Sprintf("%d %s %s: %s.", n[k], k.kind, plural(n[k], "gap", "gaps"), k.reason))
+	}
+	return out
 }
 
 func gapFindings(g impact.Gap) string {
@@ -632,6 +666,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"gapNum":         gapNum,
 	"gapWhere":       gapWhere,
 	"gapFindings":    gapFindings,
+	"notRanked":      notRankedLines,
 	"suggestion":     suggestionLine,
 	"gapLimits":      func() []string { return impact.GapLimits },
 	"inc":            func(i int) int { return i + 1 },

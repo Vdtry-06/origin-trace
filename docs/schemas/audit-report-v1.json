@@ -762,6 +762,9 @@
         },
         "version": {
           "type": "string"
+        },
+        "written_by": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -788,6 +791,12 @@
         "no_leverage": {
           "type": "integer"
         },
+        "not_ranked": {
+          "items": {
+            "$ref": "#/$defs/impact.NotRankedGap"
+          },
+          "type": "array"
+        },
         "ranked": {
           "oneOf": [
             {
@@ -810,6 +819,26 @@
         "ranked",
         "no_leverage",
         "limits"
+      ],
+      "type": "object"
+    },
+    "impact.NotRankedGap": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/impact.GapAt"
+        },
+        "gap": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gap",
+        "at",
+        "reason"
       ],
       "type": "object"
     },

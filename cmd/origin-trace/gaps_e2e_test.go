@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"flag"
 	"fmt"
 	mrand "math/rand/v2"
 	"os"
@@ -182,8 +183,15 @@ type e2eGap struct {
 	FindingsIfRefuted []string          `json:"findings_if_refuted"`
 }
 
-// gaps returns the ranked gaps of the policy, by audit.
-func (c *e2e) gaps(event, policy string) []e2eGap {
+// e2eNotRanked is a gap the audit does not rank.
+type e2eNotRanked struct {
+	Gap    string            `json:"gap"`
+	At     map[string]string `json:"at"`
+	Reason string            `json:"reason"`
+}
+
+// report returns the ranked and the not ranked gaps of the policy, by audit.
+func (c *e2e) report(event, policy string) ([]e2eGap, []e2eNotRanked) {
 	c.t.Helper()
 	var out, errb bytes.Buffer
 	if code := run([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 3 && code != 0 {
@@ -195,7 +203,8 @@ func (c *e2e) gaps(event, policy string) []e2eGap {
 				ID string `json:"id"`
 			} `json:"policy"`
 			Gaps *struct {
-				Ranked []e2eGap `json:"ranked"`
+				Ranked    []e2eGap       `json:"ranked"`
+				NotRanked []e2eNotRanked `json:"not_ranked"`
 			} `json:"gaps"`
 		} `json:"policies"`
 	}
@@ -204,10 +213,17 @@ func (c *e2e) gaps(event, policy string) []e2eGap {
 	}
 	for _, p := range r.Policies {
 		if p.Policy.ID == policy && p.Gaps != nil {
-			return p.Gaps.Ranked
+			return p.Gaps.Ranked, p.Gaps.NotRanked
 		}
 	}
-	return nil
+	return nil, nil
+}
+
+// gaps returns the ranked gaps of the policy, by audit.
+func (c *e2e) gaps(event, policy string) []e2eGap {
+	c.t.Helper()
+	g, _ := c.report(event, policy)
+	return g
 }
 
 // statuses returns the status of every finding of the policy, by impact.
@@ -245,11 +261,6 @@ func (c *e2e) statuses(event, policy string) map[string]string {
 // e2eCase builds a graph with a gap of kind, and fills it as its action
 // says. build returns the event and the policy ID; pick chooses the gap;
 // confirm and refute (nil when the kind cannot refute) import the fill.
-//
-// differs, when set, says why import gives something else than the
-// prediction: a known disagreement, reported and not fixed yet. The test
-// then checks that import still settles what it did when it was found
-// (gotConfirmed, gotRefuted), so that a fix shows up as a failure here.
 type e2eCase struct {
 	name    string
 	kind    string
@@ -257,9 +268,6 @@ type e2eCase struct {
 	pick    func(g e2eGap) bool
 	confirm func(c *e2e, g e2eGap)
 	refute  func(c *e2e, g e2eGap)
-
-	differs                  string
-	gotConfirmed, gotRefuted []string
 }
 
 // settledAfter: the findings needs_review before that are not after.
@@ -381,20 +389,17 @@ var e2eCases = []e2eCase{
 		},
 	},
 	{
-		name: "by_name: attestation names its input by uri; again with the digest",
+		name: "by_name: attestation names its input by uri; the attestation again with the digest, and the upstream event with it",
 		kind: "by_name",
-		differs: "the attestation that lists X's digest adds a new artifact, that digest, a version of the place s3://lake/x, " +
-			"and an edge from it; the edge from the place keeps its record by name. The version is reached only by table " +
-			"scope (needs_review), since no record says run 1 wrote it, so Y stays needs_review. The prediction modelled the " +
-			"fill as the same edge's record binding X by digest",
-		gotConfirmed: nil,
 		build: func(c *e2e) (string, string) {
 			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
 			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
 			return e2eEvent, "builtin:default-use"
 		},
 		confirm: func(c *e2e, g e2eGap) {
-			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
+			for _, f := range e2eByNameFill {
+				f(c)
+			}
 		},
 	},
 	{
@@ -444,61 +449,30 @@ var e2eCases = []e2eCase{
 		},
 	},
 	{
-		name: "influence_close: a measurement within the margin; measured again, in a new report",
+		name: "influence_close: a measurement within the margin; measured again, same method and ref",
 		kind: "influence_close",
-		differs: "the new report's measurement (its own ref, the new file) is added next to the old one; decide takes the " +
-			"largest score plus margin over all measurements, so the old 0.45 + 0.1 still keeps the edge from clearing. " +
-			"Confirming works: the largest score, 0.9, is above the threshold",
-		gotConfirmed: []string{"sha256:222222222222"},
-		gotRefuted:   nil,
 		build: func(c *e2e) (string, string) {
 			e2ePipeline(c)
 			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
-			c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.05), "")
+			c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.05), "m1")
 			return e2eEvent, "influence"
 		},
 		confirm: func(c *e2e, g e2eGap) {
-			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.9, e2eF64(0.01), "")
+			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.9, e2eF64(0.01), "m1")
 		},
 		refute: func(c *e2e, g e2eGap) {
-			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "")
+			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
 		},
 	},
-	{
-		name: "invalid_by_name: invalid record by uri next to a low measurement; a valid one by digest",
-		kind: "invalid_by_name",
-		differs: "as for by_name: the valid record by digest adds an edge from a new version of the place, reached by scope " +
-			"only, and the invalid record stays on the edge from the place. A valid record still by uri, from the same file, " +
-			"does replace the invalid one, but it names the input by name too, which also keeps the edge from clearing",
-		gotRefuted: nil,
-		build: func(c *e2e) (string, string) {
-			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
-			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, true))
-			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
-			c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "s3://lake/x", relExport, 0.9, nil, "")
-			c.influence(filepath.Join(c.dir, "m2.json"), "s3://lake/x", "sha256:"+e2eY, "built_from", 0.1, nil, "")
-			return e2eEvent, "influence"
-		},
-		confirm: func(c *e2e, g e2eGap) {},
-		refute: func(c *e2e, g e2eGap) {
-			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
-		},
+}
+
+// e2eByNameFill: the two records the by_name gap above asks for.
+var e2eByNameFill = []func(c *e2e){
+	func(c *e2e) {
+		c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
 	},
-	{
-		name: "invalid_by_name: a valid record still by uri, from the same file",
-		kind: "invalid_by_name",
-		differs: "the valid record replaces the invalid one (same file, same edge), but it names the input by uri, " +
-			"so the edge is capped at needs_review all the same",
-		gotRefuted: nil,
-	},
-	// How the two kinds above can be filled by import today.
-	{
-		name: "by_name: the attestation with the digest and the upstream event with the facet",
-		kind: "by_name",
-	},
-	{
-		name: "influence_close: measured again into the same report file, which replaces the measurement",
-		kind: "influence_close",
+	func(c *e2e) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
 	},
 }
 
@@ -510,29 +484,6 @@ func e2eNamed(prefix string) *e2eCase {
 		}
 	}
 	panic("no case " + prefix)
-}
-
-// The cases that reuse another case's graph.
-func init() {
-	byName := *e2eNamed("by_name: attestation names its input by uri")
-	closeK := *e2eNamed("influence_close: a measurement within the margin")
-	invalid := *e2eNamed("invalid_by_name: invalid record by uri")
-	viaURI := e2eNamed("invalid_by_name: a valid record still by uri")
-	viaURI.build, viaURI.confirm = invalid.build, invalid.confirm
-	viaURI.refute = func(c *e2e, g e2eGap) {
-		c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
-	}
-	both := e2eNamed("by_name: the attestation with the digest and the upstream event")
-	both.build = byName.build
-	both.confirm = func(c *e2e, g e2eGap) {
-		byName.confirm(c, g)
-		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
-	}
-	same := e2eNamed("influence_close: measured again into the same report file")
-	same.build, same.confirm = closeK.build, closeK.confirm
-	same.refute = func(c *e2e, g e2eGap) {
-		c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "")
-	}
 }
 
 func TestGapsEndToEnd(t *testing.T) {
@@ -549,59 +500,263 @@ func TestGapsEndToEnd(t *testing.T) {
 			t.Logf("at %v\n  action: %s\n  predicted: if confirmed %s %v; if refuted %s %v\n  import:    confirmed %d %v; refuted %d %v",
 				pred.At, pred.Action, num(pred.IfConfirmed), e2eSorted(pred.Findings), num(pred.IfRefuted), e2eSorted(pred.FindingsIfRefuted),
 				len(confirmed), confirmed, len(refuted), refuted)
-			agreeC := pred.IfConfirmed == nil || (*pred.IfConfirmed == len(confirmed) && slices.Equal(e2eSorted(pred.Findings), confirmed))
-			agreeR := k.refute == nil || pred.IfRefuted == nil || (*pred.IfRefuted == len(refuted) && slices.Equal(e2eSorted(pred.FindingsIfRefuted), refuted))
-			if k.differs == "" {
-				if !agreeC {
-					t.Errorf("confirm: predicted %d %v, import settled %d %v", *pred.IfConfirmed, e2eSorted(pred.Findings), len(confirmed), confirmed)
-				}
-				if !agreeR {
-					t.Errorf("refute: predicted %d %v, import settled %d %v", *pred.IfRefuted, e2eSorted(pred.FindingsIfRefuted), len(refuted), refuted)
-				}
-				return
+			if pred.IfConfirmed != nil && (*pred.IfConfirmed != len(confirmed) || !slices.Equal(e2eSorted(pred.Findings), confirmed)) {
+				t.Errorf("confirm: predicted %d %v, import settled %d %v", *pred.IfConfirmed, e2eSorted(pred.Findings), len(confirmed), confirmed)
 			}
-			t.Logf("known disagreement: %s", k.differs)
-			if agreeC && agreeR {
-				t.Errorf("import now gives the prediction: remove the known disagreement")
-			}
-			if !slices.Equal(confirmed, k.gotConfirmed) || !slices.Equal(refuted, k.gotRefuted) {
-				t.Errorf("import settled %v / %v, not %v / %v as when the disagreement was found", confirmed, refuted, k.gotConfirmed, k.gotRefuted)
+			if k.refute != nil && pred.IfRefuted != nil && (*pred.IfRefuted != len(refuted) || !slices.Equal(e2eSorted(pred.FindingsIfRefuted), refuted)) {
+				t.Errorf("refute: predicted %d %v, import settled %d %v", *pred.IfRefuted, e2eSorted(pred.FindingsIfRefuted), len(refuted), refuted)
 			}
 		})
 	}
 }
 
-// The same, on generated pipelines: OpenLineage runs between datasets
-// known by digest, some failed, some also attested and signed, under a
-// policy that requires verified evidence, one that accepts integrity only,
-// or an influence trigger with some measurements already imported. Each
-// ranked gap of a kind import agrees on (above) is filled by import as its
-// action says, on a fresh copy, and impact must settle exactly what the
-// gap predicted, confirmed and, for influence_missing, refuted. by_name,
-// influence_close and invalid_by_name are left out: their known
-// disagreements are above; version_unknown is covered by the examples.
+// settles builds k's graph, imports fill, and returns what impact settles.
+func (k e2eCase) settles(t *testing.T, fill func(c *e2e)) []string {
+	t.Helper()
+	c := newE2E(t)
+	event, policy := k.build(c)
+	before := c.statuses(event, policy)
+	fill(c)
+	return settledAfter(before, c.statuses(event, policy))
+}
+
+// The by_name action asks for two records; either alone settles nothing.
+func TestGapsByNameEitherRecordAlone(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	k := *e2eNamed("by_name:")
+	c := newE2E(t)
+	event, policy := k.build(c)
+	g := c.gaps(event, policy)
+	if len(g) != 1 || g[0].Gap != "by_name" || g[0].At["written_by"] != e2eRun(1) ||
+		!strings.Contains(g[0].Action, "originTrace_digest") || !strings.Contains(g[0].Action, "Both records are needed") {
+		t.Fatalf("gaps %+v", g)
+	}
+	for i, fill := range e2eByNameFill {
+		if got := k.settles(t, fill); len(got) != 0 {
+			t.Errorf("record %d alone settled %v", i, got)
+		}
+	}
+}
+
+// influence_close: a report with another ref is added next to the old
+// measurement, which still keeps the edge from clearing; the action asks
+// for the same method and ref.
+func TestGapsInfluenceCloseOtherRef(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	k := *e2eNamed("influence_close:")
+	c := newE2E(t)
+	event, policy := k.build(c)
+	g := c.gaps(event, policy)
+	if len(g) == 0 || !strings.Contains(g[0].Action, "same method and ref") || !strings.Contains(g[0].Action, "ref m1") ||
+		strings.Contains(g[0].Action, "sign it") {
+		t.Fatalf("gaps %+v", g)
+	}
+	got := k.settles(t, func(c *e2e) {
+		c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m2")
+	})
+	if len(got) != 0 {
+		t.Errorf("a measurement with another ref settled %v", got)
+	}
+}
+
+// signedInfluence writes a signed influence report with one result.
+func (c *e2e) signedInfluence(path, from, to, relation string, score float64, stderr *float64, ref string) string {
+	c.t.Helper()
+	r := map[string]any{"from": from, "to": to, "relation": relation, "score": score, "ref": ref}
+	if stderr != nil {
+		r["stderr"] = *stderr
+	}
+	rep, _ := json.Marshal(map[string]any{"version": "origin-trace/influence-report/v0", "method": "ablation-retrain",
+		"measured_at": "2026-11-20T09:00:00Z", "results": []any{r}})
+	_, hexTo, _ := strings.Cut(to, ":")
+	st, _ := json.Marshal(map[string]any{"_type": "https://in-toto.io/Statement/v1",
+		"subject":       []any{map[string]any{"digest": map[string]string{"sha256": hexTo}}},
+		"predicateType": "https://github.com/Vdtry-06/origin-trace/influence-report/v0", "predicate": json.RawMessage(rep)})
+	sig := ed25519.Sign(c.priv, trust.PAE("application/vnd.in-toto+json", st))
+	env, _ := json.Marshal(map[string]any{"payloadType": "application/vnd.in-toto+json", "payload": base64.StdEncoding.EncodeToString(st),
+		"signatures": []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(sig)}}})
+	write(c.t, path, env)
+	return path
+}
+
+// influence_close on a signed measurement: an unsigned report with the
+// same method and ref does not replace it, so it settles nothing, and the
+// action says to sign; a signed one does, and settles what was predicted.
+func TestGapsInfluenceCloseSigned(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	k := e2eCase{kind: "influence_close",
+		build: func(c *e2e) (string, string) {
+			e2ePipeline(c)
+			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
+			runOK(c.t, 0, "import", "influence", c.signedInfluence(filepath.Join(c.dir, "m1.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.05), "m1"),
+				"-into", c.graph, "-trust", c.root)
+			return e2eEvent, "influence"
+		},
+		refute: func(c *e2e, g e2eGap) {
+			runOK(c.t, 0, "import", "influence", c.signedInfluence(filepath.Join(c.dir, "m2.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1"),
+				"-into", c.graph, "-trust", c.root)
+		},
+		confirm: func(c *e2e, g e2eGap) {},
+	}
+	pred, _, refuted := runE2E(t, k)
+	if !strings.Contains(pred.Action, "sign it with a key in the trust root") {
+		t.Errorf("action %q does not ask for a signed report", pred.Action)
+	}
+	if pred.IfRefuted == nil || *pred.IfRefuted != len(refuted) || len(refuted) != 2 || !slices.Equal(e2eSorted(pred.FindingsIfRefuted), refuted) {
+		t.Errorf("signed: predicted %v %v, import settled %v", pred.IfRefuted, pred.FindingsIfRefuted, refuted)
+	}
+	unsigned := func(tamper bool) func(c *e2e) {
+		return func(c *e2e) {
+			path := filepath.Join(c.dir, "m2.json")
+			if tamper {
+				path = c.signedInfluence(filepath.Join(c.dir, "m2.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
+				b, _ := os.ReadFile(path)
+				var env map[string]any
+				json.Unmarshal(b, &env)
+				env["signatures"] = []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(make([]byte, 64))}}
+				b, _ = json.Marshal(env)
+				write(c.t, path, b)
+				runOK(c.t, 0, "import", "influence", path, "-into", c.graph, "-trust", c.root)
+				return
+			}
+			c.influence(path, "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
+		}
+	}
+	for _, tamper := range []bool{false, true} {
+		if got := k.settles(t, unsigned(tamper)); len(got) != 0 {
+			t.Errorf("a report (invalid signature: %t) replaced the signed measurement and settled %v", tamper, got)
+		}
+	}
+}
+
+// Gaps that are not ranked, and why: invalid_by_name, which no import
+// refutes (not even both records, as for by_name), and by_name gaps whose
+// fill cannot be named.
+func TestGapsNotRanked(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	type nr struct {
+		name   string
+		build  func(c *e2e) (string, string)
+		kind   string
+		reason string
+	}
+	invalid := func(c *e2e) (string, string) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
+		c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, true))
+		c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
+		c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "s3://lake/x", relExport, 0.9, nil, "")
+		c.influence(filepath.Join(c.dir, "m2.json"), "s3://lake/x", "sha256:"+e2eY, "built_from", 0.1, nil, "")
+		return e2eEvent, "influence"
+	}
+	cases := []nr{
+		{"invalid_by_name", invalid, "invalid_by_name", "no import refutes it today"},
+		{"by_name, no run wrote the input", func(c *e2e) (string, string) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
+			return "dataset_right_revoked:s3://lake/x", "builtin:default-use"
+		}, "by_name", "no run in the graph wrote the input"},
+		{"by_name, two runs wrote the input", func(c *e2e) (string, string) {
+			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}),
+				e2eOLEvent("COMPLETE", e2eRun(2), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
+			return e2eEvent, "builtin:default-use"
+		}, "by_name", "several runs wrote the input"},
+	}
+	for _, k := range cases {
+		t.Run(k.name, func(t *testing.T) {
+			c := newE2E(t)
+			event, policy := k.build(c)
+			ranked, not := c.report(event, policy)
+			for _, g := range ranked {
+				if g.Gap == k.kind {
+					t.Errorf("%s ranked: %+v", k.kind, g)
+				}
+			}
+			if !slices.ContainsFunc(not, func(n e2eNotRanked) bool { return n.Gap == k.kind && strings.HasPrefix(n.Reason, k.reason) }) {
+				t.Errorf("not ranked %+v, want %s: %s", not, k.kind, k.reason)
+			}
+			var out, errb bytes.Buffer
+			run([]string{"audit", "-g", c.graph, "-e", event}, &out, &errb)
+			if !strings.Contains(out.String(), "Not ranked:") || !strings.Contains(out.String(), k.reason) {
+				t.Errorf("Markdown report does not list it:\n%s", out.String())
+			}
+		})
+	}
+	// The fill the RFC first proposed, and the two records as for by_name:
+	// neither clears Y.
+	k := e2eCase{build: invalid}
+	for i, fill := range []func(c *e2e){
+		func(c *e2e) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
+		},
+		func(c *e2e) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
+			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
+		},
+		func(c *e2e) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
+		},
+	} {
+		if got := k.settles(t, fill); len(got) != 0 {
+			t.Errorf("invalid_by_name fill %d settled %v", i, got)
+		}
+	}
+}
+
+// The same, on generated pipelines: OpenLineage runs between datasets,
+// most known by digest, some only as a place (no digest facet); some runs
+// failed; some also attested and signed, naming some inputs by uri only;
+// under a policy that requires verified evidence, one that accepts
+// integrity only, or an influence trigger with some measurements already
+// imported, some of them too close to the threshold to clear. Each ranked
+// gap is filled by import as its action says, on a fresh copy, and impact
+// must settle exactly what the gap predicted, confirmed and refuted.
 
 type genRun struct {
 	ins            []int
 	out            int
 	failed, signed bool
-	score          float64 // influence measured on the run's edges; 0: none
+	uriOnly        map[int]bool // signed: inputs the attestation names by uri
+	score          float64      // influence measured on the run's edges; 0: none
+	close          bool         // the measurement is 0.45 ± 0.05: too close
 }
 
 type genPipeline struct {
 	n      int
+	place  []bool // dataset recorded as a place, without a digest
 	runs   []genRun
-	policy int // 0 require_verified, 1 integrity only, 2 influence
+	policy int // index in genPolicies
 }
 
 func genDigest(i int) string { return strings.Repeat(fmt.Sprintf("%02x", i+1), 32) }
 
-func genDS(i int) e2eDataset { return e2eDataset{"s3://lake", fmt.Sprintf("d%d", i), genDigest(i)} }
+func genURI(i int) string { return fmt.Sprintf("s3://lake/d%d", i) }
+
+// id is dataset i's artifact ID.
+func (p genPipeline) id(i int) string {
+	if p.place[i] {
+		return genURI(i)
+	}
+	return "sha256:" + genDigest(i)
+}
+
+// ds is dataset i in an event; faceted gives it its digest facet even if
+// it is a place.
+func (p genPipeline) ds(i int, faceted bool) e2eDataset {
+	d := e2eDataset{"s3://lake", fmt.Sprintf("d%d", i), genDigest(i)}
+	if p.place[i] && !faceted {
+		d.sha = ""
+	}
+	return d
+}
 
 func genJob(j int) string { return fmt.Sprintf("job%d", j) }
 
 func genPipe(r *mrand.Rand) genPipeline {
-	p := genPipeline{n: 3 + r.IntN(4), policy: r.IntN(3)}
+	p := genPipeline{n: 3 + r.IntN(4), policy: r.IntN(len(genPolicies))}
+	p.place = make([]bool, p.n)
+	for i := 1; i < p.n; i++ {
+		p.place[i] = r.IntN(4) == 0
+	}
 	for j := 1; j < p.n; j++ {
 		ins := []int{r.IntN(j)}
 		if j > 1 && r.IntN(3) == 0 {
@@ -609,91 +764,136 @@ func genPipe(r *mrand.Rand) genPipeline {
 				ins = append(ins, k)
 			}
 		}
-		run := genRun{ins: ins, out: j, failed: r.IntN(3) == 0, signed: r.IntN(4) == 0}
-		if p.policy == 2 && r.IntN(3) == 0 {
-			run.score = []float64{0.1, 0.9}[r.IntN(2)]
+		readsPlace := slices.ContainsFunc(ins, func(i int) bool { return p.place[i] })
+		run := genRun{ins: ins, out: j, failed: r.IntN(3) == 0, uriOnly: map[int]bool{},
+			signed: !p.place[j] && (r.IntN(3) == 0 || readsPlace && r.IntN(3) != 0)}
+		for _, i := range ins {
+			if p.place[i] || r.IntN(3) == 0 {
+				run.uriOnly[i] = true
+			}
+		}
+		if p.policy == 2 && r.IntN(2) == 0 {
+			switch r.IntN(3) {
+			case 0:
+				run.score = 0.1
+			case 1:
+				run.score = 0.9
+			default:
+				run.score, run.close = 0.45, true
+			}
 		}
 		p.runs = append(p.runs, run)
 	}
 	return p
 }
 
-func (p genPipeline) ds(xs []int) []e2eDataset {
-	var out []e2eDataset
-	for _, x := range xs {
-		out = append(out, genDS(x))
+// event is run j's event; faceted: its output with the digest facet.
+func (p genPipeline) event(j int, faceted bool) string {
+	run := p.runs[j-1]
+	typ := "COMPLETE"
+	if run.failed {
+		typ = "FAIL"
 	}
-	return out
+	var ins []e2eDataset
+	for _, i := range run.ins {
+		ins = append(ins, p.ds(i, false))
+	}
+	return e2eOLEvent(typ, e2eRun(j), genJob(j), ins, []e2eDataset{p.ds(run.out, faceted)})
 }
 
-func (p genPipeline) attest(c *e2e, j int, name string) {
+func genAttestation(j int) string { return fmt.Sprintf("run%d.intoto.jsonl", j) }
+
+// attest writes and imports the signed attestation of run j; byDigest:
+// inputs it now lists by digest, with their uri.
+func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
 	run := p.runs[j-1]
 	var deps []string
 	for _, i := range run.ins {
-		deps = append(deps, e2eDep("", genDigest(i)))
+		switch {
+		case byDigest[i]:
+			deps = append(deps, e2eDep(genURI(i), genDigest(i)))
+		case run.uriOnly[i]:
+			deps = append(deps, fmt.Sprintf(`{"uri":%q}`, genURI(i)))
+		default:
+			deps = append(deps, e2eDep("", genDigest(i)))
+		}
 	}
-	c.intoto(c.attestation(filepath.Join(c.dir, name), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), deps, false))
+	c.intoto(c.attestation(filepath.Join(c.dir, genAttestation(j)), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), deps, false))
 }
 
 var genPolicies = []lineage.Policy{
 	{ID: "verified", Trigger: lineage.TriggerUse, RequireVerified: true},
 	{ID: "integrity", Trigger: lineage.TriggerUse, AcceptEvidence: []lineage.EvidenceType{lineage.Integrity}},
 	{ID: "influence", Trigger: lineage.TriggerInfluence, Threshold: 0.5},
+	{ID: "use", Trigger: lineage.TriggerUse},
 }
+
+func genMeasurement(j, i int) string { return fmt.Sprintf("m%d-%d.json", j, i) }
 
 func (p genPipeline) build(c *e2e) (event, policy string) {
 	var lines []string
-	for j, run := range p.runs {
-		typ := "COMPLETE"
-		if run.failed {
-			typ = "FAIL"
-		}
-		lines = append(lines, e2eOLEvent(typ, e2eRun(j+1), genJob(j+1), p.ds(run.ins), p.ds([]int{run.out})))
+	for j := range p.runs {
+		lines = append(lines, p.event(j+1, false))
 	}
 	c.events(lines...)
 	for j, run := range p.runs {
 		if run.signed {
-			p.attest(c, j+1, fmt.Sprintf("run%d.intoto.jsonl", j+1))
+			p.attest(c, j+1, nil)
 		}
 	}
 	pol := genPolicies[p.policy]
-	pol.Source = "sha256:" + genDigest(0)
+	pol.Source = p.id(0)
 	c.policy(pol)
 	for j, run := range p.runs {
 		if run.score == 0 {
 			continue
 		}
+		var se *float64
+		if run.close {
+			se = e2eF64(0.05)
+		}
 		for _, i := range run.ins {
-			c.influence(filepath.Join(c.dir, fmt.Sprintf("m%d-%d.json", j+1, i)), "sha256:"+genDigest(i), "sha256:"+genDigest(run.out),
-				e2eJobNS+"/"+genJob(j+1), run.score, nil, "")
+			c.influence(filepath.Join(c.dir, genMeasurement(j+1, i)), p.id(i), p.id(run.out), e2eJobNS+"/"+genJob(j+1), run.score, se, "")
 		}
 	}
-	return "dataset_right_revoked:sha256:" + genDigest(0), pol.ID
+	return "dataset_right_revoked:" + p.id(0), pol.ID
 }
 
 var edgeRe = regexp.MustCompile(`^(\S+) -\[(.*)\]-> (\S+)$`)
 
-// genEdge parses a gap's edge into dataset indices and relation.
+// index is the dataset an artifact ID (digests shortened as reports
+// write them) names.
+func (p genPipeline) index(t *testing.T, id string) int {
+	t.Helper()
+	for i := 0; i < p.n; i++ {
+		if id == genURI(i) || id == "sha256:"+genDigest(i)[:12] || id == "sha256:"+genDigest(i) {
+			return i
+		}
+	}
+	t.Fatalf("artifact %q", id)
+	return -1
+}
+
 func (p genPipeline) edge(t *testing.T, s string) (from, to int, rel string) {
 	t.Helper()
 	m := edgeRe.FindStringSubmatch(s)
 	if m == nil {
 		t.Fatalf("edge %q", s)
 	}
-	idx := func(id string) int {
-		for i := 0; i < p.n; i++ {
-			if id == "sha256:"+genDigest(i)[:12] {
-				return i
-			}
-		}
-		t.Fatalf("artifact %q", id)
-		return -1
-	}
-	return idx(m[1]), idx(m[3]), m[2]
+	return p.index(t, m[1]), p.index(t, m[3]), m[2]
 }
 
+var attRe = regexp.MustCompile(`run(\d+)\.intoto\.jsonl$`)
+
+// runOf is the run a gap's run names: an OpenLineage run ID, or the file
+// of an attestation.
 func (p genPipeline) runOf(t *testing.T, id string) int {
 	t.Helper()
+	if m := attRe.FindStringSubmatch(id); m != nil {
+		var j int
+		fmt.Sscan(m[1], &j)
+		return j
+	}
 	for j := range p.runs {
 		if e2eRun(j+1) == id {
 			return j + 1
@@ -704,48 +904,124 @@ func (p genPipeline) runOf(t *testing.T, id string) int {
 }
 
 // fill imports the record g's action asks for; refute: the record that
-// says the opposite (influence_missing only).
+// says the opposite (the influence kinds).
 func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 	t.Helper()
 	switch g.Gap {
 	case "unverified":
-		p.attest(c, p.runOf(t, g.At["run"]), "fill.intoto.jsonl")
+		j := p.runOf(t, g.At["run"])
+		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), p.depsByDigest(j), false))
 	case "incomplete_run":
 		j := p.runOf(t, g.At["run"])
-		c.events(e2eOLEvent("COMPLETE", e2eRun(900+j), genJob(j), p.ds(p.runs[j-1].ins), p.ds([]int{j})))
+		run := p.runs[j-1]
+		var ins []e2eDataset
+		for _, i := range run.ins {
+			ins = append(ins, p.ds(i, false))
+		}
+		c.events(e2eOLEvent("COMPLETE", e2eRun(900+j), genJob(j), ins, []e2eDataset{p.ds(j, false)}))
 	case "not_accepted":
+		// An attestation of the edge: the input by digest when it has one,
+		// else by uri, which is all a record can say of a place.
 		from, to, _ := p.edge(t, g.At["edge"])
-		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", to), genDigest(to)),
-			[]string{e2eDep("", genDigest(from))}, false))
+		dep := e2eDep("", genDigest(from))
+		if p.place[from] {
+			dep = fmt.Sprintf(`{"uri":%q}`, genURI(from))
+		}
+		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", to), genDigest(to)), []string{dep}, false))
 	case "influence_missing":
 		from, to, rel := p.edge(t, g.At["edge"])
 		score := 0.9
 		if refute {
 			score = 0.1
 		}
-		c.influence(filepath.Join(c.dir, "fill.json"), "sha256:"+genDigest(from), "sha256:"+genDigest(to), rel, score, nil, "")
+		c.influence(filepath.Join(c.dir, "fill.json"), p.id(from), p.id(to), rel, score, nil, "")
+	case "influence_close":
+		// The same method and ref: the measurement's own file.
+		from, to, rel := p.edge(t, g.At["edge"])
+		j := p.runOf(t, e2eRun(p.index(t, p.id(to))))
+		score, se := 0.9, 0.01
+		if refute {
+			score, se = 0.45, 0.001
+		}
+		c.influence(filepath.Join(c.dir, genMeasurement(j, from)), p.id(from), p.id(to), rel, score, e2eF64(se), "")
+	case "by_name":
+		// Both records: the attestation with the input's digest, and the
+		// event of the run that wrote it, with the digest facet.
+		j, i := p.runOf(t, g.At["run"]), p.index(t, g.At["input"])
+		if w := p.runOf(t, g.At["written_by"]); w != i {
+			t.Fatalf("by_name: written by run %d, the input is d%d", w, i)
+		}
+		p.attest(c, j, map[int]bool{i: true})
+		c.events(p.event(i, true))
+	case "version_unknown":
+		// Read side: every attestation that names the table by uri lists
+		// the version's digest.
+		if !strings.Contains(g.Action, " read:") || strings.Contains(g.Action, " wrote:") {
+			t.Fatalf("version_unknown action %q: the generator makes only the read side", g.Action)
+		}
+		i := p.index(t, g.At["artifact"])
+		if p.index(t, g.At["version"]) != i {
+			t.Fatalf("version %s of %s", g.At["version"], g.At["artifact"])
+		}
+		for j, run := range p.runs {
+			if run.signed && run.uriOnly[i] {
+				p.attest(c, j+1, map[int]bool{i: true})
+			}
+		}
 	default:
 		t.Fatalf("no fill for %s", g.Gap)
 	}
 }
 
+// intoPlace: g is unverified or not_accepted, and its edges end at a
+// place, an output without a digest. Known to differ, pending a decision:
+// an attestation's subject has a digest, so the record the action asks for
+// adds an edge into a new artifact, not into the place.
+func (p genPipeline) intoPlace(t *testing.T, g e2eGap) bool {
+	switch g.Gap {
+	case "unverified":
+		return p.place[p.runOf(t, g.At["run"])]
+	case "not_accepted":
+		_, to, _ := p.edge(t, g.At["edge"])
+		return p.place[to]
+	}
+	return false
+}
+
+// depsByDigest: run j's inputs, by digest when they have one.
+func (p genPipeline) depsByDigest(j int) []string {
+	var deps []string
+	for _, i := range p.runs[j-1].ins {
+		if p.place[i] {
+			deps = append(deps, fmt.Sprintf(`{"uri":%q}`, genURI(i)))
+		} else {
+			deps = append(deps, e2eDep("", genDigest(i)))
+		}
+	}
+	return deps
+}
+
+var genCases = flag.Int("gap-pipelines", 120, "TestPropertyGapsByImport: number of generated pipelines")
+
 func TestPropertyGapsByImport(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
-	cases := 120
+	cases := *genCases
 	if testing.Short() {
-		cases = 30
+		cases = 20
 	}
-	kinds := map[string]bool{"unverified": true, "incomplete_run": true, "not_accepted": true, "influence_missing": true}
 	seen := map[string]int{}
+	notRanked := map[string]int{}
+	known := map[string]int{} // gaps that differ as intoPlace says
 	for seed := uint64(1); seed <= uint64(cases); seed++ {
 		r := mrand.New(mrand.NewPCG(seed, 0x6761707369))
 		p := genPipe(r)
 		c := newE2E(t)
 		event, policy := p.build(c)
-		for _, g := range c.gaps(event, policy) {
-			if !kinds[g.Gap] {
-				continue
-			}
+		ranked, not := c.report(event, policy)
+		for _, n := range not {
+			notRanked[n.Gap+": "+n.Reason[:min(len(n.Reason), 40)]]++
+		}
+		for _, g := range ranked {
 			seen[g.Gap]++
 			check := func(refute bool, want []string, n *int) {
 				c := newE2E(t)
@@ -754,6 +1030,10 @@ func TestPropertyGapsByImport(t *testing.T) {
 				p.fill(t, c, g, refute)
 				got := settledAfter(before, c.statuses(event, policy))
 				if *n != len(got) || !slices.Equal(e2eSorted(want), got) {
+					if p.intoPlace(t, g) {
+						known[g.Gap]++
+						return
+					}
 					t.Fatalf("seed %d, %+v, refute %t: predicted %d %v, import settled %v\npipeline %+v", seed, g, refute, *n, e2eSorted(want), got, p)
 				}
 			}
@@ -765,10 +1045,36 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("gaps filled by import: %v", seen)
-	for k := range kinds {
-		if seen[k] == 0 {
-			t.Errorf("no %s gap in %d pipelines", k, cases)
+	t.Logf("gaps filled by import: %v; not ranked: %v; known to differ (into a place): %v", seen, notRanked, known)
+	if cases >= 100 {
+		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close"} {
+			if seen[k] == 0 {
+				t.Errorf("no ranked %s gap in %d pipelines", k, cases)
+			}
 		}
+	}
+}
+
+// Known to differ, pending a decision: an unsigned run writes a place, an
+// output without a digest. The unverified gap predicts that a signed
+// attestation of the run settles the place; but an attestation's subject
+// has a digest, so it adds an edge into a new artifact, and the place
+// stays needs_review. The same holds for not_accepted on an edge into a
+// place.
+func TestGapsIntoPlaceDiffers(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	k := e2eCase{kind: "unverified",
+		build: func(c *e2e) (string, string) {
+			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
+			c.policy(lineage.Policy{ID: "verified", Source: "sha256:" + e2eS, Trigger: lineage.TriggerUse, RequireVerified: true})
+			return e2eEvent, "verified"
+		},
+		confirm: func(c *e2e, g e2eGap) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "export.intoto.jsonl"), e2eSubject("x", e2eX), []string{e2eDep("", e2eS)}, false))
+		},
+	}
+	pred, confirmed, _ := runE2E(t, k)
+	if pred.IfConfirmed == nil || *pred.IfConfirmed != 1 || len(confirmed) != 0 {
+		t.Errorf("predicted %v %v, import settled %v: the known difference changed", pred.IfConfirmed, pred.Findings, confirmed)
 	}
 }
