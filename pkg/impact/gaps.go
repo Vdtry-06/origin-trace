@@ -1251,6 +1251,8 @@ func (a *gapAnalysis) finish(g *Gap) {
 		g.At = GapAt{Run: g.ref, Step: step()}
 		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
 			g.Action = fmt.Sprintf("sign influence report %s with a key in the trust root and import it with -trust", g.ref)
+		} else if isFileRef(g.ref) {
+			g.Action = fmt.Sprintf("sign the attestations in %s with a key in the trust root and import them again with -trust", g.ref)
 		} else {
 			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with a key in the trust root and import it with -trust", runName(g.ref))
 		}
@@ -1302,18 +1304,31 @@ func (a *gapAnalysis) finish(g *Gap) {
 	}
 }
 
+// runName names the records with ref: a run (OpenLineage run ID), or the
+// file an attestation was imported from.
 func runName(ref string) string {
-	if ref == "" {
+	switch {
+	case ref == "":
 		return "the record of this edge"
+	case isFileRef(ref):
+		return "the record in " + ref
 	}
 	return "run " + ref
 }
 
+func isFileRef(ref string) bool {
+	return !strings.Contains(ref, "://") && (strings.HasSuffix(ref, ".json") || strings.HasSuffix(ref, ".jsonl"))
+}
+
 func runList(refs []string) string {
 	if len(refs) == 1 {
-		return "run " + refs[0]
+		return runName(refs[0])
 	}
-	return "runs " + strings.Join(refs, ", ")
+	names := make([]string, len(refs))
+	for i, r := range refs {
+		names[i] = runName(r)
+	}
+	return strings.Join(names, ", ")
 }
 
 func stepName(step string) string {

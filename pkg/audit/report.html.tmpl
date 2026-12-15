@@ -53,6 +53,22 @@
 {{end}}{{range .Notes}}<li>Note: {{vis .}}</li>
 {{end}}</ul>
 
+{{if .HasGaps}}<h2>Gaps to fill first</h2>
+<p>{{gapsIntro}}</p>
+{{range .Policies}}{{if .Gaps}}
+<h3>Policy <span class="id">{{vis .Policy.ID}}</span></h3>
+<p>{{vis (gapsLine .Gaps)}}</p>
+{{if .Gaps.Ranked}}<table>
+<tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
+{{range $i, $g := gapRows .Gaps}}<tr><td>{{inc $i}}</td><td><code>{{$g.Kind}}</code></td><td class="id">{{vis (gapWhere $g)}}</td><td>{{gapNum $g.IfConfirmed}}</td><td>{{gapNum $g.EitherWay}}</td><td>{{gapNum $g.IfRefuted}}</td><td class="id">{{vis (gapFindings $g)}}</td><td>{{vis $g.Action}}</td></tr>
+{{end}}</table>
+{{with gapMore .Gaps}}<p>{{.}} more in the JSON report.</p>{{end}}{{end}}
+{{with suggestion .Gaps}}<p>{{vis .}}</p>{{end}}
+{{end}}{{end}}<p>How to read these numbers:</p>
+<ul>
+{{range gapLimits}}<li>{{vis .}}.</li>
+{{end}}</ul>
+{{end -}}
 <h2>Findings</h2>
 {{range .Policies}}
 <h3>Policy <span class="id">{{vis .Policy.ID}}</span></h3>

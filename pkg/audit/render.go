@@ -179,6 +179,46 @@ func (r *Report) Markdown(w io.Writer) error {
 	}
 	p("")
 
+	if r.HasGaps() {
+		p("## Gaps to fill first")
+		p("")
+		p("%s", mdProse(gapsIntro))
+		p("")
+		for _, pol := range r.Policies {
+			g := pol.Gaps
+			if g == nil {
+				continue
+			}
+			p("### Policy %s", mdText(pol.Policy.ID))
+			p("")
+			p("%s", mdText(gapsLine(g)))
+			p("")
+			if len(g.Ranked) > 0 {
+				p("| # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |")
+				p("|---:|---|---|---:|---:|---:|---|---|")
+				for i, x := range shownGaps(g) {
+					p("| %d | %s | %s | %s | %s | %s | %s | %s |", i+1, mdText(string(x.Kind)), mdText(gapWhere(x)), gapNum(x.IfConfirmed),
+						gapNum(x.EitherWay), gapNum(x.IfRefuted), mdText(gapFindings(x)), mdText(x.Action))
+				}
+				p("")
+				if n := len(g.Ranked) - len(shownGaps(g)); n > 0 {
+					p("%d more %s in the JSON report.", n, plural(n, "gap is", "gaps are"))
+					p("")
+				}
+			}
+			if s := suggestionLine(g); s != "" {
+				p("%s", mdText(s))
+				p("")
+			}
+		}
+		p("How to read these numbers:")
+		p("")
+		for _, l := range impact.GapLimits {
+			p("- %s.", mdText(l))
+		}
+		p("")
+	}
+
 	p("## Findings")
 	p("")
 	for _, pol := range r.Policies {
@@ -319,6 +359,85 @@ func (r *Report) Markdown(w io.Writer) error {
 }
 
 // versionCell is the version of a finding and the dataset it belongs to.
+// gapsIntro opens the section; it contains no data.
+const gapsIntro = "Each gap is a record the graph does not have. Importing it settles some needs_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why \"if refuted\" is mostly n/a."
+
+// gapRows bounds the gaps listed in Markdown and HTML; JSON has them all.
+const gapRows = 20
+
+// HasGaps reports whether a policy has a gap ranking.
+func (r *Report) HasGaps() bool {
+	return slices.ContainsFunc(r.Policies, func(p PolicyResult) bool { return p.Gaps != nil })
+}
+
+func shownGaps(g *impact.GapReport) []impact.Gap {
+	return g.Ranked[:min(len(g.Ranked), gapRows)]
+}
+
+func gapsLine(g *impact.GapReport) string {
+	need := fmt.Sprintf("%d %s", g.NeedsReview, plural(g.NeedsReview, "finding needs", "findings need"))
+	s := fmt.Sprintf("%s review; %d %s at least one of them.", need, len(g.Ranked), plural(len(g.Ranked), "gap settles", "gaps settle"))
+	if len(g.Ranked) == 0 {
+		s = need + " review; no single gap settles any of them."
+	}
+	if g.NoLeverage > 0 {
+		s += fmt.Sprintf(" %d other %s on their own.", g.NoLeverage, plural(g.NoLeverage, "gap on their paths settles none", "gaps on their paths settle none"))
+	}
+	return s
+}
+
+func gapNum(n *int) string {
+	if n == nil {
+		return "n/a"
+	}
+	return fmt.Sprint(*n)
+}
+
+func gapWhere(g impact.Gap) string {
+	a := g.At
+	var parts []string
+	switch {
+	case a.Artifact != "" && a.Version != "":
+		parts = append(parts, fmt.Sprintf("%s, version %s", a.Artifact, a.Version))
+	case a.Edge != "":
+		parts = append(parts, a.Edge)
+	}
+	if a.Input != "" {
+		parts = append(parts, "input "+a.Input)
+	}
+	if a.Run != "" {
+		parts = append(parts, "run "+a.Run)
+	}
+	if a.Step != "" {
+		parts = append(parts, "step "+a.Step)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func gapFindings(g impact.Gap) string {
+	fs := g.Findings
+	if len(fs) == 0 {
+		fs = g.FindingsIfRefuted
+	}
+	if len(fs) <= 3 {
+		return strings.Join(fs, ", ")
+	}
+	return strings.Join(fs[:3], ", ") + ", …"
+}
+
+func suggestionLine(g *impact.GapReport) string {
+	s := g.Suggestion
+	if s == nil {
+		return ""
+	}
+	nums := make([]string, len(s.Gaps))
+	for i, x := range s.Gaps {
+		nums[i] = fmt.Sprint(x + 1)
+	}
+	return fmt.Sprintf("Suggestion (%s, up to %d gaps; not necessarily the best combination): fill gaps %s together; %d %s become affected.",
+		s.Method, s.K, strings.Join(nums, ", "), s.Settles, plural(s.Settles, "finding", "findings"))
+}
+
 func versionCell(f Finding) string {
 	if f.Version == "" {
 		return ""
@@ -506,6 +625,16 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"parentName":     func(f Finding) string { p, _ := f.Parent(); return p },
 	"sharedHops":     func(f Finding) string { _, n := f.Parent(); return sharedHops(n) },
 	"startAt":        func(f Finding) int { _, n := f.Parent(); return n + 1 },
+	"gapsIntro":      func() string { return gapsIntro },
+	"gapsLine":       gapsLine,
+	"gapRows":        shownGaps,
+	"gapMore":        func(g *impact.GapReport) int { return len(g.Ranked) - len(shownGaps(g)) },
+	"gapNum":         gapNum,
+	"gapWhere":       gapWhere,
+	"gapFindings":    gapFindings,
+	"suggestion":     suggestionLine,
+	"gapLimits":      func() []string { return impact.GapLimits },
+	"inc":            func(i int) int { return i + 1 },
 }).Parse(htmlSource))
 
 // conflictIntro explains the provenance conflicts section.

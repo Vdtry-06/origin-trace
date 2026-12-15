@@ -48,6 +48,7 @@ func fixture(t *testing.T, verify *reverify.Report) *Report {
 		Event:    ev, Recorded: g, Impact: imp,
 		Coverage: coverage.Compute(ix, coverage.Options{}),
 		Verify:   verify,
+		Gaps:     impact.RankGaps(ix, imp, impact.Options{Mode: impact.ModeEvidence}, 3),
 	}
 	if verify != nil {
 		in.Trust = &File{Path: "trust.json", SHA256: strings.Repeat("cd", 32)}
