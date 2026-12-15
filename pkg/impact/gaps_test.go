@@ -42,10 +42,47 @@ func genLeverageCase(r *rand.Rand) *propCase {
 		}
 	}
 	// Tables with versions: T (no series) and one or two of its versions.
+	// Sometimes T is a place, without a digest, with one version: the
+	// attestation an unverified or not_accepted gap into T asks for names
+	// that version (placeEdges).
 	if n >= 3 && r.IntN(2) == 0 {
 		t := 1 + r.IntN(n-1)
 		g.Artifacts[t].Series = nil
-		for k, v := range r.Perm(n)[:1+r.IntN(2)] {
+		nv := 1 + r.IntN(2)
+		if r.IntN(2) == 0 {
+			nv = 1
+			id := g.Artifacts[t].ID
+			g.Artifacts[t].Digests = nil
+			for j := range g.Edges {
+				e := &g.Edges[j]
+				var kept []lineage.Evidence
+				for _, ev := range e.Evidence {
+					if ev.Type == lineage.Integrity {
+						if e.From == id {
+							ev.FromDigest = ""
+						}
+						if e.To == id {
+							ev.ToDigest = ""
+						}
+						if ev.FromDigest == "" && ev.ToDigest == "" {
+							continue
+						}
+					}
+					kept = append(kept, ev)
+				}
+				e.Evidence = kept
+			}
+		}
+		vs := r.Perm(n)[:nv]
+		if g.Artifacts[t].Digests == nil {
+			// The version: another artifact, content with a digest.
+			v := (t + 1 + r.IntN(n-1)) % n
+			if len(g.Artifacts[v].Digests) == 0 {
+				g.Artifacts[v].Digests = map[string]string{"sha256": fmt.Sprintf("%064x", v+1)}
+			}
+			vs = []int{v}
+		}
+		for k, v := range vs {
 			if v == t {
 				continue
 			}
@@ -282,11 +319,25 @@ func TestPropertyGapPassesSparseDense(t *testing.T) {
 func TestPropertyGapKindsCovered(t *testing.T) {
 	seen := map[GapKind]int{}
 	groups, groupsSettle := 0, 0
+	reach, na := map[GapKind]int{}, map[GapKind]int{}
+	reachSettle, groupsOnVersion := 0, 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
 		c := genLeverageCase(r)
 		if gc := gapsOf(t, c.g, c.event, 0); gc != nil {
 			for _, g := range gc.r.all {
 				seen[g.Kind]++
+				if len(g.reach) > 0 {
+					reach[g.Kind]++
+					if g.confirmed > 0 {
+						reachSettle++
+					}
+				}
+				if g.na != "" {
+					na[g.Kind]++
+				}
+				if g.group != nil && g.group.existing {
+					groupsOnVersion++
+				}
 				if g.group != nil {
 					groups++
 					if g.confirmed > 0 {
@@ -302,7 +353,10 @@ func TestPropertyGapKindsCovered(t *testing.T) {
 	if (groups == 0 || groupsSettle == 0) && *propCases >= 400 {
 		t.Errorf("by_name groups: %d, %d settling something, in %d cases", groups, groupsSettle, *propCases)
 	}
-	t.Logf("by_name groups: %d, %d settling something", groups, groupsSettle)
+	if reachSettle == 0 && *propCases >= 4000 {
+		t.Errorf("no gap reaching a version settles anything in %d cases", *propCases)
+	}
+	t.Logf("by_name groups: %d (%d on a version in the graph), %d settling something; reaching a version: %v, %d settling something; not ranked: %v", groups, groupsOnVersion, groupsSettle, reach, reachSettle, na)
 	for _, k := range []GapKind{GapByName, GapIncompleteRun, GapUnverified, GapNotAccepted, GapVersionUnknown,
 		GapInfluenceMissing, GapInfluenceClose, GapInvalidByName} {
 		if seen[k] == 0 && *propCases >= 400 {
@@ -355,7 +409,13 @@ func TestPropertyGapsExplainEdges(t *testing.T) {
 			noFill := func(g *Gap) bool {
 				return len(a.fillEdge(a.edges[j], j, []*Gap{g}).Evidence) == len(a.edges[j].Evidence)
 			}
-			if got != NeedsReview || slices.ContainsFunc(a.touch[j], func(id int32) bool {
+			// Into a place, no fill signs a run's record (an attestation
+			// names its output by digest): one left unsigned may still cap
+			// the edge, as a record of a failed run does.
+			unsignable := a.intoPlace(a.edges[j]) && slices.ContainsFunc(a.edgeUnder(j, S).Evidence, func(ev lineage.Evidence) bool {
+				return ev.Type != lineage.Influence && effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid
+			})
+			if got != NeedsReview || unsignable || slices.ContainsFunc(a.touch[j], func(id int32) bool {
 				g := a.gaps[id]
 				return g.Kind == GapInvalidByName || noFill(g) || ((g.Kind == GapByName || g.Kind == GapIncompleteRun) && uncounted(g))
 			}) {
@@ -455,7 +515,10 @@ func uniqGaps(gs ...*Gap) []*Gap {
 func chain(t *testing.T, byName bool) (*lineage.Index, *Report) {
 	t.Helper()
 	g := &lineage.Graph{Version: lineage.Version,
-		Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset}, {ID: "A", Kind: lineage.KindDataset}, {ID: "B", Kind: lineage.KindModel}},
+		// A and B are content, with a digest: an attestation can name them.
+		Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset},
+			{ID: "A", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("a", 64)}},
+			{ID: "B", Kind: lineage.KindModel, Digests: map[string]string{"sha256": strings.Repeat("b", 64)}}},
 		Edges: []lineage.Edge{
 			{From: "S", To: "A", Relation: "airflow://x/job1", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "run-1", Verification: lineage.Unsigned, ByName: byName}}},
 			{From: "A", To: "B", Relation: "airflow://x/job2", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "run-2", Verification: lineage.Unsigned}}},

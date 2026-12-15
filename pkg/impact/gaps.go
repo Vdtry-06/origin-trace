@@ -128,6 +128,7 @@ type Gap struct {
 	edges          []int      // the edges its fill changes, ascending
 	nec            []int      // confirm-only: edges with no record outside the gap
 	group          *nameGroup // by_name: the two records its fill needs
+	reach          []string   // unverified, not_accepted: "place\x00version" its record names instead of the place
 	na             string     // not ranked: why
 	confirmed      int
 	refuted        int
@@ -216,31 +217,32 @@ func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
 // is reached" and 2i+1 "artifact i carries table scope" (it derives from a
 // scope root, or is one).
 type gapAnalysis struct {
-	ix    *lineage.Index
-	p     lineage.Policy
-	opt   Options
-	order []string
-	pos   map[string]int
-	isSrc []bool
-	r0    []bool // affected; sources included
-	reach []bool // needs_review or affected; sources included
-	rt    []bool // carries table scope
-	nr    []int  // needs_review findings, by position, in report order
-	verd  []Status
-	edges []lineage.Edge
-	gaps  []*Gap
-	byKey map[string]*Gap
-	touch [][]int32 // per edge: gaps whose fill changes it
-	nec   [][]int32 // per edge: confirm-only gaps every record of it belongs to
-	virt  []virtEdge
-	vin   [][]int32 // per artifact: new virtual edges into it
-	sup   [][]supIn // per support node: support in-edges
-	back  bool      // some virtual edge goes against ix.Order()
-	tail  []int32   // per edge: position of From
-	head  []int32   // per edge: position of To
-	inE   [][]int   // per artifact: its in-edges
-	bit   []uint64  // per gap: its bit in the chunk mustPass works on
-	outE  [][]int   // per artifact: its out-edges
+	ix       *lineage.Index
+	p        lineage.Policy
+	opt      Options
+	order    []string
+	pos      map[string]int
+	noDigest []bool // artifact i has no digest: a place or table (intoPlace)
+	isSrc    []bool
+	r0       []bool // affected; sources included
+	reach    []bool // needs_review or affected; sources included
+	rt       []bool // carries table scope
+	nr       []int  // needs_review findings, by position, in report order
+	verd     []Status
+	edges    []lineage.Edge
+	gaps     []*Gap
+	byKey    map[string]*Gap
+	touch    [][]int32 // per edge: gaps whose fill changes it
+	nec      [][]int32 // per edge: confirm-only gaps every record of it belongs to
+	virt     []virtEdge
+	vin      [][]int32 // per artifact: new virtual edges into it
+	sup      [][]supIn // per support node: support in-edges
+	back     bool      // some virtual edge goes against ix.Order()
+	tail     []int32   // per edge: position of From
+	head     []int32   // per edge: position of To
+	inE      [][]int   // per artifact: its in-edges
+	bit      []uint64  // per gap: its bit in the chunk mustPass works on
+	outE     [][]int   // per artifact: its out-edges
 
 	// The must pass, built on first use (prepareMust).
 	supOut  [][]int32   // per support node: the nodes it has support edges to
@@ -309,6 +311,11 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 	for _, s := range srcs {
 		i := a.pos[s]
 		a.isSrc[i], a.reach[i], a.r0[i] = true, true, true
+	}
+	a.noDigest = make([]bool, n)
+	for i, id := range a.order {
+		art, _ := ix.Artifact(id)
+		a.noDigest[i] = !slices.ContainsFunc(lineage.AcceptedDigestAlgorithms, func(alg string) bool { _, ok := art.Digests[alg]; return ok })
 	}
 	a.verd = make([]Status, len(a.edges))
 	a.touch = make([][]int32, len(a.edges))
@@ -390,6 +397,8 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 			a.nameGroup(g)
 		case GapInvalidByName:
 			g.na = naInvalidByName
+		case GapUnverified, GapNotAccepted:
+			a.placeEdges(g)
 		}
 	}
 	return a
@@ -631,6 +640,120 @@ func (a *gapAnalysis) necessary(g *Gap, j int, kept []lineage.Evidence) bool {
 	return true
 }
 
+// addVirt adds e to the edges g's fill adds, merged into an existing edge
+// with the same ends and relation. An edge that would close a cycle is
+// left out (an import would refuse it); it reports whether e was added.
+func (a *gapAnalysis) addVirt(g *Gap, e lineage.Edge) bool {
+	u, w := a.pos[e.From], a.pos[e.To]
+	if u == w || a.isSrc[w] || len(e.Evidence) == 0 || (u > w && a.reaches(w, u)) {
+		return false
+	}
+	ve := virtEdge{gap: int32(g.id), from: u, to: w, existing: -1, edge: e}
+	for _, j := range a.ix.InEdgeIndices(e.To) {
+		if a.edges[j].From == e.From && a.edges[j].Relation == e.Relation {
+			ve.existing = j
+		}
+	}
+	g.virt = append(g.virt, len(a.virt))
+	a.virt = append(a.virt, ve)
+	if ve.existing >= 0 {
+		if !slices.Contains(a.touch[ve.existing], int32(g.id)) {
+			a.touch[ve.existing] = append(a.touch[ve.existing], int32(g.id))
+			g.edges = append(g.edges, ve.existing)
+			slices.Sort(g.edges)
+		}
+	} else {
+		a.vin[w] = append(a.vin[w], int32(len(a.virt)-1))
+		if u > w {
+			a.back = true
+		}
+	}
+	return true
+}
+
+// intoPlace reports whether e ends at an artifact of the graph without a
+// digest: a place or table. An attestation names its output by digest, so
+// no signed record of a run can end there; only an OpenLineage event (not
+// signed) or an influence report can.
+func (a *gapAnalysis) intoPlace(e lineage.Edge) bool {
+	i, ok := a.pos[e.To]
+	return ok && a.noDigest[i]
+}
+
+// placeEdges handles the edges into a place of an unverified or
+// not_accepted gap. The record its action asks for is an attestation,
+// whose output has a digest: it reaches the content, not the place. When
+// the place has one version in the graph, the action names it, and the
+// fill adds the edge into that version (the place stays a finding: the
+// run's earlier record names it). Otherwise the edge is not filled; a gap
+// none of whose edges can be filled is not ranked.
+func (a *gapAnalysis) placeEdges(g *Gap) {
+	fillable, why := false, ""
+	for _, j := range g.edges { // addVirt may append to g.edges: range reads it once
+		e := a.edges[j]
+		if !a.intoPlace(e) {
+			fillable = true
+			continue
+		}
+		switch g.Kind {
+		case GapUnverified:
+			if slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool { return g.matches(ev, j) && ev.Type == lineage.Influence }) {
+				fillable = true // a signed influence report can name the place
+				continue
+			}
+		case GapNotAccepted:
+			if _, ok := a.acceptedRecord(e); ok {
+				fillable = true
+				continue
+			}
+		}
+		vs := a.ix.Versions(e.To)
+		if len(vs) == 1 {
+			if d, _ := a.ix.Artifact(vs[0]); d.Digest() == "" {
+				vs = nil // no digest for the attestation to name
+			}
+		}
+		if len(vs) != 1 {
+			if why == "" || len(vs) > 1 {
+				why = naIntoPlace
+				if len(vs) > 1 {
+					why = naPlaceVersions
+				}
+			}
+			continue
+		}
+		v := e
+		v.To = vs[0]
+		v.Evidence = nil
+		switch g.Kind {
+		case GapUnverified:
+			for _, ev := range e.Evidence {
+				if g.matches(ev, j) && ev.Type != lineage.Integrity && ev.Type != lineage.Influence {
+					ev.FromDigest, ev.ToDigest = "", ""
+					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks = lineage.SignatureValid, "", "", nil
+					v.Evidence = append(v.Evidence, ev)
+				}
+			}
+		case GapNotAccepted:
+			if r, ok := a.acceptedRecord(v); ok {
+				v.Evidence = []lineage.Evidence{r}
+			}
+		}
+		if a.addVirt(g, v) {
+			fillable = true
+			if !slices.Contains(g.reach, e.To+"\x00"+v.To) {
+				g.reach = append(g.reach, e.To+"\x00"+v.To)
+			}
+		}
+	}
+	if !fillable {
+		if why == "" {
+			why = naIntoPlace
+		}
+		g.na = why
+	}
+}
+
 // versionEdges computes the edges a version_unknown fill adds: for every
 // edge into the table, the same run's records onto the version; for every
 // edge out of it, the reading run's records from the version, now binding it
@@ -654,32 +777,7 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 		e.Evidence = evs
 		return e
 	}
-	add := func(e lineage.Edge) {
-		u, w := a.pos[e.From], a.pos[e.To]
-		if u == w || a.isSrc[w] || len(e.Evidence) == 0 || (u > w && a.reaches(w, u)) {
-			return
-		}
-		ve := virtEdge{gap: int32(g.id), from: u, to: w, existing: -1, edge: e}
-		for _, j := range a.ix.InEdgeIndices(e.To) {
-			if a.edges[j].From == e.From && a.edges[j].Relation == e.Relation {
-				ve.existing = j
-			}
-		}
-		g.virt = append(g.virt, len(a.virt))
-		a.virt = append(a.virt, ve)
-		if ve.existing >= 0 {
-			if !slices.Contains(a.touch[ve.existing], int32(g.id)) {
-				a.touch[ve.existing] = append(a.touch[ve.existing], int32(g.id))
-				g.edges = append(g.edges, ve.existing)
-				slices.Sort(g.edges)
-			}
-		} else {
-			a.vin[w] = append(a.vin[w], int32(len(a.virt)-1))
-			if u > w {
-				a.back = true
-			}
-		}
-	}
+	add := func(e lineage.Edge) { a.addVirt(g, e) }
 	for _, j := range a.ix.InEdgeIndices(t) {
 		e := a.edges[j]
 		if e.From != v {
@@ -729,7 +827,8 @@ func (a *gapAnalysis) reaches(from, to int) bool {
 type nameGroup struct {
 	writer   string // W's ref
 	olWriter bool   // W is recorded by OpenLineage
-	id       string // D, a digest no artifact has
+	id       string // D: X's one version, or a digest no artifact has
+	existing bool   // D is in the graph
 	writes   []lineage.Edge
 	reads    []lineage.Edge
 }
@@ -742,6 +841,9 @@ const (
 	naManyWriters   = "several runs wrote the input; which of them wrote the version that was read is not known"
 	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
 	naCycle         = "the records would close a cycle, which import refuses"
+	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
+	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
+	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
 )
 
 func (a *gapAnalysis) nameGroup(g *Gap) {
@@ -775,8 +877,22 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 	for w := range writers {
 		gr.writer = w
 	}
-	sum := sha256.Sum256([]byte("origin-trace/gap-fill\x00" + g.key))
-	gr.id = "sha256:" + hex.EncodeToString(sum[:])
+	// The version read: the one X has in the graph, which import joins by
+	// its digest; or, when X has none, content import adds.
+	switch vs := a.ix.Versions(g.input); len(vs) {
+	case 0:
+		sum := sha256.Sum256([]byte("origin-trace/gap-fill\x00" + g.key))
+		gr.id = "sha256:" + hex.EncodeToString(sum[:])
+	case 1:
+		if d, _ := a.ix.Artifact(vs[0]); d.Digest() == "" {
+			g.na = naNotPlace
+			return
+		}
+		gr.id, gr.existing = vs[0], true
+	default:
+		g.na = naNameVersions
+		return
+	}
 	of := func(e lineage.Edge, ref string, read bool) lineage.Edge {
 		var evs []lineage.Evidence
 		for _, ev := range e.Evidence {
@@ -794,6 +910,7 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 	var wj, rj []int
 	for _, j := range a.ix.InEdgeIndices(g.input) {
 		e := of(a.edges[j], gr.writer, false)
+		e.To = gr.id // into the version, which has a digest
 		for _, ev := range e.Evidence {
 			if ev.Type != lineage.Execution || ev.Source != "" || ev.Verification != lineage.Unsigned {
 				gr.olWriter = false
@@ -818,6 +935,25 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 		}
 	}
 	g.group = gr
+	if gr.existing {
+		// D is in the graph: the two records add edges into it and out of
+		// it, as version_unknown copies do.
+		for _, e := range gr.writes {
+			a.addVirt(g, e)
+		}
+		d, _ := a.ix.Artifact(gr.id)
+		for _, e := range gr.reads {
+			e.From = gr.id
+			e.Evidence = slices.Clone(e.Evidence)
+			for i := range e.Evidence {
+				if e.Evidence[i].Type == lineage.Integrity {
+					e.Evidence[i].FromDigest = d.Digest()
+				}
+			}
+			a.addVirt(g, e)
+		}
+		return
+	}
 	for wi, w := range wj {
 		for ri, r := range rj {
 			ve := virtEdge{gap: int32(g.id), from: int(a.tail[w]), to: int(a.head[r]), existing: -1,
@@ -888,6 +1024,9 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 					c.Outcome, changed = "", true
 				}
 			case GapUnverified:
+				if c.Type != lineage.Influence && a.intoPlace(e) {
+					break // placeEdges: the attestation reaches a version
+				}
 				if effective(c, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c.Verification, c.Signer, c.SignedAt, c.Checks, changed = lineage.SignatureValid, "", "", nil, true
 				}
@@ -947,11 +1086,22 @@ func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 // run record when it can be one. An integrity record commits to the
 // artifacts' digests, so it needs one of them to have a digest.
 func (a *gapAnalysis) acceptedRecord(e lineage.Edge) (lineage.Evidence, bool) {
+	place := a.intoPlace(e)
 	for _, t := range []lineage.EvidenceType{lineage.Execution, lineage.Integrity, lineage.Declared, lineage.Influence} {
 		if !a.p.Accepts(t) {
 			continue
 		}
 		ev := lineage.Evidence{Type: t, Ref: "gap-fill", Verification: lineage.SignatureValid}
+		if place {
+			// Into a place, import adds an OpenLineage event (not signed)
+			// or an influence report, nothing else.
+			switch {
+			case t == lineage.Execution && !a.p.RequireVerified:
+				ev.Verification = lineage.Unsigned
+			case t != lineage.Influence:
+				continue
+			}
+		}
 		switch t {
 		case lineage.Integrity:
 			from, _ := a.ix.Artifact(e.From)
@@ -1033,10 +1183,11 @@ func (a *gapAnalysis) affectedUnder(S []*Gap) []bool {
 }
 
 // lowers reports whether adding g's fill to those of S lowers the verdict
-// of an edge: only a version fill can, by adding records to an edge that
-// cap it.
+// of an edge: only a fill that copies records into an existing edge can
+// (version_unknown, a by_name group on a version in the graph, an
+// attestation that reaches a version), by adding records that cap it.
 func (a *gapAnalysis) lowers(g *Gap, S []*Gap, vS func(int) Status) bool {
-	if g.Kind != GapVersionUnknown {
+	if len(g.virt) == 0 {
 		return false
 	}
 	with := append(slices.Clip(S), g)
@@ -1046,6 +1197,80 @@ func (a *gapAnalysis) lowers(g *Gap, S []*Gap, vS func(int) Status) bool {
 		}
 	}
 	return false
+}
+
+// lifts reports whether adding g's fill to those of S raises a cleared edge
+// into an artifact the event does not reach now. The edges out of that
+// artifact have no verdict in the model (only edges out of what the event
+// reaches do), so such a fill is analysed on a copy of the graph.
+func (a *gapAnalysis) lifts(g *Gap, S []*Gap) bool {
+	var with []*Gap
+	for _, j := range g.edges {
+		if a.verd[j] != Cleared || a.reach[a.head[j]] {
+			continue
+		}
+		if with == nil {
+			with = append(slices.Clip(S), g)
+		}
+		if a.verdictWith(a.edgeUnder(j, with), with) >= NeedsReview {
+			return true
+		}
+	}
+	return false
+}
+
+// filledGraph returns a copy of the graph with the records of the fills of
+// S imported.
+func (a *gapAnalysis) filledGraph(S []*Gap) (*lineage.Index, bool) {
+	c, err := a.ix.Graph.Clone()
+	if err != nil {
+		return nil, false
+	}
+	applyVersionFill(c, a, S)
+	for j := range c.Edges {
+		jj := j
+		if j >= len(a.edges) {
+			jj = -1
+		}
+		c.Edges[j] = a.fillEdge(c.Edges[j], jj, S)
+	}
+	ix, issues := lineage.Build(c)
+	return ix, !lineage.HasErrors(issues)
+}
+
+// statusesUnder returns the status of each artifact once the fills of S
+// are imported, by impact itself; ok is false if the copy does not build.
+func (a *gapAnalysis) statusesUnder(S []*Gap) (map[string]Status, bool) {
+	ix, ok := a.filledGraph(S)
+	if !ok {
+		return nil, false
+	}
+	var srcs []string
+	for i, src := range a.isSrc {
+		if src {
+			srcs = append(srcs, a.order[i])
+		}
+	}
+	st := map[string]Status{}
+	for _, f := range propagate(ix, srcs, a.p, a.opt).Findings {
+		st[f.Artifact] = f.Status
+	}
+	return st, true
+}
+
+// exactAffected is affectedUnder computed by impact on a filled copy.
+func (a *gapAnalysis) exactAffected(S []*Gap) []bool {
+	st, ok := a.statusesUnder(S)
+	if !ok {
+		return slices.Clone(a.r0)
+	}
+	aff := slices.Clone(a.isSrc)
+	for i, id := range a.order {
+		if st[id] == Affected {
+			aff[i] = true
+		}
+	}
+	return aff
 }
 
 // verdictsUnder returns the verdict of each edge once the fills of S are
@@ -1115,7 +1340,7 @@ func (a *gapAnalysis) newConfirmer(S []*Gap, base []bool) *confirmer {
 // edge is analysed on its own and always kept.
 func (c *confirmer) opens(g *Gap) bool {
 	a, S := c.a, c.S
-	if a.lowers(g, S, c.vS) {
+	if a.lowers(g, S, c.vS) || a.lifts(g, S) {
 		return true
 	}
 	with := append(slices.Clip(S), g)
@@ -1167,6 +1392,10 @@ func (c *confirmer) chunk(chunk []*Gap) (words []uint64, touched []int32, exact 
 	for b, g := range chunk {
 		if a.lowers(g, S, c.vS) {
 			exact[b] = a.affectedUnder(append(slices.Clip(S), g))
+			continue
+		}
+		if a.lifts(g, S) {
+			exact[b] = a.exactAffected(append(slices.Clip(S), g))
 			continue
 		}
 		with := append(slices.Clip(S), g)
@@ -1617,25 +1846,9 @@ func (c *candidates) findings() []int {
 // model: a version fill that lowers an edge, which can change table scope.
 func (a *gapAnalysis) settledBy(g *Gap) []bool {
 	out := make([]bool, len(a.order))
-	c, err := a.ix.Graph.Clone()
-	if err != nil {
+	st, ok := a.statusesUnder([]*Gap{g})
+	if !ok {
 		return out
-	}
-	applyVersionFill(c, a, []*Gap{g})
-	ix, issues := lineage.Build(c)
-	if lineage.HasErrors(issues) {
-		return out
-	}
-	var srcs []string
-	for i, src := range a.isSrc {
-		if src {
-			srcs = append(srcs, a.order[i])
-		}
-	}
-	res := propagate(ix, srcs, a.p, a.opt)
-	st := map[string]Status{}
-	for _, f := range res.Findings {
-		st[f.Artifact] = f.Status
 	}
 	for _, f := range a.nr {
 		if s, ok := st[a.order[f]]; !ok || s != NeedsReview {
@@ -1650,7 +1863,7 @@ func (a *gapAnalysis) settledBy(g *Gap) []bool {
 // or new edges appended after the existing ones.
 func applyVersionFill(g *lineage.Graph, a *gapAnalysis, S []*Gap) {
 	for _, x := range S {
-		if gr := x.group; gr != nil {
+		if gr := x.group; gr != nil && !gr.existing {
 			applyNameGroup(g, x, gr)
 			continue
 		}
@@ -1802,9 +2015,19 @@ func (a *gapAnalysis) finish(g *Gap) {
 		} else {
 			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with a key in the trust root and import it with -trust", runName(g.ref))
 		}
+		g.Action += a.reachClause(g)
 	case GapNotAccepted:
 		g.At = GapAt{Edge: first.Key()}
-		g.Action = fmt.Sprintf("record %s with evidence the policy accepts (%s)", first.Key(), acceptedTypes(a.p))
+		switch {
+		case len(g.reach) > 0:
+			_, v, _ := strings.Cut(g.reach[0], "\x00")
+			g.Action = fmt.Sprintf("record %s -[%s]-> %s with evidence the policy accepts (%s)", first.From, first.Relation, v, acceptedTypes(a.p))
+		case a.intoPlace(*first):
+			g.Action = fmt.Sprintf("record %s with evidence the policy accepts that can name an output without a digest: an influence report, or an OpenLineage event if execution is accepted (%s)", first.Key(), acceptedTypes(a.p))
+		default:
+			g.Action = fmt.Sprintf("record %s with evidence the policy accepts (%s)", first.Key(), acceptedTypes(a.p))
+		}
+		g.Action += a.reachClause(g)
 	case GapVersionUnknown:
 		g.At = GapAt{Artifact: g.table, Version: g.version}
 		var wrote, read []string
@@ -1861,6 +2084,32 @@ func (a *gapAnalysis) finish(g *Gap) {
 		g.At = GapAt{Run: g.ref, Input: g.input}
 		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
 	}
+}
+
+// reachClause says, for a gap whose record reaches a version instead of a
+// place, which version the record names and that the place stays a finding.
+func (a *gapAnalysis) reachClause(g *Gap) string {
+	if len(g.reach) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, r := range g.reach {
+		p, v, _ := strings.Cut(r, "\x00")
+		parts = append(parts, fmt.Sprintf("%s as %s, its version in the graph", p, v))
+	}
+	return fmt.Sprintf(". The record names the output by digest: %s. %s itself stays a finding, since the run's earlier record names it",
+		strings.Join(parts, "; "), strings.Join(placesOf(g.reach), ", "))
+}
+
+func placesOf(reach []string) []string {
+	var out []string
+	for _, r := range reach {
+		p, _, _ := strings.Cut(r, "\x00")
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // runName names the records with ref: a run (OpenLineage run ID), or the

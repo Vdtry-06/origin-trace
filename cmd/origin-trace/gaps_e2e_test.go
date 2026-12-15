@@ -716,6 +716,7 @@ type genRun struct {
 	out            int
 	failed, signed bool
 	uriOnly        map[int]bool // signed: inputs the attestation names by uri
+	versioned      map[int]bool // signed: places it names by digest, with their uri
 	score          float64      // influence measured on the run's edges; 0: none
 	close          bool         // the measurement is 0.45 ± 0.05: too close
 }
@@ -765,10 +766,13 @@ func genPipe(r *mrand.Rand) genPipeline {
 			}
 		}
 		readsPlace := slices.ContainsFunc(ins, func(i int) bool { return p.place[i] })
-		run := genRun{ins: ins, out: j, failed: r.IntN(3) == 0, uriOnly: map[int]bool{},
+		run := genRun{ins: ins, out: j, failed: r.IntN(3) == 0, uriOnly: map[int]bool{}, versioned: map[int]bool{},
 			signed: !p.place[j] && (r.IntN(3) == 0 || readsPlace && r.IntN(3) != 0)}
 		for _, i := range ins {
-			if p.place[i] || r.IntN(3) == 0 {
+			switch {
+			case p.place[i] && r.IntN(3) == 0:
+				run.versioned[i] = true // the place gets a version
+			case p.place[i] || r.IntN(3) == 0:
 				run.uriOnly[i] = true
 			}
 		}
@@ -810,7 +814,7 @@ func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
 	var deps []string
 	for _, i := range run.ins {
 		switch {
-		case byDigest[i]:
+		case byDigest[i] || run.versioned[i]:
 			deps = append(deps, e2eDep(genURI(i), genDigest(i)))
 		case run.uriOnly[i]:
 			deps = append(deps, fmt.Sprintf(`{"uri":%q}`, genURI(i)))
@@ -954,38 +958,26 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		p.attest(c, j, map[int]bool{i: true})
 		c.events(p.event(i, true))
 	case "version_unknown":
-		// Read side: every attestation that names the table by uri lists
-		// the version's digest.
-		if !strings.Contains(g.Action, " read:") || strings.Contains(g.Action, " wrote:") {
-			t.Fatalf("version_unknown action %q: the generator makes only the read side", g.Action)
-		}
+		// Written: the writer's event again, with the digest facet. Read:
+		// every attestation that names the table by uri lists the
+		// version's digest.
 		i := p.index(t, g.At["artifact"])
 		if p.index(t, g.At["version"]) != i {
 			t.Fatalf("version %s of %s", g.At["version"], g.At["artifact"])
 		}
-		for j, run := range p.runs {
-			if run.signed && run.uriOnly[i] {
-				p.attest(c, j+1, map[int]bool{i: true})
+		if strings.Contains(g.Action, " wrote:") {
+			c.events(p.event(i, true))
+		}
+		if strings.Contains(g.Action, " read:") {
+			for j, run := range p.runs {
+				if run.signed && run.uriOnly[i] {
+					p.attest(c, j+1, map[int]bool{i: true})
+				}
 			}
 		}
 	default:
 		t.Fatalf("no fill for %s", g.Gap)
 	}
-}
-
-// intoPlace: g is unverified or not_accepted, and its edges end at a
-// place, an output without a digest. Known to differ, pending a decision:
-// an attestation's subject has a digest, so the record the action asks for
-// adds an edge into a new artifact, not into the place.
-func (p genPipeline) intoPlace(t *testing.T, g e2eGap) bool {
-	switch g.Gap {
-	case "unverified":
-		return p.place[p.runOf(t, g.At["run"])]
-	case "not_accepted":
-		_, to, _ := p.edge(t, g.At["edge"])
-		return p.place[to]
-	}
-	return false
 }
 
 // depsByDigest: run j's inputs, by digest when they have one.
@@ -1011,7 +1003,7 @@ func TestPropertyGapsByImport(t *testing.T) {
 	}
 	seen := map[string]int{}
 	notRanked := map[string]int{}
-	known := map[string]int{} // gaps that differ as intoPlace says
+	reached := 0 // unverified, not_accepted gaps whose record names a version of a place
 	for seed := uint64(1); seed <= uint64(cases); seed++ {
 		r := mrand.New(mrand.NewPCG(seed, 0x6761707369))
 		p := genPipe(r)
@@ -1023,6 +1015,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 		}
 		for _, g := range ranked {
 			seen[g.Gap]++
+			if strings.Contains(g.Action, "its version in the graph") {
+				reached++
+			}
 			check := func(refute bool, want []string, n *int) {
 				c := newE2E(t)
 				p.build(c)
@@ -1030,10 +1025,6 @@ func TestPropertyGapsByImport(t *testing.T) {
 				p.fill(t, c, g, refute)
 				got := settledAfter(before, c.statuses(event, policy))
 				if *n != len(got) || !slices.Equal(e2eSorted(want), got) {
-					if p.intoPlace(t, g) {
-						known[g.Gap]++
-						return
-					}
 					t.Fatalf("seed %d, %+v, refute %t: predicted %d %v, import settled %v\npipeline %+v", seed, g, refute, *n, e2eSorted(want), got, p)
 				}
 			}
@@ -1045,36 +1036,69 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("gaps filled by import: %v; not ranked: %v; known to differ (into a place): %v", seen, notRanked, known)
+	t.Logf("gaps filled by import: %v; reaching a version: %d; not ranked: %v", seen, reached, notRanked)
 	if cases >= 100 {
 		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close"} {
 			if seen[k] == 0 {
 				t.Errorf("no ranked %s gap in %d pipelines", k, cases)
 			}
 		}
+		if reached == 0 {
+			t.Errorf("no gap whose record names a version of a place in %d pipelines", cases)
+		}
 	}
 }
 
-// Known to differ, pending a decision: an unsigned run writes a place, an
-// output without a digest. The unverified gap predicts that a signed
-// attestation of the run settles the place; but an attestation's subject
-// has a digest, so it adds an edge into a new artifact, and the place
-// stays needs_review. The same holds for not_accepted on an edge into a
-// place.
-func TestGapsIntoPlaceDiffers(t *testing.T) {
+// An unsigned run writes a place, an output without a digest. An
+// attestation names its output by digest, so no signed record reaches the
+// place. Without a version of the place in the graph, the unverified gap
+// is not ranked. With one, which a signed reader of the place names by
+// digest, the action names that version: the attestation reaches it, and
+// what derives from it is settled, as import shows; the place stays a
+// finding.
+func TestGapsIntoPlace(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
-	k := e2eCase{kind: "unverified",
-		build: func(c *e2e) (string, string) {
-			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
-			c.policy(lineage.Policy{ID: "verified", Source: "sha256:" + e2eS, Trigger: lineage.TriggerUse, RequireVerified: true})
-			return e2eEvent, "verified"
-		},
-		confirm: func(c *e2e, g e2eGap) {
+	writer := func(c *e2e) (string, string) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
+		c.policy(lineage.Policy{ID: "verified", Source: "sha256:" + e2eS, Trigger: lineage.TriggerUse, RequireVerified: true})
+		return e2eEvent, "verified"
+	}
+	t.Run("no version: not ranked", func(t *testing.T) {
+		c := newE2E(t)
+		event, policy := writer(c)
+		ranked, not := c.report(event, policy)
+		if len(ranked) != 0 || len(not) != 1 || not[0].Gap != "unverified" || !strings.Contains(not[0].Reason, "originTrace_digest") {
+			t.Fatalf("ranked %+v, not ranked %+v", ranked, not)
+		}
+		// The attestation the action would have asked for settles nothing.
+		k := e2eCase{build: writer}
+		if got := k.settles(t, func(c *e2e) {
 			c.intoto(c.attestation(filepath.Join(c.dir, "export.intoto.jsonl"), e2eSubject("x", e2eX), []string{e2eDep("", e2eS)}, false))
-		},
-	}
-	pred, confirmed, _ := runE2E(t, k)
-	if pred.IfConfirmed == nil || *pred.IfConfirmed != 1 || len(confirmed) != 0 {
-		t.Errorf("predicted %v %v, import settled %v: the known difference changed", pred.IfConfirmed, pred.Findings, confirmed)
-	}
+		}); len(got) != 0 {
+			t.Errorf("settled %v", got)
+		}
+	})
+	t.Run("one version: what derives from it", func(t *testing.T) {
+		k := e2eCase{kind: "unverified",
+			build: func(c *e2e) (string, string) {
+				event, policy := writer(c)
+				c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
+				return event, policy
+			},
+			confirm: func(c *e2e, g e2eGap) {
+				c.intoto(c.attestation(filepath.Join(c.dir, "export.intoto.jsonl"), e2eSubject("x", e2eX), []string{e2eDep("", e2eS)}, false))
+			},
+		}
+		pred, confirmed, _ := runE2E(t, k)
+		t.Logf("action: %s\npredicted %v, import settled %v", pred.Action, pred.Findings, confirmed)
+		if !strings.Contains(pred.Action, "s3://lake/x as sha256:"+e2eX[:12]) || !strings.Contains(pred.Action, "stays a finding") {
+			t.Errorf("action %q does not name the version", pred.Action)
+		}
+		if pred.IfConfirmed == nil || *pred.IfConfirmed != len(confirmed) || !slices.Equal(confirmed, []string{"sha256:" + e2eY[:12]}) || !slices.Equal(e2eSorted(pred.Findings), confirmed) {
+			t.Errorf("predicted %v %v, import settled %v", pred.IfConfirmed, pred.Findings, confirmed)
+		}
+		if slices.Contains(confirmed, "s3://lake/x") {
+			t.Error("the place was settled")
+		}
+	})
 }
