@@ -716,7 +716,7 @@ func TestRankGapsExactLimit(t *testing.T) {
 // The default limit depends on the graph's size only.
 func TestGapsExactDefault(t *testing.T) {
 	for _, c := range []struct{ size, want int }{
-		{0, 8}, {250_000, 8}, {250_001, 7}, {500_000, 4}, {1_000_000, 2}, {1_999_999, 1}, {2_000_000, 1}, {2_000_001, 0}, {2_500_000, 0},
+		{0, 8}, {156_250, 8}, {156_251, 7}, {250_000, 5}, {500_000, 2}, {625_001, 1}, {1_250_000, 1}, {1_250_001, 0}, {2_500_000, 0},
 	} {
 		if got := gapsExactFor(c.size); got != c.want {
 			t.Errorf("size %d: %d, want %d", c.size, got, c.want)

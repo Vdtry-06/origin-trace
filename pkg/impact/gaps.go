@@ -203,14 +203,16 @@ var GapLimits = []string{
 // The default of audit -gaps-exact: how many gaps whose fill must be
 // analysed on a copy of the graph the ranking analyses at most. A copy
 // costs about ten times impact, which grows with the artifacts and edges
-// of the graph; so the default is GapsExactMax up to GapsExactSize
-// artifacts and edges (a generated graph of 100,000 nodes), and shrinks in
-// proportion above, down to 0, so that N × (artifacts + edges) stays at
-// most GapsExactMax × GapsExactSize. It depends on the graph only: the same
-// graph gets the same limit, and the same report, on any machine.
+// of the graph; so the default is the largest N, at most GapsExactMax,
+// with N × (artifacts + edges) at most GapsExactBudget, down to 0. On the
+// 4-CPU runner of the bench workflow a gap analysed on a copy cost about
+// 17.6 µs per artifact or edge, so the copies take at most about 22 s, and
+// the whole ranking, with its passes, about 30 s at the size where N is 1.
+// It depends on the graph only: the same graph gets the same limit, and
+// the same report, on any machine.
 const (
-	GapsExactMax  = 8
-	GapsExactSize = 250_000
+	GapsExactMax    = 8
+	GapsExactBudget = 1_250_000
 )
 
 // Sources of the limit, in GapReport.ExactLimitSource.
@@ -225,10 +227,10 @@ func DefaultGapsExact(ix *lineage.Index) int {
 }
 
 func gapsExactFor(size int) int {
-	if size <= GapsExactSize {
+	if size <= 0 {
 		return GapsExactMax
 	}
-	return GapsExactMax * GapsExactSize / size
+	return min(GapsExactMax, GapsExactBudget/size)
 }
 
 // RankGaps is RankGapsN with the default limit for the graph's size.

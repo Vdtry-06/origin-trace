@@ -102,8 +102,9 @@ verify discrepancies, and the report's limits. When something needs review,
 it ranks the missing records by how many findings each would settle, with
 the action that fills it, and suggests -gaps-k of them together (default
 3). A gap whose fill must be analysed on a copy of the graph is ranked
-only for the first -gaps-exact of them (default 8); the others are listed
-as too costly. -format md (default), html (one self-contained page, no script) or
+only for the first -gaps-exact of them (default: 8, fewer on graphs of more
+than 156,250 artifacts and edges, down to 0); the others are listed as too
+costly. -format md (default), html (one self-contained page, no script) or
 json; -o writes a file. Paths are shown
 as given, with the sha256 of the bytes read. The time comes from
 SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,
