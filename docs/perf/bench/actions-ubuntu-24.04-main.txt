@@ -1,0 +1,15 @@
+# Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (Intel(R) Xeon(R) 6975P-C), 15.3 GiB memory, 3.0 GiB swap; go1.27.5
+# Commit: f0a1f3868557f654c810e67456afbcc05cf87472; run 49469451320, 2026-12-15
+# Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
+# Added when committed: run by hand (workflow_dispatch) on main after #97, to compare with actions-ubuntu-24.04.txt, which ran before its verify changes on the same runner type. Each operation ran once, so the two runs show no spread.
+goos: linux
+goarch: amd64
+pkg: github.com/Vdtry-06/origin-trace/pkg/perf
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkLoad/nodes=1000000-4         	       1	8149197450 ns/op	5263538488 B/op	21823897 allocs/op
+BenchmarkResolve/nodes=1000000-4      	       1	      3510 ns/op	      16 B/op	       1 allocs/op
+BenchmarkImpact/nodes=1000000-4       	       1	4627455476 ns/op	749219464 B/op	 2016453 allocs/op
+BenchmarkCoverage/nodes=1000000-4     	       1	1488260582 ns/op	1099572368 B/op	 7999610 allocs/op
+BenchmarkVerify/nodes=1000000-4       	       1	32843018255 ns/op	13556813360 B/op	67568093 allocs/op
+PASS
+ok  	github.com/Vdtry-06/origin-trace/pkg/perf	114.139s
