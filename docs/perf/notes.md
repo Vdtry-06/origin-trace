@@ -234,6 +234,25 @@ The bench workflow ran by hand on main at f0a1f38 (run 49469451320), after #97, 
 
 Verify takes about a fifth of the time it took. Load reads the graph once instead of twice since e17a279; Impact, Coverage and Resolve did not change between the two commits, so their differences (5–22%) are the spread between two single runs on shared runners, and Load's 15% cannot be told apart from it.
 
+## Gap ranking: the worst case
+
+Some fills the ranking cannot count in its bit-parallel passes. One that lowers an edge (records copied into an existing edge, a copied record of a failed run among them), or one that raises a cleared edge into an artifact the event does not reach, is analysed by `impact` itself on a copy of the graph with the records added (RFC 0002 §11). `BenchmarkRankGapsExact` (pkg/perf) builds the worst case on the generated graph of density 1.5, seed 1. It sets one policy, with trigger `influence` and `require_verified`, and adds *lifts* pairs of edges from the source: S → X_i, cleared by a valid measurement of 0.1 next to one of 0.9 whose key is unknown; and S → Z_i, with only that second report. Signing report i, an `unverified` gap, settles Z_i and raises S → X_i, so each of the *lifts* gaps is analysed on copies.
+
+Measured once at a129855, in WSL (2 CPUs of a Ryzen 7 6800H, 3.8 GiB; `free -m` showed 972 MiB used before the run, load average 0.08), nothing else running; `BenchmarkImpact` in the same run for scale. One iteration each (`-benchtime 1x`).
+
+| Nodes | Impact | lifts=0 | lifts=1 | lifts=10 | lifts=100 |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 45 ms | 129 ms | 935 ms | 9.76 s | 301 s |
+| 100,000 | 477 ms | 1.81 s | 10.6 s | 140 s | not run |
+
+Memory allocated, same order: at 10,000 nodes 59 MB, 355 MB, 3.37 GB and 75.0 GB; at 100,000 nodes 625 MB, 3.50 GB and 33.5 GB.
+
+- Each such gap costs five copies: one for its own count, one in the affected pass, and one per step of the greedy suggestion (`-gaps-k` 3). Counted with a temporary counter at 2,000 nodes: 5, 50 and 200 copies for 1, 10 and 40 lifts.
+- A copy costs more than `impact`: about 18 times `impact` per gap at 1 lift, at both sizes. The graph is copied through JSON and indexed again (about a quarter of the time in a CPU profile at 40 lifts), and `impact` computes the caveats of every cleared finding, here the X_i (about half).
+- The cost per gap grows with the number of such gaps, since each copy has more cleared findings: from 0.81 s to 0.96 s and 3.0 s per gap at 10,000 nodes, and from 8.7 s to 13.8 s at 100,000. So the total grows faster than the number of fills times `impact`.
+
+The ordinary benchmark at the same commit, same session, one iteration: `impact` 29.8 ms and 550 ms; `BenchmarkRankGaps` trigger=use 47.1 ms and 666 ms (1.21 times `impact` at 100,000 nodes), trigger=influence 151 ms and 2.39 s (4.35 times). This run's `impact` at 100,000 nodes took 550 ms against 378 ms in the run below, with the same code: single iterations in WSL spread that much, so compare the ratios. Allocations at 100,000 nodes: 193 MB and 818 MB, against 183 MB and 783 MB at 0c0c0ce.
+
 ## Gap ranking at 100K
 
 The audit's section *Gaps to fill first* runs `impact.RankGaps` after `impact`. `BenchmarkRankGaps` (pkg/perf) times it on the generated graphs of density 1.5, seed 1, which have no evidence: every edge needs review and is a gap of its own, as many gaps as edges, the most a graph of this size can have. *trigger=use* ranks the graph's one policy (trigger `use`); *trigger=influence* adds a policy with trigger `influence` and no measurement anywhere, so every edge also has an influence gap that can refute, and ranks both policies. At 10,000 nodes the use policy has 14,988 gaps and ranks 15; the influence policy has 14,988 and ranks 5,024.
