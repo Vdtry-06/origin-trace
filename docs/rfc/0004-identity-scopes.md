@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| Status | Draft for review. No code. |
+| Status | Accepted as design; implementation planned after v0.25.0; `min_signers` deferred (pilot need). |
+| Before implementation | Read TUF §4.5 (delegations) verbatim and update its row in [§7](#7-related-work), which today rests on a summary of the page. |
 | Created | 2026-12-15 |
 | Depends on | [verification and trust roots](../verification.md), [graph format](../graph-format.md), [RFC 0003](0003-forgery-cost.md) |
 
@@ -107,7 +108,7 @@ A scope check is a few string comparisons per verified record, after a signature
 |---|---|---|
 | in-toto spec v1.0.0 (2023-06-02), §4.3.1 | a layout step's `pubkeys`: "the keys that can sign the link metadata that corresponds to this step"; `threshold`: "how many pieces of link metadata must be provided to verify this step"; the layout is signed by the project owner and expires (§4.3, §5.2) | keys bound to what they may attest; the threshold as `min_signers`. The spec text read does not say that threshold links must come from distinct keys or agree; this RFC requires distinct signers explicitly |
 | in-toto §4.3.3 artifact rules (MATCH, ALLOW, DISALLOW, REQUIRE, CREATE, DELETE, MODIFY) | which materials and products a step may have | the idea of `subjects` patterns. The rule language is not adopted: the lineage graph already chains steps by digest |
-| TUF specification (v1.0.37 page), §4.5 delegations | a delegated role has `keyids`, `threshold` and `paths` ("a path that the delegated role is trusted to provide"); a role is trusted only for its paths | path patterns as scope. The wording of §4.5 was read through a summary of the page; to be checked verbatim before implementation |
+| TUF specification (v1.0.37 page), §4.5 delegations | a delegated role has `keyids`, `threshold` and `paths` ("a path that the delegated role is trusted to provide"); a role is trusted only for its paths | path patterns as scope. **To do before implementation:** the wording of §4.5 was read through a summary of the page, not verbatim; read it verbatim and correct this row |
 | SLSA v1.1 "Verifying artifacts", step 1 | roots of trust as "a map from (builder public key identity, `builder.id`) to (SLSA Build level)"; checking the expected builder "to prevent an adversary from building the correct code on an unintended platform" | the `builders` dimension |
 | Sigstore keyless identities, as origin-trace reads them | issuer, repository, signer workflow, ref ([trusted identities](../verification.md#trusted-identities)) | identities already restrict *who*. Scopes add *what* |
 
