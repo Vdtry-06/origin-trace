@@ -37,7 +37,7 @@ const usage = `origin-trace — integrate, verify and audit lineage for AI/ML ar
 
 Usage:
   origin-trace validate <graph.json>
-  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... [-format md|html|json] [-o file]
+  origin-trace audit -g <graph.json> -e <event_type>:<target> [-trust trust.json [-reverify] [-base dir]] [-mode evidence|ancestry] [-policy ID] [-import-report report.json]... [-gaps-k N] [-format md|html|json] [-o file]
   origin-trace impact -g <graph.json> -e <event_type>:<target> [-mode evidence|ancestry] [-policy ID] [-trust trust.json [-reverify [-base dir]]] [-format text|json] [-o file]
   origin-trace import intoto <attestation>... -into <graph.json> [-trust trust.json] [-subject-kind K] [-dependency-kind K] [-join-by-uri=false] [-o out.json] [-report r.json]
   origin-trace import openlineage <events.json|.jsonl>... -into <graph.json> [-join-by-uri=false] [-o out.json] [-report r.json]
@@ -98,8 +98,11 @@ evidence whose signature really verifies.
 audit runs verify (with -trust), coverage and impact and writes one report
 for an auditor: the event, a short conclusion, every reached artifact with
 its path, evidence and verification, the coverage gaps on those paths, the
-verify discrepancies, and the report's limits. -o md (default), html (one
-self-contained page, no script) or json; -out writes a file. Paths are shown
+verify discrepancies, and the report's limits. When something needs review,
+it ranks the missing records by how many findings each would settle, with
+the action that fills it, and suggests -gaps-k of them together (default
+3). -format md (default), html (one self-contained page, no script) or
+json; -o writes a file. Paths are shown
 as given, with the sha256 of the bytes read. The time comes from
 SOURCE_DATE_EPOCH when set. Exit code: 4 if verify found a discrepancy,
 else 3 if anything is affected or needs review, else 0; coverage gaps never

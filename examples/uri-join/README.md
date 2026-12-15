@@ -51,6 +51,7 @@ The report shows the weak link:
 
 - the findings for the cleaned dataset and the model give the reason on the hop out of the export's content;
 - the coverage gaps on the event's paths include `tables_with_and_without_version` (the export is in the graph as a place and with a version);
-- a limitation says that what derives from either side may concern the other.
+- a limitation says that what derives from either side may concern the other;
+- *Gaps to fill first* names the one record that would settle both: which version of the export location run `0193a1c0-…-aa02` wrote. Filling it makes the cleaned dataset and the model `affected`; the export location itself stays a finding, since the run's earlier record still names it ([gaps to fill first](../../docs/audit.md#gaps-to-fill-first)).
 
 Emitting `originTrace_digest` from the producer makes the export that content, and the model `affected`, as in the [OpenLineage example](../openlineage/README.md).

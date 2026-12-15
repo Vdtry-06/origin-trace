@@ -78,4 +78,4 @@ SOURCE_DATE_EPOCH=1796083200 origin-trace audit -g graph.json \
   -trust trust.json -reverify -format md -o audit.md      # exit 3
 ```
 
-The finding gives the reason. The coverage gaps on the event's paths include `name_joins_without_version`, and a limitation explains it. `verify` re-reads the signed record and confirms the edge from the table: the record names the table and no version.
+The finding gives the reason. The coverage gaps on the event's paths include `name_joins_without_version`, and a limitation explains it. *Gaps to fill first* names the record that would settle it: which version of the table the training build read, as a digest in its attestation ([gaps to fill first](../../docs/audit.md#gaps-to-fill-first)). `verify` re-reads the signed record and confirms the edge from the table: the record names the table and no version.

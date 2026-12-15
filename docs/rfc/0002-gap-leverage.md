@@ -204,3 +204,25 @@ For scale, `impact` itself takes 335 ms at 100K nodes on the measuring machine a
 2. Is L± the right primary sort key, or L⁺? L± is the honest "settled either way"; L⁺ is larger and is what a pipeline owner who expects a confirmation will act on. Proposal: sort by L±, then L⁺, and show both.
 3. Groups (§3.4): which actions to group by default (one dataset's version facet across runs; one signer's attestations)? This needs pilot data.
 4. What does `import openlineage` do with a second event of an imported run whose output now carries a version or digest facet: does the run's output become that version (the location edge replaced), or does a second output appear next to the location? The answer decides whether `version_unknown` can be refuted by import, and whether it can be filled at all without re-importing from scratch.
+
+## 11. Implementation notes
+
+Written with the implementation (`pkg/impact/gaps.go`, the audit section *Gaps to fill first*). Where it departs from the sections above, this section holds.
+
+**Open question 4, answered by test** (`TestFillVersionIntoExistingGraph`). Importing the export run's event again, with the `originTrace_digest` facet on its output, into the existing `examples/uri-join` graph adds the version as a second output of the run, next to the location. Both models then become `affected`, as in `examples/openlineage`; the location `s3://example-raw/photos-2026-10` keeps its edges and stays a finding. An event whose facet names another version leaves the models `needs_review`. So `version_unknown` can be filled by import but not refuted, and its action says that the location stays a finding afterwards. A rule by which a record with a version replaces the run's unversioned output is later work, with conflicting evidence (PLAN, *Later*); it needs its own RFC.
+
+**Eight kinds, not nine.** `digest_algorithm` cannot be raised. Integrity evidence whose digest matches no recorded digest of the artifact is a validation error of the graph, so `impact` never runs on it; and a record that names content in another algorithm leaves lineage unjoined, which is a coverage gap (`digest_algorithm_unmatched`), not a `needs_review` edge, with nothing for the ranking to settle.
+
+**`invalid_by_name` refutes, it does not confirm.** Its fill, a valid record that binds the input by digest, removes the cap that keeps a measurement from clearing the edge; what it can settle is a clearance. The report gives *if refuted* for it, and *if confirmed* is n/a.
+
+**Must-sets instead of the dominator tree (§3.2).** One gap, a run, can label many edges, and a negative answer removes all of them at once. The dominator tree of §3.2 is exact only when each gap is one node. The implementation computes, for every node of the support graph, the set of gaps that every support path to it passes (must(v) = ∩ over support in-edges of (must(u) ∪ the edge's labels), the greatest fixed point), 64 gaps per pass. L± is then the findings both settled if confirmed and in must. The lemma of §3.2 also fails when two gaps ask about the same records (`by_name` and `unverified` of one run): each is on every path. The test groups such gaps.
+
+**What settles if confirmed.** Besides *affected*: under an influence trigger, the record a gap asks for can let an existing measurement below the threshold count, which clears the edge. Such findings are counted in *if confirmed*.
+
+**Fills that lower an edge.** A `version_unknown` fill copies the run's records onto the version. When a copy names an input without a digest, it can add a cap to an edge that has one already, and lower it. Those fills are analysed on a copy of the graph with the records added, from the sources, not by the bit-parallel passes. A fill also changes cleared edges and edges where its run raised no gap; both are part of the model.
+
+**Cost (§7).** With every edge a gap, at 100,000 nodes the ranking takes 1.19 times `impact` under a `use` trigger, and 3.85 times for an influence policy and a `use` policy together ([notes](../perf/notes.md#gap-ranking-at-100k)). A gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach, so no estimate was needed (§3.3). 1M was not measured.
+
+**Groups (§3.4, acceptance criterion 2).** A gap of a run covers every edge with that run's records, so "sign an attestation of run R" is one gap, and the test fills it at once. Groups of several runs or datasets (open question 3) are not built; they wait for pilot data.
+
+**Greedy (acceptance criterion 3).** On 3,776 generated cases with a combination to choose, greedy found less than the best combination of k ≤ 3 gaps in 106 cases (130 findings in all).
