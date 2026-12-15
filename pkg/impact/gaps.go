@@ -154,9 +154,12 @@ type GapReport struct {
 	// ExactLimit is how many gaps whose fill had to be analysed on a copy
 	// of the graph the ranking analysed at most (audit -gaps-exact); the
 	// others are not ranked, as too costly.
-	ExactLimit int         `json:"exact_limit"`
-	Suggestion *Suggestion `json:"suggestion,omitempty"`
-	Limits     []string    `json:"limits"`
+	ExactLimit int `json:"exact_limit"`
+	// ExactLimitSource says where ExactLimit comes from: ExactLimitGraphSize
+	// (the default) or ExactLimitFlag (audit -gaps-exact).
+	ExactLimitSource string      `json:"exact_limit_source"`
+	Suggestion       *Suggestion `json:"suggestion,omitempty"`
+	Limits           []string    `json:"limits"`
 
 	all []*Gap // every gap found, ranked or not (tests)
 }
@@ -197,13 +200,40 @@ var GapLimits = []string{
 // returned for ix and opt: one GapReport per result, nil for a result
 // without needs_review findings, and all nil for key_revoked events and in
 // ancestry mode. k is the size of the greedy suggestion; 0 or 1 gives none.
-// DefaultGapsExact is how many gaps whose fill must be analysed on a copy
-// of the graph the ranking analyses by default (audit -gaps-exact).
-const DefaultGapsExact = 8
+// The default of audit -gaps-exact: how many gaps whose fill must be
+// analysed on a copy of the graph the ranking analyses at most. A copy
+// costs about ten times impact, which grows with the artifacts and edges
+// of the graph; so the default is GapsExactMax up to GapsExactSize
+// artifacts and edges (a generated graph of 100,000 nodes), and shrinks in
+// proportion above, down to 0, so that N × (artifacts + edges) stays at
+// most GapsExactMax × GapsExactSize. It depends on the graph only: the same
+// graph gets the same limit, and the same report, on any machine.
+const (
+	GapsExactMax  = 8
+	GapsExactSize = 250_000
+)
 
-// RankGaps is RankGapsN with DefaultGapsExact.
+// Sources of the limit, in GapReport.ExactLimitSource.
+const (
+	ExactLimitGraphSize = "graph_size" // the default for the graph's size
+	ExactLimitFlag      = "flag"       // set by audit -gaps-exact
+)
+
+// DefaultGapsExact returns the default limit for the graph of ix.
+func DefaultGapsExact(ix *lineage.Index) int {
+	return gapsExactFor(len(ix.Graph.Artifacts) + len(ix.Graph.Edges))
+}
+
+func gapsExactFor(size int) int {
+	if size <= GapsExactSize {
+		return GapsExactMax
+	}
+	return GapsExactMax * GapsExactSize / size
+}
+
+// RankGaps is RankGapsN with the default limit for the graph's size.
 func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
-	return RankGapsN(ix, rep, opt, k, DefaultGapsExact)
+	return RankGapsN(ix, rep, opt, k, -1)
 }
 
 // RankGapsN ranks the gaps of each policy result with needs_review
@@ -211,8 +241,14 @@ func RankGaps(ix *lineage.Index, rep *Report, opt Options, k int) []*GapReport {
 // count (it lowers an edge, or raises a cleared one into an artifact the
 // event does not reach) is analysed by impact on a copy of the graph; at
 // most exact such gaps are, chosen by a cheap upper bound of what they can
-// settle, then by key. The others are not ranked, as too costly.
+// settle, then by key. The others are not ranked, as too costly. A
+// negative exact means the default for the graph's size
+// (DefaultGapsExact).
 func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*GapReport {
+	source := ExactLimitFlag
+	if exact < 0 {
+		exact, source = DefaultGapsExact(ix), ExactLimitGraphSize
+	}
 	out := make([]*GapReport, len(rep.Results))
 	if opt.Mode == "" {
 		opt.Mode = ModeEvidence
@@ -229,8 +265,9 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 			continue
 		}
 		a := newGapAnalysis(ix, policySources(ix, res.Policy, rep.Event.Target, sources), res, opt)
-		a.exactLimit = max(exact, 0)
+		a.exactLimit = exact
 		out[i] = a.report(k)
+		out[i].ExactLimitSource = source
 	}
 	return out
 }

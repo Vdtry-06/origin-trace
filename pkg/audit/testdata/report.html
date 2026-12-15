@@ -62,6 +62,7 @@
 
 <h3>Policy <span class="id">lic-D</span></h3>
 <p>1 finding needs review; 1 gap settles at least one of them.</p>
+<p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
 <table>
 <tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
 <tr><td>1</td><td><code>not_accepted</code></td><td class="id">D -[trained_on]-&gt; M7</td><td>1</td><td>1</td><td>n/a</td><td class="id">M7</td><td>record D -[trained_on]-&gt; M7 with evidence the policy accepts (integrity, execution, influence)</td></tr>
@@ -71,6 +72,7 @@
 
 <h3>Policy <span class="id">consent-D</span></h3>
 <p>3 findings need review; 3 gaps settle at least one of them.</p>
+<p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
 <table>
 <tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
 <tr><td>1</td><td><code>influence_missing</code></td><td class="id">M1 -[merged_from]-&gt; M2</td><td>1</td><td>n/a</td><td>2</td><td class="id">M2</td><td>measure the influence of M1 on M2 with a method in influence_methods (ablation-retrain) and import the report</td></tr>

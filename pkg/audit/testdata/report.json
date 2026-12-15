@@ -280,6 +280,7 @@
         ],
         "no_leverage": 0,
         "exact_limit": 8,
+        "exact_limit_source": "graph_size",
         "limits": [
           "settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
           "a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
@@ -565,6 +566,7 @@
         ],
         "no_leverage": 0,
         "exact_limit": 8,
+        "exact_limit_source": "graph_size",
         "suggestion": {
           "k": 3,
           "gaps": [

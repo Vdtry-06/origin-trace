@@ -28,6 +28,8 @@ Each gap is a record the graph does not have. Importing it settles some needs\_r
 
 2 findings need review; 1 gap settles at least one of them.
 
+Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph's size).
+
 | # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
 |---:|---|---|---:|---:|---:|---|---|
 | 1 | version\_unknown | s3://example-raw/photos-2026-10, version sha256:840bef319f51; run 0193a1c0-5c2e-7d40-9f00-00000000aa02 | 2 | 2 | n/a | sha256:2329964a2db7, sha256:a3bc7702f692 | record which version of s3://example-raw/photos-2026-10 run 0193a1c0-5c2e-7d40-9f00-00000000aa02 wrote: add the originTrace\_digest facet (or a dataset version facet) to that output in the run's event, and import the event again. After the import, s3://example-raw/photos-2026-10 itself stays a finding: the run's earlier record still names it, so it keeps its edges. That is expected, not an error |

@@ -193,6 +193,8 @@ func (r *Report) Markdown(w io.Writer) error {
 			p("")
 			p("%s", mdText(gapsLine(g)))
 			p("")
+			p("%s", mdText(exactLine(g)))
+			p("")
 			if len(g.Ranked) > 0 {
 				p("| # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |")
 				p("|---:|---|---|---:|---:|---:|---|---|")
@@ -437,6 +439,16 @@ func gapWhere(g impact.Gap) string {
 		parts = append(parts, "step "+a.Step)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// exactLine says how many gaps whose fill is analysed on copies of the
+// graph the ranking analysed at most, and why that many.
+func exactLine(g *impact.GapReport) string {
+	why := "set by -gaps-exact"
+	if g.ExactLimitSource == impact.ExactLimitGraphSize {
+		why = "the default for this graph's size"
+	}
+	return fmt.Sprintf("Gaps whose fill must be predicted on a copy of the graph: at most %d analysed (%s).", g.ExactLimit, why)
 }
 
 // costlyRows lists the gaps not ranked as too costly to predict, with
@@ -704,6 +716,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"gapFindings":    gapFindings,
 	"notRanked":      notRankedLines,
 	"costlyRows":     costlyRows,
+	"exactLine":      exactLine,
 	"costlyMore":     costlyMore,
 	"gapWhereAt":     func(at impact.GapAt) string { return gapWhere(impact.Gap{At: at}) },
 	"suggestion":     suggestionLine,

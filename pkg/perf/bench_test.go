@@ -204,10 +204,11 @@ func BenchmarkRankGaps(b *testing.B) {
 // 0.9 whose key is unknown, and S -> Z_i, with only that second report.
 // Signing report i (an unverified gap) settles Z_i and raises S -> X_i, so
 // each of the L gaps is analysed on its own copy. exact=all analyses every
-// one (no limit); exact=N, with N the default of audit -gaps-exact, only
-// when L is above it.
+// one (no limit); exact=8 and exact=default(N) (audit -gaps-exact's default
+// for the graph's size, when it is not 8) run only when L is above them.
+// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40).
 func BenchmarkRankGapsExact(b *testing.B) {
-	lifts := []int{0, 1, 10, 100}
+	lifts := []int{0, 1, 10, 40}
 	if s := os.Getenv("OT_BENCH_LIFTS"); s != "" {
 		lifts = nil
 		for _, f := range strings.Split(s, ",") {
@@ -221,14 +222,21 @@ func BenchmarkRankGapsExact(b *testing.B) {
 	eachSize(b, func(b *testing.B, n int) {
 		base := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
 		for _, l := range lifts {
+			def := impact.DefaultGapsExact(base)
 			limits := []int{-1}
-			if l > impact.DefaultGapsExact {
-				limits = append(limits, impact.DefaultGapsExact)
+			if l > impact.GapsExactMax {
+				limits = append(limits, impact.GapsExactMax)
+			}
+			if l > def && def != impact.GapsExactMax {
+				limits = append(limits, -2)
 			}
 			for _, limit := range limits {
 				name := fmt.Sprintf("lifts=%d/exact=%d", l, limit)
-				if limit < 0 {
+				switch limit {
+				case -1:
 					name = fmt.Sprintf("lifts=%d/exact=all", l)
+				case -2:
+					name = fmt.Sprintf("lifts=%d/exact=default(%d)", l, def)
 				}
 				b.Run(name, func(b *testing.B) {
 					g := *base.Graph
@@ -258,8 +266,11 @@ func BenchmarkRankGapsExact(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					exact := limit
-					if exact < 0 {
+					switch limit {
+					case -1:
 						exact = l
+					case -2:
+						exact = -1 // the default for the graph's size
 					}
 					for b.Loop() {
 						if r := impact.RankGapsN(ix, rep, impact.Options{}, 3, exact); r[0] == nil {

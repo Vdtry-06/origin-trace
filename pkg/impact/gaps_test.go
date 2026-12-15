@@ -1,12 +1,14 @@
 package impact
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -708,5 +710,48 @@ func TestRankGapsExactLimit(t *testing.T) {
 	}
 	if !slices.Equal(kept, []string{"report-0"}) {
 		t.Errorf("tie: ranked %v", kept)
+	}
+}
+
+// The default limit depends on the graph's size only.
+func TestGapsExactDefault(t *testing.T) {
+	for _, c := range []struct{ size, want int }{
+		{0, 8}, {250_000, 8}, {250_001, 7}, {500_000, 4}, {1_000_000, 2}, {1_999_999, 1}, {2_000_000, 1}, {2_000_001, 0}, {2_500_000, 0},
+	} {
+		if got := gapsExactFor(c.size); got != c.want {
+			t.Errorf("size %d: %d, want %d", c.size, got, c.want)
+		}
+	}
+	ix, rep := liftGraph(t, []int{0, 2, 1})
+	if r := RankGaps(ix, rep, Options{}, 3)[0]; r.ExactLimit != 8 || r.ExactLimitSource != ExactLimitGraphSize {
+		t.Errorf("default: %d, %q", r.ExactLimit, r.ExactLimitSource)
+	}
+	if r := RankGapsN(ix, rep, Options{}, 3, 1)[0]; r.ExactLimit != 1 || r.ExactLimitSource != ExactLimitFlag {
+		t.Errorf("set: %d, %q", r.ExactLimit, r.ExactLimitSource)
+	}
+}
+
+// The same graph gives the same report, whatever the machine: nothing in
+// the ranking depends on time or on the number of CPUs.
+func TestRankGapsDeterministic(t *testing.T) {
+	ix, rep := liftGraph(t, []int{0, 2, 1, 1, 3})
+	var want []byte
+	for _, procs := range []int{1, 2, 8} {
+		prev := runtime.GOMAXPROCS(procs)
+		for _, limit := range []int{-1, 0, 2} {
+			got, err := json.Marshal(RankGapsN(ix, rep, Options{}, 3, limit))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, byte(limit+'0'))
+			if procs == 1 {
+				want = append(want, got...)
+				continue
+			}
+			if !bytes.Contains(want, got) {
+				t.Errorf("GOMAXPROCS %d, limit %d: report differs", procs, limit)
+			}
+		}
+		runtime.GOMAXPROCS(prev)
 	}
 }
