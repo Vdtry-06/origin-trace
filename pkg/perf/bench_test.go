@@ -203,7 +203,9 @@ func BenchmarkRankGaps(b *testing.B) {
 // the source: S -> X_i, cleared by a valid measurement of 0.1 next to one of
 // 0.9 whose key is unknown, and S -> Z_i, with only that second report.
 // Signing report i (an unverified gap) settles Z_i and raises S -> X_i, so
-// each of the L gaps is analysed on its own copy.
+// each of the L gaps is analysed on its own copy. exact=all analyses every
+// one (no limit); exact=N, with N the default of audit -gaps-exact, only
+// when L is above it.
 func BenchmarkRankGapsExact(b *testing.B) {
 	lifts := []int{0, 1, 10, 100}
 	if s := os.Getenv("OT_BENCH_LIFTS"); s != "" {
@@ -219,39 +221,53 @@ func BenchmarkRankGapsExact(b *testing.B) {
 	eachSize(b, func(b *testing.B, n int) {
 		base := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
 		for _, l := range lifts {
-			b.Run(fmt.Sprintf("lifts=%d", l), func(b *testing.B) {
-				g := *base.Graph
-				g.Artifacts = slices.Clone(g.Artifacts)
-				g.Edges = slices.Clone(g.Edges)
-				g.Policies = []lineage.Policy{{ID: "influence", Source: ID(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}
-				low, high := 0.1, 0.9
-				m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
-					return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+			limits := []int{-1}
+			if l > impact.DefaultGapsExact {
+				limits = append(limits, impact.DefaultGapsExact)
+			}
+			for _, limit := range limits {
+				name := fmt.Sprintf("lifts=%d/exact=%d", l, limit)
+				if limit < 0 {
+					name = fmt.Sprintf("lifts=%d/exact=all", l)
 				}
-				for i := range l {
-					x, z := fmt.Sprintf("X%06d", i), fmt.Sprintf("Z%06d", i)
-					rep := fmt.Sprintf("report-%d", i)
-					g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset}, lineage.Artifact{ID: z, Kind: lineage.KindDataset})
-					g.Edges = append(g.Edges,
-						lineage.Edge{From: ID(0), To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
-						lineage.Edge{From: ID(0), To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
-				}
-				ix, issues := lineage.Build(&g)
-				if lineage.HasErrors(issues) {
-					b.Fatal(issues)
-				}
-				rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: ID(0)}, impact.Options{})
-				if err != nil {
-					b.Fatal(err)
-				}
-				b.ReportAllocs()
-				b.ResetTimer()
-				for b.Loop() {
-					if r := impact.RankGaps(ix, rep, impact.Options{}, 3); r[0] == nil {
-						b.Fatal("no gaps ranked")
+				b.Run(name, func(b *testing.B) {
+					g := *base.Graph
+					g.Artifacts = slices.Clone(g.Artifacts)
+					g.Edges = slices.Clone(g.Edges)
+					g.Policies = []lineage.Policy{{ID: "influence", Source: ID(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}
+					low, high := 0.1, 0.9
+					m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
+						return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
 					}
-				}
-			})
+					for i := range l {
+						x, z := fmt.Sprintf("X%06d", i), fmt.Sprintf("Z%06d", i)
+						rep := fmt.Sprintf("report-%d", i)
+						g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset}, lineage.Artifact{ID: z, Kind: lineage.KindDataset})
+						g.Edges = append(g.Edges,
+							lineage.Edge{From: ID(0), To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
+							lineage.Edge{From: ID(0), To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
+					}
+					ix, issues := lineage.Build(&g)
+					if lineage.HasErrors(issues) {
+						b.Fatal(issues)
+					}
+					rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: ID(0)}, impact.Options{})
+					if err != nil {
+						b.Fatal(err)
+					}
+					b.ReportAllocs()
+					b.ResetTimer()
+					exact := limit
+					if exact < 0 {
+						exact = l
+					}
+					for b.Loop() {
+						if r := impact.RankGapsN(ix, rep, impact.Options{}, 3, exact); r[0] == nil {
+							b.Fatal("no gaps ranked")
+						}
+					}
+				})
+			}
 		}
 	})
 }
