@@ -1,6 +1,6 @@
 # How origin-trace relates to other tools
 
-This page places origin-trace next to tools and work people ask about. It states only what each source says, read on 2026-12-01, with its URL and version. It is not a benchmark: none of these tools was run or measured here, and nothing below claims that origin-trace does better. Where a source could not be read, that is said.
+This page places origin-trace next to tools and work people ask about. It states what each source says, with its URL and version, read on 2026-12-01 unless another date is given. Marquez and GUAC were also run on one example, and [Five questions, three tools](#five-questions-three-tools) records what they answered. Nothing here measures speed. Where a source could not be read, that is said.
 
 ## At a glance
 
@@ -12,21 +12,55 @@ This page places origin-trace next to tools and work people ask about. It states
 | **Atlas** (Intel Labs, arXiv 2502.19567; unrelated to Apache Atlas) | A framework that makes ML pipelines attestable while they run, using trusted execution environments and a transparency log | Measurements and attestations it produces itself, as C2PA manifests | Verifying a model's lineage from signed records |
 | **origin-trace** | A CLI that joins in-toto / SLSA and OpenLineage records into one graph, re-checks them against their signed sources, lists what the graph does not back, and reports what an event (a revoked right, a revoked key) reaches | in-toto / SLSA (bare, DSSE, JSON Lines), OpenLineage RunEvents, its own influence reports | — |
 
+## Five questions, three tools
+
+The same example, [`examples/openlineage`](../examples/openlineage/README.md), was put through Marquez 0.50.0, GUAC v1.1.0 and origin-trace v0.25.0 on 2026-12-21. Every answer below links the commands and their recorded output. [`e2e/compare`](../e2e/compare/README.md) runs them again.
+
+**The questions are origin-trace's own.** They are the ones it was built for, the example is its own, and the facet that carries the dataset's digest is its own too. Marquez and GUAC were built for other questions, which this table does not ask ([when not to use origin-trace](#when-not-to-use-origin-trace)).
+
+**What each tool was given.** The example has OpenLineage events (Postgres → S3) and two signed in-toto attestations (S3 → dataset → model). Each tool got what it reads:
+
+- Marquez: the four OpenLineage events. It answers HTTP 422 to an attestation ([load](../e2e/compare/results/marquez/load.txt)).
+- GUAC: the attestations. It has no OpenLineage parser. Two changes were needed ([load](../e2e/compare/results/guac/load.txt)):
+  - the envelopes' `keyid` was replaced by the key's fingerprint, the form GUAC v1.1.0 looks for; the signature does not cover it;
+  - the first attestation was refused because an input's URI ends in `/`, so a copy without the `/`, signed again with another key, was used.
+- origin-trace: both ([load](../e2e/compare/results/origin-trace/load.txt)).
+
+**What the words mean.** *Yes*: a command answers the question for the records loaded. *Partly*: it answers for some of the path, or gives data from which the reader can work out the rest. *No*: not found in the interface or the official documentation of the version tried. It does not mean the tool could not do it, or that another version does not.
+
+| Question | Marquez 0.50.0 | GUAC v1.1.0 | origin-trace v0.25.0 |
+|---|---|---|---|
+| **a.** Which models does a withdrawn dataset reach? | **Partly.** `GET /lineage` goes from the table to the S3 export. The build steps are not in OpenLineage here, so it has no model ([output](../e2e/compare/results/marquez/a.txt)) | **Partly.** `path` goes from the S3 export to the model. The table is only in OpenLineage, so it has no table ([output](../e2e/compare/results/guac/a.txt)) | **Yes.** `impact`: 3 affected, the model among them ([output](../e2e/compare/results/origin-trace/a.txt)) |
+| **b.** Which edges have signed evidence, and which are joined by name only? | **No.** OpenLineage has no signatures. Marquez identifies datasets by namespace and name; it stores the digest facet and shows it ([output](../e2e/compare/results/marquez/b.txt)) | **Partly.** It checks a DSSE signature on ingestion and refuses the document if that fails. It also takes an unsigned statement, and its record of a build has no field that tells the two apart. It joins artifacts by digest ([output](../e2e/compare/results/guac/b.txt)) | **Yes.** `coverage`: 2 of 7 edges have no valid signature. It also counts artifacts joined by name; this example has none, so that half was not exercised ([output](../e2e/compare/results/origin-trace/b.txt)) |
+| **c.** Which conclusions are certain, and which need review? | **No.** It shows whether each run completed or failed, not a verdict on a dataset ([output](../e2e/compare/results/marquez/c.txt)) | **No.** `CertifyBad` and `CertifyGood` are labels a user attaches to a package, source or artifact. GUAC does not compute them, and the label on the export did not appear on the model ([output](../e2e/compare/results/guac/c.txt)) | **Yes**, under a policy. With `require_verified`: 0 affected, 3 need review. This policy was added to a copy of the graph; without it, all 3 are affected ([output](../e2e/compare/results/origin-trace/c.txt)) |
+| **d.** Can the graph be checked again against the source records? | **Partly.** It returns the events it received, for the reader to compare ([output](../e2e/compare/results/marquez/d.txt)) | **Partly.** Each record names its document and the document's sha256, so the reader can see whether the file changed. No command compares the graph with it ([output](../e2e/compare/results/guac/d.txt)) | **Partly.** `verify` read 10 of 12 evidence again and found no discrepancy. It skipped the 2 from OpenLineage, which it does not check ([output](../e2e/compare/results/origin-trace/d.txt)) |
+| **e.** Which record should be added first to remove the doubt? | **No.** No such endpoint ([list](../e2e/compare/results/marquez/e.txt)) | **Partly.** `query known` lists the kinds of record a node has, which GUAC's documentation uses to find missing SBOMs and attestations. It does not rank them by effect ([output](../e2e/compare/results/guac/e.txt)) | **Yes.** `audit`, with the policy of question c: one gap, an attestation of the export run, settles all 3 ([output](../e2e/compare/results/origin-trace/e.txt)) |
+
+Question e is a concept origin-trace defines ([RFC 0002](rfc/0002-gap-leverage.md)): a gap is ranked by the verdicts it would settle, and the other tools have no verdicts to settle.
+
+**Versions.** On 2026-12-21, [Marquez 0.50.0](https://github.com/MarquezProject/marquez/releases/tag/0.50.0) (2024-10-24) and [GUAC v1.1.0](https://github.com/guacsec/guac/releases/tag/v1.1.0) (2026-03-13) were the latest releases on GitHub. The images are pinned by digest ([versions](../e2e/compare/results/versions.txt)).
+
+**Documentation read before writing "no" or "partly", on 2026-12-21:**
+
+- Marquez 0.50.0: the [OpenAPI specification](https://github.com/MarquezProject/marquez/blob/0.50.0/spec/openapi.yml), the changelog, and [current lineage](https://github.com/MarquezProject/marquez/blob/0.50.0/docs/current-lineage/current-lineage.md).
+- GUAC: the [GraphQL schema at v1.1.0](https://github.com/guacsec/guac/tree/v1.1.0/pkg/assembler/graphql/schema) and the `guacone` commands. From the documentation, [known and unknown](https://github.com/guacsec/guac-docs/blob/3b9b70e92a02aaf27303ba1bf07bffa845d708cf/guac/known-and-unknown.md) and the [GraphQL page](https://github.com/guacsec/guac-docs/blob/3b9b70e92a02aaf27303ba1bf07bffa845d708cf/guac/graphql.md), which says a user can attach `CertifyBad` "to determine the blast radius of a policy change".
+- GUAC's signature check: the [DSSE parser](https://github.com/guacsec/guac/blob/v1.1.0/pkg/ingestor/parser/dsse/parser_dsse.go), where storing the verified identity is marked as still to do.
+
 ## GUAC
 
-Source: the [GUAC README at v1.1.0](https://github.com/guacsec/guac/blob/v1.1.0/README.md) (latest release, 2026-03-13), and the source tree at that tag.
+Source: the [GUAC README at v1.1.0](https://github.com/guacsec/guac/blob/v1.1.0/README.md) (latest release on 2026-12-21; published 2026-03-13), and the source tree at that tag.
 
 - **What it says it is.** GUAC "aggregates software security metadata into a high fidelity graph database—normalizing entity identities and mapping standard relationships between them", for "audit, policy, risk management, and even developer assistance". It is an OpenSSF incubating project.
 - **Inputs.** CycloneDX, DSSE, the deps.dev API, in-toto ITE6, OpenSSF Scorecard, OSV, SLSA, SPDX, CSAF / CSAF VEX, OpenVEX. OpenLineage is not in that list, and there is no OpenLineage parser in [`pkg/ingestor/parser`](https://github.com/guacsec/guac/tree/v1.1.0/pkg/ingestor/parser) at v1.1.0.
 - **Linking.** The README says identifiers "are not always available and heuristics need to be used to link them".
 - **Interfaces.** A GraphQL API over several backends: an in-memory one, and ent with PostgreSQL.
-- **Signatures.** The tree has a verifier package, [`pkg/ingestor/verifier`](https://github.com/guacsec/guac/tree/v1.1.0/pkg/ingestor/verifier), with a Sigstore verifier. Its exact coverage was not reviewed here.
+- **Signatures.** The tree has a verifier package, [`pkg/ingestor/verifier`](https://github.com/guacsec/guac/tree/v1.1.0/pkg/ingestor/verifier), with a Sigstore verifier. `guacone collect files` checks a DSSE envelope with it against one key given on the command line, and refuses the document if the check fails ([question b](#five-questions-three-tools)).
 
 **Relation.** Both read in-toto / SLSA into a graph. GUAC covers a much wider range of software supply-chain documents (SBOMs, vulnerabilities, VEX, Scorecard) and runs as a service with a query API. origin-trace is a single CLI over JSON files. It reads data-pipeline lineage from OpenLineage and joins it to attestations by digest. It also re-checks recorded evidence against its source records (`verify`) and answers one question per run: what does this event reach, on what evidence, and what does the graph not show (`impact`, `coverage`, `audit`).
 
 ## Marquez and OpenLineage
 
-Source: the [Marquez README at 0.50.0](https://github.com/MarquezProject/marquez/blob/0.50.0/README.md) (latest release).
+Source: the [Marquez README at 0.50.0](https://github.com/MarquezProject/marquez/blob/0.50.0/README.md) (latest release on 2026-12-21).
 
 - **What it says it is.** "An open source metadata service for the collection, aggregation, and visualization of a data ecosystem's metadata. It maintains the provenance of how datasets are consumed and produced", and gives "global visibility into job runtime and frequency of dataset access" and "centralization of dataset lifecycle management". It is an LF AI & Data Foundation graduated project.
 - **Inputs and interfaces.** It collects dataset, job and run metadata through OpenLineage, and serves an HTTP API and a web UI. The README has an OpenLineage compatibility table.

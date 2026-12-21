@@ -483,9 +483,8 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 
 ## Việc chờ (theo thứ tự)
 
-1. So sánh khả năng với Marquez và GUAC trên `examples/openlineage` (nhánh `docs/capability-comparison`, script trong `e2e/compare/`, workflow chạy tay riêng; cập nhật `docs/comparison.md`).
-2. Đo gợi ý tham lam của `-gaps-k`: trên graph nhỏ, so số finding mà k khoảng trống do greedy chọn giải quyết với tổ hợp k khoảng trống tốt nhất tìm bằng vét cạn; ghi tỉ lệ đạt tối ưu và ca lệch xấu nhất, gồm ca hai khoảng trống chỉ có tác dụng khi lấp cùng nhau.
-3. Pin provider OpenLineage của e2e chính: không đổi trước khi PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) được merge và có bản phát hành provider chứa nó. Kết quả so provider 2.21.2 với commit d131b19 nằm ở `e2e/provider-names`.
+1. Đo gợi ý tham lam của `-gaps-k`: trên graph nhỏ, so số finding mà k khoảng trống do greedy chọn giải quyết với tổ hợp k khoảng trống tốt nhất tìm bằng vét cạn; ghi tỉ lệ đạt tối ưu và ca lệch xấu nhất, gồm ca hai khoảng trống chỉ có tác dụng khi lấp cùng nhau.
+2. Pin provider OpenLineage của e2e chính: không đổi trước khi PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) được merge và có bản phát hành provider chứa nó. Kết quả so provider 2.21.2 với commit d131b19 nằm ở `e2e/provider-names`.
 
 ## Để sau (chỉ đưa lại khi đủ điều kiện)
 
