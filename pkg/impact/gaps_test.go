@@ -577,7 +577,7 @@ func TestRankGapsSeriesGreedyMisses(t *testing.T) {
 	if len(r.NotRanked) != 1 || r.NotRanked[0].Kind != GapByName || r.NotRanked[0].Reason != naNoWriter {
 		t.Errorf("not ranked %+v", r.NotRanked)
 	}
-	if !slices.ContainsFunc(r.Limits, func(l string) bool { return strings.Contains(l, "two gaps that each settle nothing alone") }) {
+	if !slices.ContainsFunc(r.Limits, func(l string) bool { return strings.Contains(l, "when gaps help only together") }) {
 		t.Error("limits do not say greedy misses pairs")
 	}
 }
