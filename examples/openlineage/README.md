@@ -13,6 +13,8 @@ postgres …/app.public.consents ──────┴─[OpenLineage run]─▶
 - The first run **failed**, so it creates no edges.
 - In the second run, `START` lists the inputs and `COMPLETE` lists only the output. The edges still exist, because events of one run are merged.
 
+The digest of the S3 export is a placeholder; [slsa-build](../slsa-build/README.md#what-the-digests-are-computed-over) says what it would be computed over with real data.
+
 ## Rebuild `graph.json`
 
 From this directory:

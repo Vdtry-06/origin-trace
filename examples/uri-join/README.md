@@ -11,6 +11,8 @@ postgres …/app.public.photo_uploads ─[OpenLineage run]─▶ s3://example-ra
 
 `events.jsonl` is the OpenLineage example's events with the digest facet removed.
 
+The digest of the S3 export is a placeholder; [slsa-build](../slsa-build/README.md#what-the-digests-are-computed-over) says what it would be computed over with real data.
+
 ## Rebuild `graph.json`
 
 From this directory:
