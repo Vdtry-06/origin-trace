@@ -1,0 +1,33 @@
+$ guacone certify artifact 'right to use withdrawn' sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4
+info: Logging at info level
+[exit 0]
+
+$ guacone query known artifact sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66
+info: Logging at info level
++------------+-----------+--------------------------------------------------------------------+
+| NODE TYPE  | NODE ID # | ADDITIONAL INFORMATION                                             |
++------------+-----------+--------------------------------------------------------------------+
+| occurrence | 14        | Occurrence for Package: pkg:guac/generic/vit-ft-photos.safetensors |
++------------+-----------+--------------------------------------------------------------------+
+| hasSLSA    | 15        | SLSA Attestation Location: file:////in/train.json                  |
++------------+-----------+--------------------------------------------------------------------+
+Visualizer url: http://localhost:3000/?path=8,14,15
+[exit 0]
+
+$ gql '{CertifyBad(certifyBadSpec: {}) {subject {__typename ... on Artifact {digest}} justification origin}}'
+{
+    "data": {
+        "CertifyBad": [
+            {
+                "subject": {
+                    "__typename": "Artifact",
+                    "digest": "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"
+                },
+                "justification": "right to use withdrawn",
+                "origin": "GUAC Certify CLI"
+            }
+        ]
+    }
+}
+[exit 0]
+

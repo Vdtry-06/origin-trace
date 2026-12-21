@@ -1,0 +1,68 @@
+$ curl -fsS https://raw.githubusercontent.com/MarquezProject/marquez/0.50.0/spec/openapi.yml | grep -E '^  /|^      summary:'
+  /namespaces/{namespace}:
+      summary: Create a namespace
+      summary: Retrieve a namespace
+      summary: Deletes a namespace
+  /namespaces:
+      summary: List all namespaces
+  /events/lineage:
+      summary: List all received OpenLineage events.
+  /sources/{source}:
+      summary: Create a source
+      summary: Retrieve a source
+  /sources:
+      summary: List all sources
+  /namespaces/{namespace}/datasets/{dataset}:
+      summary: Create a dataset
+      summary: Retrieve a dataset
+      summary: Soft deletes dataset.
+  /namespaces/{namespace}/datasets/{dataset}/versions/{version}:
+      summary: Retrieve a version for a dataset
+  /namespaces/{namespace}/datasets/{dataset}/versions:
+      summary: List all versions for a dataset
+  /namespaces/{namespace}/datasets:
+      summary: List all datasets
+  /namespaces/{namespace}/datasets/{dataset}/tags/{tag}:
+      summary: Tag a dataset
+  /namespaces/{namespace}/datasets/{dataset}/fields/{field}/tags/{tag}:
+      summary: Tag a field
+  /namespaces/{namespace}/jobs/{job}:
+      summary: Create a job
+      summary: Retrieve a job
+      summary: Soft deletes job.
+  /namespaces/{namespace}/jobs:
+      summary: List all jobs
+  /namespaces/{namespace}/jobs/{job}/versions/{version}:
+      summary: Retrieve a version for a job
+  /namespaces/{namespace}/jobs/{job}/versions:
+      summary: List all versions for a job
+  /namespaces/{namespace}/jobs/{job}/runs:
+      summary: Create a run
+      summary: List all runs
+  /jobs/runs/{id}:
+      summary: Retrieve a run
+  /jobs/runs/{id}/facets:
+      summary: Retrieve run or job facets for a run.
+  /jobs/runs/{id}/start:
+      summary: Start a run
+  /jobs/runs/{id}/complete:
+      summary: Complete a run
+  /jobs/runs/{id}/fail:
+      summary: Fail a run
+  /jobs/runs/{id}/abort:
+      summary: Abort a run
+  /lineage:
+      summary: Record a single lineage event
+      summary: Get a lineage graph
+  /runlineage/upstream:
+      summary: Get the upstream lineage for a given run
+  /column-lineage:
+      summary: Get a column lineage graph
+  /tags/{tag}:
+      summary: Create a tag
+  /tags:
+      summary: List all tags
+  /search:
+      summary: Query all datasets and jobs
+[exit 0]
+

@@ -1,0 +1,166 @@
+$ marquez lineage --data-urlencode 'nodeId=dataset:postgres://db.example.com:5432:app.public.photo_uploads' --data depth=20
+{
+    "graph": [
+        {
+            "id": "dataset:postgres://db.example.com:5432:app.public.consents",
+            "type": "DATASET",
+            "data": {
+                "id": {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.consents"
+                },
+                "type": "DB_TABLE",
+                "name": "app.public.consents",
+                "physicalName": "app.public.consents",
+                "createdAt": "2026-10-27T02:00:00Z",
+                "updatedAt": "2026-10-28T02:00:00Z",
+                "namespace": "postgres://db.example.com:5432",
+                "sourceName": "default",
+                "fields": [],
+                "tags": [],
+                "lastModifiedAt": null,
+                "description": null,
+                "lastLifecycleState": ""
+            },
+            "inEdges": [],
+            "outEdges": [
+                {
+                    "origin": "dataset:postgres://db.example.com:5432:app.public.consents",
+                    "destination": "job:airflow://scheduler.example.com:photos.export_uploads"
+                }
+            ]
+        },
+        {
+            "id": "dataset:postgres://db.example.com:5432:app.public.photo_uploads",
+            "type": "DATASET",
+            "data": {
+                "id": {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.photo_uploads"
+                },
+                "type": "DB_TABLE",
+                "name": "app.public.photo_uploads",
+                "physicalName": "app.public.photo_uploads",
+                "createdAt": "2026-10-27T02:00:00Z",
+                "updatedAt": "2026-10-28T02:00:00Z",
+                "namespace": "postgres://db.example.com:5432",
+                "sourceName": "default",
+                "fields": [],
+                "tags": [],
+                "lastModifiedAt": null,
+                "description": null,
+                "lastLifecycleState": ""
+            },
+            "inEdges": [],
+            "outEdges": [
+                {
+                    "origin": "dataset:postgres://db.example.com:5432:app.public.photo_uploads",
+                    "destination": "job:airflow://scheduler.example.com:photos.export_uploads"
+                }
+            ]
+        },
+        {
+            "id": "dataset:s3://example-raw:photos-2026-10/",
+            "type": "DATASET",
+            "data": {
+                "id": {
+                    "namespace": "s3://example-raw",
+                    "name": "photos-2026-10/"
+                },
+                "type": "DB_TABLE",
+                "name": "photos-2026-10/",
+                "physicalName": "photos-2026-10/",
+                "createdAt": "2026-10-28T02:41:09Z",
+                "updatedAt": "2026-12-21T16:14:54.344990Z",
+                "namespace": "s3://example-raw",
+                "sourceName": "default",
+                "fields": [],
+                "tags": [],
+                "lastModifiedAt": null,
+                "description": null,
+                "lastLifecycleState": ""
+            },
+            "inEdges": [
+                {
+                    "origin": "job:airflow://scheduler.example.com:photos.export_uploads",
+                    "destination": "dataset:s3://example-raw:photos-2026-10/"
+                }
+            ],
+            "outEdges": []
+        },
+        {
+            "id": "job:airflow://scheduler.example.com:photos.export_uploads",
+            "type": "JOB",
+            "data": {
+                "id": {
+                    "namespace": "airflow://scheduler.example.com",
+                    "name": "photos.export_uploads"
+                },
+                "type": "BATCH",
+                "name": "photos.export_uploads",
+                "simpleName": "photos.export_uploads",
+                "parentJobName": null,
+                "parentJobUuid": null,
+                "createdAt": "2026-10-27T02:00:00Z",
+                "updatedAt": "2026-10-28T02:41:09Z",
+                "namespace": "airflow://scheduler.example.com",
+                "inputs": [
+                    {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.photo_uploads"
+                    },
+                    {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.consents"
+                    }
+                ],
+                "outputs": [
+                    {
+                        "namespace": "s3://example-raw",
+                        "name": "photos-2026-10/"
+                    }
+                ],
+                "location": null,
+                "description": null,
+                "latestRun": {
+                    "id": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+                    "createdAt": "2026-10-28T02:00:00Z",
+                    "updatedAt": "2026-10-28T02:41:09Z",
+                    "nominalStartTime": null,
+                    "nominalEndTime": null,
+                    "state": "COMPLETED",
+                    "startedAt": "2026-10-28T02:00:00Z",
+                    "endedAt": "2026-10-28T02:41:09Z",
+                    "durationMs": 2469000,
+                    "args": {},
+                    "jobVersion": {
+                        "namespace": "airflow://scheduler.example.com",
+                        "name": "photos.export_uploads",
+                        "version": "47036855-95dd-45c4-996f-df03ac13f7d4"
+                    },
+                    "inputDatasetVersions": [],
+                    "outputDatasetVersions": [],
+                    "facets": {}
+                }
+            },
+            "inEdges": [
+                {
+                    "origin": "dataset:postgres://db.example.com:5432:app.public.consents",
+                    "destination": "job:airflow://scheduler.example.com:photos.export_uploads"
+                },
+                {
+                    "origin": "dataset:postgres://db.example.com:5432:app.public.photo_uploads",
+                    "destination": "job:airflow://scheduler.example.com:photos.export_uploads"
+                }
+            ],
+            "outEdges": [
+                {
+                    "origin": "job:airflow://scheduler.example.com:photos.export_uploads",
+                    "destination": "dataset:s3://example-raw:photos-2026-10/"
+                }
+            ]
+        }
+    ]
+}
+[exit 0]
+

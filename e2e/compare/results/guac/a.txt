@@ -1,0 +1,88 @@
+$ gql '{artifacts(artifactSpec: {digest: "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"}) {id}}'
+{
+    "data": {
+        "artifacts": [
+            {
+                "id": "24"
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ gql '{artifacts(artifactSpec: {digest: "a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66"}) {id}}'
+{
+    "data": {
+        "artifacts": [
+            {
+                "id": "8"
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ gql '{path(subject: "24", target: "8", maxPathLength: 10, usingOnly: []) {__typename ... on Artifact {algorithm digest} ... on HasSLSA {slsa {origin}}}}'
+{
+    "data": {
+        "path": [
+            {
+                "__typename": "Artifact",
+                "algorithm": "sha256",
+                "digest": "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"
+            },
+            {
+                "__typename": "HasSLSA",
+                "slsa": {
+                    "origin": "file:////in/adapted.json"
+                }
+            },
+            {
+                "__typename": "Artifact",
+                "algorithm": "sha256",
+                "digest": "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"
+            },
+            {
+                "__typename": "HasSLSA",
+                "slsa": {
+                    "origin": "file:////in/train.json"
+                }
+            },
+            {
+                "__typename": "Artifact",
+                "algorithm": "sha256",
+                "digest": "a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66"
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ gql '{HasSLSA(hasSLSASpec: {builtFrom: [{digest: "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4"}]}) {subject {digest}}}'
+{
+    "data": {
+        "HasSLSA": [
+            {
+                "subject": {
+                    "digest": "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"
+                }
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ gql '{HasSLSA(hasSLSASpec: {builtFrom: [{digest: "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"}]}) {subject {digest}}}'
+{
+    "data": {
+        "HasSLSA": [
+            {
+                "subject": {
+                    "digest": "a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66"
+                }
+            }
+        ]
+    }
+}
+[exit 0]
+

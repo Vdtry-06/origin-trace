@@ -1,0 +1,18 @@
+$ origin-trace audit -g graph-policy.json -e dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads -trust ../slsa-build/trust.json -reverify -base .. | sed -n '/^## Gaps to fill first/,/^How to read/p'
+## Gaps to fill first
+
+Each gap is a record the graph does not have. Importing it settles some needs\_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why "if refuted" is mostly n/a. Gaps that no import fills today, or whose fill cannot be named, are not ranked: they are counted with the reason.
+
+### Policy signed-only
+
+3 findings need review; 1 gap settles at least one of them.
+
+Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph's size).
+
+| # | Gap | Where | Settles if confirmed | Settles either way | Settles if refuted | Findings settled | Action |
+|---:|---|---|---:|---:|---:|---|---|
+| 1 | unverified | run 0193a1c0-5c2e-7d40-9f00-00000000aa02; step airflow://scheduler.example.com/photos.export\_uploads | 3 | 3 | n/a | sha256:2329964a2db7, sha256:840bef319f51, sha256:a3bc7702f692 | sign an attestation of run 0193a1c0-5c2e-7d40-9f00-00000000aa02 (inputs and outputs by digest) with a key in the trust root and import it with -trust |
+
+How to read these numbers:
+[exit 3]
+

@@ -1,0 +1,32 @@
+# Marquez and GUAC for e2e/compare/run.sh, each pinned by digest.
+name: ot-compare
+services:
+  marquez-db:
+    # postgres:14, the version Marquez's own docker-compose.yml uses.
+    image: postgres:14@sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059
+    environment:
+      POSTGRES_USER: marquez
+      POSTGRES_PASSWORD: marquez # a throwaway database; not a secret
+      POSTGRES_DB: marquez
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "marquez"]
+      interval: 1s
+      retries: 60
+  marquez:
+    image: marquezproject/marquez:0.50.0@sha256:6d8a2c2cdb28a4f6d13f9ca6f8cc055d8312c4dee204ebeb848efdd76e6ab30e
+    environment:
+      POSTGRES_HOST: marquez-db
+      SEARCH_ENABLED: "false" # needs OpenSearch; no question here uses search
+    ports: ["127.0.0.1:15000:5000"]
+    depends_on:
+      marquez-db: { condition: service_healthy }
+  guac:
+    # GraphQL server with its default in-memory backend.
+    image: &guac ghcr.io/guacsec/guac:v1.1.0@sha256:1d138a384016bd599e4add5fcd2d86a4ca98c1d859a98b31326a403aa47fcf9f
+    command: ["/opt/guac/guacgql", "--gql-debug"]
+    ports: ["127.0.0.1:18080:8080"]
+  guacone:
+    image: *guac
+    profiles: [tools]
+    entrypoint: ["/opt/guac/guacone", "--gql-addr", "http://guac:8080/query"]
+    volumes: ["${INPUTS:-/nonexistent}:/in:ro"]

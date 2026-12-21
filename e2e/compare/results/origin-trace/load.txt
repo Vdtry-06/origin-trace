@@ -1,0 +1,16 @@
+$ origin-trace import intoto ../slsa-build/preprocess.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind dataset
+ok: 1 statements -> graph.json (3 artifacts, 2 edges)
+verification: valid=1
+[exit 0]
+
+$ origin-trace import intoto ../slsa-build/train.intoto.jsonl -into graph.json -trust ../slsa-build/trust.json -subject-kind model
+ok: 1 statements -> graph.json (6 artifacts, 5 edges)
+verification: valid=1
+[exit 0]
+
+$ origin-trace import openlineage events.jsonl -into graph.json
+warning: events.jsonl run 0193a1c0-5c2e-7d40-9f00-00000000aa01: skipped: run ended FAIL; no edges
+ok: 4 events, 2 runs -> graph.json (8 artifacts, 7 edges)
+runs: complete=1 failed=1 skipped=0; static events skipped=0
+[exit 0]
+

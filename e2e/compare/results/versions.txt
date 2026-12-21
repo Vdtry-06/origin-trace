@@ -1,0 +1,5 @@
+Run on 2026-12-21
+github.com/Vdtry-06/origin-trace v0.25.0 h1:Jc2c40vhctoXdgZKXdfnNYiXu0D9xvSa0THsBgRdpds=
+ghcr.io/guacsec/guac:v1.1.0@sha256:1d138a384016bd599e4add5fcd2d86a4ca98c1d859a98b31326a403aa47fcf9f
+marquezproject/marquez:0.50.0@sha256:6d8a2c2cdb28a4f6d13f9ca6f8cc055d8312c4dee204ebeb848efdd76e6ab30e
+postgres:14@sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059

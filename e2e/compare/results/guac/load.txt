@@ -1,0 +1,33 @@
+$ guacone collect files --verifier-key-path /in/preprocess.pem --verifier-key-id ci-runner-2026 /in/preprocess.named.json
+info: Logging at info level
+warn: key is being overwritten: ci-runner-2026
+error: failed to verify signature with provided key: SHA256:jnNIipHETt8bY8uSfeNL+xebZC3HWjVrmOO0VwsJ83w
+error: emit error: unable to ingest document: unable to ingest doc tree: getIdentity returned error: failed to verify identity: accepted signatures do not match threshold, Found: 0, Expected 1
+info: collector ended gracefully
+error: completed ingestion with error, 0 of 1 were successful - the following files did not ingest successfully:  file:////in/preprocess.named.json
+[exit 0]
+
+$ guacone collect files --verifier-key-path /in/preprocess.pem --verifier-key-id "$(cat inputs/preprocess.keyid)" /in/preprocess.json
+info: Logging at info level
+warn: key is being overwritten: SHA256:jnNIipHETt8bY8uSfeNL+xebZC3HWjVrmOO0VwsJ83w
+error: emit error: unable to ingest document: unable to ingest doc tree: unable to parse purl pkg:guac/generic/s3%3A//example-raw/photos-2026-10/: purl is missing name unable to get Guac Generic Purl, this should not happen
+info: collector ended gracefully
+error: completed ingestion with error, 0 of 1 were successful - the following files did not ingest successfully:  file:////in/preprocess.json
+[exit 0]
+
+$ guacone collect files --verifier-key-path /in/train.pem --verifier-key-id "$(cat inputs/train.keyid)" /in/train.json
+info: Logging at info level
+warn: key is being overwritten: SHA256:3Y2+LRR/INiZvURt0qhDiNRx4NDiKmsMDkFy+5ajJ1I
+info: [14.893373ms] completed doc {Collector:FileCollector Source:file:////in/train.json DocumentRef:sha256_db546cc4956ce0d4120f361082333e6e3da78e2ba37c9de23911020c83d34275}
+info: collector ended gracefully
+info: completed ingesting 1 documents of 1
+[exit 0]
+
+$ guacone collect files --verifier-key-path /in/adapted.pem --verifier-key-id "$(cat inputs/adapted.keyid)" /in/adapted.json
+info: Logging at info level
+warn: key is being overwritten: SHA256:M65qitCZodoFhff2ZWg4CQ/L9wneJGHK+TgKB3sFJ+4
+info: [14.363989ms] completed doc {Collector:FileCollector Source:file:////in/adapted.json DocumentRef:sha256_b0351e88263527a4b7e684a1ac80e2504e19d97e9ef4b756e16134f74591eccf}
+info: collector ended gracefully
+info: completed ingesting 1 documents of 1
+[exit 0]
+
