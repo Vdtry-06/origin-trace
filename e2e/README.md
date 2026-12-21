@@ -69,7 +69,7 @@ The Airflow and dbt events of `main`, `upper-host` and the special names are com
 
 - **Postgres** `postgres:18.7`, pinned by the digest of its multi-architecture index, `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328`. It runs as a service container, with port 5432 also published as 5433.
 - **Python packages.** Each venv is installed with `pip install --require-hashes --only-binary :all:` from a lock that pins every package, dependencies included, by version and sha256:
-  - [`requirements-airflow.txt`](requirements-airflow.txt): Airflow 3.4.0 with the postgres and openlineage providers, at the versions of Airflow's `constraints-3.4.0/constraints-3.12.txt`;
+  - [`requirements-airflow.txt`](requirements-airflow.txt): Airflow 3.4.0 with the postgres and openlineage providers, at the versions of Airflow's `constraints-3.4.0/constraints-3.12.txt`, except two raised for security advisories: `dnspython` 2.9.2 (constraints: 2.9.1; GHSA-vvf4-9x63-8xvv) and `apache-airflow-providers-smtp` 3.2.2 (constraints: 3.2.0; PYSEC-2026-4396);
   - [`requirements-dbt.txt`](requirements-dbt.txt): dbt-core 1.12.8, dbt-postgres 1.11.0, openlineage-dbt 1.55.0.
 - **Python itself** is the runner's (Ubuntu 24.04, Python 3.12.3). The locks pin wheels for that platform (x86_64).
 
