@@ -240,3 +240,44 @@ Written with the implementation (`pkg/impact/gaps.go`, the audit section *Gaps t
 **Groups (§3.4, acceptance criterion 2).** A gap of a run covers every edge with that run's records, so "sign an attestation of run R" is one gap, and the test fills it at once. Groups of several runs or datasets (open question 3) are not built; they wait for pilot data.
 
 **Greedy (acceptance criterion 3).** On 3,776 generated cases with a combination to choose, greedy found less than the best combination of k ≤ 3 gaps in 106 cases (130 findings in all).
+
+> **Correction, 2026-12-22.** These numbers were out of date when v0.25.0 was released. They were measured at `74a44ce`. The ranking then changed at `86e53d6`, before #103 was merged, so that its fills match what import does; no release has the earlier behavior. On the same seeds, v0.25.0 gives 73 of 3,774 cases (93 findings in all). The change of behavior accounts for 106 → 68, and a change of the test's generator at `3dccbb5` for 68 → 73.
+
+### Greedy, measured
+
+Measured on 2026-12-22, with the ranking of v0.25.0. The suggestion's algorithm did not change.
+
+**There is no constant bound.** Take k − 1 runs that each export two artifacts from the source, and next to them one run whose output is read by a training run that writes N models. No run is signed, and the policy requires verified evidence. Greedy takes the exports first and settles 2(k − 1) + 1 findings, whatever N is. The best k gaps include both runs of the chain and settle N + 1 + 2(k − 2), for N ≥ 2. For k = 2 and N = 50 that is 3 findings against 51. The reason is that gaps complement each other: signing the training run settles nothing until the run before it is signed, so the gain is not submodular, and the usual guarantee for greedy does not apply. Greedy can also find nothing: a run that is unsigned and has no `COMPLETE` event needs both records, and neither settles anything alone.
+
+**How often it matters.** Greedy was compared with the best combination, found by trying every set of at most k gaps, and with pair lookahead, where each step adds the one or two gaps with the most further findings per gap. Neither of the two is in the tool. The ratio is the findings greedy settles over the most that k gaps can settle.
+
+| Graphs, with more than k gaps | k | Cases | Greedy is best | Mean ratio | 5th percentile | Worst | Findings missed | Pairs are best |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Random, 2 to 13 artifacts | 2 | 2,621 | 98.1% | 0.989 | 1.00 | 0 of 2 | 59 of 6,904 | 99.8% |
+| | 3 | 2,154 | 97.9% | 0.989 | 1.00 | 0 of 1 | 66 of 7,168 | 99.8% |
+| | 4 | 1,746 | 97.6% | 0.990 | 1.00 | 0 of 2 | 64 of 6,803 | 99.8% |
+| Pipelines, 10 to 60 artifacts | 2 | 1,273 | 91.9% | 0.970 | 0.78 | 0 of 3 | 240 of 10,052 | 98.0% |
+| | 3 | 1,199 | 83.2% | 0.951 | 0.67 | 0 of 10 | 488 of 12,162 | 95.8% |
+| | 4 | 1,127 | 79.1% | 0.943 | 0.67 | 0 of 11 | 630 of 13,490 | 96.3% |
+
+- With k = 1 greedy was the best in every case, as it must be.
+- On the pipelines with k = 3, greedy missed the best in 202 cases: in 56 no further gap gained anything alone, so it stopped early, and in 146 it chose other gaps.
+- Pair lookahead has no bound either. Its worst pipeline case with k = 3 was 2 findings of 8, and in the counterexample with a chain of three runs it settles 5 of 52, like greedy.
+- With at most k gaps, filling all of them is always possible, yet greedy settled less than the best in 20 of 170 pipelines for k = 3.
+- On the repository's examples greedy was always the best, but only 4 cases have more than 3 gaps.
+- A search for bad cases for k = 2, among graphs of 12 artifacts and at most 8 runs, reached 2 findings of 10.
+
+**What was not measured.** Graphs with more than 20 gaps were left out: 610 of the 2,000 pipelines, and 70 of the 6,000 random graphs. The pipelines are generated, and how often real ones look like the counterexample is not known. All fills were analysed, without the limit of `-gaps-exact`.
+
+**Time.** One run in WSL (2 CPUs, 3.8 GiB, go1.27.5), on pipelines with 20 gaps, k = 3. The two alternatives analyse one set at a time, while greedy analyses 64 gaps per pass, so their times are those of a plain implementation. All three settled the same number of findings on these four graphs.
+
+| Artifacts | Greedy | Pair lookahead (418 sets) | Every set (1,350 sets) |
+|---:|---:|---:|---:|
+| 100 | 0.4 ms | 8 ms | 20 ms |
+| 1,001 | 0.3 ms | 9 ms | 32 ms |
+| 10,001 | 2 ms | 69 ms | 222 ms |
+| 100,002 | 36 ms | 2.0 s | 6.9 s |
+
+The number of sets grows with the gaps, not the graph: 1,350 for 20 gaps and k = 3, and 166,750 for 100 gaps. A limit of 1,000 sets would cover 1,278 of the 1,369 measured pipelines for k = 3; above such a limit another method is still needed.
+
+To measure again: `go test ./pkg/impact -run '^TestGreedyMeasure$' -v -count=1 -greedy-full`, and the same with `TestGreedyTiming`. CI runs a sample, and `TestGreedyTrap` pins the counterexamples.
