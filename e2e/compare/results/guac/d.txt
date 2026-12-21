@@ -1,0 +1,73 @@
+$ gql '{HasSLSA(hasSLSASpec: {}) {subject {digest} slsa {origin documentRef}}}'
+{
+    "data": {
+        "HasSLSA": [
+            {
+                "subject": {
+                    "digest": "a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66"
+                },
+                "slsa": {
+                    "origin": "file:////in/train.json",
+                    "documentRef": "sha256_db546cc4956ce0d4120f361082333e6e3da78e2ba37c9de23911020c83d34275"
+                }
+            },
+            {
+                "subject": {
+                    "digest": "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"
+                },
+                "slsa": {
+                    "origin": "file:////in/adapted.json",
+                    "documentRef": "sha256_b0351e88263527a4b7e684a1ac80e2504e19d97e9ef4b756e16134f74591eccf"
+                }
+            },
+            {
+                "subject": {
+                    "digest": "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"
+                },
+                "slsa": {
+                    "origin": "file:////in/adapted.statement.json",
+                    "documentRef": "sha256_5fa04cb8da2358a3725aefc8fe1363a8985f8338bbcc3ee0e881820344739384"
+                }
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ sha256sum inputs/train.json inputs/adapted.json
+db546cc4956ce0d4120f361082333e6e3da78e2ba37c9de23911020c83d34275  inputs/train.json
+b0351e88263527a4b7e684a1ac80e2504e19d97e9ef4b756e16134f74591eccf  inputs/adapted.json
+[exit 0]
+
+$ guacone --help
+guacone is an all in one flow cmdline for GUAC
+
+Usage:
+  guacone [command]
+
+Available Commands:
+  annotate-metadata Annotate metadata can add metadata to any package, source or artifact.
+  certifier         Runs the certifier command against GraphQL
+  certify           Certify can either certify a package, source or artifact to be good or bad based on a justification.
+  collect           Runs the collector against GraphQL
+  completion        Generate the autocompletion script for the specified shell
+  csub-client       runs a client to exercise collect subscriber service for GUAC collectors
+  help              Help about any command
+  query             Runs the query command against GraphQL
+
+Flags:
+      --add-depsdev-on-ingest   if enabled, the ingestor will query and ingest deps.dev scorecards and source association data. Warning: This will increase ingestion times
+      --add-eol-on-ingest       if enabled, the ingestor will query and ingest endoflife.date for EOL data. Warning: This will increase ingestion times
+      --add-license-on-ingest   if enabled, the ingestor will query and ingest clearly defined for licenses. Warning: This will increase ingestion times
+      --add-vuln-on-ingest      if enabled, the ingestor will query and ingest OSV for vulnerabilities. Warning: This will increase ingestion times
+      --csub-addr string        address to connect to collect-sub service (default "localhost:2782")
+      --csub-tls                enable tls connection to the server
+      --csub-tls-skip-verify    skip verifying server certificate (for self-signed certificates for example)
+      --gql-addr string         endpoint used to connect to graphQL server (default "http://localhost:8080/query")
+      --header-file string      a text file containing HTTP headers to send to the GQL server, in RFC 822 format
+  -h, --help                    help for guacone
+  -v, --version                 version for guacone
+
+Use "guacone [command] --help" for more information about a command.
+[exit 0]
+

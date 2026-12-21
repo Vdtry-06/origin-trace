@@ -1,0 +1,127 @@
+$ marquez events/lineage --data limit=10
+{
+    "totalCount": 4,
+    "events": [
+        {
+            "eventType": "COMPLETE",
+            "eventTime": "2026-10-28T02:41:09Z",
+            "run": {
+                "runId": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+                "facets": null
+            },
+            "job": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "facets": null
+            },
+            "inputs": null,
+            "outputs": [
+                {
+                    "namespace": "s3://example-raw",
+                    "name": "photos-2026-10/",
+                    "facets": {
+                        "documentation": null,
+                        "schema": null,
+                        "dataSource": null,
+                        "description": null,
+                        "lifecycleStateChange": null,
+                        "columnLineage": null,
+                        "symlinks": null,
+                        "originTrace_digest": {
+                            "sha256": "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
+                            "_producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+                            "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json#/$defs/OriginTraceDigestDatasetFacet"
+                        }
+                    },
+                    "inputFacets": null,
+                    "outputFacets": null
+                }
+            ],
+            "producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+            "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+        },
+        {
+            "eventType": "START",
+            "eventTime": "2026-10-28T02:00:00Z",
+            "run": {
+                "runId": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+                "facets": null
+            },
+            "job": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "facets": null
+            },
+            "inputs": [
+                {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.photo_uploads",
+                    "facets": null,
+                    "inputFacets": null,
+                    "outputFacets": null
+                },
+                {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.consents",
+                    "facets": null,
+                    "inputFacets": null,
+                    "outputFacets": null
+                }
+            ],
+            "outputs": null,
+            "producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+            "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+        },
+        {
+            "eventType": "FAIL",
+            "eventTime": "2026-10-27T02:03:12Z",
+            "run": {
+                "runId": "0193a1c0-5c2e-7d40-9f00-00000000aa01",
+                "facets": null
+            },
+            "job": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "facets": null
+            },
+            "inputs": null,
+            "outputs": null,
+            "producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+            "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+        },
+        {
+            "eventType": "START",
+            "eventTime": "2026-10-27T02:00:00Z",
+            "run": {
+                "runId": "0193a1c0-5c2e-7d40-9f00-00000000aa01",
+                "facets": null
+            },
+            "job": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "facets": null
+            },
+            "inputs": [
+                {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.photo_uploads",
+                    "facets": null,
+                    "inputFacets": null,
+                    "outputFacets": null
+                },
+                {
+                    "namespace": "postgres://db.example.com:5432",
+                    "name": "app.public.consents",
+                    "facets": null,
+                    "inputFacets": null,
+                    "outputFacets": null
+                }
+            ],
+            "outputs": null,
+            "producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+            "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+        }
+    ]
+}
+[exit 0]
+

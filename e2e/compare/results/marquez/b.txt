@@ -1,0 +1,31 @@
+$ marquez namespaces/s3%3A%2F%2Fexample-raw/datasets/photos-2026-10%2F
+{
+    "id": {
+        "namespace": "s3://example-raw",
+        "name": "photos-2026-10/"
+    },
+    "type": "DB_TABLE",
+    "name": "photos-2026-10/",
+    "physicalName": "photos-2026-10/",
+    "createdAt": "2026-10-28T02:41:09Z",
+    "updatedAt": "2026-12-21T16:14:54.344990Z",
+    "namespace": "s3://example-raw",
+    "sourceName": "default",
+    "fields": [],
+    "tags": [],
+    "lastModifiedAt": null,
+    "lastLifecycleState": "",
+    "description": null,
+    "currentVersion": "98135c42-39e4-488e-8868-927f92475185",
+    "columnLineage": null,
+    "facets": {
+        "originTrace_digest": {
+            "sha256": "840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4",
+            "_producer": "https://github.com/example/photo-pipeline/tree/v2.3.0",
+            "_schemaURL": "https://raw.githubusercontent.com/Vdtry-06/origin-trace/main/docs/facets/originTrace_digest.json#/$defs/OriginTraceDigestDatasetFacet"
+        }
+    },
+    "deleted": false
+}
+[exit 0]
+

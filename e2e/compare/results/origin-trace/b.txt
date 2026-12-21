@@ -1,0 +1,25 @@
+$ origin-trace coverage -g graph.json
+coverage: 8 artifacts (1 models, 4 datasets; not evaluated as model or dataset: artifact 3), 7 edges
+valid means: stored, not re-verified
+
+declared_only_edges                  0/7  0.0%   edges with only declared evidence, or none
+edges_without_valid_signed_evidence  2/7  28.6%  edges with no evidence whose verification is valid
+artifacts_without_digest             2/8  25.0%  artifacts with no digest
+datasets_without_version             2/4  50.0%  datasets with neither a digest nor a recorded version
+models_without_inputs                0/1  0.0%   models with no incoming edge: their inputs are not recorded
+models_without_signed_provenance     0/1  0.0%   models with inputs, none backed by signed provenance (execution evidence that is valid)
+artifacts_joined_by_name             0/8  0.0%   artifacts a record names by URI alone (a name, not a digest)
+
+edges_without_valid_signed_evidence:
+  postgres://db.example.com:5432/app.public.consents -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51
+  postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51
+
+artifacts_without_digest:
+  postgres://db.example.com:5432/app.public.consents
+  postgres://db.example.com:5432/app.public.photo_uploads
+
+datasets_without_version:
+  postgres://db.example.com:5432/app.public.consents
+  postgres://db.example.com:5432/app.public.photo_uploads
+[exit 0]
+

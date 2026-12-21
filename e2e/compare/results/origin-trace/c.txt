@@ -1,0 +1,15 @@
+$ origin-trace impact -g graph-policy.json -e dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
+event: dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads   mode: evidence
+
+policy signed-only (trigger=use)  affected=0 needs_review=3 cleared=0
+  NEEDS_REVIEW  sha256:2329964a2db7  policy requires verified evidence; [execution:unsigned] not valid
+                                       postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [needs_review]
+                                       sha256:840bef319f51 -[built_from]-> sha256:2329964a2db7  [affected]
+  NEEDS_REVIEW  sha256:840bef319f51  policy requires verified evidence; [execution:unsigned] not valid
+                                       postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [needs_review]
+  NEEDS_REVIEW  sha256:a3bc7702f692  policy requires verified evidence; [execution:unsigned] not valid
+                                       postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [needs_review]
+                                       sha256:840bef319f51 -[built_from]-> sha256:2329964a2db7  [affected]
+                                       sha256:2329964a2db7 -[built_from]-> sha256:a3bc7702f692  [affected]
+[exit 3]
+

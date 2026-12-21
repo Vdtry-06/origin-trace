@@ -1,0 +1,91 @@
+$ marquez namespaces/airflow%3A%2F%2Fscheduler.example.com/jobs/photos.export_uploads/runs
+{
+    "runs": [
+        {
+            "id": "0193a1c0-5c2e-7d40-9f00-00000000aa02",
+            "createdAt": "2026-10-28T02:00:00Z",
+            "updatedAt": "2026-10-28T02:41:09Z",
+            "nominalStartTime": null,
+            "nominalEndTime": null,
+            "state": "COMPLETED",
+            "startedAt": "2026-10-28T02:00:00Z",
+            "endedAt": "2026-10-28T02:41:09Z",
+            "durationMs": 2469000,
+            "args": {},
+            "jobVersion": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "version": "e8feaee5-ef71-36c6-abf0-24c01c227c6e"
+            },
+            "inputDatasetVersions": [
+                {
+                    "datasetVersionId": {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.consents",
+                        "version": "8e5559fc-a6ed-3174-bc8c-c107b4406f5f"
+                    },
+                    "facets": {}
+                },
+                {
+                    "datasetVersionId": {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.photo_uploads",
+                        "version": "dbd6c86d-1a50-33a1-902f-bfbbf001c9e1"
+                    },
+                    "facets": {}
+                }
+            ],
+            "outputDatasetVersions": [
+                {
+                    "datasetVersionId": {
+                        "namespace": "s3://example-raw",
+                        "name": "photos-2026-10/",
+                        "version": "087d58fa-bedf-3e23-a1cd-5664feb9e1e1"
+                    },
+                    "facets": {}
+                }
+            ],
+            "facets": {}
+        },
+        {
+            "id": "0193a1c0-5c2e-7d40-9f00-00000000aa01",
+            "createdAt": "2026-10-27T02:00:00Z",
+            "updatedAt": "2026-10-27T02:03:12Z",
+            "nominalStartTime": null,
+            "nominalEndTime": null,
+            "state": "FAILED",
+            "startedAt": "2026-10-27T02:00:00Z",
+            "endedAt": "2026-10-27T02:03:12Z",
+            "durationMs": 192000,
+            "args": {},
+            "jobVersion": {
+                "namespace": "airflow://scheduler.example.com",
+                "name": "photos.export_uploads",
+                "version": "7b2343f6-fc23-3506-8386-5dfb713a6b19"
+            },
+            "inputDatasetVersions": [
+                {
+                    "datasetVersionId": {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.consents",
+                        "version": "8e5559fc-a6ed-3174-bc8c-c107b4406f5f"
+                    },
+                    "facets": {}
+                },
+                {
+                    "datasetVersionId": {
+                        "namespace": "postgres://db.example.com:5432",
+                        "name": "app.public.photo_uploads",
+                        "version": "dbd6c86d-1a50-33a1-902f-bfbbf001c9e1"
+                    },
+                    "facets": {}
+                }
+            ],
+            "outputDatasetVersions": [],
+            "facets": {}
+        }
+    ],
+    "totalCount": 2
+}
+[exit 0]
+

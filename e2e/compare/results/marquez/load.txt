@@ -1,0 +1,11 @@
+$ while read -r e; do curl -sS -w "%{http_code}\n" -H "content-type: application/json" -d "$e" http://127.0.0.1:15000/api/v1/lineage; done < events.jsonl
+201
+201
+201
+201
+[exit 0]
+
+$ curl -sS -w "%{http_code}\n" -H "content-type: application/json" -d @inputs/train.named.json http://127.0.0.1:15000/api/v1/lineage
+{"errors":["run must not be null","eventTime must not be null","job must not be null","producer must not be null"]}422
+[exit 0]
+

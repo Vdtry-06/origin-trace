@@ -1,0 +1,16 @@
+$ origin-trace impact -g graph.json -e dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
+event: dataset_right_revoked postgres://db.example.com:5432/app.public.photo_uploads   mode: evidence
+note:  no policy attached to postgres://db.example.com:5432/app.public.photo_uploads; defaulting to use trigger
+
+policy builtin:default-use (trigger=use)  affected=3 needs_review=0 cleared=0
+  AFFECTED  sha256:2329964a2db7  use trigger; backed by [execution,integrity]
+                                   postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [affected]
+                                   sha256:840bef319f51 -[built_from]-> sha256:2329964a2db7  [affected]
+  AFFECTED  sha256:840bef319f51  use trigger; backed by [execution]
+                                   postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [affected]
+  AFFECTED  sha256:a3bc7702f692  use trigger; backed by [execution,integrity]
+                                   postgres://db.example.com:5432/app.public.photo_uploads -[airflow://scheduler.example.com/photos.export_uploads]-> sha256:840bef319f51  [affected]
+                                   sha256:840bef319f51 -[built_from]-> sha256:2329964a2db7  [affected]
+                                   sha256:2329964a2db7 -[built_from]-> sha256:a3bc7702f692  [affected]
+[exit 3]
+

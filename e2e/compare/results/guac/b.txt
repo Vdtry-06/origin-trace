@@ -1,0 +1,97 @@
+$ guacone collect files --verifier-key-path /in/preprocess.pem --verifier-key-id "$(cat inputs/preprocess.keyid)" /in/preprocess.tampered.json
+info: Logging at info level
+warn: key is being overwritten: SHA256:jnNIipHETt8bY8uSfeNL+xebZC3HWjVrmOO0VwsJ83w
+error: failed to verify signature with provided key: SHA256:jnNIipHETt8bY8uSfeNL+xebZC3HWjVrmOO0VwsJ83w
+error: emit error: unable to ingest document: unable to ingest doc tree: getIdentity returned error: failed to verify identity: accepted signatures do not match threshold, Found: 0, Expected 1
+info: collector ended gracefully
+error: completed ingestion with error, 0 of 1 were successful - the following files did not ingest successfully:  file:////in/preprocess.tampered.json
+[exit 0]
+
+$ guacone collect files /in/adapted.json
+info: Logging at info level
+error: emit error: unable to ingest document: unable to ingest doc tree: getIdentity returned error: failed to verify identity: failed to find key from key providers
+info: collector ended gracefully
+error: completed ingestion with error, 0 of 1 were successful - the following files did not ingest successfully:  file:////in/adapted.json
+[exit 0]
+
+$ guacone collect files /in/adapted.statement.json
+info: Logging at info level
+info: [8.524765ms] completed doc {Collector:FileCollector Source:file:////in/adapted.statement.json DocumentRef:sha256_5fa04cb8da2358a3725aefc8fe1363a8985f8338bbcc3ee0e881820344739384}
+info: collector ended gracefully
+info: completed ingesting 1 documents of 1
+[exit 0]
+
+$ gql '{HasSLSA(hasSLSASpec: {subject: {digest: "2329964a2db786cff53a3dc9a2775c525b70835b0a3c3ce8070152b942af509d"}}) {slsa {origin collector documentRef buildType builtBy {uri} slsaVersion}}}'
+{
+    "data": {
+        "HasSLSA": [
+            {
+                "slsa": {
+                    "origin": "file:////in/adapted.json",
+                    "collector": "FileCollector",
+                    "documentRef": "sha256_b0351e88263527a4b7e684a1ac80e2504e19d97e9ef4b756e16134f74591eccf",
+                    "buildType": "https://example.com/ml-training/v1",
+                    "builtBy": {
+                        "uri": "https://ci.example.com/runners/cpu"
+                    },
+                    "slsaVersion": "https://slsa.dev/provenance/v1"
+                }
+            },
+            {
+                "slsa": {
+                    "origin": "file:////in/adapted.statement.json",
+                    "collector": "FileCollector",
+                    "documentRef": "sha256_5fa04cb8da2358a3725aefc8fe1363a8985f8338bbcc3ee0e881820344739384",
+                    "buildType": "https://example.com/ml-training/v1",
+                    "builtBy": {
+                        "uri": "https://ci.example.com/runners/cpu"
+                    },
+                    "slsaVersion": "https://slsa.dev/provenance/v1"
+                }
+            }
+        ]
+    }
+}
+[exit 0]
+
+$ gql '{__type(name: "SLSA") {fields {name}}}'
+{
+    "data": {
+        "__type": {
+            "fields": [
+                {
+                    "name": "builtFrom"
+                },
+                {
+                    "name": "builtBy"
+                },
+                {
+                    "name": "buildType"
+                },
+                {
+                    "name": "slsaPredicate"
+                },
+                {
+                    "name": "slsaVersion"
+                },
+                {
+                    "name": "startedOn"
+                },
+                {
+                    "name": "finishedOn"
+                },
+                {
+                    "name": "origin"
+                },
+                {
+                    "name": "collector"
+                },
+                {
+                    "name": "documentRef"
+                }
+            ]
+        }
+    }
+}
+[exit 0]
+

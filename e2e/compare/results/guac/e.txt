@@ -1,0 +1,57 @@
+$ guacone query known artifact sha256:840bef319f5145c6677be7ee060e63860bac3b8b949bfb0ae7eab81dfbab0bd4
+info: Logging at info level
++------------+-----------+---------------------------------------------------------------------------+
+| NODE TYPE  | NODE ID # | ADDITIONAL INFORMATION                                                    |
++------------+-----------+---------------------------------------------------------------------------+
+| occurrence | 28        | Occurrence for Package: pkg:guac/generic/s3%3A/example-raw/photos-2026-10 |
+| occurrence | 32        | Occurrence for Package: pkg:guac/generic/s3%3A/example-raw/photos-2026-10 |
++------------+-----------+---------------------------------------------------------------------------+
+| hasSLSA    | 29        | SLSA Attestation Location: file:////in/adapted.json                       |
+| hasSLSA    | 33        | SLSA Attestation Location: file:////in/adapted.statement.json             |
++------------+-----------+---------------------------------------------------------------------------+
+| badLink    | 34        | justification: right to use withdrawn                                     |
++------------+-----------+---------------------------------------------------------------------------+
+Visualizer url: http://localhost:3000/?path=24,28,32,29,33,34
+[exit 0]
+
+$ guacone query known artifact sha256:a3bc7702f6926ee71d4d71cfda353f73b9f361cc6f2cd5bb25199f2db80b6d66
+info: Logging at info level
++------------+-----------+--------------------------------------------------------------------+
+| NODE TYPE  | NODE ID # | ADDITIONAL INFORMATION                                             |
++------------+-----------+--------------------------------------------------------------------+
+| occurrence | 14        | Occurrence for Package: pkg:guac/generic/vit-ft-photos.safetensors |
++------------+-----------+--------------------------------------------------------------------+
+| hasSLSA    | 15        | SLSA Attestation Location: file:////in/train.json                  |
++------------+-----------+--------------------------------------------------------------------+
+Visualizer url: http://localhost:3000/?path=8,14,15
+[exit 0]
+
+$ guacone query --help
+Runs the query command against GraphQL
+
+Usage:
+  guacone query [command]
+
+Available Commands:
+  bad         Query to find more information on certifyBad.
+  known       Query for all the available information on a package, source, or artifact.
+  patch       query which packages are affected by the vulnerability associated with specified packageName or packageVersion
+  vuln        query if a package is affected by the specified vulnerability
+
+Flags:
+  -h, --help   help for query
+
+Global Flags:
+      --add-depsdev-on-ingest   if enabled, the ingestor will query and ingest deps.dev scorecards and source association data. Warning: This will increase ingestion times
+      --add-eol-on-ingest       if enabled, the ingestor will query and ingest endoflife.date for EOL data. Warning: This will increase ingestion times
+      --add-license-on-ingest   if enabled, the ingestor will query and ingest clearly defined for licenses. Warning: This will increase ingestion times
+      --add-vuln-on-ingest      if enabled, the ingestor will query and ingest OSV for vulnerabilities. Warning: This will increase ingestion times
+      --csub-addr string        address to connect to collect-sub service (default "localhost:2782")
+      --csub-tls                enable tls connection to the server
+      --csub-tls-skip-verify    skip verifying server certificate (for self-signed certificates for example)
+      --gql-addr string         endpoint used to connect to graphQL server (default "http://localhost:8080/query")
+      --header-file string      a text file containing HTTP headers to send to the GQL server, in RFC 822 format
+
+Use "guacone query [command] --help" for more information about a command.
+[exit 0]
+

@@ -1,0 +1,4 @@
+$ origin-trace verify -g graph.json -trust ../slsa-build/trust.json -base ..
+verified 12 evidence: ok=10 skipped=2
+[exit 0]
+
