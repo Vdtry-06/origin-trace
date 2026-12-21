@@ -225,13 +225,17 @@ Written with the implementation (`pkg/impact/gaps.go`, the audit section *Gaps t
 
 **Fills that raise a cleared edge.** A fill can raise a cleared edge into an artifact the event does not reach now, for instance by signing a measurement above the threshold. The edges out of that artifact have no verdict in the passes, which compute verdicts only for edges out of what the event reaches. Such a fill is analysed, like a fill that lowers an edge, by `impact` on a copy of the graph with its records added. A fill that lowers an edge is no longer only a `version_unknown` one: a `by_name` group on a version in the graph, or an attestation that reaches a version, copies records into an edge that exists, and a copied record of a failed run caps it. The exhaustive test found both when the generator began to make places with a version.
 
-**Results.** Every kind agrees in its end-to-end test, the not-ranked kinds included. On 1,000 generated pipelines, with places that some signed runs read by digest (so that they have a version) and others by uri, 1,671 ranked gaps were filled by import (unverified 264, not_accepted 486, incomplete_run 278, influence_missing 421, influence_close 112, version_unknown 92, by_name 18; 27 of the unverified and not_accepted gaps name a version of a place), confirmed and, where given, refuted. All agreed. Not ranked: 278 by_name, 193 unverified, 209 not_accepted. The exhaustive tests agree on seeds 1–6,000, 100,000–114,999 and 200,000–214,999.
+**Results.** Every kind agrees in its end-to-end test, the not-ranked kinds included. On 1,000 generated pipelines, with places that some signed runs read by digest (so that they have a version) and others by uri, and with the event on such a version in some of them, 4,113 gaps were filled by import, confirmed and, where given, refuted. All agreed. Of these, 1,825 were ranked (unverified 406, not_accepted 451, incomplete_run 257, influence_missing 418, influence_close 108, version_unknown 166, by_name 19), and 2,288 were predicted to settle nothing if confirmed or refuted (unverified 314, not_accepted 426, incomplete_run 823, influence_missing 313, influence_close 56, version_unknown 206, by_name 150). 24 of the unverified and not_accepted gaps name a version of a place. Not ranked: 272 by_name, 188 unverified, 205 not_accepted. Measured on 2026-12-22, after the corrections below. The pipelines have no cycles; those are tested one by one (`TestVersionFillClosesCycleByImport`, `TestGreedyNeverSuggestsACycle`). The exhaustive tests agree on seeds 1–6,000, 100,000–114,999 and 200,000–214,999.
 
 **Must-sets instead of the dominator tree (§3.2).** One gap, a run, can label many edges, and a negative answer removes all of them at once. The dominator tree of §3.2 is exact only when each gap is one node. The implementation computes, for every node of the support graph, the set of gaps that every support path to it passes (must(v) = ∩ over support in-edges of (must(u) ∪ the edge's labels), the greatest fixed point), 64 gaps per pass. L± is then the findings both settled if confirmed and in must. The lemma of §3.2 also fails when two gaps ask about the same records (`by_name` and `unverified` of one run): each is on every path. The test groups such gaps.
 
 **What settles if confirmed.** Besides *affected*: under an influence trigger, the record a gap asks for can let an existing measurement below the threshold count, which clears the edge. Such findings are counted in *if confirmed*.
 
 **Fills that lower an edge.** A `version_unknown` fill copies the run's records onto the version. When a copy names an input without a digest, it can add a cap to an edge that has one already, and lower it. Those fills are analysed on a copy of the graph with the records added, from the sources, not by the bit-parallel passes. A fill also changes cleared edges and edges where its run raised no gap; both are part of the model.
+
+**Filling more can settle less.** What a set of fills settles is not monotone. The cause is a rule of `impact`, not an error of the model: a record of a run that did not complete caps an edge at `needs_review` unless accepted evidence includes a run that did, and declared or influence evidence does not lift that cap. Example, with import (`TestVersionFillLowersByImport`): the policy accepts declared evidence, and a declared edge from version V of a table to Y makes Y `affected`. A failed run read the table, version unknown, and wrote Y. Recording that it read V puts its record on the same edge, and Y goes back to `needs_review`. On 3,878 generated graphs with 1 to 8 gaps to fill, adding a gap settled fewer findings in 1 (random graph, seed 946: `not_accepted` of an edge settles 1 finding, and `version_unknown` of the table its source is a version of brings that to 0).
+
+**Fills that import refuses together.** In 1 of the same graphs (random graph, seed 1902) import refuses all the fills together, because they close a cycle. Two versions of one table each derive from it, by runs that read it without a version. Each may be the version the other's run read, but not both. The records contradict each other, so refusing them is right. Each gap alone stays ranked; the suggestion takes at most one of the two.
 
 **Cost (§7).** With every edge a gap, at 100,000 nodes the ranking takes 1.19 times `impact` under a `use` trigger, and 3.85 times for an influence policy and a `use` policy together ([notes](../perf/notes.md#gap-ranking-at-100k)). A gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach, so no estimate was needed (§3.3). 1M was not measured.
 
@@ -241,35 +245,44 @@ Written with the implementation (`pkg/impact/gaps.go`, the audit section *Gaps t
 
 **Greedy (acceptance criterion 3).** On 3,776 generated cases with a combination to choose, greedy found less than the best combination of k ≤ 3 gaps in 106 cases (130 findings in all).
 
-> **Correction, 2026-12-22.** These numbers were out of date when v0.25.0 was released. They were measured at `74a44ce`. The ranking then changed at `86e53d6`, before #103 was merged, so that its fills match what import does; no release has the earlier behavior. On the same seeds, v0.25.0 gives 73 of 3,774 cases (93 findings in all). The change of behavior accounts for 106 → 68, and a change of the test's generator at `3dccbb5` for 68 → 73.
+> **Correction, 2026-12-22.** These numbers were out of date when v0.25.0 was released. They were measured at `74a44ce`. The ranking then changed at `86e53d6`, before #103 was merged, so that its fills match what import does; no release has the earlier behavior. On the same seeds, v0.25.0 gives 73 of 3,774 cases (93 findings in all). The change of behavior accounts for 106 → 68, and a change of the test's generator at `3dccbb5` for 68 → 73. With the fills corrected as below, it is 56 of 3,774 cases (73 findings).
+
+> **Correction, 2026-12-22: the fills were not all what import does ([#113](https://github.com/Vdtry-06/origin-trace/issues/113)).** The import test filled only the gaps the report ranks, so it could not see a gap wrongly predicted to settle nothing. With every gap filled, v0.25.0 was wrong in four ways. All are fixed after v0.25.0:
+>
+> 1. **`unverified`, for a run that did not complete either.** The model signed the run's record and kept its failed outcome, so it asked for the event of a completed run as well. Import adds the attestation as a record of its own, without an outcome, and that alone settles the edge. The ranking hid the gap: 115 gaps on 1,000 pipelines.
+> 2. **`version_unknown`, under a policy that accepts `integrity` only.** The attestation that lists the version's digest adds an `integrity` record that binds it, which the model left out: 46 gaps.
+> 3. **`version_unknown`, with an influence measurement on the table's edge.** The model copied the measurement onto the version's edge. Import adds no measurement, so the ranking promised findings that import did not settle. The generated pipelines did not contain this case; they do now.
+> 4. **A record that closes a cycle.** The model dropped only the edge that closes it. Import refuses the whole record and writes nothing. An action could ask for such a record. Now the run is left out of the fill and of the action, and when no run is left the gap is not ranked. The suggestion no longer combines gaps whose records close a cycle together.
+>
+> *Results*, *Fills that lower an edge* and *Greedy, measured* are corrected. The last had also given a run that is unsigned and has no `COMPLETE` event as an example of gaps that help only together. It is not one, because of the first defect. Before the correction, greedy was the best in 91.9%, 83.2% and 79.1% of the pipelines (k = 2, 3, 4), and below the best in 20 of 170 pipelines with at most 3 gaps.
 
 ### Greedy, measured
 
-Measured on 2026-12-22, with the ranking of v0.25.0. The suggestion's algorithm did not change.
+Measured on 2026-12-22, after the correction above.
 
-**There is no constant bound.** Take k − 1 runs that each export two artifacts from the source, and next to them one run whose output is read by a training run that writes N models. No run is signed, and the policy requires verified evidence. Greedy takes the exports first and settles 2(k − 1) + 1 findings, whatever N is. The best k gaps include both runs of the chain and settle N + 1 + 2(k − 2), for N ≥ 2. For k = 2 and N = 50 that is 3 findings against 51. The reason is that gaps complement each other: signing the training run settles nothing until the run before it is signed, so the gain is not submodular, and the usual guarantee for greedy does not apply. Greedy can also find nothing: a run that is unsigned and has no `COMPLETE` event needs both records, and neither settles anything alone.
+**There is no constant bound.** Take k − 1 runs that each export two artifacts from the source, and next to them one run whose output is read by a training run that writes N models. No run is signed, and the policy requires verified evidence. Greedy takes the exports first and settles 2(k − 1) + 1 findings, whatever N is. The best k gaps include both runs of the chain and settle N + 1 + 2(k − 2), for N ≥ 2. For k = 2 and N = 50 that is 3 findings against 51. The reason is that gaps complement each other: signing the training run settles nothing until the run before it is signed, so the gain is not submodular, and the usual guarantee for greedy does not apply. Greedy can also find nothing, when no gap settles anything alone, as in a chain of two unsigned runs without the exports.
 
 **How often it matters.** Greedy was compared with the best combination, found by trying every set of at most k gaps, and with pair lookahead, where each step adds the one or two gaps with the most further findings per gap. Neither of the two is in the tool. The ratio is the findings greedy settles over the most that k gaps can settle.
 
 | Graphs, with more than k gaps | k | Cases | Greedy is best | Mean ratio | 5th percentile | Worst | Findings missed | Pairs are best |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Random, 2 to 13 artifacts | 2 | 2,621 | 98.1% | 0.989 | 1.00 | 0 of 2 | 59 of 6,904 | 99.8% |
-| | 3 | 2,154 | 97.9% | 0.989 | 1.00 | 0 of 1 | 66 of 7,168 | 99.8% |
-| | 4 | 1,746 | 97.6% | 0.990 | 1.00 | 0 of 2 | 64 of 6,803 | 99.8% |
-| Pipelines, 10 to 60 artifacts | 2 | 1,273 | 91.9% | 0.970 | 0.78 | 0 of 3 | 240 of 10,052 | 98.0% |
-| | 3 | 1,199 | 83.2% | 0.951 | 0.67 | 0 of 10 | 488 of 12,162 | 95.8% |
-| | 4 | 1,127 | 79.1% | 0.943 | 0.67 | 0 of 11 | 630 of 13,490 | 96.3% |
+| Random, 2 to 13 artifacts | 2 | 2,600 | 98.3% | 0.991 | 1.00 | 0 of 2 | 50 of 6,851 | 99.8% |
+| | 3 | 2,133 | 98.1% | 0.990 | 1.00 | 0 of 4 | 54 of 7,105 | 99.9% |
+| | 4 | 1,726 | 97.9% | 0.991 | 1.00 | 0 of 2 | 52 of 6,748 | 99.9% |
+| Pipelines, 10 to 60 artifacts | 2 | 1,273 | 94.6% | 0.986 | 0.90 | 3 of 9 | 132 of 10,436 | 98.7% |
+| | 3 | 1,199 | 90.6% | 0.981 | 0.85 | 1 of 3 | 218 of 12,555 | 97.7% |
+| | 4 | 1,127 | 88.5% | 0.980 | 0.85 | 1 of 3 | 264 of 13,899 | 97.2% |
 
 - With k = 1 greedy was the best in every case, as it must be.
-- On the pipelines with k = 3, greedy missed the best in 202 cases: in 56 no further gap gained anything alone, so it stopped early, and in 146 it chose other gaps.
-- Pair lookahead has no bound either. Its worst pipeline case with k = 3 was 2 findings of 8, and in the counterexample with a chain of three runs it settles 5 of 52, like greedy.
-- With at most k gaps, filling all of them is always possible, yet greedy settled less than the best in 20 of 170 pipelines for k = 3.
+- On the pipelines with k = 3, greedy missed the best in 113 cases: in 4 no further gap gained anything alone, so it stopped early, and in 109 it chose other gaps.
+- Pair lookahead has no bound either. Its worst pipeline case with k = 3 was 4 findings of 10, and in the counterexample with a chain of three runs it settles 5 of 52, like greedy.
+- With at most k gaps, greedy can still miss: it settled less than the best in 1 of 170 pipelines for k = 3.
 - On the repository's examples greedy was always the best, but only 4 cases have more than 3 gaps.
 - A search for bad cases for k = 2, among graphs of 12 artifacts and at most 8 runs, reached 2 findings of 10.
 
 **What was not measured.** Graphs with more than 20 gaps were left out: 610 of the 2,000 pipelines, and 70 of the 6,000 random graphs. The pipelines are generated, and how often real ones look like the counterexample is not known. All fills were analysed, without the limit of `-gaps-exact`.
 
-**Time.** One run in WSL (2 CPUs, 3.8 GiB, go1.27.5), on pipelines with 20 gaps, k = 3. The two alternatives analyse one set at a time, while greedy analyses 64 gaps per pass, so their times are those of a plain implementation. All three settled the same number of findings on these four graphs.
+**Time.** One run in WSL (2 CPUs, 3.8 GiB, go1.27.5), before the correction, on pipelines with 20 gaps, k = 3. The two alternatives analyse one set at a time, while greedy analyses 64 gaps per pass, so their times are those of a plain implementation. All three settled the same number of findings on these four graphs.
 
 | Artifacts | Greedy | Pair lookahead (418 sets) | Every set (1,350 sets) |
 |---:|---:|---:|---:|

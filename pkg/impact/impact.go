@@ -334,6 +334,9 @@ type Options struct {
 	// Evidence still unverified then had no source record to check, and
 	// key_revoked says so instead of suggesting -reverify.
 	Reverified bool
+	// ListNoLeverage makes RankGaps fill GapReport.NoLeverageGaps, so that
+	// a test can compare a count of 0 with import too.
+	ListNoLeverage bool
 }
 
 // Analyze computes the impact of ev on the lineage in ix.

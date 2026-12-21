@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Vdtry-06/origin-trace/pkg/impact"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
@@ -217,6 +218,40 @@ func (c *e2e) report(event, policy string) ([]e2eGap, []e2eNotRanked) {
 		}
 	}
 	return nil, nil
+}
+
+// noLeverage returns the gaps the audit only counts, because it predicts
+// that they settle nothing on their own.
+func (c *e2e) noLeverage(target, policy string) []e2eGap {
+	c.t.Helper()
+	b, err := os.ReadFile(c.graph)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	g, err := lineage.Parse(b)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	ix, _ := lineage.Build(g)
+	opt := impact.Options{ListNoLeverage: true}
+	rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: target}, opt)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	var out []e2eGap
+	for i, r := range impact.RankGaps(ix, rep, opt, 0) {
+		if r == nil || rep.Results[i].Policy.ID != policy {
+			continue
+		}
+		b, err := json.Marshal(r.NoLeverageGaps)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &out); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return out
 }
 
 // gaps returns the ranked gaps of the policy, by audit.
@@ -722,6 +757,7 @@ type genRun struct {
 }
 
 type genPipeline struct {
+	src    int // the event is on the version of this place; 0: on dataset 0
 	n      int
 	place  []bool // dataset recorded as a place, without a digest
 	runs   []genRun
@@ -788,11 +824,33 @@ func genPipe(r *mrand.Rand) genPipeline {
 		}
 		p.runs = append(p.runs, run)
 	}
+	// Sometimes the event is on a version of a place, which the runs that
+	// read the place by name do not name.
+	var vs []int
+	for _, run := range p.runs {
+		for i := range run.versioned {
+			if run.signed {
+				vs = append(vs, i)
+			}
+		}
+	}
+	if slices.Sort(vs); len(vs) > 0 && r.IntN(2) == 0 {
+		p.src = vs[r.IntN(len(vs))]
+	}
 	return p
 }
 
-// event is run j's event; faceted: its output with the digest facet.
-func (p genPipeline) event(j int, faceted bool) string {
+// source is the artifact the event is on.
+func (p genPipeline) source() string {
+	if p.src == 0 {
+		return p.id(0)
+	}
+	return "sha256:" + genDigest(p.src)
+}
+
+// event is run j's event; faceted: its output with the digest facet; read:
+// inputs it now names with the facet too.
+func (p genPipeline) event(j int, faceted bool, read ...int) string {
 	run := p.runs[j-1]
 	typ := "COMPLETE"
 	if run.failed {
@@ -800,7 +858,7 @@ func (p genPipeline) event(j int, faceted bool) string {
 	}
 	var ins []e2eDataset
 	for _, i := range run.ins {
-		ins = append(ins, p.ds(i, false))
+		ins = append(ins, p.ds(i, slices.Contains(read, i)))
 	}
 	return e2eOLEvent(typ, e2eRun(j), genJob(j), ins, []e2eDataset{p.ds(run.out, faceted)})
 }
@@ -846,7 +904,7 @@ func (p genPipeline) build(c *e2e) (event, policy string) {
 		}
 	}
 	pol := genPolicies[p.policy]
-	pol.Source = p.id(0)
+	pol.Source = p.source()
 	c.policy(pol)
 	for j, run := range p.runs {
 		if run.score == 0 {
@@ -860,7 +918,7 @@ func (p genPipeline) build(c *e2e) (event, policy string) {
 			c.influence(filepath.Join(c.dir, genMeasurement(j+1, i)), p.id(i), p.id(run.out), e2eJobNS+"/"+genJob(j+1), run.score, se, "")
 		}
 	}
-	return "dataset_right_revoked:" + p.id(0), pol.ID
+	return "dataset_right_revoked:" + p.source(), pol.ID
 }
 
 var edgeRe = regexp.MustCompile(`^(\S+) -\[(.*)\]-> (\S+)$`)
@@ -878,13 +936,19 @@ func (p genPipeline) index(t *testing.T, id string) int {
 	return -1
 }
 
-func (p genPipeline) edge(t *testing.T, s string) (from, to int, rel string) {
+func edgeIDs(t *testing.T, s string) (from, rel, to string) {
 	t.Helper()
 	m := edgeRe.FindStringSubmatch(s)
 	if m == nil {
 		t.Fatalf("edge %q", s)
 	}
-	return p.index(t, m[1]), p.index(t, m[3]), m[2]
+	return m[1], m[2], m[3]
+}
+
+func (p genPipeline) edge(t *testing.T, s string) (from, to int, rel string) {
+	t.Helper()
+	f, rel, d := edgeIDs(t, s)
+	return p.index(t, f), p.index(t, d), rel
 }
 
 var attRe = regexp.MustCompile(`run(\d+)\.intoto\.jsonl$`)
@@ -933,21 +997,24 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		}
 		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", to), genDigest(to)), []string{dep}, false))
 	case "influence_missing":
-		from, to, rel := p.edge(t, g.At["edge"])
+		// The IDs of the edge itself: a place and its version are two
+		// artifacts, each with its own edges.
+		fromID, rel, toID := edgeIDs(t, g.At["edge"])
 		score := 0.9
 		if refute {
 			score = 0.1
 		}
-		c.influence(filepath.Join(c.dir, "fill.json"), p.id(from), p.id(to), rel, score, nil, "")
+		c.influence(filepath.Join(c.dir, "fill.json"), fromID, toID, rel, score, nil, "")
 	case "influence_close":
 		// The same method and ref: the measurement's own file.
-		from, to, rel := p.edge(t, g.At["edge"])
-		j := p.runOf(t, e2eRun(p.index(t, p.id(to))))
+		fromID, rel, toID := edgeIDs(t, g.At["edge"])
+		from := p.index(t, fromID)
+		j := p.runOf(t, e2eRun(p.index(t, toID)))
 		score, se := 0.9, 0.01
 		if refute {
 			score, se = 0.45, 0.001
 		}
-		c.influence(filepath.Join(c.dir, genMeasurement(j, from)), p.id(from), p.id(to), rel, score, e2eF64(se), "")
+		c.influence(filepath.Join(c.dir, genMeasurement(j, from)), fromID, toID, rel, score, e2eF64(se), "")
 	case "by_name":
 		// Both records: the attestation with the input's digest, and the
 		// event of the run that wrote it, with the digest facet.
@@ -959,8 +1026,9 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		c.events(p.event(i, true))
 	case "version_unknown":
 		// Written: the writer's event again, with the digest facet. Read:
-		// every attestation that names the table by uri lists the
-		// version's digest.
+		// the event of every run that read the table again, with the
+		// facet on that input, and every attestation that names the table
+		// by uri again, listing the version's digest.
 		i := p.index(t, g.At["artifact"])
 		if p.index(t, g.At["version"]) != i {
 			t.Fatalf("version %s of %s", g.At["version"], g.At["artifact"])
@@ -970,6 +1038,9 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		}
 		if strings.Contains(g.Action, " read:") {
 			for j, run := range p.runs {
+				if slices.Contains(run.ins, i) {
+					c.events(p.event(j+1, false, i))
+				}
 				if run.signed && run.uriOnly[i] {
 					p.attest(c, j+1, map[int]bool{i: true})
 				}
@@ -993,7 +1064,10 @@ func (p genPipeline) depsByDigest(j int) []string {
 	return deps
 }
 
-var genCases = flag.Int("gap-pipelines", 120, "TestPropertyGapsByImport: number of generated pipelines")
+var (
+	genCases = flag.Int("gap-pipelines", 120, "TestPropertyGapsByImport: number of generated pipelines")
+	genFirst = flag.Uint64("gap-first", 1, "TestPropertyGapsByImport: seed of the first pipeline")
+)
 
 func TestPropertyGapsByImport(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
@@ -1001,10 +1075,10 @@ func TestPropertyGapsByImport(t *testing.T) {
 	if testing.Short() {
 		cases = 20
 	}
-	seen := map[string]int{}
+	seen, zero := map[string]int{}, map[string]int{} // ranked; predicted to settle nothing
 	notRanked := map[string]int{}
 	reached := 0 // unverified, not_accepted gaps whose record names a version of a place
-	for seed := uint64(1); seed <= uint64(cases); seed++ {
+	for seed := *genFirst; seed < *genFirst+uint64(cases); seed++ {
 		r := mrand.New(mrand.NewPCG(seed, 0x6761707369))
 		p := genPipe(r)
 		c := newE2E(t)
@@ -1013,8 +1087,12 @@ func TestPropertyGapsByImport(t *testing.T) {
 		for _, n := range not {
 			notRanked[n.Gap+": "+n.Reason[:min(len(n.Reason), 40)]]++
 		}
-		for _, g := range ranked {
-			seen[g.Gap]++
+		for i, g := range append(slices.Clip(ranked), c.noLeverage(p.source(), policy)...) {
+			if i < len(ranked) {
+				seen[g.Gap]++
+			} else {
+				zero[g.Gap]++
+			}
 			if strings.Contains(g.Action, "its version in the graph") {
 				reached++
 			}
@@ -1036,8 +1114,8 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("gaps filled by import: %v; reaching a version: %d; not ranked: %v", seen, reached, notRanked)
-	if cases >= 100 {
+	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; not ranked: %v", seen, zero, reached, notRanked)
+	if cases >= 100 && *genFirst == 1 {
 		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close"} {
 			if seen[k] == 0 {
 				t.Errorf("no ranked %s gap in %d pipelines", k, cases)
@@ -1046,6 +1124,123 @@ func TestPropertyGapsByImport(t *testing.T) {
 		if reached == 0 {
 			t.Errorf("no gap whose record names a version of a place in %d pipelines", cases)
 		}
+	}
+}
+
+var (
+	e2eTable   = e2eDataset{"postgres://db.example.com:5432", "shop.public.orders", ""}
+	e2eVersion = e2eDataset{"postgres://db.example.com:5432", "shop.public.orders", strings.Repeat("7", 64)}
+)
+
+// TestVersionFillClosesCycleByImport: extract reads a version of a table and
+// merge writes the table from its output. That merge wrote the same version
+// closes a cycle, and import refuses the whole event, so no action may ask
+// for it: only for the version train read. Seen in v0.25.0.
+func TestVersionFillClosesCycleByImport(t *testing.T) {
+	merge := func(out e2eDataset) string {
+		return e2eOLEvent("COMPLETE", e2eRun(2), "merge", []e2eDataset{e2eDX, e2eDS}, []e2eDataset{out})
+	}
+	train := func(in e2eDataset) string {
+		return e2eOLEvent("COMPLETE", e2eRun(3), "train", []e2eDataset{in}, []e2eDataset{e2eDY})
+	}
+	extract := e2eOLEvent("COMPLETE", e2eRun(1), "extract", []e2eDataset{e2eVersion}, []e2eDataset{e2eDX})
+	c := newE2E(t)
+	c.events(extract, merge(e2eTable), train(e2eTable))
+	ranked, _ := c.report(e2eEvent, "builtin:default-use")
+	gaps := append(ranked, c.noLeverage(strings.TrimPrefix(e2eEvent, "dataset_right_revoked:"), "builtin:default-use")...)
+	i := slices.IndexFunc(gaps, func(g e2eGap) bool { return g.Gap == "version_unknown" })
+	if i < 0 {
+		t.Fatalf("no version_unknown gap: %+v", gaps)
+	}
+	if strings.Contains(gaps[i].Action, e2eRun(2)) || !strings.Contains(gaps[i].Action, e2eRun(3)) || *gaps[i].IfConfirmed != 0 {
+		t.Errorf("gap %+v", gaps[i])
+	}
+	before := c.statuses(e2eEvent, "builtin:default-use")
+	c.events(train(e2eVersion))
+	if got := settledAfter(before, c.statuses(e2eEvent, "builtin:default-use")); len(got) != 0 {
+		t.Errorf("import settled %v", got)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"import", "openlineage", c.file("merge.jsonl", merge(e2eVersion)+"\n"), "-into", c.graph}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "cycle") {
+		t.Errorf("merge with the version: exit %d, %s", code, errb.String())
+	}
+
+	// Without train, no run is left to record: the gap is not ranked.
+	c = newE2E(t)
+	c.events(extract, merge(e2eTable))
+	c.intoto(c.attestation(filepath.Join(c.dir, "y.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false))
+	c.policy(lineage.Policy{ID: "verified", Source: "sha256:" + e2eS, Trigger: lineage.TriggerUse, RequireVerified: true})
+	ranked, not := c.report(e2eEvent, "verified")
+	for _, g := range ranked {
+		if g.Gap == "version_unknown" {
+			t.Errorf("ranked %+v", g)
+		}
+	}
+	if !slices.ContainsFunc(not, func(n e2eNotRanked) bool {
+		return n.Gap == "version_unknown" && strings.Contains(n.Reason, "would close a cycle")
+	}) {
+		t.Errorf("not ranked %+v", not)
+	}
+}
+
+// TestVersionFillCopiesNoMeasurement: the measurement is of the table's edge.
+// Importing the run again with the version adds an edge without one.
+func TestVersionFillCopiesNoMeasurement(t *testing.T) {
+	train := func(in e2eDataset) string {
+		return e2eOLEvent("COMPLETE", e2eRun(3), "train", []e2eDataset{in}, []e2eDataset{e2eDY})
+	}
+	c := newE2E(t)
+	c.events(e2eOLEvent("COMPLETE", e2eRun(1), "load", []e2eDataset{e2eDS}, []e2eDataset{e2eVersion}), train(e2eTable))
+	c.influence(filepath.Join(c.dir, "m.json"), e2eTable.ns+"/"+e2eTable.name, "sha256:"+e2eY, e2eJobNS+"/train", 0.9, nil, "")
+	source := "sha256:" + e2eVersion.sha
+	c.policy(lineage.Policy{ID: "influence", Source: source, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
+	event := "dataset_right_revoked:" + source
+	ranked, _ := c.report(event, "influence")
+	for _, g := range ranked {
+		if g.Gap == "version_unknown" {
+			t.Errorf("ranked %+v", g)
+		}
+	}
+	before := c.statuses(event, "influence")
+	c.events(train(e2eVersion))
+	if got := settledAfter(before, c.statuses(event, "influence")); len(before) == 0 || len(got) != 0 {
+		t.Errorf("before %v, import settled %v", before, got)
+	}
+}
+
+// TestVersionFillLowersByImport: importing a record can take a finding from
+// affected back to needs_review. A declared edge is affected under a policy
+// that accepts declared evidence; the event of a failed run on the same edge
+// says that the output may hold none of the input, and declared evidence
+// does not lift that.
+func TestVersionFillLowersByImport(t *testing.T) {
+	c := newE2E(t)
+	c.events(e2eOLEvent("COMPLETE", e2eRun(1), "load", []e2eDataset{e2eDS}, []e2eDataset{e2eVersion}),
+		e2eOLEvent("FAIL", e2eRun(3), "train", []e2eDataset{e2eTable}, []e2eDataset{e2eDY}))
+	b, err := os.ReadFile(c.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := lineage.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := "sha256:" + e2eVersion.sha
+	g.Edges = append(g.Edges, lineage.Edge{From: source[:19], To: "sha256:" + e2eY[:12], Relation: e2eJobNS + "/train",
+		Evidence: []lineage.Evidence{{Type: lineage.Declared, Verification: lineage.Unsigned}}})
+	g.Policies = append(g.Policies, lineage.Policy{ID: "declared", Source: source, Trigger: lineage.TriggerUse,
+		AcceptEvidence: []lineage.EvidenceType{lineage.Declared}})
+	out, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, c.graph, out)
+	event := "dataset_right_revoked:" + source
+	before := c.statuses(event, "declared")
+	c.events(e2eOLEvent("FAIL", e2eRun(3), "train", []e2eDataset{e2eVersion}, []e2eDataset{e2eDY}))
+	after := c.statuses(event, "declared")
+	if y := "sha256:" + e2eY[:12]; before[y] != "affected" || after[y] != "needs_review" {
+		t.Errorf("before %v, after %v", before, after)
 	}
 }
 
