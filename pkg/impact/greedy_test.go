@@ -205,9 +205,10 @@ func trap(n, decoys, depth int) *lineage.Graph {
 	return b.g
 }
 
-// both has one run that needs two records at once: it is unsigned, and it
-// has no COMPLETE event. Then n models, by a signed run. Neither an
-// attestation nor the event settles anything alone.
+// both has one run that is unsigned and has no COMPLETE event, then n
+// models, by a signed run. The attestation settles all of it alone: import
+// adds it as a record of its own, with no failed outcome (#113). The event of
+// a completed run settles nothing alone.
 func both(n int) *lineage.Graph {
 	b := newGreedyGraph(usePolicy())
 	run := unsignedRun("run")
@@ -408,7 +409,6 @@ func TestGreedyMeasure(t *testing.T) {
 		for d := 1; d <= 2; d++ {
 			cases = append(cases, greedyCase{"D trap, 3 in series", fmt.Sprintf("N=%d decoys=%d", n, d), trap(n, d+1, 3), revoked("S")})
 		}
-		cases = append(cases, greedyCase{"D two records, one run", fmt.Sprintf("N=%d", n), both(n), revoked("S")})
 	}
 	rows := make([][]greedyRow, len(cases)+seeds)
 	skipped := make([]string, len(rows))
@@ -469,7 +469,8 @@ func measureGreedy(t *testing.T, c greedyCase, check bool) ([]greedyRow, string)
 		S, got := gc.a.greedy(k)
 		n, ok := e.count(S)
 		if !ok {
-			return nil, "import refuses greedy's gaps together (cycle)"
+			t.Errorf("%s %s k=%d: import refuses greedy's gaps together", c.family, c.name, k)
+			return nil, ""
 		}
 		if n != got {
 			t.Errorf("%s %s k=%d: greedy says %d, impact %d", c.family, c.name, k, got, n)
@@ -585,14 +586,87 @@ func TestGreedyTrap(t *testing.T) {
 			}
 		}
 	}
-	// Two records of one run: greedy stops with nothing, and there is no
-	// suggestion.
+}
+
+// TestUnverifiedFillOfIncompleteRun (#113): signing is enough for a run that
+// is unsigned and did not complete.
+func TestUnverifiedFillOfIncompleteRun(t *testing.T) {
 	gc := gapsOf(t, both(5), revoked("S"), 2)
-	if S, got := gc.a.greedy(2); len(S) != 0 || got != 0 || gc.r.Suggestion != nil {
-		t.Errorf("one run: greedy chose %d gaps, %d findings", len(S), got)
+	if len(gc.r.Ranked) != 1 || gc.r.Ranked[0].Kind != GapUnverified || *gc.r.Ranked[0].IfConfirmed != 6 || gc.r.NoLeverage != 1 {
+		t.Errorf("ranked %+v, %d that settle nothing", gc.r.Ranked, gc.r.NoLeverage)
 	}
-	if best := newGapEval(gc.a).best(2)[2]; best != 6 {
-		t.Errorf("one run: best %d, want 6", best)
+}
+
+// TestGapsNotMonotone: filling more can settle less. A declared edge the
+// policy accepts is affected; the version the failed run read, recorded,
+// puts a record of a run that did not complete on the same edge, which
+// declared evidence does not lift. Import does the same
+// (TestVersionFillLowersByImport).
+func TestGapsNotMonotone(t *testing.T) {
+	c := genLeverageCase(rand.New(rand.NewPCG(946, 0x6f726967)))
+	gc := gapsOf(t, c.g, c.event, 0)
+	e := newGapEval(gc.a)
+	gap := func(key string) *Gap {
+		for _, g := range e.cands {
+			if g.key == key {
+				return g
+			}
+		}
+		t.Fatalf("no gap %q", key)
+		return nil
+	}
+	edge, version := gap("not_accepted\x00e\x0012"), gap("version_unknown\x00v\x00N05\x00N00")
+	one, _ := e.filled([]*Gap{edge})
+	two, ok := e.filled([]*Gap{edge, version})
+	if one != 1 || two != 0 || !ok {
+		t.Errorf("one gap settles %d, both %d, want 1 and 0", one, two)
+	}
+}
+
+// twoVersions is table T, written from S, and its versions V0 and V1, each
+// derived from T by another run. Recording that every run read V0, or V1, is
+// possible; both close the cycle V0 -> V1 -> V0.
+func twoVersions() *lineage.Graph {
+	p := usePolicy()
+	p.RequireVerified = false
+	p.AcceptEvidence = []lineage.EvidenceType{lineage.Declared}
+	b := newGreedyGraph(p)
+	table := b.art("T", false)
+	b.edge("S", table, lineage.Evidence{Type: lineage.Declared, Ref: "load", Verification: lineage.Unsigned})
+	for i := range 2 {
+		v := b.art(fmt.Sprintf("V%d", i), true)
+		b.g.Artifacts[len(b.g.Artifacts)-1].Series = []lineage.Membership{{Series: table, Version: fmt.Sprint(i),
+			Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
+		b.edge(table, v, unsignedRun(fmt.Sprintf("update-%d", i)))
+	}
+	return b.g
+}
+
+// TestGreedyNeverSuggestsACycle: each version settles its own finding, but
+// import refuses the records of both together, so greedy takes one of them.
+func TestGreedyNeverSuggestsACycle(t *testing.T) {
+	gc := gapsOf(t, twoVersions(), revoked("S"), 2)
+	var versions []*Gap
+	for _, g := range gc.a.gaps {
+		if g.Kind == GapVersionUnknown {
+			versions = append(versions, g)
+			if _, ok := gc.a.filledGraph([]*Gap{g}); !ok || g.confirmed != 1 {
+				t.Errorf("%q alone: settles %d, builds %t", g.key, g.confirmed, ok)
+			}
+		}
+	}
+	if len(versions) != 2 {
+		t.Fatalf("%d version gaps", len(versions))
+	}
+	if _, ok := gc.a.filledGraph(versions); ok {
+		t.Error("both versions together close no cycle")
+	}
+	S, n := gc.a.greedy(4)
+	if _, ok := gc.a.filledGraph(S); !ok || n != 2 {
+		t.Errorf("greedy chose %d gaps, %d findings, builds %t", len(S), n, ok)
+	}
+	if !slices.ContainsFunc(S, func(g *Gap) bool { return g.Kind == GapVersionUnknown }) {
+		t.Error("greedy chose no version gap: the case tests nothing")
 	}
 }
 
