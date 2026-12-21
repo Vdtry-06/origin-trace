@@ -1,0 +1,57 @@
+name: e2e-provider-names
+# What the Airflow OpenLineage provider reports for Postgres tables whose
+# names are not all lowercase: the release against a proposed change
+# (e2e/provider-names/run.sh). It runs by hand, and on pull requests that
+# change it. It is separate from the e2e test and changes none of its pins.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "e2e/provider-names/**"
+      - ".github/workflows/e2e-provider-names.yml"
+permissions:
+  contents: read
+jobs:
+  names:
+    name: names (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [release, proposed]
+    services:
+      postgres:
+        # postgres:18.7, pinned by the digest of its multi-architecture index.
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e # a throwaway database on the runner; not a secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      OUT: ${{ github.workspace }}/e2e-out
+      PGHOST: localhost
+      PGUSER: e2e
+      PGPASSWORD: e2e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # the job installs code from outside the repository
+      - name: run the cases
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          export AIRFLOW_VENV="$RUNNER_TEMP/airflow-venv" AIRFLOW_HOME="$RUNNER_TEMP/airflow-home"
+          bash e2e/provider-names/run.sh "$VARIANT"
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: keep the output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provider-names-${{ matrix.variant }}
+          path: e2e-out
+          retention-days: 30

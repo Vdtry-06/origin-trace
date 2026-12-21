@@ -65,6 +65,10 @@ Observed with Airflow 3.4.0, apache-airflow-providers-openlineage 2.21.0 and ope
 
 The Airflow and dbt events of `main`, `upper-host` and the special names are committed as test fixtures in [`pkg/ingest/openlineage/testdata/real`](../pkg/ingest/openlineage/testdata/real/README.md).
 
+## Provider names
+
+[`provider-names/`](provider-names/run.sh) is a separate comparison, with its own workflow (`e2e-provider-names`, by hand). It records what the Airflow OpenLineage provider reports for five INSERT targets whose names differ in case or quoting, with the released provider 2.21.2 and with a proposed change to it, pinned by commit. It installs the locked packages below, then replaces only that provider. The end-to-end test does not use it.
+
 ## Pinned dependencies
 
 - **Postgres** `postgres:18.7`, pinned by the digest of its multi-architecture index, `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328`. It runs as a service container, with port 5432 also published as 5433.

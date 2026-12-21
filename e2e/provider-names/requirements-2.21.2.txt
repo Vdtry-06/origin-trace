@@ -1,0 +1,3 @@
+# The control: the released provider.
+apache-airflow-providers-openlineage==2.21.2 \
+    --hash=sha256:48d7176dbc6737cbbefc0766f631d4b9d78382ab9edbfedaa5c81000da30a96e

@@ -1,0 +1,4 @@
+# The build backend of apache-airflow-providers-openlineage at the commit in
+# run.sh, to build that provider without build isolation.
+flit_core==4.2.0 \
+    --hash=sha256:2bee22dc8ba89c2e35b4e1ad575e596aac945c85672dd8f3cad21b629036e044
