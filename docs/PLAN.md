@@ -483,7 +483,7 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 
 ## Việc chờ (theo thứ tự)
 
-1. Đo gợi ý tham lam của `-gaps-k`: trên graph nhỏ, so số finding mà k khoảng trống do greedy chọn giải quyết với tổ hợp k khoảng trống tốt nhất tìm bằng vét cạn; ghi tỉ lệ đạt tối ưu và ca lệch xấu nhất, gồm ca hai khoảng trống chỉ có tác dụng khi lấp cùng nhau.
+1. Quyết định có đổi thuật toán gợi ý của `-gaps-k` không. Không tìm cận xấp xỉ: greedy không có cận hằng số, vì các khoảng trống bổ trợ nhau nên hàm mục tiêu không submodular (phản ví dụ và số đo: RFC 0002, mục *Greedy, measured*). Các hướng đã đo bên cạnh greedy: nhìn trước theo cặp, vét cạn có giới hạn số tổ hợp.
 2. Pin provider OpenLineage của e2e chính: không đổi trước khi PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) được merge và có bản phát hành provider chứa nó. Kết quả so provider 2.21.2 với commit d131b19 nằm ở `e2e/provider-names`.
 
 ## Để sau (chỉ đưa lại khi đủ điều kiện)
