@@ -68,16 +68,19 @@ type Result struct {
 }
 
 // rank orders outcomes for envelopes with several signatures:
-// valid > out_of_scope > revoked_key > invalid_signature > unknown_key.
+// valid > revoked_key > invalid_signature > out_of_scope > unknown_key.
+// out_of_scope counts as unverified, like unknown_key (RFC 0004 §2), so it
+// ranks with it, above it only to keep its reason: a revoked key that also
+// signed is the one recorded, so that key_revoked finds the evidence.
 func rank(v lineage.Verification) int {
 	switch v {
 	case lineage.SignatureValid:
 		return 5
-	case lineage.OutOfScope:
-		return 4
 	case lineage.RevokedKey:
-		return 3
+		return 4
 	case lineage.InvalidSignature:
+		return 3
+	case lineage.OutOfScope:
 		return 2
 	case lineage.UnknownKey:
 		return 1

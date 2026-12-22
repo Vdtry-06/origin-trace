@@ -283,12 +283,49 @@ func TestVerifyClaimScope(t *testing.T) {
 	if res := r.VerifyClaim(pt, body, []Signature{edSig, ecSig}, out); res.Status != lineage.SignatureValid || res.KeyID != "ec" {
 		t.Errorf("second signer in scope: %+v", res)
 	}
-	// out_of_scope ranks above revoked, invalid and unknown.
+}
+
+// With several signatures the best counts: valid > revoked_key >
+// invalid_signature > out_of_scope > unknown_key (RFC 0004 §2: out of scope
+// counts as unverified, like an unknown key). Every pair, in both orders.
+func TestVerifyClaimRank(t *testing.T) {
+	k := newKeys(t)
+	_, rv, _ := ed25519.GenerateKey(rand.Reader)
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
-	strangerSig := Signature{KeyID: "x", Sig: b64(ed25519.Sign(stranger, PAE(pt, body)))}
-	bad := Signature{KeyID: "ec", Sig: edSig.Sig}
-	if res := r.VerifyClaim(pt, body, []Signature{strangerSig, bad, edSig}, out); res.Status != lineage.OutOfScope {
-		t.Errorf("rank: %+v", res)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"methods": []string{"tracin"}}},
+		{"keyid": "ec", "algorithm": "ecdsa-p256-sha256", "public_key_pem": pemOf(t, &k.ec.PublicKey), "status": "trusted"},
+		{"keyid": "rv", "algorithm": "ed25519", "public_key_pem": pemOf(t, rv.Public()), "status": "revoked",
+			"revoked_at": "2026-01-01T00:00:00Z", "revocation_reason": "compromised"},
+	}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := PAE(pt, body)
+	sigs := []struct {
+		want lineage.Verification
+		sig  Signature
+	}{ // best first
+		{lineage.SignatureValid, Signature{KeyID: "ec", Sig: k.ecDER(t)}},
+		{lineage.RevokedKey, Signature{KeyID: "rv", Sig: b64(ed25519.Sign(rv, msg))}},
+		{lineage.InvalidSignature, Signature{KeyID: "ec", Sig: b64([]byte("not a signature"))}},
+		{lineage.OutOfScope, Signature{KeyID: "ed", Sig: b64(ed25519.Sign(k.ed, msg))}},
+		{lineage.UnknownKey, Signature{KeyID: "x", Sig: b64(ed25519.Sign(stranger, msg))}},
+	}
+	claim := &Claim{Method: "shapley"}
+	for i, s := range sigs {
+		if res := r.VerifyClaim(pt, body, []Signature{s.sig}, claim); res.Status != s.want {
+			t.Fatalf("%s alone: %+v", s.want, res)
+		}
+		for _, w := range sigs[i+1:] {
+			for _, pair := range [][]Signature{{s.sig, w.sig}, {w.sig, s.sig}} {
+				if res := r.VerifyClaim(pt, body, pair, claim); res.Status != s.want || res.KeyID != s.sig.KeyID {
+					t.Errorf("%s with %s: %+v", s.want, w.want, res)
+				}
+			}
+		}
 	}
 }
 
