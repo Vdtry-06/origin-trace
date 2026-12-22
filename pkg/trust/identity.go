@@ -67,6 +67,8 @@ type Identity struct {
 	Status                Status `json:"status"`
 	RevokedAt             string `json:"revoked_at,omitempty"`
 	RevocationReason      Reason `json:"revocation_reason,omitempty"`
+	// Scope limits what the identity is trusted to attest; nil: everything.
+	Scope *Scope `json:"scope,omitempty"`
 
 	revokedAt time.Time
 	ref       *regexp.Regexp
@@ -188,7 +190,7 @@ func (r *Root) CompromisedIdentities() []string {
 // that do not pin source_repository_id, so a repository created later under
 // the same name (after a rename or deletion) would match them; and
 // compromised identities limited to some refs, so a certificate for another
-// ref escapes them.
+// ref escapes them; and scopes that cover no record (ScopeWarnings).
 func (r *Root) Warnings() []string {
 	if r == nil {
 		return nil
@@ -204,7 +206,7 @@ func (r *Root) Warnings() []string {
 				id.ID, id.Ref))
 		}
 	}
-	return w
+	return append(w, r.ScopeWarnings()...)
 }
 
 // mismatch returns why c is not this identity, or "" if it is.

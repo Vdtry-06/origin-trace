@@ -162,6 +162,9 @@ func (m *merger) add(st Statement) {
 		m.issue(lineage.CodeProvenanceInvalid, "error", st, "%v", err)
 		return
 	}
+	if st.Verification == lineage.OutOfScope {
+		m.issue(lineage.CodeSignerOutOfScope, "warning", st, "out of scope: %s; recorded as out_of_scope and counted as unverified", st.ScopeReason)
+	}
 
 	subjects := make([]node, 0, len(st.Subject))
 	for i, s := range st.Subject {

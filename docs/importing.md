@@ -331,6 +331,7 @@ An [import report](#import-reports) counts every warning and error of an import 
 | `intoto_dependency_recorded_as_table` | intoto | no | A dependency without a digest that names a warehouse table is recorded as that table, by name only. What derives from it is `needs_review` at most. |
 | `intoto_dependency_recorded_by_uri` | intoto | no | A dependency without a digest that names a file or object is recorded as the place at its uri, by uri only: what it held is not known. What derives from it is `needs_review` at most. |
 | `influence_invalid_signature` | influence | no | A signed report whose signature does not verify. Its scores are recorded as `invalid_signature` and never counted. |
+| `signer_out_of_scope` | intoto, influence | no | A record signed by a trusted key or identity whose `scope` in the trust root does not cover it. Its evidence is recorded as `out_of_scope` and counted as unverified. The message names the signer and the scope. |
 | `influence_signed_report_names_artifact_by_id` | influence | no | A signed report names an artifact by ID. The signature binds that name, not the artifact's content. |
 | `influence_not_in_statement_subject` | influence | no | A measurement's `to` digest is not in the signed statement's subject. |
 | `influence_duplicate_measurement` | influence | yes | Error: the same measurement (edge, method and `ref`) is given twice. |

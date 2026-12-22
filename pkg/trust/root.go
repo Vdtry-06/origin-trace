@@ -65,6 +65,8 @@ type Key struct {
 	RevokedAt string `json:"revoked_at,omitempty"`
 	// RevocationReason is compromised (default) or rotated; revoked keys only.
 	RevocationReason Reason `json:"revocation_reason,omitempty"`
+	// Scope limits what the key is trusted to attest; nil: everything.
+	Scope *Scope `json:"scope,omitempty"`
 
 	pub       any // *ecdsa.PublicKey or ed25519.PublicKey
 	revokedAt time.Time
@@ -87,9 +89,13 @@ func (k *Key) RevocationTime() (t time.Time, ok bool) {
 	return k.revokedAt, k.Status == Revoked
 }
 
-// Version is the trust root format this release reads. The field is
-// optional: a trust root without it is read as this version.
+// Version is the trust root format without scopes. The field is optional:
+// a trust root without it is read as this version.
 const Version = "origin-trace/trust/v0"
+
+// VersionV1 is the format of a trust root in which a key or identity has a
+// scope (RFC 0004). Releases before it refuse such a root by its version.
+const VersionV1 = "origin-trace/trust/v1"
 
 // Root is a validated trust root.
 type Root struct {
@@ -175,8 +181,11 @@ func Parse(b []byte) (*Root, error) {
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("parse trust root: %w", lineage.UnknownField(err))
 	}
-	if r.Version != "" && r.Version != Version {
-		return nil, fmt.Errorf("trust root format %q is not read by this release, which reads %s; %s", r.Version, Version, lineage.NewerHint)
+	if r.Version != "" && r.Version != Version && r.Version != VersionV1 {
+		return nil, fmt.Errorf("trust root format %q is not read by this release, which reads %s and %s; %s", r.Version, Version, VersionV1, lineage.NewerHint)
+	}
+	if r.HasScopes() && r.Version != VersionV1 {
+		return nil, fmt.Errorf("trust root has scopes, so it must say \"version\": %q, which releases without scopes refuse instead of ignoring the scopes", VersionV1)
 	}
 	if len(r.Keys) == 0 && len(r.Identities) == 0 {
 		return nil, fmt.Errorf("trust root has no keys and no identities")
@@ -194,6 +203,11 @@ func Parse(b []byte) (*Root, error) {
 		if err := k.init(); err != nil {
 			return nil, fmt.Errorf("key %q: %w", k.KeyID, err)
 		}
+		if k.Scope != nil {
+			if err := k.Scope.init(); err != nil {
+				return nil, fmt.Errorf("key %q: %w", k.KeyID, err)
+			}
+		}
 	}
 	r.identByID = map[string]int{}
 	for i := range r.Identities {
@@ -210,6 +224,11 @@ func Parse(b []byte) (*Root, error) {
 		r.identByID[id.ID] = i
 		if err := id.init(); err != nil {
 			return nil, fmt.Errorf("identity %q: %w", id.ID, err)
+		}
+		if id.Scope != nil {
+			if err := id.Scope.init(); err != nil {
+				return nil, fmt.Errorf("identity %q: %w", id.ID, err)
+			}
 		}
 	}
 	return &r, nil

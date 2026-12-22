@@ -128,3 +128,33 @@ func TestCompromisedCopyOfTrustedEntry(t *testing.T) {
 		})
 	}
 }
+
+// A trusted identity whose scope does not cover the statement gives
+// out_of_scope with the reason; one whose scope covers it gives valid.
+func TestDecideScope(t *testing.T) {
+	r, err := trust.Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[{"id":"w","issuer":"https://i","source_repository":"https://github.com/o/r",
+	 "ref":"refs/heads/main","status":"trusted","scope":{"builders":["https://ci.example/runner"],"subjects":["models/*"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := trust.CertIdentity{SAN: "https://github.com/o/r/.github/workflows/a.yml@refs/heads/main", Issuer: "https://i",
+		SourceRepositoryURI: "https://github.com/o/r", SourceRepositoryRef: "refs/heads/main"}
+	in := trust.Claim{Builder: "https://ci.example/runner", Subjects: []string{"models/m.safetensors"}}
+	o := decide(checked{Keyless: true, Cert: cert, Claim: in}, r)
+	if o.Status != lineage.SignatureValid || o.Signer != "w" {
+		t.Fatalf("in scope: %+v", o)
+	}
+	out := trust.Claim{Builder: "https://ci.example/runner", Subjects: []string{"datasets/x"}}
+	o = decide(checked{Keyless: true, Cert: cert, Claim: out}, r)
+	if o.Status != lineage.OutOfScope || o.Signer != "w" || o.Checks.Identity != lineage.CheckTrusted ||
+		o.Reason != "w is trusted for subjects models/*, not datasets/x" {
+		t.Fatalf("out of scope: %+v", o)
+	}
+	// An unreadable statement gives the zero claim, which no scope covers.
+	if o := decide(checked{Keyless: true, Cert: cert}, r); o.Status != lineage.OutOfScope {
+		t.Fatalf("zero claim: %+v", o)
+	}
+	if c := bundleClaim([]byte("not json")); c.Builder != "" || c.Subjects != nil {
+		t.Fatalf("bundleClaim of garbage: %+v", c)
+	}
+}

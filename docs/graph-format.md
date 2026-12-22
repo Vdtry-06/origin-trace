@@ -80,7 +80,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 |---|---|---|---|
 | `type` | enum | all | `declared`, `integrity`, `execution` or `influence`. See below. |
 | `ref` | string | all | Pointer to the underlying record (attestation file, report URL, OpenLineage `runId`). |
-| `signer` | string | all | Key ID behind the record. When `verification` is `valid`, `revoked_key` or `valid_at_signing_revoked_now`, it is the trust-root key or identity (`id`) that verified the signature. Otherwise it is the key ID the record claims. |
+| `signer` | string | all | Key ID behind the record. When `verification` is `valid`, `out_of_scope`, `revoked_key` or `valid_at_signing_revoked_now`, it is the trust-root key or identity (`id`) that verified the signature. Otherwise it is the key ID the record claims. |
 | `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
 | `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
@@ -116,16 +116,17 @@ The types are independent. Execution (the input was read) does not imply influen
 | `unknown_key` | No key in the trust root verifies the signature. |
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root, or a keyless Sigstore bundle not yet checked by `origin-trace-keyless`. |
+| `out_of_scope` | A `trusted` key or identity verifies the signature, but its `scope` in the trust root does not cover the record ([scopes](verification.md#scopes)). Counts as `unverified`; under `require_verified`, an `out_of_scope` influence measurement still keeps an edge from clearing. |
 | `identity_mismatch` | The signature verifies, with a certificate whose identity matches no trusted identity in the trust root. Needs `checks`. |
 | `valid_at_signing_revoked_now` | The signature verifies, its signer is revoked now, and `signed_at` is before `revoked_at`. Needs `checks` and `signed_at`. **Counts as `revoked_key`** unless the policy sets `accept_signed_before_revocation` and the trust root's `revocation_reason` is `rotated`. |
 
-`checks`, `signed_at` and the last two statuses were added in v0.17.0. Releases before it refuse a graph that has any of them, as they refuse any field or status they do not know.
+`checks`, `signed_at`, `identity_mismatch` and `valid_at_signing_revoked_now` were added in v0.17.0, and `out_of_scope` in v0.26.0. A release older than one of them refuses a graph that has it, as it refuses any field or status it does not know.
 
 **Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
 
 **Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
 
-`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
+`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`; `valid` → `out_of_scope` when the graph shows the record is outside its signer's scope). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
 
 ## Policy
 

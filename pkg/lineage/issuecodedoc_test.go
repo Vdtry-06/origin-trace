@@ -53,6 +53,7 @@ var issueCodeDocs = map[IssueCode]issueCodeDoc{
 	CodeRecordedByURI:          {"intoto", "A dependency without a digest that names a file or object is recorded as the place at its uri, by uri only: what it held is not known. What derives from it is `needs_review` at most."},
 
 	CodeInvalidSignature:     {"influence", "A signed report whose signature does not verify. Its scores are recorded as `invalid_signature` and never counted."},
+	CodeSignerOutOfScope:     {"intoto, influence", "A record signed by a trusted key or identity whose `scope` in the trust root does not cover it. Its evidence is recorded as `out_of_scope` and counted as unverified. The message names the signer and the scope."},
 	CodeSignedNamesByID:      {"influence", "A signed report names an artifact by ID. The signature binds that name, not the artifact's content."},
 	CodeNotInSubject:         {"influence", "A measurement's `to` digest is not in the signed statement's subject."},
 	CodeDuplicateMeasurement: {"influence", "Error: the same measurement (edge, method and `ref`) is given twice."},

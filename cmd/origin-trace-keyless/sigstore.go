@@ -42,6 +42,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"github.com/sigstore/sigstore/pkg/signature"
 
+	"github.com/Vdtry-06/origin-trace/pkg/ingest/intoto"
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 	"github.com/Vdtry-06/origin-trace/pkg/reverify"
 	"github.com/Vdtry-06/origin-trace/pkg/textenc"
@@ -270,5 +271,18 @@ func uniq(ss []string) []string {
 
 // VerifyBundle implements reverify.SigstoreVerifier.
 func (v *sigstoreVerifier) VerifyBundle(raw []byte, _ lineage.Evidence, toDigest string) reverify.Outcome {
-	return decide(v.check(raw, toDigest), v.trust)
+	c := v.check(raw, toDigest)
+	c.Claim = bundleClaim(raw)
+	return decide(c, v.trust)
+}
+
+// bundleClaim is what the statement in a bundle says about itself (see
+// intoto.Claim); the zero claim when the bundle does not hold exactly one
+// statement.
+func bundleClaim(raw []byte) trust.Claim {
+	sts, err := intoto.Parse(bytes.NewReader(raw))
+	if err != nil || len(sts) != 1 {
+		return trust.Claim{}
+	}
+	return intoto.Claim(sts[0])
 }

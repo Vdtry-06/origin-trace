@@ -62,13 +62,18 @@ type Result struct {
 	// revoked_key), or the key ID the envelope claims (invalid_signature,
 	// unknown_key; may be empty).
 	KeyID string
+	// Reason says why a key that verified the signature is not trusted for
+	// the record (out_of_scope).
+	Reason string
 }
 
 // rank orders outcomes for envelopes with several signatures:
-// valid > revoked_key > invalid_signature > unknown_key.
+// valid > out_of_scope > revoked_key > invalid_signature > unknown_key.
 func rank(v lineage.Verification) int {
 	switch v {
 	case lineage.SignatureValid:
+		return 5
+	case lineage.OutOfScope:
 		return 4
 	case lineage.RevokedKey:
 		return 3
@@ -84,6 +89,14 @@ func rank(v lineage.Verification) int {
 // bytes) and returns the best outcome among them. An envelope without
 // signatures is unsigned. A nil root verifies nothing: the result is unverified.
 func (r *Root) Verify(payloadType string, payload []byte, sigs []Signature) Result {
+	return r.VerifyClaim(payloadType, payload, sigs, nil)
+}
+
+// VerifyClaim is Verify, with the scope of each verifying key checked
+// against claim (nil: no check). A signature by a trusted key whose scope
+// does not cover the claim is out_of_scope; another signature, by a key
+// whose scope covers it, still makes the envelope valid.
+func (r *Root) VerifyClaim(payloadType string, payload []byte, sigs []Signature, claim *Claim) Result {
 	if r == nil {
 		return Result{Status: lineage.Unverified, KeyID: firstHint(sigs)}
 	}
@@ -93,7 +106,7 @@ func (r *Root) Verify(payloadType string, payload []byte, sigs []Signature) Resu
 	msg := PAE(payloadType, payload)
 	best := Result{}
 	for _, s := range sigs {
-		res := r.verifyOne(msg, s)
+		res := r.verifyOne(msg, s, claim)
 		if rank(res.Status) > rank(best.Status) {
 			best = res
 		}
@@ -101,20 +114,32 @@ func (r *Root) Verify(payloadType string, payload []byte, sigs []Signature) Resu
 	return best
 }
 
-func (r *Root) verifyOne(msg []byte, s Signature) Result {
+func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
 	raw, err := decodeBase64(s.Sig)
 	if err == nil {
 		var revoked string
+		var out *Result
 		for _, k := range r.ordered(s.KeyID) {
 			if !k.verify(msg, raw) {
 				continue
 			}
 			if k.Status == Trusted {
+				if claim != nil {
+					if why := r.OutOfScope(k.KeyID, *claim); why != "" {
+						if out == nil {
+							out = &Result{Status: lineage.OutOfScope, KeyID: k.KeyID, Reason: why}
+						}
+						continue
+					}
+				}
 				return Result{Status: lineage.SignatureValid, KeyID: k.KeyID}
 			}
 			if revoked == "" {
 				revoked = k.KeyID
 			}
+		}
+		if out != nil {
+			return *out
 		}
 		if revoked != "" {
 			return Result{Status: lineage.RevokedKey, KeyID: revoked}

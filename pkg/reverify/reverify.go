@@ -320,6 +320,8 @@ type recordSig struct {
 	once   sync.Once
 	status lineage.Verification
 	signer string
+	// scope says why the record is out_of_scope.
+	scope string
 }
 
 // recordProv is one statement's SLSA provenance, and the digests it names.
@@ -397,7 +399,7 @@ func kind(t lineage.EvidenceType) string {
 // verifiedBy reports whether a status means a trust-root key or identity
 // verified the signature, so the signer is that key or identity.
 func verifiedBy(s lineage.Verification) bool {
-	return s == lineage.SignatureValid || s == lineage.RevokedKey || s == lineage.ValidAtSigningRevokedNow
+	return s == lineage.SignatureValid || s == lineage.RevokedKey || s == lineage.ValidAtSigningRevokedNow || s == lineage.OutOfScope
 }
 
 func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
@@ -454,7 +456,7 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 	}
 
 	var actual lineage.Verification
-	var actualSigner string
+	var actualSigner, scope string
 	var mismatch []string
 	var sig *Outcome
 	found := false
@@ -470,19 +472,19 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 			}
 			var o *Outcome
 			var a lineage.Verification
-			var signer string
+			var signer, why string
 			if v.sigstore != nil && s.Bundle != nil {
 				out := v.verifyBundle(p, i, *ev, v.byID[e.To].Digest())
 				o, a, signer = &out, out.Status, out.Signer
 			} else {
-				a, signer = v.statementSig(p, i)
+				a, signer, why = v.statementSig(p, i)
 			}
 			m := v.checkIntoto(e, ev, p, i, a, signer)
 			if o != nil && ev.SignedAt != "" && a == st && ev.SignedAt != o.SignedAt {
 				m = append(m, fmt.Sprintf("signed_at %q, record %q", ev.SignedAt, o.SignedAt))
 			}
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, actualSigner, mismatch, found, sig = a, signer, m, true, o
+				actual, actualSigner, mismatch, found, sig, scope = a, signer, m, true, o, why
 			}
 			if len(m) == 0 {
 				break
@@ -491,10 +493,10 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 	} else {
 		for _, i := range p.records(ev.SourceDigest) {
 			r := &p.reports[i]
-			a, signer := v.reportSig(p, i)
+			a, signer, why := v.reportSig(p, i)
 			m := v.checkInfluence(e, ev, r, a, signer)
 			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, actualSigner, mismatch, found = a, signer, m, true
+				actual, actualSigner, mismatch, found, scope = a, signer, m, true, why
 			}
 			if len(m) == 0 {
 				break
@@ -539,6 +541,9 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 	}
 	if sig != nil && sig.Reason != "" && actual != lineage.SignatureValid {
 		f.Reason = strings.TrimPrefix(f.Reason+"; "+sig.Reason, "; ")
+	}
+	if scope != "" {
+		f.Reason = strings.TrimPrefix(f.Reason+"; "+scope, "; ")
 	}
 	return f
 }
@@ -652,25 +657,25 @@ func (v *verifier) read(p *parsed, rel, k string) {
 
 // statementSig verifies statement i of p, once. It verifies a copy:
 // intoto.Verify records the result in the statement it is given.
-func (v *verifier) statementSig(p *parsed, i int) (lineage.Verification, string) {
+func (v *verifier) statementSig(p *parsed, i int) (lineage.Verification, string, string) {
 	r := &p.sigs[i]
 	r.once.Do(func() {
 		ss := []intoto.Statement{p.stmts[i]}
 		intoto.Verify(ss, v.trust)
-		r.status, r.signer = ss[0].Verification, ss[0].Signer
+		r.status, r.signer, r.scope = ss[0].Verification, ss[0].Signer, ss[0].ScopeReason
 	})
-	return r.status, r.signer
+	return r.status, r.signer, r.scope
 }
 
 // reportSig verifies report i of p, once, as statementSig does.
-func (v *verifier) reportSig(p *parsed, i int) (lineage.Verification, string) {
+func (v *verifier) reportSig(p *parsed, i int) (lineage.Verification, string, string) {
 	r := &p.sigs[i]
 	r.once.Do(func() {
 		rs := []influence.Report{p.reports[i]}
 		influence.Verify(rs, v.trust)
-		r.status, r.signer = rs[0].Verification, rs[0].Signer
+		r.status, r.signer, r.scope = rs[0].Verification, rs[0].Signer, rs[0].ScopeReason
 	})
-	return r.status, r.signer
+	return r.status, r.signer, r.scope
 }
 
 // verifyBundle verifies the Sigstore bundle of statement i of p for an

@@ -13,21 +13,52 @@ import (
 //   - root nil: unverified (Signer stays the claimed keyid);
 //   - bare statement (no DSSE envelope): unsigned, no Signer;
 //   - DSSE envelope: the best outcome over its signatures (see
-//     trust.Root.Verify); Signer is the verifying trust-root key, or the
-//     claimed keyid when no key verifies.
+//     trust.Root.VerifyClaim), with each verifying key's scope checked
+//     against Claim(st); Signer is the verifying trust-root key, or the
+//     claimed keyid when no key verifies. ScopeReason says why a record
+//     signed by a trusted key is out_of_scope.
 func Verify(stmts []Statement, root *trust.Root) {
 	for i := range stmts {
-		st := &stmts[i]
-		switch {
-		case st.Keyless:
-			st.Verification, st.Signer = lineage.Unverified, ""
-		case root == nil:
-			st.Verification = lineage.Unverified
-		case st.Envelope == nil:
-			st.Verification, st.Signer = lineage.Unsigned, ""
-		default:
-			res := root.Verify(st.Envelope.PayloadType, st.Envelope.Payload, st.Envelope.Signatures)
-			st.Verification, st.Signer = res.Status, res.KeyID
-		}
+		c := Claim(stmts[i])
+		VerifyAs(&stmts[i], root, &c)
 	}
+}
+
+// VerifyAs verifies st as Verify does, checking scopes against claim.
+func VerifyAs(st *Statement, root *trust.Root, claim *trust.Claim) {
+	st.ScopeReason = ""
+	switch {
+	case st.Keyless:
+		st.Verification, st.Signer = lineage.Unverified, ""
+	case root == nil:
+		st.Verification = lineage.Unverified
+	case st.Envelope == nil:
+		st.Verification, st.Signer = lineage.Unsigned, ""
+	default:
+		res := root.VerifyClaim(st.Envelope.PayloadType, st.Envelope.Payload, st.Envelope.Signatures, claim)
+		st.Verification, st.Signer, st.ScopeReason = res.Status, res.KeyID, res.Reason
+	}
+}
+
+// Claim is what statement st says about itself, for a trust-root scope
+// (RFC 0004): SLSA provenance gives execution and integrity evidence, by
+// its runDetails.builder.id, about each subject (its name, or its uri when
+// it has no name). Another predicate type gives no evidence type and no
+// builder, so a scope with evidence or builders never covers it.
+func Claim(st Statement) trust.Claim {
+	c := trust.Claim{}
+	if prov, err := ParseProvenance(st); err == nil {
+		c.Evidence = []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
+		c.Builder = prov.BuilderID
+	} else if st.PredicateType == SLSAProvenance1 {
+		c.Evidence = []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
+	}
+	for _, s := range st.Subject {
+		name := s.Name
+		if name == "" {
+			name = s.URI
+		}
+		c.Subjects = append(c.Subjects, name)
+	}
+	return c
 }

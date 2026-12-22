@@ -41,7 +41,10 @@ const (
 	CodeRecordedByURI          IssueCode = "intoto_dependency_recorded_by_uri"
 
 	// Influence reports.
-	CodeInvalidSignature     IssueCode = "influence_invalid_signature"
+	CodeInvalidSignature IssueCode = "influence_invalid_signature"
+	// CodeSignerOutOfScope: a trusted key or identity signed the record, but
+	// the trust root does not trust it for what the record says.
+	CodeSignerOutOfScope     IssueCode = "signer_out_of_scope"
 	CodeSignedNamesByID      IssueCode = "influence_signed_report_names_artifact_by_id"
 	CodeNotInSubject         IssueCode = "influence_not_in_statement_subject"
 	CodeDuplicateMeasurement IssueCode = "influence_duplicate_measurement"
@@ -98,7 +101,7 @@ func IssueCodes() []IssueCode {
 		CodeOLTableNameUnusable,
 		CodeNotProvenance, CodeProvenanceInvalid, CodeNoResolvedDependencies, CodeDependencySkipped,
 		CodeDependencyIsSubject, CodeVersionAnnotation, CodeKindChanged, CodeKindKept, CodeRecordedAsTable, CodeRecordedByURI,
-		CodeInvalidSignature, CodeSignedNamesByID, CodeNotInSubject, CodeDuplicateMeasurement, CodeParseWarning,
+		CodeInvalidSignature, CodeSignerOutOfScope, CodeSignedNamesByID, CodeNotInSubject, CodeDuplicateMeasurement, CodeParseWarning,
 		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,

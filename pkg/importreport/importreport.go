@@ -325,7 +325,7 @@ func validDigest(s string) bool { return digestPattern.MatchString(s) }
 
 // Verifications lists the verification statuses a report counts by name.
 func Verifications() []lineage.Verification {
-	return []lineage.Verification{lineage.SignatureValid, lineage.ValidAtSigningRevokedNow, lineage.RevokedKey,
+	return []lineage.Verification{lineage.SignatureValid, lineage.ValidAtSigningRevokedNow, lineage.OutOfScope, lineage.RevokedKey,
 		lineage.InvalidSignature, lineage.IdentityMismatch, lineage.UnknownKey, lineage.Unsigned, lineage.Unverified}
 }
 

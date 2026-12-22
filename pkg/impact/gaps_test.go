@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
+	"github.com/Vdtry-06/origin-trace/pkg/trust"
 )
 
 // RFC 0002, acceptance criterion 1: for random graphs of up to 12 nodes with
@@ -105,6 +106,10 @@ type gapCase struct {
 	r   *GapReport
 }
 
+// gapTrust is the trust root the gap tests analyse with; nil but in
+// TestPropertyGapLeverageScoped.
+var gapTrust *trust.Root
+
 // gapsOf analyses c and ranks its gaps; nil when the analysis has no
 // needs_review finding.
 func gapsOf(t *testing.T, g *lineage.Graph, ev lineage.Event, k int) *gapCase {
@@ -113,7 +118,7 @@ func gapsOf(t *testing.T, g *lineage.Graph, ev lineage.Event, k int) *gapCase {
 	if lineage.HasErrors(issues) {
 		t.Fatalf("generated graph is invalid: %v", issues)
 	}
-	rep, err := Analyze(ix, ev, Options{})
+	rep, err := Analyze(ix, ev, Options{Trust: gapTrust})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +129,7 @@ func gapsOf(t *testing.T, g *lineage.Graph, ev lineage.Event, k int) *gapCase {
 	if srcs == nil {
 		srcs = ix.Resolve(rep.Event.Target)
 	}
-	a := newGapAnalysis(ix, policySources(ix, rep.Results[0].Policy, rep.Event.Target, srcs), rep.Results[0], Options{Mode: ModeEvidence})
+	a := newGapAnalysis(ix, policySources(ix, rep.Results[0].Policy, rep.Event.Target, srcs), rep.Results[0], Options{Mode: ModeEvidence, Trust: gapTrust})
 	return &gapCase{ix: ix, rep: rep, a: a, r: a.report(k)}
 }
 
@@ -136,7 +141,7 @@ func statusesOf(t *testing.T, g *lineage.Graph, ev lineage.Event) (map[string]St
 	if lineage.HasErrors(issues) {
 		return nil, false
 	}
-	rep, err := Analyze(ix, ev, Options{})
+	rep, err := Analyze(ix, ev, Options{Trust: gapTrust})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,11 +217,45 @@ func sorted(xs []string) []string {
 }
 
 func TestPropertyGapLeverageExhaustive(t *testing.T) {
-	defer func(c int) { gapListCap = c }(gapListCap)
-	gapListCap = 1 << 30
 	var stats [3]int
-	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+	forEachCase(t, leverageCheck(&stats, nil))
+	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+}
+
+// TestPropertyGapLeverageScoped is TestPropertyGapLeverageExhaustive with a
+// trust root whose keys have scopes (RFC 0004), half the policies requiring
+// verified evidence: records out of scope are unverified gaps, and an
+// out_of_scope measurement may keep an edge from clearing.
+func TestPropertyGapLeverageScoped(t *testing.T) {
+	var stats [3]int
+	forEachCase(t, leverageCheck(&stats, func(t *testing.T, r *rand.Rand, c *propCase) {
+		if r.IntN(2) == 0 {
+			c.g.Policies[0].RequireVerified = true
+		}
+		for i := range c.g.Edges {
+			for j := range c.g.Edges[i].Evidence {
+				if ev := &c.g.Edges[i].Evidence[j]; ev.Type == lineage.Execution && r.IntN(2) == 0 {
+					ev.Builder = []string{"b1", "b2"}[r.IntN(2)]
+				}
+			}
+		}
+		gapTrust, _ = scopeRoots(t, map[string]map[string]any{"k1": genScope(r), "k2": genScope(r)})
+	}))
+	gapTrust = nil
+	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+}
+
+// leverageCheck fills each gap of a generated case in the graph itself and
+// compares what Analyze gives with what the ranking predicted; prep, when
+// set, changes the case first.
+func leverageCheck(stats *[3]int, prep func(t *testing.T, r *rand.Rand, c *propCase)) func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+	return func(t *testing.T, r *rand.Rand, c0 *propCase) string {
+		defer func(c int) { gapListCap = c }(gapListCap)
+		gapListCap = 1 << 30
 		c := genLeverageCase(r)
+		if prep != nil {
+			prep(t, r, c)
+		}
 		gc := gapsOf(t, c.g, c.event, 0)
 		if gc == nil {
 			return ""
@@ -288,8 +327,7 @@ func TestPropertyGapLeverageExhaustive(t *testing.T) {
 			}
 		}
 		return ""
-	})
-	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+	}
 }
 
 // The sparse passes give what the dense ones give: every number, finding

@@ -80,8 +80,11 @@ type e2e struct {
 	dir   string
 	graph string
 	priv  ed25519.PrivateKey
-	root  string
-	n     int
+	// gpu is a trusted key whose scope covers builder
+	// https://gpu.example.com only: what it signs here is out_of_scope.
+	gpu  ed25519.PrivateKey
+	root string
+	n    int
 }
 
 func newE2E(t *testing.T) *e2e {
@@ -90,11 +93,20 @@ func newE2E(t *testing.T) *e2e {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &e2e{t: t, dir: t.TempDir(), priv: priv}
+	gpuPub, gpu, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &e2e{t: t, dir: t.TempDir(), priv: priv, gpu: gpu}
 	c.graph = filepath.Join(c.dir, "graph.json")
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	b, _ := json.Marshal(map[string]any{"keys": []map[string]string{{"keyid": "ci", "algorithm": "ed25519",
-		"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "status": "trusted"}}})
+	pemOf := func(pub ed25519.PublicKey) string {
+		der, _ := x509.MarshalPKIXPublicKey(pub)
+		return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	}
+	b, _ := json.Marshal(map[string]any{"version": trust.VersionV1, "keys": []map[string]any{
+		{"keyid": "ci", "algorithm": "ed25519", "public_key_pem": pemOf(pub), "status": "trusted"},
+		{"keyid": "gpu", "algorithm": "ed25519", "public_key_pem": pemOf(gpuPub), "status": "trusted",
+			"scope": map[string]any{"builders": []string{"https://gpu.example.com"}}}}})
 	c.root = filepath.Join(c.dir, "trust.json")
 	write(t, c.root, b)
 	return c
@@ -118,15 +130,26 @@ func (c *e2e) events(lines ...string) {
 // payload after signing, so the signature does not verify.
 func (c *e2e) attestation(path, subject string, deps []string, tamper bool) string {
 	c.t.Helper()
+	return c.attestationBy("ci", path, subject, deps, tamper)
+}
+
+// attestationBy is attestation signed by key "ci" or "gpu" (whose scope
+// does not cover the statement).
+func (c *e2e) attestationBy(key, path, subject string, deps []string, tamper bool) string {
+	c.t.Helper()
+	priv := c.priv
+	if key == "gpu" {
+		priv = c.gpu
+	}
 	st := fmt.Sprintf(`{"_type":"https://in-toto.io/Statement/v1","subject":[%s],"predicateType":"https://slsa.dev/provenance/v1",
 	 "predicate":{"buildDefinition":{"buildType":"https://example.com/b/v1","externalParameters":{},"resolvedDependencies":[%s]},
 	  "runDetails":{"builder":{"id":"https://ci.example.com"},"metadata":{"finishedOn":"2026-12-01T00:00:00Z"}}}}`, subject, strings.Join(deps, ","))
-	sig := ed25519.Sign(c.priv, trust.PAE("application/vnd.in-toto+json", []byte(st)))
+	sig := ed25519.Sign(priv, trust.PAE("application/vnd.in-toto+json", []byte(st)))
 	if tamper {
 		st = strings.Replace(st, "https://example.com/b/v1", "https://example.com/b/v2", 1)
 	}
 	env, _ := json.Marshal(map[string]any{"payloadType": "application/vnd.in-toto+json", "payload": base64.StdEncoding.EncodeToString([]byte(st)),
-		"signatures": []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(sig)}}})
+		"signatures": []map[string]string{{"keyid": key, "sig": base64.StdEncoding.EncodeToString(sig)}}})
 	write(c.t, path, env)
 	return path
 }
@@ -750,6 +773,7 @@ type genRun struct {
 	ins            []int
 	out            int
 	failed, signed bool
+	scoped         bool         // signed: by key gpu, outside its scope
 	uriOnly        map[int]bool // signed: inputs the attestation names by uri
 	versioned      map[int]bool // signed: places it names by digest, with their uri
 	score          float64      // influence measured on the run's edges; 0: none
@@ -868,6 +892,15 @@ func genAttestation(j int) string { return fmt.Sprintf("run%d.intoto.jsonl", j) 
 // attest writes and imports the signed attestation of run j; byDigest:
 // inputs it now lists by digest, with their uri.
 func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
+	key := "ci"
+	if p.runs[j-1].scoped {
+		key = "gpu"
+	}
+	p.attestAs(c, j, byDigest, key, genAttestation(j))
+}
+
+// attestAs is attest, signed by key, written to file name.
+func (p genPipeline) attestAs(c *e2e, j int, byDigest map[int]bool, key, name string) {
 	run := p.runs[j-1]
 	var deps []string
 	for _, i := range run.ins {
@@ -880,7 +913,18 @@ func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
 			deps = append(deps, e2eDep("", genDigest(i)))
 		}
 	}
-	c.intoto(c.attestation(filepath.Join(c.dir, genAttestation(j)), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), deps, false))
+	c.intoto(c.attestationBy(key, filepath.Join(c.dir, name), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), deps, false))
+}
+
+// scope has a third of the signed runs signed by key gpu, outside its
+// scope (out_of_scope), drawn from r: a stream of its own, so that the
+// pipelines themselves are what genPipe draws.
+func (p genPipeline) scope(r *mrand.Rand) {
+	for j := range p.runs {
+		if p.runs[j].signed && r.IntN(3) == 0 {
+			p.runs[j].scoped = true
+		}
+	}
 }
 
 var genPolicies = []lineage.Policy{
@@ -978,6 +1022,12 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 	switch g.Gap {
 	case "unverified":
 		j := p.runOf(t, g.At["run"])
+		if attRe.MatchString(g.At["run"]) {
+			// "sign the attestations in <file>": the same statement,
+			// signed by a key whose scope covers it.
+			p.attestAs(c, j, nil, "ci", "fill.intoto.jsonl")
+			break
+		}
 		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), p.depsByDigest(j), false))
 	case "incomplete_run":
 		j := p.runOf(t, g.At["run"])
@@ -1078,9 +1128,11 @@ func TestPropertyGapsByImport(t *testing.T) {
 	seen, zero := map[string]int{}, map[string]int{} // ranked; predicted to settle nothing
 	notRanked := map[string]int{}
 	reached := 0 // unverified, not_accepted gaps whose record names a version of a place
+	scoped := 0  // unverified gaps of a record signed outside its signer's scope
 	for seed := *genFirst; seed < *genFirst+uint64(cases); seed++ {
 		r := mrand.New(mrand.NewPCG(seed, 0x6761707369))
 		p := genPipe(r)
+		p.scope(mrand.New(mrand.NewPCG(seed, 0x73636f7065)))
 		c := newE2E(t)
 		event, policy := p.build(c)
 		ranked, not := c.report(event, policy)
@@ -1095,6 +1147,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 			if strings.Contains(g.Action, "its version in the graph") {
 				reached++
+			}
+			if strings.Contains(g.Action, "trusts for it") {
+				scoped++
 			}
 			check := func(refute bool, want []string, n *int) {
 				c := newE2E(t)
@@ -1114,7 +1169,7 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; not ranked: %v", seen, zero, reached, notRanked)
+	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; out of scope: %d; not ranked: %v", seen, zero, reached, scoped, notRanked)
 	if cases >= 100 && *genFirst == 1 {
 		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close"} {
 			if seen[k] == 0 {
@@ -1123,6 +1178,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 		}
 		if reached == 0 {
 			t.Errorf("no gap whose record names a version of a place in %d pipelines", cases)
+		}
+		if scoped == 0 {
+			t.Errorf("no unverified gap of an out_of_scope record in %d pipelines", cases)
 		}
 	}
 }

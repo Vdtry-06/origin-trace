@@ -60,6 +60,18 @@ type Report struct {
 	// Signer and Verification are set by Verify.
 	Signer       string               `json:"-"`
 	Verification lineage.Verification `json:"-"`
+	// ScopeReason says why the report is out_of_scope; set by Verify.
+	ScopeReason string `json:"-"`
+}
+
+// Claim is what report r says about itself, for a trust-root scope (RFC
+// 0004): influence evidence by method r.Method about each result's to.
+func (r Report) Claim() trust.Claim {
+	c := trust.Claim{Evidence: []lineage.EvidenceType{lineage.Influence}, Method: r.Method}
+	for _, res := range r.Results {
+		c.Subjects = append(c.Subjects, res.To)
+	}
+	return c
 }
 
 // Result is one measurement: how much From influenced To.
@@ -183,8 +195,9 @@ func Verify(reports []Report, root *trust.Root) {
 			r.Signer, r.Verification = "", lineage.Unsigned
 			continue
 		}
-		st := []intoto.Statement{*r.Statement}
-		intoto.Verify(st, root)
-		r.Signer, r.Verification = st[0].Signer, st[0].Verification
+		st := *r.Statement
+		c := r.Claim()
+		intoto.VerifyAs(&st, root, &c)
+		r.Signer, r.Verification, r.ScopeReason = st.Signer, st.Verification, st.ScopeReason
 	}
 }

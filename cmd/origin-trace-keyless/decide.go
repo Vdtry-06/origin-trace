@@ -27,6 +27,10 @@ type checked struct {
 	KeyHint string
 	// Timestamps are the verified signing times (transparency log or TSA).
 	Timestamps []time.Time
+	// Claim is what the signed statement says about itself, for the scope
+	// the trust root gives the signer (RFC 0004). A statement that cannot
+	// be read gives the zero claim, which no scope covers.
+	Claim trust.Claim
 }
 
 // decide answers the three questions separately and summarizes them:
@@ -34,6 +38,10 @@ type checked struct {
 //  2. is the signer trusted by the trust root (checks.identity);
 //  3. was it signed before any revocation, by a verified timestamp
 //     (signed_at; claimed_at never counts).
+//
+// A trusted signer whose scope does not cover the statement gives
+// out_of_scope, with checks.identity trusted: the identity matched, but is
+// not trusted for this record.
 func decide(c checked, root *trust.Root) reverify.Outcome {
 	if c.Err != nil {
 		o := reverify.Outcome{Status: lineage.InvalidSignature, Checks: &lineage.Checks{Signature: lineage.CheckInvalid},
@@ -74,6 +82,9 @@ func decide(c checked, root *trust.Root) reverify.Outcome {
 	o.Signer = signer
 	if status == trust.Trusted {
 		o.Status, o.Checks.Identity = lineage.SignatureValid, lineage.CheckTrusted
+		if why := root.OutOfScope(signer, c.Claim); why != "" {
+			o.Status, o.Reason = lineage.OutOfScope, why
+		}
 		return o
 	}
 	o.Checks.Identity = lineage.CheckRevoked
