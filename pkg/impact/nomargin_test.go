@@ -71,6 +71,24 @@ func TestNoMargin(t *testing.T) {
 			t.Errorf("%s: notes %q", c.name, notes)
 		}
 	}
+	// Two measurements on one edge (D -> M of #116 as A -> B): the one with a stderr gives the larger
+	// score + margin (0.30 + 0.18), but 0.45, with no stderr, also clears
+	// with no margin.
+	lo, hi, se9 := 0.30, 0.45, 0.09
+	two := &lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{{ID: "A", Kind: lineage.KindDataset}, {ID: "B", Kind: lineage.KindModel}},
+		Edges: []lineage.Edge{{From: "A", To: "B", Relation: "trained_on", Evidence: []lineage.Evidence{
+			{Type: lineage.Influence, Method: "m", Score: &lo, StdErr: &se9},
+			{Type: lineage.Influence, Method: "m", Score: &hi}}}},
+		Policies: []lineage.Policy{{ID: "p", Source: "A", Trigger: lineage.TriggerInfluence, Threshold: 0.5}}}
+	if got, _ := noMarginOf(t, two); !got["B"] {
+		t.Errorf("two measurements, one with no stderr: no margin %v", got)
+	}
+	// stderr 0 is no margin either.
+	zero := 0.0
+	if got, _ := noMarginOf(t, marginGraph(0, &zero, &zero)); !got["B"] || !got["C"] {
+		t.Errorf("stderr 0: no margin %v", got)
+	}
 	// The JSON field is there only when set.
 	g := marginGraph(0, nil, nil)
 	ix, _ := lineage.Build(g)

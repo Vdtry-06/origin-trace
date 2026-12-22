@@ -105,11 +105,11 @@ type Finding struct {
 	// digest. It never changes Status.
 	Caveat string
 	// NoMargin marks a cleared finding that rests on an edge cleared with
-	// no margin: the policy sets no clear_margin and the deciding
-	// measurement has no stderr, so a noisy measurement just below the
-	// threshold cleared it (#116). It is cleared only because of such an
-	// edge: were those edges needs_review, it would not be. It never
-	// changes Status.
+	// no margin: the policy sets no clear_margin and one of the edge's
+	// accepted measurements has no stderr (or stderr 0), so a noisy
+	// measurement just below the threshold cleared it (#116). It is cleared
+	// only because of such edges: were they needs_review, it would not be.
+	// It never changes Status.
 	NoMargin bool
 
 	last *pathNode // the last hop of the path; nil when there is none
@@ -484,12 +484,12 @@ func markNoMargin(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 }
 
 // NoMarginText marks a cleared finding with NoMargin in reports.
-const NoMarginText = "cleared with no margin: the policy sets no clear_margin and the measurement has no stderr, so a measurement just below the threshold, within its noise, clears it"
+const NoMarginText = "cleared with no margin: the policy sets no clear_margin and a measurement has no stderr, or stderr 0, so a measurement just below the threshold, within its noise, clears it"
 
 // NoMarginNote says that n cleared findings rest on a measurement with no
 // margin (#116).
 func NoMarginNote(n int) string {
-	return fmt.Sprintf("%d cleared %s on influence measurements with no margin: the policy sets no clear_margin and the measurements have no stderr, so a noisy measurement just below the threshold clears; set clear_margin (docs/propagation.md)",
+	return fmt.Sprintf("%d cleared %s on influence measurements with no margin: the policy sets no clear_margin and the measurements have no stderr, or stderr 0, so a noisy measurement just below the threshold clears; set clear_margin (docs/propagation.md)",
 		n, plural(n, "result rests", "results rest"))
 }
 
@@ -794,6 +794,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// an edge is cleared only when it is below the threshold.
 	var upper *float64
 	var upperScore, upperMargin float64
+	// noMargin: an accepted measurement has no margin (clearMargin 0). If
+	// the edge clears, that measurement passed with no margin, even when
+	// another one, with a margin, gives upper (#116).
+	noMargin := false
 	// blocker is an out_of_scope measurement that, counted, would keep the
 	// edge from clearing: under require_verified it never decides, but it
 	// stops a clear (RFC 0004).
@@ -840,7 +844,9 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 				s := *ev.Score
 				best, bestVerified = &s, valid
 			}
-			if m := clearMargin(ev, p); upper == nil || *ev.Score+m > *upper {
+			m := clearMargin(ev, p)
+			noMargin = noMargin || m == 0
+			if upper == nil || *ev.Score+m > *upper {
 				u := *ev.Score + m
 				upper, upperScore, upperMargin = &u, *ev.Score, m
 			}
@@ -878,7 +884,7 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g out of its signer's scope (%s) keeps it from clearing",
 			*best, p.Threshold, *blocker.Score, outOfScopeNote(*blocker, opt.Trust))
 	}
-	if opt.unmargined && upperMargin == 0 {
+	if opt.unmargined && noMargin {
 		return NeedsReview, "cleared with no margin"
 	}
 	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)

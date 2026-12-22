@@ -136,13 +136,30 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 }
 
 // refStrictStatuses propagates as refPropagate does, but reads an edge
-// cleared by a note without "+ margin" (decide writes the margin when there
-// is one) as needs_review: the statuses were every clear with no margin
-// not a clear.
+// cleared while one of its accepted measurements has no margin as
+// needs_review. It is called only for a policy without clear_margin, so a
+// measurement has no margin when it has no stderr, or stderr 0. Which
+// measurements are accepted is worked out here from the evidence, not
+// taken from decide's note.
 func refStrictStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) map[string]Status {
 	status := map[string]Status{}
 	for _, s := range srcs {
 		status[s] = Affected
+	}
+	unmargined := func(e lineage.Edge) bool {
+		for _, ev := range e.Evidence {
+			if ev.Type != lineage.Influence || ev.Score == nil || ev.Verification == lineage.InvalidSignature ||
+				!ix.ValidEvidence(e, ev) || !p.Accepts(ev.Type) || !p.AcceptsMethod(ev.Method) {
+				continue
+			}
+			if p.RequireVerified && effective(ev, opt.Trust, p) != lineage.SignatureValid {
+				continue
+			}
+			if ev.StdErr == nil || *ev.StdErr == 0 {
+				return true
+			}
+		}
+		return false
 	}
 	for _, id := range ix.Order() {
 		if _, src := status[id]; src {
@@ -154,8 +171,8 @@ func refStrictStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt O
 			if !ok {
 				continue
 			}
-			v, note := verdict(ix, e, p, opt)
-			if v == Cleared && !strings.Contains(note, "+ margin") {
+			v, _ := verdict(ix, e, p, opt)
+			if v == Cleared && unmargined(e) {
 				v = NeedsReview
 			}
 			if s := min(ps, v); !reached || s > best {
