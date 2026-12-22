@@ -12,9 +12,10 @@
   h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
   h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; overflow-wrap: anywhere; }
   table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
-  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
   th { background: #f3f3f3; }
   code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+  td > code { overflow-wrap: break-word; }
   .status { font-weight: 700; white-space: nowrap; }
   .affected { color: #9b1c1c; }
   .needs_review { color: #8a5a00; }
@@ -61,16 +62,13 @@
 <p>Each gap is a record the graph does not have. Importing it settles some needs_review findings: they get a certain verdict. The gaps are ranked by how many findings they settle either way, then if confirmed. Import adds records and never replaces one, so a fill can only confirm, except for influence measurements; that is why &#34;if refuted&#34; is mostly n/a. Gaps that no import fills today, or whose fill cannot be named, are not ranked: they are counted with the reason.</p>
 
 <h3>Policy <span class="id">builtin:default-use</span></h3>
-<p>1 finding needs review; 1 gap settles at least one of them.</p>
+<p>1 finding needs review; no single gap settles any of them.</p>
 <p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
-<table>
-<tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
-<tr><td>1</td><td><code>version_unknown</code></td><td class="id">postgres://db.example.com:5432/shop.public.orders, version postgres://db.example.com:5432/shop.public.orders@2026-11-28; run train.intoto.jsonl</td><td>1</td><td>1</td><td>n/a</td><td class="id">sha256:e72a7bee38a9</td><td>record which version of postgres://db.example.com:5432/shop.public.orders the record in train.intoto.jsonl read: a dataset version facet with a digest on that input, or an attestation that lists the digest</td></tr>
-</table>
 
 <p>Not ranked:</p>
 <ul>
-<li>1 by_name gap: no run in the graph wrote the input, so no import can record where the version that was read came from.</li>
+<li>1 version_unknown gap: the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace_digest facet, and the attestation again, listing that digest.</li>
+<li>1 by_name gap: no run in the graph wrote the input by name, only versions of it; which of them was read is a version_unknown question, not one a by_name fill answers.</li>
 </ul>
 <p>How to read these numbers:</p>
 <ul>
