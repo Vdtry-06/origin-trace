@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	mrand "math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -196,6 +197,39 @@ func TestRevokedOutOfScopeNotAffected(t *testing.T) {
 				AcceptEvidence: []lineage.EvidenceType{lineage.Execution}}}}
 		if st := statusesWith(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "D"}, root); st["M"] != NeedsReview {
 			t.Errorf("%s: M is %s", c.name, st["M"])
+		}
+	}
+}
+
+// Under require_verified a signed measurement that does not count blocks a
+// clear when its score and margin reach the threshold: revoked_key, with
+// or without scopes, as out_of_scope does (RFC 0004 §2). An unsigned one
+// does not (#119), nor one with an invalid signature.
+func TestRevokedMeasurementBlocksClear(t *testing.T) {
+	lo, hi := 0.1, 0.9
+	for _, c := range []struct {
+		v    lineage.Verification
+		want Status
+		note string
+	}{
+		{lineage.RevokedKey, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 signed by k2, revoked keeps it from clearing"},
+		{lineage.Unsigned, Cleared, "influence 0.1 < threshold 0.5"},
+		{lineage.InvalidSignature, Cleared, "influence 0.1 < threshold 0.5"},
+	} {
+		e := lineage.Edge{From: "D", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{
+			{Type: lineage.Influence, Method: "m", Score: &lo, Verification: lineage.SignatureValid, Signer: "k1"},
+			{Type: lineage.Influence, Method: "m", Score: &hi, Verification: c.v, Signer: "k2"}}}
+		g := &lineage.Graph{Version: lineage.Version,
+			Artifacts: []lineage.Artifact{{ID: "D", Kind: lineage.KindDataset}, {ID: "M", Kind: lineage.KindModel}},
+			Edges:     []lineage.Edge{e},
+			Policies:  []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+		ix, issues := lineage.Build(g)
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		s, note := verdict(ix, e, g.Policies[0], Options{Mode: ModeEvidence})
+		if s != c.want || !strings.HasPrefix(note, c.note) {
+			t.Errorf("%s: %s (%s)", c.v, s, note)
 		}
 	}
 }
