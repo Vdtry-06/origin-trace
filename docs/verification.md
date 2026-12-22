@@ -17,7 +17,7 @@ A trust root lists the public keys you accept:
 }
 ```
 
-An optional `version` names the format, `origin-trace/trust/v0`; a trust root without it is read as that version, and another version is an error that says to upgrade. A field this release does not know, or an unknown `status`, `revocation_reason` or `algorithm`, is an error that names it and says to upgrade origin-trace.
+An optional `version` names the format: `origin-trace/trust/v0`, or `origin-trace/trust/v1` when a key or identity has a [`scope`](#scopes). A trust root without it is read as v0, and another version is an error that says to upgrade. A field this release does not know, or an unknown `status`, `revocation_reason` or `algorithm`, is an error that names it and says to upgrade origin-trace.
 
 With `import intoto -trust trust.json`, each DSSE envelope is verified as specified by [DSSE v1.0.2](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md): the signature is checked over `PAE(payloadType, payload)`. Each imported evidence gets one `verification` status:
 
@@ -28,6 +28,7 @@ With `import intoto -trust trust.json`, each DSSE envelope is verified as specif
 | `invalid_signature` | the envelope names a key in the trust root, but no key verifies it (e.g. the payload was altered) |
 | `unknown_key` | no key in the trust root verifies it |
 | `unsigned` | a bare Statement with no DSSE envelope, or any OpenLineage run (OpenLineage has no signatures) |
+| `out_of_scope` | a `trusted` key verifies the signature, but its [`scope`](#scopes) does not cover the record |
 | `unverified` | imported without `-trust` |
 
 The verifier handles keys and signatures as follows:
@@ -35,7 +36,7 @@ The verifier handles keys and signatures as follows:
 - ECDSA P-256 signatures are accepted both as ASN.1 DER (cosign / Sigstore style) and as raw `r||s` (the DSSE reference implementation's form).
 - `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
 - If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
-- With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `unknown_key`.
+- With several signatures, the best result counts: `valid` > `out_of_scope` > `revoked_key` > `invalid_signature` > `unknown_key`. A record signed by a key out of scope and by another key whose scope covers it is `valid`.
 
 **Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
 
@@ -53,6 +54,43 @@ What `origin-trace` itself does **not** verify:
 - thresholds above one signature.
 
 The keys in `examples/slsa-build/trust.json` were generated once to sign the example. Their private keys were discarded.
+
+### Scopes
+
+Without a scope, a trusted key or identity is trusted for everything: any record it signs is `valid`, whatever it says. A `scope` limits what it is trusted to attest ([RFC 0004](rfc/0004-identity-scopes.md)):
+
+```json
+{
+  "version": "origin-trace/trust/v1",
+  "keys": [
+    { "keyid": "ci-runner-2026", "algorithm": "ecdsa-p256-sha256", "public_key_pem": "...", "status": "trusted",
+      "scope": { "evidence": ["execution", "integrity"],
+                 "builders": ["https://ci.example.com/runners/cpu"],
+                 "subjects": ["s3://example-raw", "s3://example-raw/*", "photos-clean-v1.tar"] } },
+    { "keyid": "influence-lab", "algorithm": "ed25519", "public_key_pem": "...", "status": "trusted",
+      "scope": { "evidence": ["influence"], "methods": ["loo-retrain-v1"] } }
+  ]
+}
+```
+
+A trust root in which any entry has a scope must say `"version": "origin-trace/trust/v1"`, so that a release without scopes refuses it instead of ignoring them. Identities take a `scope` the same way.
+
+| Dimension | Matched against, in the signed record |
+|---|---|
+| `evidence` | the evidence types the record gives: `execution` and `integrity` for SLSA provenance, `influence` for an influence report |
+| `builders` | the provenance's `runDetails.builder.id` |
+| `subjects` | every subject of a statement (its `name`, or its `uri` when it has no name), or every result's `to` of an influence report: **all** must match |
+| `methods` | the influence report's `method` |
+
+A missing dimension means any. A present one is a non-empty list of alternatives, and every present dimension must match. So a record that does not say what a dimension asks about is out of scope: a provenance has no `method` and an influence report no builder, so a key with both `builders` and `methods` covers neither kind of record. Use one key per kind.
+
+A subject pattern is an exact string, or a prefix that ends in `/` followed by one `*`, which matches everything below that `/` at any depth. Any other pattern (a `*` elsewhere, `?`, `[`, a `.` or `..` segment) is refused when the trust root is loaded, with the entry it is in. A pattern with a scheme is a URI pattern: it must be written in the form import gives URIs ([places and uris](importing.md#places-and-uris)), and the error gives that form when it is not. A URI subject is put in that form before it is compared, so `S3://EXAMPLE-RAW/a` matches `s3://example-raw/*`, and `%2f` and `%2F` are the same. Object-store URIs keep `.` and `..` segments, which are part of a key there, so a subject with one matches no prefix pattern: `s3://example-raw/../other/x` is out of the scope above. The bucket itself, `s3://example-raw`, needs its own exact pattern. A URI pattern never matches a subject without a scheme, nor the reverse.
+
+**What `out_of_scope` does.** Import records it, with the warning `signer_out_of_scope` that names the signer and the scope. Analysis counts it as unverified: it never counts under `require_verified`, and the note gives the reason. Without `require_verified` it counts as an unsigned record would: there, excluding it would protect nothing, since removing the signature makes it an unsigned record that counts. One exception makes it more cautious than an unsigned record. Under `require_verified`, an `out_of_scope` influence measurement whose score plus margin reaches the threshold keeps the edge from clearing: the edge is `needs_review`, not `cleared`. So adding scopes to a trust root never clears more.
+
+**`verify`, `-reverify` and `impact -trust`.** `verify` and `-reverify` check the scope against the source record. A graph that stores `valid` for a record now out of scope is a discrepancy (`downgraded`, exit 4), with the reason, and a stored `out_of_scope` that the trust root now covers is `upgraded`. `impact -trust` and `coverage -trust` only downgrade, from what the graph records: the evidence type, the builder of execution evidence and the method of influence evidence. Subjects, and the builder behind integrity evidence, are not in the graph: only `verify` and `-reverify` check them. `origin-trace-keyless` checks the scope of a keyless identity after the certificate matches it.
+
+A scope is as trustworthy as the trust root file: origin-trace does not sign or distribute it.
 
 ## Keyless signatures
 
