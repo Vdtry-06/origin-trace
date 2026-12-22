@@ -56,7 +56,7 @@ Patterns are exact strings, or a prefix that ends in `/` followed by a single tr
 
 The normalized pattern loses its trailing `/` as a location, so a key trusted for the prefix itself, `s3://example-raw` (as OpenLineage names a whole bucket or prefix), lists it as an exact pattern as well, as in the example above. Written with the trailing `/`, `s3://example-raw/` is not in normal form and is refused, with the form to write.
 
-Because all present dimensions must match, a record that does not carry what a dimension asks about is out of scope: a provenance has no `method` and an influence report no builder, so a key with both `builders` and `methods` covers neither. One key per kind of record is the way to use both.
+Because all present dimensions must match, a record that does not carry what a dimension asks about is out of scope: a provenance has no `method` and an influence report no builder, so a key with both `builders` and `methods` covers neither. One key per kind of record is the way to use both. Such a scope is not an error, since it only makes records `out_of_scope`, but loading it warns, naming the entry; so does `builders` with an `evidence` list that has no provenance type, and `methods` with one that has no `influence`.
 
 ### 1.2 What a step is
 

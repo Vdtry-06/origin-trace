@@ -1013,6 +1013,9 @@ func loadTrust(path string, stderr io.Writer) (*trust.Root, bool) {
 		fmt.Fprintln(stderr, "error:", err)
 		return nil, false
 	}
+	for _, w := range root.ScopeWarnings() {
+		fmt.Fprintln(stderr, "warning: trust root:", w)
+	}
 	return root, true
 }
 

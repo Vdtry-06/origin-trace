@@ -171,3 +171,24 @@ func TestUnscopedRootVersionsAgree(t *testing.T) {
 		t.Fatal("outputs differ between trust root versions")
 	}
 }
+
+// A scope that can cover no record is loaded, with a warning on every
+// command that takes -trust.
+func TestScopeCoversNothingWarns(t *testing.T) {
+	dir := scopeExample(t, true)
+	tr := filepath.Join(dir, "trust.json")
+	b, _ := os.ReadFile(tr)
+	var root map[string]any
+	json.Unmarshal(b, &root)
+	root["keys"].([]any)[0].(map[string]any)["scope"] = map[string]any{"builders": []string{"https://ci.example.com/runners/cpu"}, "methods": []string{"m"}}
+	b, _ = json.Marshal(root)
+	write(t, tr, b)
+	_, errs := runBoth(t, 3, "impact", "-g", "../../examples/slsa-build/graph.json", "-e", "dataset_right_revoked:sha256:2329964a2db7", "-trust", tr)
+	if !strings.Contains(errs, "warning: trust root: key ci-runner-2026: scope: it lists both builders and methods") {
+		t.Fatalf("stderr:\n%s", errs)
+	}
+	// An unscoped root warns nothing.
+	if _, errs := runBoth(t, 3, "impact", "-g", "../../examples/slsa-build/graph.json", "-e", "dataset_right_revoked:sha256:2329964a2db7", "-trust", "../../examples/slsa-build/trust.json"); strings.Contains(errs, "warning: trust root") {
+		t.Fatalf("unscoped:\n%s", errs)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,5 +227,44 @@ func TestIdentityScope(t *testing.T) {
 	_, err = Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[` + strings.Replace(id, "%s", `{"subjects":["models*"]}`, 1) + `]}`))
 	if err == nil || !strings.Contains(err.Error(), `identity "release": scope: subject pattern "models*"`) {
 		t.Errorf("bad identity pattern: %v", err)
+	}
+}
+
+func TestScopeWarnings(t *testing.T) {
+	k := newKeys(t)
+	cases := []struct {
+		scope map[string]any
+		want  string
+	}{
+		{map[string]any{"builders": []string{"b"}, "methods": []string{"m"}}, "both builders and methods"},
+		{map[string]any{"evidence": []string{"influence"}, "builders": []string{"b"}}, "lists builders, which only a provenance names"},
+		{map[string]any{"evidence": []string{"execution"}, "methods": []string{"m"}}, "lists methods, which only an influence report names"},
+		{map[string]any{"builders": []string{"b"}}, ""},
+		{map[string]any{"methods": []string{"m"}, "evidence": []string{"influence", "integrity"}}, ""},
+		{map[string]any{"subjects": []string{"models/*"}}, ""},
+	}
+	for _, c := range cases {
+		r := scopedRoot(t, k, c.scope) // key "ed" scoped, "ec" not
+		w := r.ScopeWarnings()
+		switch {
+		case c.want == "" && len(w) != 0:
+			t.Errorf("%v: warnings %q", c.scope, w)
+		case c.want != "" && (len(w) != 1 || !strings.HasPrefix(w[0], "key ed: scope: ") || !strings.Contains(w[0], c.want)):
+			t.Errorf("%v: warnings %q, want %q", c.scope, w, c.want)
+		}
+		// Warnings, which origin-trace-keyless prints, includes them.
+		if c.want != "" && !slices.Contains(r.Warnings(), w[0]) {
+			t.Errorf("%v: not in Warnings", c.scope)
+		}
+	}
+	r, err := Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","source_repository_id":"1","ref":"refs/tags/v.*","status":"trusted","scope":{"builders":["b"],"methods":["m"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := r.ScopeWarnings(); len(w) != 1 || !strings.HasPrefix(w[0], "identity release: scope: ") {
+		t.Errorf("identity: %q", w)
+	}
+	if (*Root)(nil).ScopeWarnings() != nil || k.root.ScopeWarnings() != nil {
+		t.Error("warnings without scopes")
 	}
 }

@@ -284,3 +284,60 @@ func (r *Root) EvidenceScope(ev lineage.Evidence) string {
 	}
 	return ""
 }
+
+// coversNothing says why scope s can cover no record, or "" when it can
+// cover one. All present dimensions must match, and a record carries only
+// some: SLSA provenance gives execution and integrity evidence and a
+// builder but no method; an influence report gives influence evidence and
+// a method but no builder.
+func (s *Scope) coversNothing() string {
+	has := func(ts ...lineage.EvidenceType) bool {
+		if s.Evidence == nil {
+			return true
+		}
+		for _, t := range ts {
+			if slices.Contains(s.Evidence, t) {
+				return true
+			}
+		}
+		return false
+	}
+	provenance := has(lineage.Execution, lineage.Integrity) && s.Methods == nil
+	report := has(lineage.Influence) && s.Builders == nil
+	if provenance || report {
+		return ""
+	}
+	switch {
+	case s.Builders != nil && s.Methods != nil:
+		return "it lists both builders and methods, but a provenance names no method and an influence report no builder, so it covers no record; use one key or identity for each kind of record"
+	case s.Builders != nil:
+		return "it lists builders, which only a provenance names, but its evidence does not include execution or integrity, so it covers no record"
+	default:
+		return "it lists methods, which only an influence report names, but its evidence does not include influence, so it covers no record"
+	}
+}
+
+// ScopeWarnings lists the scopes of r that can cover no record: a key or
+// identity with such a scope signs nothing valid. They are loaded anyway,
+// since out_of_scope is the safe answer.
+func (r *Root) ScopeWarnings() []string {
+	if r == nil {
+		return nil
+	}
+	var w []string
+	for i := range r.Keys {
+		if s := r.Keys[i].Scope; s != nil {
+			if why := s.coversNothing(); why != "" {
+				w = append(w, fmt.Sprintf("key %s: scope: %s", r.Keys[i].KeyID, why))
+			}
+		}
+	}
+	for i := range r.Identities {
+		if s := r.Identities[i].Scope; s != nil {
+			if why := s.coversNothing(); why != "" {
+				w = append(w, fmt.Sprintf("identity %s: scope: %s", r.Identities[i].ID, why))
+			}
+		}
+	}
+	return w
+}
