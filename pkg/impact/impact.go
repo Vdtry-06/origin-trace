@@ -525,8 +525,9 @@ func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
 // re-evaluated when the trust root now lists the signer as revoked. Such
 // evidence is valid_at_signing_revoked_now when its verified signed_at is
 // before revoked_at, else revoked_key; evidence without signed_at is always
-// revoked_key, and claimed_at never counts. Evidence with no recorded
-// result counts as unverified.
+// revoked_key, and claimed_at never counts. Valid evidence that the graph
+// shows is outside its signer's scope (trust.Root.EvidenceScope) is
+// out_of_scope. Evidence with no recorded result counts as unverified.
 func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 	v := ev.Verification
 	if v == "" {
@@ -537,13 +538,18 @@ func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
 		at, _, revoked := root.Revocation(ev.Signer)
 		// Only downgrade: a stored signed_at never lifts a recorded
 		// revoked_key, since whoever edits the graph can write one.
-		if !revoked || v == lineage.RevokedKey {
+		if v == lineage.RevokedKey {
 			return v
 		}
-		if signedBefore(ev.SignedAt, at) {
-			return lineage.ValidAtSigningRevokedNow
+		if revoked {
+			if signedBefore(ev.SignedAt, at) {
+				return lineage.ValidAtSigningRevokedNow
+			}
+			return lineage.RevokedKey
 		}
-		return lineage.RevokedKey
+		if root.EvidenceScope(ev) != "" {
+			return lineage.OutOfScope
+		}
 	}
 	return v
 }
@@ -599,6 +605,9 @@ func effective(ev lineage.Evidence, root *trust.Root, p lineage.Policy) lineage.
 		return v
 	}
 	if _, reason, ok := root.Revocation(ev.Signer); ok && reason == trust.Rotated && p.AcceptSignedBeforeRevocation {
+		if root.EvidenceScope(ev) != "" {
+			return lineage.OutOfScope
+		}
 		return lineage.SignatureValid
 	}
 	return lineage.RevokedKey
@@ -735,6 +744,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// an edge is cleared only when it is below the threshold.
 	var upper *float64
 	var upperScore, upperMargin float64
+	// blocker is an out_of_scope measurement that, counted, would keep the
+	// edge from clearing: under require_verified it never decides, but it
+	// stops a clear (RFC 0004).
+	var blocker *lineage.Evidence
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -754,7 +767,18 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 		}
 		if p.RequireVerified {
 			if v := effective(ev, opt.Trust, p); v != lineage.SignatureValid {
-				notVerified = append(notVerified, fmt.Sprintf("%s:%s", ev.Type, v))
+				nv := fmt.Sprintf("%s:%s", ev.Type, v)
+				if v == lineage.OutOfScope {
+					if why := outOfScopeNote(ev, opt.Trust); why != "" {
+						nv += " (" + why + ")"
+					}
+					if ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&
+						(blocker == nil || *ev.Score > *blocker.Score) {
+						b := ev
+						blocker = &b
+					}
+				}
+				notVerified = append(notVerified, nv)
 				continue
 			}
 		}
@@ -799,6 +823,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	if *upper >= p.Threshold {
 		return NeedsReview, fmt.Sprintf("influence %.3g + margin %.3g >= threshold %.3g: too close to clear",
 			upperScore, upperMargin, p.Threshold)
+	}
+	if blocker != nil {
+		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g out of its signer's scope (%s) keeps it from clearing",
+			*best, p.Threshold, *blocker.Score, outOfScopeNote(*blocker, opt.Trust))
 	}
 	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
 	if upperMargin > 0 {
@@ -1319,7 +1347,7 @@ func uncheckedHint(reverified bool) string {
 // skipped it), so it is a claim, like unverified evidence.
 func keyClass(ev lineage.Evidence, root *trust.Root, reverified bool) int {
 	switch v := verification(ev, root); v {
-	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
+	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow, lineage.OutOfScope:
 		if reverified && v == lineage.RevokedKey && ev.RecordPath() == "" {
 			return keyClaimed
 		}
@@ -1581,4 +1609,17 @@ func uniq(xs []string) []string {
 		}
 	}
 	return out
+}
+
+// outOfScopeNote explains out_of_scope evidence: why the graph shows it is out of
+// its signer's scope, or, when the import found that in the signed record,
+// who signed it.
+func outOfScopeNote(ev lineage.Evidence, root *trust.Root) string {
+	if why := root.EvidenceScope(ev); why != "" {
+		return why
+	}
+	if ev.Signer != "" {
+		return "signed by " + ev.Signer + " outside its scope in the trust root"
+	}
+	return ""
 }

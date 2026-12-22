@@ -51,7 +51,10 @@ const (
 	// GapIncompleteRun: the edge is recorded only by runs that did not complete.
 	GapIncompleteRun GapKind = "incomplete_run"
 	// GapUnverified: the policy requires verified evidence and the records of
-	// run R (or report R) are not valid.
+	// run R (or report R) are not valid: unsigned, failing verification, or
+	// signed by a trusted key or identity outside its scope (out_of_scope,
+	// RFC 0004). The fill is a record of R signed by a key the trust root
+	// trusts for it.
 	GapUnverified GapKind = "unverified"
 	// GapNotAccepted: the edge has no evidence of a type the policy accepts.
 	GapNotAccepted GapKind = "not_accepted"
@@ -2258,14 +2261,26 @@ func (a *gapAnalysis) finish(g *Gap) {
 		g.Action = fmt.Sprintf("import the record of a completed run of %s (%s did not complete)", stepName(step()), runName(g.ref))
 	case GapUnverified:
 		g.At = GapAt{Run: g.ref, Step: step()}
-		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
-			g.Action = fmt.Sprintf("sign influence report %s with a key in the trust root and import it with -trust", g.ref)
-		} else if isFileRef(g.ref) {
-			g.Action = fmt.Sprintf("sign the attestations in %s with a key in the trust root and import them again with -trust", g.ref)
-		} else {
-			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with a key in the trust root and import it with -trust", runName(g.ref))
+		key, scope := "a key in the trust root", ""
+		if first != nil {
+			for _, ev := range first.Evidence {
+				if ev.Ref == g.ref && verification(ev, a.opt.Trust) == lineage.OutOfScope {
+					// The reason the graph shows (a builder, a method) is
+					// better than only the signer's name.
+					if why := a.opt.Trust.EvidenceScope(ev); why != "" || scope == "" {
+						key, scope = "a key the trust root trusts for it", " ("+outOfScopeNote(ev, a.opt.Trust)+")"
+					}
+				}
+			}
 		}
-		g.Action += a.reachClause(g)
+		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
+			g.Action = fmt.Sprintf("sign influence report %s with %s and import it with -trust", g.ref, key)
+		} else if isFileRef(g.ref) {
+			g.Action = fmt.Sprintf("sign the attestations in %s with %s and import them again with -trust", g.ref, key)
+		} else {
+			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with %s and import it with -trust", runName(g.ref), key)
+		}
+		g.Action += scope + a.reachClause(g)
 	case GapNotAccepted:
 		g.At = GapAt{Edge: first.Key()}
 		switch {

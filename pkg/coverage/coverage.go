@@ -208,7 +208,7 @@ const (
 // Options control Compute.
 type Options struct {
 	// Trust, if set, downgrades valid evidence whose signer is now revoked,
-	// as impact -trust does.
+	// or whose signer's scope does not cover it, as impact -trust does.
 	Trust *trust.Root
 	// Reverified marks that the graph's statuses come from reverify.Apply.
 	Reverified bool
@@ -231,7 +231,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		if _, _, revoked := opt.Trust.Revocation(ev.Signer); revoked {
 			return false
 		}
-		return true
+		return opt.Trust.EvidenceScope(ev) == ""
 	}
 
 	declared := Metric{Name: DeclaredOnlyEdges, Description: descDeclaredOnly, Total: len(g.Edges), Items: []string{}, edges: []int{}}
