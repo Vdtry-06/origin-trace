@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted as design; implementation planned after v0.25.0; `min_signers` deferred (pilot need). |
+| Status | Accepted as design; implementation planned after v0.25.0; `min_signers` deferred (pilot need). Open questions answered 2026-12-22 ([§10](#10-decisions)). |
 | Before implementation | Done 2026-12-22: TUF §4.5 read verbatim; its row in [§7](#7-related-work) is corrected. |
 | Created | 2026-12-15 |
 | Depends on | [verification and trust roots](../verification.md), [graph format](../graph-format.md), [RFC 0003](0003-forgery-cost.md) |
@@ -18,7 +18,7 @@ Today a key or keyless identity in `trust.json` is trusted for **everything**. A
     {"keyid": "ci-runner-2026", "algorithm": "ecdsa-p256-sha256", "public_key_pem": "...", "status": "trusted",
      "scope": {"evidence": ["execution", "integrity"],
                "builders": ["https://ci.example.com/runners/cpu"],
-               "subjects": ["s3://example-raw/*", "photos-clean-*.tar"]}},
+               "subjects": ["s3://example-raw/", "s3://example-raw/*", "photos-clean.tar"]}},
     {"keyid": "gpu-runner-2026", "algorithm": "ed25519", "public_key_pem": "...", "status": "trusted",
      "scope": {"evidence": ["execution", "integrity"],
                "builders": ["https://ci.example.com/runners/gpu"]}},
@@ -28,7 +28,7 @@ Today a key or keyless identity in `trust.json` is trusted for **everything**. A
   "identities": [
     {"id": "release", "issuer": "https://token.actions.githubusercontent.com",
      "source_repository": "https://github.com/example/models", "status": "trusted",
-     "scope": {"evidence": ["execution", "integrity"], "subjects": ["*.safetensors"]}}
+     "scope": {"evidence": ["execution", "integrity"], "subjects": ["models/*"]}}
   ]
 }
 ```
@@ -44,9 +44,17 @@ A scope has up to four dimensions. An absent dimension means **any**. A dimensio
 | `subjects` | every subject `name` of the statement, or every result's `to` of an influence report; **all** must match | yes |
 | `methods` | an influence report's `method` | yes |
 
-Every dimension is matched against **signed content**, never against `graph.json`, which anyone who can edit the file can change. The request also asked for a dimension on the kind of artifact (model, dataset). That kind is not in the signed record: `import intoto -subject-kind` sets it, and OpenLineage assumes it. So a scope on kind would limit mistakes, not attacks, and the RFC leaves it out (open question 1).
+Every dimension is matched against **signed content**, never against `graph.json`, which anyone who can edit the file can change. The request also asked for a dimension on the kind of artifact (model, dataset). That kind is not in the signed record: `import intoto -subject-kind` sets it, and OpenLineage assumes it. So a scope on kind would limit mistakes, not attacks, and the RFC leaves it out ([§10](#10-decisions), decision 1).
 
-Patterns are exact strings, or a prefix followed by a single trailing `*`. There are no other wildcards and no character classes, so two implementations cannot disagree on what a pattern matches. URIs in `subjects` are compared after the same normalization `import` applies ([places and uris](../importing.md#places-and-uris)).
+Patterns are exact strings, or a prefix that ends in `/` followed by a single trailing `*`: `s3://example-raw/*`, `models/*`. There are no other wildcards and no character classes, so two implementations cannot disagree on what a pattern matches. A prefix pattern covers everything below its `/`, at any depth, and nothing beside it: `s3://example-raw/*` does not match `s3://example-raw-evil/x`, which a prefix without the `/` would. Any other pattern (`*` elsewhere, a `*` not after `/`, `?`, `[`) is refused when the trust root is loaded, with an error that names the entry.
+
+**Canonical form before matching.** A subject that is a URI, and a pattern that is one, are put in the form `import` gives them ([places and uris](../importing.md#places-and-uris)) before they are compared: scheme and host lowercased, percent-encoding made canonical, default port and one trailing `/` removed. `import` keeps `.` and `..` segments in object-store URIs (`s3`, `gs`, Azure), where they are part of a key, so normalization cannot remove them there. The scope check therefore refuses them instead:
+
+- a subject whose path has a `.` or `..` segment, or that is a URI normalization rejects (a query, a fragment, user information), matches **no prefix pattern**: only an exact pattern equal to it after normalization. `s3://example-raw/../other/x` does not match `s3://example-raw/*`;
+- a pattern with a `.` or `..` segment, or one that is not normal (its normal form differs from it, apart from case of scheme and host), is refused at load;
+- a subject without a scheme is not a URI (an in-toto subject name such as `models/resnet.safetensors`). It is compared byte for byte, with the same rule on `.` and `..` segments. A pattern is a URI pattern exactly when it has a scheme, and a URI pattern never matches a subject without one, nor the reverse.
+
+The normalized pattern loses its trailing `/` as a location, so a key trusted for the prefix itself, `s3://example-raw` (as OpenLineage names a whole bucket or prefix), lists it as an exact pattern as well, as in the example above.
 
 ### 1.2 What a step is
 
@@ -65,7 +73,7 @@ This changes `graph.json` (a policy field), so it is listed as a second, separab
 
 A signature that verifies with a trusted key, over a record outside that key's scope, gets a new status, `out_of_scope`. It is the same kind of answer as `identity_mismatch` for keyless records: the signature is good, but the trust root does not vouch for this signer here.
 
-- It counts like `unknown_key`: under `require_verified` it never counts; without it, it counts as any record does (like signatures today, scopes only matter under `require_verified`).
+- It is treated as unverified, like `unknown_key`: under `require_verified` it never counts towards `affected` or `cleared`, and the finding stays `needs_review`, with the reason in the report ("signed by ci-runner-2026, which is not trusted for builder …"). Without `require_verified`, unverified records count today, so an out-of-scope one counts as any unsigned record does. Excluding it there would not protect anything: an attacker would strip the signature, and the record would count as unsigned. Scopes, like signatures, protect under `require_verified`.
 - The evidence's `signer` is the key that verified the signature, as for `valid`, so `key_revoked` and RFC 0003 can name it.
 - `verify` reports the reason: "key ci-runner-2026 is trusted for builders https://ci.example.com/runners/cpu, not https://evil.example.com".
 
@@ -124,14 +132,18 @@ A scope check is a few string comparisons per verified record, after a signature
 
 1. **Unscoped equals today.** Every existing test passes unchanged, and the property test of §4 holds.
 2. **Each dimension.** Fixtures in `pkg/trust/testdata`: a record in scope, and one out of scope for each dimension, for keys and for keyless identities. Each gets the expected status at import, in `verify` (including the downgraded discrepancy) and in `impact -trust`.
-3. **Patterns.** Exact and trailing-`*` matching. Anything else in a pattern (`*` elsewhere, `?`, `[`) is a load error that names the entry.
+3. **Patterns.** Exact and `/*` matching. Anything else in a pattern (`*` elsewhere, `*` not after `/`, `?`, `[`, a `.` or `..` segment, a pattern that is not normal) is a load error that names the entry. Under `s3://example-raw/*`: `s3://example-raw/a/b` and `S3://EXAMPLE-RAW/a` match; `s3://example-raw-evil/x`, `s3://example-raw/../other/x`, `s3://example-raw/./a` and `s3://example-raw/a?x=1` do not; `s3://example-raw` matches only an exact pattern; `s3://example-raw/a%2Fb` and `s3://example-raw/a%2fb` are the same subject.
 4. **Compatibility.** A scoped root is refused by the current release's reader with the version message. An unscoped root written by the new release is byte-identical to today's format.
 5. **RFC 0003.** On `examples/slsa-build` with scopes binding each runner to its builder, a record of the GPU step signed by `ci-runner-2026` becomes `out_of_scope`, and forge(model) = 2.
 6. **Cost.** Measured once at 100K with scopes on every key (§6).
 
-## 10. Open questions
+## 10. Decisions
 
-1. A kind dimension (`model`, `dataset`) is not signed content (§1.1). Leave it out, or add it with documentation that it guards against mistakes only?
-2. `min_signers` (§1.3): approve with scopes, or defer?
-3. Should `subjects` match **all** subjects of a statement (proposed: one subject outside the scope taints the record) or each subject separately, splitting the record's edges into in-scope and out-of-scope? All-or-nothing is simpler and closer to how a signature covers the whole statement.
-4. Should `import` refuse an out-of-scope record instead of importing it with `out_of_scope`? The proposal imports it, as it does with `unknown_key`, so that `coverage` and `audit` can show it.
+Answered on 2026-12-22.
+
+1. **No kind dimension.** The kind of an artifact is not signed content (§1.1).
+2. **`min_signers` is deferred** until a pilot needs it. §1.3 stays as the design; a policy with `min_signers` stays an unknown field.
+3. **All subjects must match.** One subject outside the scope makes the whole record `out_of_scope`, since a signature covers the whole statement.
+4. **Import, do not refuse.** An out-of-scope record is imported with `out_of_scope`, treated as unverified (§2), and the report says why, so that `coverage` and `audit` can show it.
+5. **Prefix patterns end in `/`** (§1.1). Any other pattern is refused at load.
+6. **Canonical URIs before matching** (§1.1): normalized as `import` does, and a `.` or `..` segment, which object-store URIs keep, matches no prefix pattern.
