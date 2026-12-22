@@ -147,6 +147,9 @@ func TestSubjectPatternsTricks(t *testing.T) {
 		"models/%2e%2e/d":                           true, // a plain name is compared byte for byte: %2e%2e is not ".."
 		"models/a%2F..%2Fd":                         false,
 		"models/a%5C..%5Cd":                         false,
+		`models/..\secret`:                          false, // a backslash: no prefix pattern
+		`models/a\..\..\secret`:                     false,
+		`models/a\b`:                                false,
 		"Models/a":                                  false,
 		"./models/a":                                false,
 		"https://hf.co/org/m":                       true,
@@ -283,12 +286,50 @@ func TestVerifyClaimScope(t *testing.T) {
 	if res := r.VerifyClaim(pt, body, []Signature{edSig, ecSig}, out); res.Status != lineage.SignatureValid || res.KeyID != "ec" {
 		t.Errorf("second signer in scope: %+v", res)
 	}
-	// out_of_scope ranks above revoked, invalid and unknown.
+}
+
+// With several signatures the best counts: valid > revoked_key >
+// out_of_scope > invalid_signature > unknown_key (RFC 0004 §2: the results
+// that keep a measurement from clearing rank above those that do not).
+// Every pair, in both orders.
+func TestVerifyClaimRank(t *testing.T) {
+	k := newKeys(t)
+	_, rv, _ := ed25519.GenerateKey(rand.Reader)
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
-	strangerSig := Signature{KeyID: "x", Sig: b64(ed25519.Sign(stranger, PAE(pt, body)))}
-	bad := Signature{KeyID: "ec", Sig: edSig.Sig}
-	if res := r.VerifyClaim(pt, body, []Signature{strangerSig, bad, edSig}, out); res.Status != lineage.OutOfScope {
-		t.Errorf("rank: %+v", res)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"methods": []string{"tracin"}}},
+		{"keyid": "ec", "algorithm": "ecdsa-p256-sha256", "public_key_pem": pemOf(t, &k.ec.PublicKey), "status": "trusted"},
+		{"keyid": "rv", "algorithm": "ed25519", "public_key_pem": pemOf(t, rv.Public()), "status": "revoked",
+			"revoked_at": "2026-01-01T00:00:00Z", "revocation_reason": "compromised"},
+	}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := PAE(pt, body)
+	sigs := []struct {
+		want lineage.Verification
+		sig  Signature
+	}{ // best first
+		{lineage.SignatureValid, Signature{KeyID: "ec", Sig: k.ecDER(t)}},
+		{lineage.RevokedKey, Signature{KeyID: "rv", Sig: b64(ed25519.Sign(rv, msg))}},
+		{lineage.OutOfScope, Signature{KeyID: "ed", Sig: b64(ed25519.Sign(k.ed, msg))}},
+		{lineage.InvalidSignature, Signature{KeyID: "ec", Sig: b64([]byte("not a signature"))}},
+		{lineage.UnknownKey, Signature{KeyID: "x", Sig: b64(ed25519.Sign(stranger, msg))}},
+	}
+	claim := &Claim{Method: "shapley"}
+	for i, s := range sigs {
+		if res := r.VerifyClaim(pt, body, []Signature{s.sig}, claim); res.Status != s.want {
+			t.Fatalf("%s alone: %+v", s.want, res)
+		}
+		for _, w := range sigs[i+1:] {
+			for _, pair := range [][]Signature{{s.sig, w.sig}, {w.sig, s.sig}} {
+				if res := r.VerifyClaim(pt, body, pair, claim); res.Status != s.want || res.KeyID != s.sig.KeyID {
+					t.Errorf("%s with %s: %+v", s.want, w.want, res)
+				}
+			}
+		}
 	}
 }
 
@@ -387,5 +428,65 @@ func TestEvidenceScopeMatchesRecord(t *testing.T) {
 		if got := r.EvidenceScope(lineage.Evidence{Type: typ, Signer: "ed"}); got != want || !strings.Contains(got, "not execution") {
 			t.Errorf("%s: %q, want %q", typ, got, want)
 		}
+	}
+}
+
+// A revoked key is checked against its scope too: out of it, the
+// signature is out_of_scope, not revoked_key, so that it never counts as
+// signed before the revocation. Within it, revoked_key as before.
+func TestVerifyClaimScopeRevokedKey(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "revoked",
+			"revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "rotated", "scope": map[string]any{"methods": []string{"tracin"}}}}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := []Signature{{KeyID: "ed", Sig: b64(ed25519.Sign(k.ed, PAE(pt, body)))}}
+	res := r.VerifyClaim(pt, body, sig, &Claim{Method: "shapley"})
+	if res.Status != lineage.OutOfScope || res.KeyID != "ed" || res.Reason != "ed is trusted for methods tracin, not shapley" {
+		t.Errorf("out of scope: %+v", res)
+	}
+	if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "tracin"}); res.Status != lineage.RevokedKey || res.KeyID != "ed" {
+		t.Errorf("in scope: %+v", res)
+	}
+}
+
+// One public key under two key IDs, old revoked and new trusted with a
+// scope: a signature by it verifies under both. Out of new's scope it is
+// revoked_key with signer old, as two signatures by old and new would be
+// (rank); in scope, valid by new. The trust root warns.
+func TestVerifyOneSharedKey(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "old", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "revoked",
+			"revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "compromised"},
+		{"keyid": "new", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"methods": []string{"tracin"}}}}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hint := range []string{"old", "new", ""} {
+		sig := []Signature{{KeyID: hint, Sig: b64(ed25519.Sign(k.ed, PAE(pt, body)))}}
+		if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "shapley"}); res.Status != lineage.RevokedKey || res.KeyID != "old" {
+			t.Errorf("hint %q, out of new's scope: %+v", hint, res)
+		}
+		if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "tracin"}); res.Status != lineage.SignatureValid || res.KeyID != "new" {
+			t.Errorf("hint %q, in scope: %+v", hint, res)
+		}
+	}
+	if w := r.KeyWarnings(); len(w) != 1 || !strings.Contains(w[0], "keys old and new: the same public key") {
+		t.Errorf("warnings %q", w)
+	}
+	if w := r.Warnings(); !slices.ContainsFunc(w, func(s string) bool { return strings.Contains(s, "the same public key") }) {
+		t.Errorf("Warnings leaves out the shared key: %q", w)
+	}
+	one, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "a", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted"},
+		{"keyid": "b", "algorithm": "ecdsa-p256-sha256", "public_key_pem": pemOf(t, k.ec.Public()), "status": "trusted"}}})
+	if r, err := Parse(one); err != nil || len(r.KeyWarnings()) != 0 {
+		t.Errorf("distinct keys: %v, %q", err, r.KeyWarnings())
 	}
 }

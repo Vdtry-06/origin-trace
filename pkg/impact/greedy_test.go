@@ -54,8 +54,12 @@ func newGapEval(a *gapAnalysis) *gapEval {
 }
 
 // filled is the count by impact on a filled copy; ok is false when import
-// would refuse the fills together (they close a cycle).
+// would refuse the fills together (they close a cycle), or when two of them
+// answer one question (alternative), which no suggestion takes.
 func (e *gapEval) filled(S []*Gap) (n int, ok bool) {
+	if alternatives(S) {
+		return 0, false
+	}
 	st, ok := e.a.statusesUnder(S)
 	for _, f := range e.a.nr {
 		if st[e.a.order[f]] == Affected {
@@ -67,6 +71,9 @@ func (e *gapEval) filled(S []*Gap) (n int, ok bool) {
 
 func (e *gapEval) count(S []*Gap) (n int, ok bool) {
 	e.sets++
+	if alternatives(S) {
+		return 0, false
+	}
 	if slices.ContainsFunc(S, func(g *Gap) bool { return e.copy[g] }) {
 		return e.filled(S)
 	}
@@ -705,16 +712,25 @@ func TestSuggestAllGaps(t *testing.T) {
 	if s := gapsOf(t, trap(10, 1, 2), revoked("S"), 2).r.Suggestion; s == nil || s.Method != SuggestGreedy || s.Settles != 3 {
 		t.Errorf("3 gaps, k=2: suggestion %+v", s)
 	}
-	// Fills that import refuses together, because they close a cycle: not
-	// suggested together; greedy's choice stays.
+	// Fills that import refuses together, because they close a cycle, and
+	// that are alternatives (two versions of T, each copying T's record
+	// "load"): not suggested together. Every other gap is in greedy's
+	// choice, so filling all that can be filled together is that choice.
 	gc = gapsOf(t, twoVersions(), revoked("S"), 4)
-	if _, ok := gc.a.filledGraph(newGapEval(gc.a).cands); ok || len(newGapEval(gc.a).cands) > 4 {
-		t.Fatal("twoVersions: the gaps fit in k and import accepts them all")
+	cands := newGapEval(gc.a).cands
+	if _, ok := gc.a.filledGraph(cands); ok || len(cands) > 4 || !alternatives(cands) {
+		t.Fatal("twoVersions: the gaps fit in k, and import accepts them all or none are alternatives")
 	}
 	S, want := gc.a.greedy(4)
 	sug, n, method := gc.a.suggest(4)
-	if _, ok := gc.a.filledGraph(sug); !ok || n != want || len(sug) != len(S) || method != SuggestGreedy {
-		t.Errorf("twoVersions: %s suggestion of %d gaps settles %d, builds %t; greedy %d", method, len(sug), n, ok, want)
+	versions := 0
+	for _, g := range sug {
+		if g.Kind == GapVersionUnknown {
+			versions++
+		}
+	}
+	if _, ok := gc.a.filledGraph(sug); !ok || n != want || len(sug) != len(S) || versions != 1 || method != SuggestAll {
+		t.Errorf("twoVersions: %s suggestion of %d gaps (%d versions) settles %d, builds %t; greedy %d", method, len(sug), versions, n, ok, want)
 	}
 }
 
@@ -745,5 +761,60 @@ func TestGreedyTiming(t *testing.T) {
 		best := e.best(3)[3]
 		db, sb := time.Since(start), e.sets
 		t.Logf("| %d | %d | %d | %v (%d) | %v (%d, %d sets) | %v (%d, %d sets) |", len(g.Artifacts), len(g.Edges), len(e.cands), dg, got, dp, p, sp, db, best, sb)
+	}
+}
+
+// TestVersionGapsAreAlternatives: the version_unknown gaps of one table,
+// for different versions, that copy a record in common answer one
+// question, which version that record wrote or read. A suggestion takes at
+// most one of them, though import accepts both records. Before, greedy and
+// all_gaps took both and promised what each settles alone, added up. The
+// seeds are those where they did: the property tests' stream (P) and
+// TestGreedyMeasure's random graphs (A).
+func TestVersionGapsAreAlternatives(t *testing.T) {
+	cases := []struct {
+		name string
+		r    *rand.Rand
+		prop bool
+	}{
+		{"P seed 56", rand.New(rand.NewPCG(56, 0x6f726967)), true},
+		{"P seed 249", rand.New(rand.NewPCG(249, 0x6f726967)), true},
+		{"P seed 1695", rand.New(rand.NewPCG(1695, 0x6f726967)), true},
+		{"A seed 3461", rand.New(rand.NewPCG(3461, 0x6f726967)), false},
+		{"A seed 4859", rand.New(rand.NewPCG(4859, 0x6f726967)), false},
+	}
+	for _, c := range cases {
+		if c.prop {
+			genCase(c.r) // forEachCase draws its graph first
+		}
+		lc := genLeverageCase(c.r)
+		gc := gapsOf(t, lc.g, lc.event, 0)
+		if gc == nil {
+			t.Fatalf("%s: no gaps", c.name)
+		}
+		pairs := 0 // version gaps of one table that share a record
+		for i, g := range gc.a.gaps {
+			for _, h := range gc.a.gaps[i+1:] {
+				if g.Kind == GapVersionUnknown && h.Kind == GapVersionUnknown && g.table == h.table && alternative(g, []*Gap{h}) {
+					pairs++
+				}
+			}
+		}
+		if pairs == 0 {
+			t.Errorf("%s: no two versions of one table share a record", c.name)
+		}
+		for k := 2; k <= 4; k++ {
+			S, n, method := gc.a.suggest(k)
+			tables := map[string]string{}
+			for _, g := range S {
+				if g.Kind != GapVersionUnknown {
+					continue
+				}
+				if v, ok := tables[g.table]; ok {
+					t.Errorf("%s k=%d: %s suggestion fills %s and %s of %s (settles %d)", c.name, k, method, v, g.version, g.table, n)
+				}
+				tables[g.table] = g.version
+			}
+		}
 	}
 }

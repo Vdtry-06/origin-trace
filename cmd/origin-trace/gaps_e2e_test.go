@@ -243,6 +243,41 @@ func (c *e2e) report(event, policy string) ([]e2eGap, []e2eNotRanked) {
 	return nil, nil
 }
 
+// e2eSuggestion is the audit's suggestion: indices into the ranked gaps.
+type e2eSuggestion struct {
+	Gaps    []int  `json:"gaps"`
+	Settles int    `json:"settles"`
+	Method  string `json:"method"`
+}
+
+// suggestion returns the suggestion of the policy, by audit; nil if none.
+func (c *e2e) suggestion(event, policy string) *e2eSuggestion {
+	c.t.Helper()
+	var out, errb bytes.Buffer
+	if code := run([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 3 && code != 0 {
+		c.t.Fatalf("audit exit %d: %s", code, errb.String())
+	}
+	var r struct {
+		Policies []struct {
+			Policy struct {
+				ID string `json:"id"`
+			} `json:"policy"`
+			Gaps *struct {
+				Suggestion *e2eSuggestion `json:"suggestion"`
+			} `json:"gaps"`
+		} `json:"policies"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		c.t.Fatal(err)
+	}
+	for _, p := range r.Policies {
+		if p.Policy.ID == policy && p.Gaps != nil {
+			return p.Gaps.Suggestion
+		}
+	}
+	return nil
+}
+
 // noLeverage returns the gaps the audit only counts, because it predicts
 // that they settle nothing on their own.
 func (c *e2e) noLeverage(target, policy string) []e2eGap {
@@ -711,7 +746,12 @@ func TestGapsNotRanked(t *testing.T) {
 		{"by_name, no run wrote the input", func(c *e2e) (string, string) {
 			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
 			return "dataset_right_revoked:s3://lake/x", "builtin:default-use"
-		}, "by_name", "no run in the graph wrote the input"},
+		}, "by_name", "no run in the graph wrote the input, by name or with a digest"},
+		{"by_name, a run wrote a version of the input, by digest", func(c *e2e) (string, string) {
+			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
+			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
+			return e2eEvent, "builtin:default-use"
+		}, "by_name", "no run in the graph wrote the input by name, only versions of it"},
 		{"by_name, two runs wrote the input", func(c *e2e) (string, string) {
 			c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}),
 				e2eOLEvent("COMPLETE", e2eRun(2), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}))
@@ -776,6 +816,7 @@ type genRun struct {
 	scoped         bool         // signed: by key gpu, outside its scope
 	uriOnly        map[int]bool // signed: inputs the attestation names by uri
 	versioned      map[int]bool // signed: places it names by digest, with their uri
+	alt            map[int]bool // versioned: by the place's other version, genAltDigest
 	score          float64      // influence measured on the run's edges; 0: none
 	close          bool         // the measurement is 0.45 ± 0.05: too close
 }
@@ -786,9 +827,17 @@ type genPipeline struct {
 	place  []bool // dataset recorded as a place, without a digest
 	runs   []genRun
 	policy int // index in genPolicies
+	// read: while a suggestion is filled, the version of each place that
+	// its version_unknown fill says the runs reading it by name read; a
+	// record the other fills sign then names that version by digest.
+	read map[int]string
 }
 
 func genDigest(i int) string { return strings.Repeat(fmt.Sprintf("%02x", i+1), 32) }
+
+// genAltDigest is the digest of a second version of place i, which some
+// run read instead of the first (genPipeline.versions).
+func genAltDigest(i int) string { return strings.Repeat(fmt.Sprintf("%02x", 0x80+i+1), 32) }
 
 func genURI(i int) string { return fmt.Sprintf("s3://lake/d%d", i) }
 
@@ -875,6 +924,20 @@ func (p genPipeline) source() string {
 // event is run j's event; faceted: its output with the digest facet; read:
 // inputs it now names with the facet too.
 func (p genPipeline) event(j int, faceted bool, read ...int) string {
+	out := ""
+	if faceted {
+		out = genDigest(p.runs[j-1].out)
+	}
+	in := map[int]string{}
+	for _, i := range read {
+		in[i] = genDigest(i)
+	}
+	return p.eventAs(j, out, in)
+}
+
+// eventAs is run j's event with these digest facets: out on its output,
+// in on those inputs; "" leaves a place without one.
+func (p genPipeline) eventAs(j int, out string, in map[int]string) string {
 	run := p.runs[j-1]
 	typ := "COMPLETE"
 	if run.failed {
@@ -882,16 +945,27 @@ func (p genPipeline) event(j int, faceted bool, read ...int) string {
 	}
 	var ins []e2eDataset
 	for _, i := range run.ins {
-		ins = append(ins, p.ds(i, slices.Contains(read, i)))
+		d := p.ds(i, false)
+		switch {
+		case in[i] != "":
+			d.sha = in[i]
+		case run.alt[i]: // its event names the version its attestation names
+			d.sha = genAltDigest(i)
+		}
+		ins = append(ins, d)
 	}
-	return e2eOLEvent(typ, e2eRun(j), genJob(j), ins, []e2eDataset{p.ds(run.out, faceted)})
+	o := p.ds(run.out, false)
+	if out != "" {
+		o.sha = out
+	}
+	return e2eOLEvent(typ, e2eRun(j), genJob(j), ins, []e2eDataset{o})
 }
 
 func genAttestation(j int) string { return fmt.Sprintf("run%d.intoto.jsonl", j) }
 
 // attest writes and imports the signed attestation of run j; byDigest:
-// inputs it now lists by digest, with their uri.
-func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
+// inputs it now lists with that digest, and their uri.
+func (p genPipeline) attest(c *e2e, j int, byDigest map[int]string) {
 	key := "ci"
 	if p.runs[j-1].scoped {
 		key = "gpu"
@@ -900,12 +974,16 @@ func (p genPipeline) attest(c *e2e, j int, byDigest map[int]bool) {
 }
 
 // attestAs is attest, signed by key, written to file name.
-func (p genPipeline) attestAs(c *e2e, j int, byDigest map[int]bool, key, name string) {
+func (p genPipeline) attestAs(c *e2e, j int, byDigest map[int]string, key, name string) {
 	run := p.runs[j-1]
 	var deps []string
 	for _, i := range run.ins {
 		switch {
-		case byDigest[i] || run.versioned[i]:
+		case byDigest[i] != "":
+			deps = append(deps, e2eDep(genURI(i), byDigest[i]))
+		case run.alt[i]:
+			deps = append(deps, e2eDep(genURI(i), genAltDigest(i)))
+		case run.versioned[i]:
 			deps = append(deps, e2eDep(genURI(i), genDigest(i)))
 		case run.uriOnly[i]:
 			deps = append(deps, fmt.Sprintf(`{"uri":%q}`, genURI(i)))
@@ -914,6 +992,49 @@ func (p genPipeline) attestAs(c *e2e, j int, byDigest map[int]bool, key, name st
 		}
 	}
 	c.intoto(c.attestationBy(key, filepath.Join(c.dir, name), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), deps, false))
+}
+
+// versions gives, now and then, a place two versions: a signed run that
+// reads it names it by digest (one of those that read it, or a new run),
+// and a new signed run names it by the digest of another version, in its
+// attestation and its event alike. Its writer completed, so which version
+// it wrote has an answer. Which one it wrote, or a run that read the place
+// by name read, then has two answers, of which one is true: the gaps of the
+// two versions are alternatives. Drawn from r, a stream of its own.
+func (p *genPipeline) versions(r *mrand.Rand) {
+	reader := func(i int, alt bool) {
+		run := genRun{ins: []int{i}, out: p.n, signed: true, uriOnly: map[int]bool{}, versioned: map[int]bool{i: true}}
+		if alt {
+			run.alt = map[int]bool{i: true}
+		}
+		p.n++
+		p.place = append(p.place, false)
+		p.runs = append(p.runs, run)
+	}
+	for i, n := 1, p.n; i < n; i++ {
+		if !p.place[i] || r.IntN(2) == 0 {
+			continue
+		}
+		first := slices.IndexFunc(p.runs, func(run genRun) bool { return run.signed && slices.Contains(run.ins, i) })
+		if first < 0 {
+			reader(i, false)
+		} else {
+			delete(p.runs[first].uriOnly, i)
+			p.runs[first].versioned[i] = true
+		}
+		reader(i, true)
+		p.runs[i-1].failed = false
+	}
+}
+
+// alts counts the places with two versions.
+func (p genPipeline) alts() (n int) {
+	for i := range p.n {
+		if slices.ContainsFunc(p.runs, func(run genRun) bool { return run.alt[i] }) {
+			n++
+		}
+	}
+	return n
 }
 
 // scope has a third of the signed runs signed by key gpu, outside its
@@ -972,12 +1093,24 @@ var edgeRe = regexp.MustCompile(`^(\S+) -\[(.*)\]-> (\S+)$`)
 func (p genPipeline) index(t *testing.T, id string) int {
 	t.Helper()
 	for i := 0; i < p.n; i++ {
-		if id == genURI(i) || id == "sha256:"+genDigest(i)[:12] || id == "sha256:"+genDigest(i) {
-			return i
+		for _, d := range []string{genDigest(i), genAltDigest(i)} {
+			if id == genURI(i) || id == "sha256:"+d[:12] || id == "sha256:"+d {
+				return i
+			}
 		}
 	}
 	t.Fatalf("artifact %q", id)
 	return -1
+}
+
+// versionDigest is the digest of the version id, of either version of a place.
+func versionDigest(t *testing.T, id string) string {
+	t.Helper()
+	d, ok := strings.CutPrefix(id, "sha256:")
+	if !ok || len(d) < 12 {
+		t.Fatalf("version %q", id)
+	}
+	return strings.Repeat(d[:2], 32)
 }
 
 func edgeIDs(t *testing.T, s string) (from, rel, to string) {
@@ -1025,7 +1158,13 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		if attRe.MatchString(g.At["run"]) {
 			// "sign the attestations in <file>": the same statement,
 			// signed by a key whose scope covers it.
-			p.attestAs(c, j, nil, "ci", "fill.intoto.jsonl")
+			byDigest := map[int]string{}
+			for i, d := range p.read {
+				if p.runs[j-1].uriOnly[i] {
+					byDigest[i] = d
+				}
+			}
+			p.attestAs(c, j, byDigest, "ci", "fill.intoto.jsonl")
 			break
 		}
 		c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject(fmt.Sprintf("d%d", j), genDigest(j)), p.depsByDigest(j), false))
@@ -1072,7 +1211,7 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		if w := p.runOf(t, g.At["written_by"]); w != i {
 			t.Fatalf("by_name: written by run %d, the input is d%d", w, i)
 		}
-		p.attest(c, j, map[int]bool{i: true})
+		p.attest(c, j, map[int]string{i: genDigest(i)})
 		c.events(p.event(i, true))
 	case "version_unknown":
 		// Written: the writer's event again, with the digest facet. Read:
@@ -1083,16 +1222,19 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 		if p.index(t, g.At["version"]) != i {
 			t.Fatalf("version %s of %s", g.At["version"], g.At["artifact"])
 		}
+		d := versionDigest(t, g.At["version"])
 		if strings.Contains(g.Action, " wrote:") {
-			c.events(p.event(i, true))
+			c.events(p.eventAs(i, d, nil))
 		}
 		if strings.Contains(g.Action, " read:") {
 			for j, run := range p.runs {
-				if slices.Contains(run.ins, i) {
-					c.events(p.event(j+1, false, i))
+				// The runs whose event names the place by name: one that
+				// names another version of it (alt) has its answer.
+				if slices.Contains(run.ins, i) && !run.alt[i] {
+					c.events(p.eventAs(j+1, "", map[int]string{i: d}))
 				}
 				if run.signed && run.uriOnly[i] {
-					p.attest(c, j+1, map[int]bool{i: true})
+					p.attest(c, j+1, map[int]string{i: d})
 				}
 			}
 		}
@@ -1105,7 +1247,9 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 func (p genPipeline) depsByDigest(j int) []string {
 	var deps []string
 	for _, i := range p.runs[j-1].ins {
-		if p.place[i] {
+		if d := p.read[i]; d != "" && !p.runs[j-1].alt[i] {
+			deps = append(deps, e2eDep(genURI(i), d))
+		} else if p.place[i] {
 			deps = append(deps, fmt.Sprintf(`{"uri":%q}`, genURI(i)))
 		} else {
 			deps = append(deps, e2eDep("", genDigest(i)))
@@ -1129,10 +1273,27 @@ func TestPropertyGapsByImport(t *testing.T) {
 	notRanked := map[string]int{}
 	reached := 0 // unverified, not_accepted gaps whose record names a version of a place
 	scoped := 0  // unverified gaps of a record signed outside its signer's scope
+	combos := 0  // suggestions of more than one gap
+	alts := 0    // places with two versions
+	altGaps := 0 // suggestions that could have taken two versions of one place
+	var seeds []uint64
 	for seed := *genFirst; seed < *genFirst+uint64(cases); seed++ {
+		seeds = append(seeds, seed)
+	}
+	// Pinned, when the range leaves them out: the first pipelines whose
+	// suggestion, greedy (279) and all_gaps (473), took two versions of one
+	// place before versions became alternatives.
+	for _, seed := range []uint64{279, 473} {
+		if !slices.Contains(seeds, seed) {
+			seeds = append(seeds, seed)
+		}
+	}
+	for _, seed := range seeds {
 		r := mrand.New(mrand.NewPCG(seed, 0x6761707369))
 		p := genPipe(r)
 		p.scope(mrand.New(mrand.NewPCG(seed, 0x73636f7065)))
+		p.versions(mrand.New(mrand.NewPCG(seed, 0x76657273)))
+		alts += p.alts()
 		c := newE2E(t)
 		event, policy := p.build(c)
 		ranked, not := c.report(event, policy)
@@ -1168,8 +1329,50 @@ func TestPropertyGapsByImport(t *testing.T) {
 				check(true, g.FindingsIfRefuted, g.IfRefuted)
 			}
 		}
+		versionsOf := map[string]int{}
+		for _, g := range ranked {
+			if g.Gap == "version_unknown" {
+				if versionsOf[g.At["artifact"]]++; versionsOf[g.At["artifact"]] == 2 {
+					altGaps++
+				}
+			}
+		}
+		// The suggestion: every gap of it filled as its action says, in
+		// one graph, settles what the suggestion reports, and takes at most
+		// one version of a place.
+		if sug := c.suggestion(event, policy); sug != nil && len(sug.Gaps) > 1 {
+			combos++
+			c := newE2E(t)
+			p.build(c)
+			before := c.statuses(event, policy)
+			p.read = map[int]string{}
+			for _, i := range sug.Gaps {
+				if g := ranked[i]; g.Gap == "version_unknown" && strings.Contains(g.Action, " read:") {
+					p.read[p.index(t, g.At["artifact"])] = versionDigest(t, g.At["version"])
+				}
+			}
+			var kinds []string
+			tables := map[string]bool{} // versions of one table are alternatives
+			for _, i := range sug.Gaps {
+				g := ranked[i]
+				if g.Gap == "version_unknown" {
+					if tables[g.At["artifact"]] {
+						t.Fatalf("seed %d: suggestion %s fills two versions of %s, which one run cannot both have written or read\npipeline %+v", seed, sug.Method, g.At["artifact"], p)
+					}
+					tables[g.At["artifact"]] = true
+				}
+				p.fill(t, c, g, false)
+				kinds = append(kinds, g.Gap)
+			}
+			p.read = nil
+			got := settledAfter(before, c.statuses(event, policy))
+			if len(got) != sug.Settles {
+				t.Fatalf("seed %d: suggestion %s of %v settles %d, import of all of them settled %d %v\npipeline %+v",
+					seed, sug.Method, kinds, sug.Settles, len(got), got, p)
+			}
+		}
 	}
-	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; out of scope: %d; not ranked: %v", seen, zero, reached, scoped, notRanked)
+	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; out of scope: %d; not ranked: %v; suggestions of several gaps: %d; places with two versions: %d, both ranked: %d", seen, zero, reached, scoped, notRanked, combos, alts, altGaps)
 	if cases >= 100 && *genFirst == 1 {
 		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close"} {
 			if seen[k] == 0 {
@@ -1178,6 +1381,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 		}
 		if reached == 0 {
 			t.Errorf("no gap whose record names a version of a place in %d pipelines", cases)
+		}
+		if altGaps == 0 {
+			t.Errorf("no place with two versions ranked in %d pipelines", cases)
 		}
 		if scoped == 0 {
 			t.Errorf("no unverified gap of an out_of_scope record in %d pipelines", cases)
@@ -1354,4 +1560,148 @@ func TestGapsIntoPlace(t *testing.T) {
 			t.Error("the place was settled")
 		}
 	})
+}
+
+// e2eVersionEvent is an event whose output is e2eTable with the dataset
+// version facet v, and the digest facet when sha is set.
+func e2eVersionEvent(typ, run, job string, ins []e2eDataset, v, sha string) string {
+	ev := e2eOLEvent(typ, run, job, ins, []e2eDataset{{e2eTable.ns, e2eTable.name, sha}})
+	facet := `"version":{"_producer":"https://example.com","_schemaURL":"https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json#/$defs/DatasetVersionDatasetFacet","datasetVersion":"` + v + `"}`
+	if sha == "" {
+		return strings.Replace(ev, `"name":"shop.public.orders"}`, `"name":"shop.public.orders","facets":{`+facet+`}}`, 1)
+	}
+	return strings.Replace(ev, `"facets":{`, `"facets":{`+facet+`,`, 1)
+}
+
+// A version without a digest, read by an attestation that names the table
+// by uri: an attestation names inputs by digest only, so no single import
+// records that it read this version, and the version_unknown gap is not
+// ranked. The two records its reason names settle it together; neither
+// does alone.
+func TestVersionNoDigestReadByAttestation(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	tableURI := e2eTable.ns + "/" + e2eTable.name
+	load := func(sha string) string {
+		return e2eVersionEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, "v1", sha)
+	}
+	train := func(c *e2e, dep string) {
+		c.intoto(c.attestation(filepath.Join(c.dir, "train.intoto.jsonl"), e2eSubject("y", e2eY), []string{dep}, false))
+	}
+	k := e2eCase{build: func(c *e2e) (string, string) {
+		c.events(load(""))
+		train(c, fmt.Sprintf(`{"uri":%q}`, tableURI))
+		return e2eEvent, "builtin:default-use"
+	}}
+	c := newE2E(t)
+	event, policy := k.build(c)
+	ranked, not := c.report(event, policy)
+	if slices.ContainsFunc(ranked, func(g e2eGap) bool { return g.Gap == "version_unknown" }) ||
+		!slices.ContainsFunc(not, func(n e2eNotRanked) bool {
+			return n.Gap == "version_unknown" && strings.HasPrefix(n.Reason, "the version has no digest, and the record that read the table is an attestation")
+		}) {
+		t.Fatalf("ranked %+v\nnot ranked %+v", ranked, not)
+	}
+	y := []string{"sha256:" + e2eY[:12]}
+	for name, fill := range map[string]func(c *e2e){
+		"the attestation again, with the digest": func(c *e2e) { train(c, e2eDep(tableURI, e2eX)) },
+		"the event again, with the digest":       func(c *e2e) { c.events(load(e2eX)) },
+	} {
+		if got := k.settles(t, fill); len(got) != 0 {
+			t.Errorf("%s alone settled %v", name, got)
+		}
+	}
+	if got := k.settles(t, func(c *e2e) { c.events(load(e2eX)); train(c, e2eDep(tableURI, e2eX)) }); !slices.Equal(got, y) {
+		t.Errorf("both records settled %v, want %v", got, y)
+	}
+}
+
+// The same version read by an OpenLineage run: the gap is ranked, and its
+// action asks for the version facet on the input, which import shows
+// settles what it predicts.
+func TestVersionNoDigestReadByEvent(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	trainEv := func(in string) string {
+		ev := e2eOLEvent("COMPLETE", e2eRun(2), "shop.train", []e2eDataset{e2eTable}, []e2eDataset{e2eDY})
+		if in == "" {
+			return ev
+		}
+		return strings.Replace(ev, `"name":"shop.public.orders"}`, `"name":"shop.public.orders","facets":{"version":{"_producer":"https://example.com","_schemaURL":"https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json#/$defs/DatasetVersionDatasetFacet","datasetVersion":"`+in+`"}}}`, 1)
+	}
+	k := e2eCase{kind: "version_unknown",
+		build: func(c *e2e) (string, string) {
+			c.events(e2eVersionEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, "v1", ""), trainEv(""))
+			return e2eEvent, "builtin:default-use"
+		},
+		confirm: func(c *e2e, g e2eGap) { c.events(trainEv("v1")) },
+	}
+	pred, confirmed, _ := runE2E(t, k)
+	if !strings.Contains(pred.Action, "the dataset version facet of "+e2eTable.ns+"/"+e2eTable.name+"@v1") || strings.Contains(pred.Action, "attestation") {
+		t.Errorf("action %q", pred.Action)
+	}
+	if pred.IfConfirmed == nil || *pred.IfConfirmed != len(confirmed) || len(confirmed) == 0 {
+		t.Errorf("predicted %v %v, import settled %v", pred.IfConfirmed, pred.Findings, confirmed)
+	}
+}
+
+// Two gaps of one run that did not complete and wrote a table without its
+// version: incomplete_run asks for the event of a completed run, which
+// names the table as before, and version_unknown for the run's own event
+// again, with the digest, which still did not complete. Each is a separate
+// import: together they settle the table only, not what derives from the
+// version. The model once gave both changes to one copy of the run's
+// record and promised 2.
+func TestGapsOfOneRunByImport(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	loadEv := func(typ string, run int, out e2eDataset) string {
+		return e2eOLEvent(typ, e2eRun(run), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{out})
+	}
+	k := e2eCase{build: func(c *e2e) (string, string) {
+		c.events(loadEv("FAIL", 1, e2eTable),
+			e2eOLEvent("COMPLETE", e2eRun(2), "shop.train", []e2eDataset{e2eVersion}, []e2eDataset{e2eDY}))
+		return e2eEvent, "builtin:default-use"
+	}}
+	c := newE2E(t)
+	event, policy := k.build(c)
+	ranked, _ := c.report(event, policy)
+	if sug := c.suggestion(event, policy); sug != nil {
+		var kinds []string
+		for _, i := range sug.Gaps {
+			kinds = append(kinds, ranked[i].Gap)
+		}
+		got := k.settles(t, func(c *e2e) {
+			for _, i := range sug.Gaps {
+				switch ranked[i].Gap {
+				case "incomplete_run":
+					c.events(loadEv("COMPLETE", 3, e2eTable))
+				case "version_unknown":
+					c.events(loadEv("FAIL", 1, e2eVersion))
+				}
+			}
+		})
+		if len(got) != sug.Settles {
+			t.Errorf("suggestion %v settles %d, import settled %v", kinds, sug.Settles, got)
+		}
+	}
+	both := k.settles(t, func(c *e2e) {
+		c.events(loadEv("COMPLETE", 3, e2eTable))
+		c.events(loadEv("FAIL", 1, e2eVersion))
+	})
+	if want := []string{e2eTable.ns + "/" + e2eTable.name}; !slices.Equal(both, want) {
+		t.Errorf("both records settled %v, want %v", both, want)
+	}
+	// What each gap promises alone is what its record settles alone.
+	for _, g := range ranked {
+		var fill func(c *e2e)
+		switch g.Gap {
+		case "incomplete_run":
+			fill = func(c *e2e) { c.events(loadEv("COMPLETE", 3, e2eTable)) }
+		case "version_unknown":
+			fill = func(c *e2e) { c.events(loadEv("FAIL", 1, e2eVersion)) }
+		default:
+			continue
+		}
+		if got := k.settles(t, fill); len(got) != *g.IfConfirmed {
+			t.Errorf("%s predicts %d, import settled %v", g.Gap, *g.IfConfirmed, got)
+		}
+	}
 }

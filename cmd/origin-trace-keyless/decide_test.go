@@ -1,6 +1,11 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"testing"
@@ -164,5 +169,50 @@ func TestDecideScope(t *testing.T) {
 	}
 	if c := bundleClaim([]byte("not json")); c.Builder != "" || c.Subjects != nil {
 		t.Fatalf("bundleClaim of garbage: %+v", c)
+	}
+}
+
+// A revoked signer is checked against its scope before its signing time: a
+// record outside the scope is out_of_scope, never
+// valid_at_signing_revoked_now, which a policy with
+// accept_signed_before_revocation would count as valid. For a keyless
+// identity and for a bundle signed with a key, both revoked as rotated
+// after the signature.
+func TestDecideScopeRevoked(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	pemKey, _ := json.Marshal(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
+	r, err := trust.Parse([]byte(`{"version":"origin-trace/trust/v1",
+	 "keys":[{"keyid":"k","algorithm":"ed25519","public_key_pem":` + string(pemKey) + `,"status":"revoked","revoked_at":"2026-12-02T00:00:00Z","revocation_reason":"rotated",
+	   "scope":{"evidence":["influence"]}}],
+	 "identities":[{"id":"w","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/heads/main",
+	   "status":"revoked","revoked_at":"2026-12-02T00:00:00Z","revocation_reason":"rotated","scope":{"builders":["https://ci.example/runner"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := []time.Time{time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	cert := trust.CertIdentity{SAN: "https://github.com/o/r/.github/workflows/a.yml@refs/heads/main", Issuer: "https://i",
+		SourceRepositoryURI: "https://github.com/o/r", SourceRepositoryRef: "refs/heads/main"}
+	prov := []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
+	cases := []struct {
+		name   string
+		c      checked
+		status lineage.Verification
+		reason string
+	}{
+		{"keyless, builder out of scope", checked{Keyless: true, Cert: cert, Timestamps: before, Claim: trust.Claim{Evidence: prov, Builder: "https://evil.example"}},
+			lineage.OutOfScope, "w is trusted for builders https://ci.example/runner, not https://evil.example"},
+		{"keyless, in scope", checked{Keyless: true, Cert: cert, Timestamps: before, Claim: trust.Claim{Evidence: prov, Builder: "https://ci.example/runner"}},
+			lineage.ValidAtSigningRevokedNow, ""},
+		{"key, evidence out of scope", checked{KeyHint: "k", Timestamps: before, Claim: trust.Claim{Evidence: prov, Builder: "https://ci.example/runner"}},
+			lineage.OutOfScope, "k is trusted for evidence influence, not execution"},
+		{"key, in scope", checked{KeyHint: "k", Timestamps: before, Claim: trust.Claim{Evidence: []lineage.EvidenceType{lineage.Influence}, Method: "m"}},
+			lineage.ValidAtSigningRevokedNow, ""},
+	}
+	for _, c := range cases {
+		o := decide(c.c, r)
+		if o.Status != c.status || o.Checks.Identity != lineage.CheckRevoked || (c.reason != "" && o.Reason != c.reason) {
+			t.Errorf("%s: %+v", c.name, o)
+		}
 	}
 }

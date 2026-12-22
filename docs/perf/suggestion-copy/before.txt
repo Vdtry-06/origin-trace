@@ -1,0 +1,26 @@
+# Machine: GitHub Actions runner ubuntu-24.04: 4 CPUs (AMD EPYC 7763 64-Core Processor), 15.6 GiB memory, 3.0 GiB swap; go1.27.5
+# Commit: 4039f290ad763235cf87e50ecfb66501a62cba5b; run 51032406388, 2026-12-22
+# Command: OT_BENCH_SIZES=1000000 go test ./pkg/perf -run '^$' -bench . -benchmem -benchtime 1x -count 1
+# Added when committed: run by hand (workflow_dispatch) on fix/scope-revoked, before every gap suggestion was counted on a copy of the graph; the other run started at the same minute on the same runner type. Each operation ran once.
+goos: linux
+goarch: amd64
+pkg: github.com/Vdtry-06/origin-trace/pkg/perf
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkLoad/nodes=1000000-4         	       1	9751241963 ns/op	5264248712 B/op	21823906 allocs/op
+BenchmarkResolve/nodes=1000000-4      	       1	      4008 ns/op	      16 B/op	       1 allocs/op
+BenchmarkImpact/nodes=1000000-4       	       1	5438854052 ns/op	749383544 B/op	 2016468 allocs/op
+BenchmarkRankGaps/trigger=use/nodes=1000000-4         	       1	6495513543 ns/op	2004170368 B/op	21914486 allocs/op
+BenchmarkRankGaps/trigger=influence/nodes=1000000-4   	       1	20601435087 ns/op	8326901888 B/op	72160192 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=0/exact=all-4         	       1	13425386239 ns/op	6322491648 B/op	50245683 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=1/exact=all-4         	       1	59612668767 ns/op	22697896744 B/op	124410306 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=1/exact=default(0)-4  	       1	12518397639 ns/op	6331532424 B/op	50245923 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=10/exact=all-4        	       1	476029612015 ns/op	170087975848 B/op	791905899 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=10/exact=8-4          	       1	383140270330 ns/op	137347049392 B/op	643574367 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=10/exact=default(0)-4 	       1	13508627984 ns/op	6331829608 B/op	50248067 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=40/exact=all-4        	       1	1897193853794 ns/op	661376002056 B/op	3017072336 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=40/exact=8-4          	       1	401107649780 ns/op	137345230624 B/op	643618797 allocs/op
+BenchmarkRankGapsExact/nodes=1000000/lifts=40/exact=default(0)-4 	       1	13400802639 ns/op	6332816848 B/op	50255180 allocs/op
+BenchmarkCoverage/nodes=1000000-4                                	       1	1346348091 ns/op	1099572368 B/op	 7999610 allocs/op
+BenchmarkVerify/nodes=1000000-4                                  	       1	50363859564 ns/op	14509344416 B/op	80103728 allocs/op
+PASS
+ok  	github.com/Vdtry-06/origin-trace/pkg/perf	3843.735s

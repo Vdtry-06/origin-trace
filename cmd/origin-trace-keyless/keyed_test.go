@@ -35,6 +35,13 @@ const statement = `{"_type":"https://in-toto.io/Statement/v1",
 // from its timestamp authority.
 func keyedBundle(t *testing.T, key *ecdsa.PrivateKey, vs *ca.VirtualSigstore) []byte {
 	t.Helper()
+	return keyedBundleAs(t, key, vs, "ci-key", "")
+}
+
+// keyedBundleAs is keyedBundle with the public key hint, and keyid on the
+// DSSE signature ("" leaves it out).
+func keyedBundleAs(t *testing.T, key *ecdsa.PrivateKey, vs *ca.VirtualSigstore, hint, keyid string) []byte {
+	t.Helper()
 	payload := []byte(fmt.Sprintf(statement, strings.Repeat("a", 64), strings.Repeat("b", 64)))
 	const typ = "application/vnd.in-toto+json"
 	digest := sha256.Sum256(trust.PAE(typ, payload))
@@ -42,7 +49,7 @@ func keyedBundle(t *testing.T, key *ecdsa.PrivateKey, vs *ca.VirtualSigstore) []
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := map[string]any{"publicKey": map[string]any{"hint": "ci-key"}}
+	vm := map[string]any{"publicKey": map[string]any{"hint": hint}}
 	if vs != nil {
 		ts, err := vs.TimestampResponse(sig)
 		if err != nil {
@@ -55,7 +62,7 @@ func keyedBundle(t *testing.T, key *ecdsa.PrivateKey, vs *ca.VirtualSigstore) []
 		"mediaType":            "application/vnd.dev.sigstore.bundle.v0.3+json",
 		"verificationMaterial": vm,
 		"dsseEnvelope": map[string]any{"payloadType": typ, "payload": base64.StdEncoding.EncodeToString(payload),
-			"signatures": []any{map[string]any{"sig": base64.StdEncoding.EncodeToString(sig)}}},
+			"signatures": []any{dsseSig(keyid, sig)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -63,14 +70,28 @@ func keyedBundle(t *testing.T, key *ecdsa.PrivateKey, vs *ca.VirtualSigstore) []
 	return b
 }
 
+func dsseSig(keyid string, sig []byte) map[string]any {
+	s := map[string]any{"sig": base64.StdEncoding.EncodeToString(sig)}
+	if keyid != "" {
+		s["keyid"] = keyid
+	}
+	return s
+}
+
 func keyTrust(t *testing.T, key *ecdsa.PrivateKey, entry string) *trust.Root {
+	t.Helper()
+	return keyTrustAs(t, key, "ci-key", entry)
+}
+
+// keyTrustAs is keyTrust with the key's ID.
+func keyTrustAs(t *testing.T, key *ecdsa.PrivateKey, id, entry string) *trust.Root {
 	t.Helper()
 	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pemKey, _ := json.Marshal(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
-	tr, err := trust.Parse([]byte(fmt.Sprintf(`{"keys":[{"keyid":"ci-key","algorithm":"ecdsa-p256-sha256","public_key_pem":%s,%s}]}`, pemKey, entry)))
+	tr, err := trust.Parse([]byte(fmt.Sprintf(`{"keys":[{"keyid":%q,"algorithm":"ecdsa-p256-sha256","public_key_pem":%s,%s}]}`, id, pemKey, entry)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,4 +180,43 @@ func TestKeyRevokedBeforeOrAfterSigning(t *testing.T) {
 			t.Fatalf("got %+v", f)
 		}
 	})
+}
+
+// A bundle v0.3 signed with a key whose DSSE signature carries a keyid:
+// hint "ci", keyid "ci" (the reviewer's case). origin-trace
+// verifies it as valid on import, and so must the keyless verifier; the
+// DSSE verifier skips a signature whose keyid is not its verifier's. A
+// keyid that names no key is only a hint to both: the key the hint names
+// verifies it.
+func TestKeyedBundleWithSignatureKeyID(t *testing.T) {
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tr := keyTrustAs(t, key, "ci", `"status":"trusted"`)
+	for _, keyid := range []string{"ci", "", "other"} {
+		b := keyedBundleAs(t, key, vs, "ci", keyid)
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "train.sigstore.json"), b)
+		importBundleWith(t, dir, "train.sigstore.json", tr)
+		g, err := lineage.Load(filepath.Join(dir, "graph.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := g.Edges[0].Evidence[0].Verification; v != lineage.SignatureValid {
+			t.Errorf("keyid %q: origin-trace import says %s", keyid, v)
+		}
+		sv, err := newSigstoreVerifier([]root.TrustedMaterial{vs}, tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := reverify.Verify(g, reverify.Options{GraphDir: dir, Trust: tr, Sigstore: sv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := only(t, *rep); f.Actual != lineage.SignatureValid {
+			t.Errorf("keyid %q: keyless says %+v", keyid, f)
+		}
+	}
 }

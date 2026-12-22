@@ -267,6 +267,32 @@ func (k *Key) init() error {
 	return nil
 }
 
+// KeyWarnings lists the keys of r that share a public key with an earlier
+// one. A signature by that key verifies under each of their key IDs, and
+// takes the best status among them: a trusted entry makes it valid whatever
+// a revoked one says, and a revoked entry wins over an out_of_scope one. They
+// are loaded anyway; one entry per public key says what is meant.
+func (r *Root) KeyWarnings() []string {
+	if r == nil {
+		return nil
+	}
+	var w []string
+	first := map[string]string{} // DER of the public key: the first key ID with it
+	for i := range r.Keys {
+		k := &r.Keys[i]
+		der, err := x509.MarshalPKIXPublicKey(k.pub)
+		if err != nil {
+			continue
+		}
+		if id, ok := first[string(der)]; ok {
+			w = append(w, fmt.Sprintf("keys %s and %s: the same public key: a signature by it verifies under both and takes the better status of the two (valid, then revoked, then out_of_scope); give each public key one entry", id, k.KeyID))
+			continue
+		}
+		first[string(der)] = k.KeyID
+	}
+	return w
+}
+
 // Key returns the key with the given ID.
 func (r *Root) Key(id string) (*Key, bool) {
 	if r == nil {
