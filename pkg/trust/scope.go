@@ -154,6 +154,15 @@ func parsePattern(p string) (pattern, error) {
 	return pt, nil
 }
 
+// hasEncodedSeparator reports whether s has an escaped "/" or "\" (%2F,
+// %5C, in either case). A tool that decodes them reads more path segments,
+// perhaps "..", than the scope check sees, so such a subject matches no
+// prefix pattern. An exact pattern can still name it.
+func hasEncodedSeparator(s string) bool {
+	l := strings.ToLower(s)
+	return strings.Contains(l, "%2f") || strings.Contains(l, "%5c")
+}
+
 // matches reports whether subject s matches the pattern.
 func (pt pattern) matches(s string) bool {
 	if isURI(s) != pt.uri {
@@ -169,7 +178,7 @@ func (pt pattern) matches(s string) bool {
 	if !pt.prefix {
 		return s == pt.value
 	}
-	return !hasDotSegment(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
+	return !hasDotSegment(s) && !hasEncodedSeparator(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
 }
 
 // Check returns "" when the claim is within the scope, and otherwise why it
@@ -272,6 +281,12 @@ func (r *Root) EvidenceScope(ev lineage.Evidence) string {
 		return ""
 	}
 	c := Claim{Evidence: []lineage.EvidenceType{ev.Type}}
+	if ev.Type == lineage.Execution || ev.Type == lineage.Integrity {
+		// A signed record gives these two only together (SLSA provenance),
+		// and verify checks the scope against the whole record: judge each
+		// as the record, so that both give verify's answer and reason.
+		c.Evidence = []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
+	}
 	part := Scope{Evidence: s.Evidence}
 	switch ev.Type {
 	case lineage.Execution:
