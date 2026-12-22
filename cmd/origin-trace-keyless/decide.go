@@ -39,9 +39,11 @@ type checked struct {
 //  3. was it signed before any revocation, by a verified timestamp
 //     (signed_at; claimed_at never counts).
 //
-// A trusted signer whose scope does not cover the statement gives
-// out_of_scope, with checks.identity trusted: the identity matched, but is
-// not trusted for this record.
+// A signer whose scope does not cover the statement gives out_of_scope,
+// with checks.identity trusted or revoked: the identity matched, but is not
+// trusted for this record. For a revoked signer this comes before the
+// signing time, so that a record out of scope is never
+// valid_at_signing_revoked_now.
 func decide(c checked, root *trust.Root) reverify.Outcome {
 	if c.Err != nil {
 		o := reverify.Outcome{Status: lineage.InvalidSignature, Checks: &lineage.Checks{Signature: lineage.CheckInvalid},
@@ -88,6 +90,13 @@ func decide(c checked, root *trust.Root) reverify.Outcome {
 		return o
 	}
 	o.Checks.Identity = lineage.CheckRevoked
+	// A revoked signer is checked against its scope too, before the signing
+	// time: a record outside the scope does not become
+	// valid_at_signing_revoked_now, which a policy may accept as valid.
+	if why := root.OutOfScope(signer, c.Claim); why != "" {
+		o.Status, o.Reason = lineage.OutOfScope, why
+		return o
+	}
 	if signedAt != "" && at.Before(revokedAt) {
 		o.Status = lineage.ValidAtSigningRevokedNow
 		o.Reason = fmt.Sprintf("%s was revoked at %s; signed at %s by a verified timestamp", signer, revokedAt.UTC().Format(time.RFC3339), signedAt)

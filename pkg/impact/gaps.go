@@ -633,6 +633,10 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 	// What decide saw.
 	accepted, scored, notVerified, otherMethods := false, false, false, false
 	var best, upper *float64
+	// closeBlock: a signed measurement that does not count blocks the
+	// clear (decide), and signing it would leave it within its margin of
+	// the threshold, too close to clear: influence_close then applies too.
+	closeBlock := false
 	for _, ev := range kept {
 		if !a.ix.ValidEvidence(ek, ev) {
 			continue
@@ -644,9 +648,13 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			otherMethods = true
 			continue
 		}
-		if a.p.RequireVerified && effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
+		if v := effective(ev, a.opt.Trust, a.p); a.p.RequireVerified && v != lineage.SignatureValid {
 			notVerified = true
 			add(a.refGap(GapUnverified, ev.Ref, j, ""))
+			if (v == lineage.RevokedKey || v == lineage.OutOfScope) && ev.Type == lineage.Influence && ev.Score != nil &&
+				*ev.Score < a.p.Threshold && *ev.Score+clearMargin(ev, a.p) >= a.p.Threshold {
+				closeBlock = true
+			}
 			continue
 		}
 		accepted = true
@@ -665,7 +673,7 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 	case a.p.Trigger != lineage.TriggerUse:
 		if !scored {
 			add(a.edgeGap(GapInfluenceMissing, j))
-		} else if *best < a.p.Threshold && *upper >= a.p.Threshold {
+		} else if *best < a.p.Threshold && (*upper >= a.p.Threshold || closeBlock) {
 			add(a.edgeGap(GapInfluenceClose, j))
 		}
 	case !accepted && !notVerified && !otherMethods:

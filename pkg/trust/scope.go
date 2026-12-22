@@ -180,6 +180,12 @@ func hasEncodedSeparator(s string) bool {
 	return strings.Contains(l, "%2f") || strings.Contains(l, "%5c")
 }
 
+// hasBackslash reports whether s has a "\". A tool that reads it as a path
+// separator (Windows paths, some archive formats) sees segments the scope
+// check does not, perhaps "..", so such a subject matches no prefix
+// pattern either.
+func hasBackslash(s string) bool { return strings.ContainsRune(s, '\\') }
+
 // matches reports whether subject s matches the pattern.
 func (pt pattern) matches(s string) bool {
 	if isURI(s) != pt.uri {
@@ -195,7 +201,7 @@ func (pt pattern) matches(s string) bool {
 	if !pt.prefix {
 		return s == pt.value
 	}
-	return !hasDotSegment(s) && !hasEncodedSeparator(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
+	return !hasDotSegment(s) && !hasEncodedSeparator(s) && !hasBackslash(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
 }
 
 // Check returns "" when the claim is within the scope, and otherwise why it
