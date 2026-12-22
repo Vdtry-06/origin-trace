@@ -37,6 +37,7 @@ The verifier handles keys and signatures as follows:
 - `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
 - If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
 - With several signatures, the best result counts: `valid` > `revoked_key` > `out_of_scope` > `invalid_signature` > `unknown_key`. The results that keep a measurement from clearing (below) rank above those that do not. A record signed by a key out of scope and by another key whose scope covers it is `valid`; signed by a key out of scope and by a revoked key, it is `revoked_key`, so `key_revoked` finds it.
+- One public key under two `keyid`s is two keys that verify the same signature, and the signature takes the better of their results in the same order: with one entry `revoked` and another `trusted` with a scope that does not cover the record, it is `revoked_key` with the revoked entry as `signer`. Loading such a trust root prints `warning: trust root: keys A and B: the same public key: …`; give each public key one entry.
 - A revoked key or identity is checked against its scope too: a record outside it is `out_of_scope`, never `valid_at_signing_revoked_now`, so `accept_signed_before_revocation` does not count it.
 
 **Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
@@ -178,7 +179,7 @@ For each record from a Sigstore bundle, `origin-trace-keyless verify` keeps thre
 | `invalid_signature` | the signature does not verify. A keyless bundle **without a verifiable timestamp** is one too, with `checks.signature: unverifiable_no_timestamp`: its certificate expired minutes after signing, and only a trusted time shows it was valid when used |
 | `unknown_key` | a bundle signed with a key the trust root does not list |
 
-A bundle signed with a key and logged in Rekor or timestamped by a TSA is checked the same way; without either it verifies, but gets no `signed_at`.
+A bundle signed with a key and logged in Rekor or timestamped by a TSA is checked the same way; without either it verifies, but gets no `signed_at`. The key is the one the bundle's `publicKey.hint` names. A `keyid` on the DSSE signature is only a hint, as for `import intoto`, so a bundle whose signature carries one (`"keyid": "ci"`) verifies as one without it.
 
 ### Revoked after signing
 
