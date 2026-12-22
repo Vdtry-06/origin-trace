@@ -1,5 +1,5 @@
 {
-  "version": "origin-trace/trust/v1",
+  "version": "origin-trace/trust/v2",
   "keys": [
     {
       "algorithm": "ed25519",

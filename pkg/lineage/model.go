@@ -149,6 +149,10 @@ const (
 	// unless a policy sets accept_signed_before_revocation and the revocation
 	// reason is rotated. Written by origin-trace-keyless.
 	ValidAtSigningRevokedNow Verification = "valid_at_signing_revoked_now"
+	// OutOfScope: the signature verifies with a trusted key or identity, but
+	// the record is outside the scope the trust root gives it (RFC 0004).
+	// Analysis counts it as unverified. Signer is the key or identity.
+	OutOfScope Verification = "out_of_scope"
 )
 
 // Checks records the separate answers behind a Sigstore verification, as
@@ -178,7 +182,7 @@ const (
 func (v Verification) Known() bool {
 	switch v {
 	case Unverified, Unsigned, SignatureValid, InvalidSignature, UnknownKey, RevokedKey,
-		IdentityMismatch, ValidAtSigningRevokedNow:
+		IdentityMismatch, ValidAtSigningRevokedNow, OutOfScope:
 		return true
 	}
 	return false

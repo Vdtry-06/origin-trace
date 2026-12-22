@@ -202,7 +202,7 @@ func TestParseErrors(t *testing.T) {
 		"revoked-without-time.json": "needs revoked_at",
 		"revoked-bad-time.json":     "RFC 3339",
 		"trusted-with-time.json":    "revoked_at set on a trusted key",
-		"newer-version.json":        `trust root format "origin-trace/trust/v1" is not read by this release, which reads origin-trace/trust/v0; a newer release`,
+		"newer-version.json":        `trust root format "origin-trace/trust/v2" is not read by this release, which reads origin-trace/trust/v0 and origin-trace/trust/v1; a newer release`,
 	}
 	for file, want := range cases {
 		_, err := Load(filepath.Join("testdata", file))

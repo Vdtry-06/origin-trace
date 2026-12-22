@@ -67,6 +67,8 @@ type Identity struct {
 	Status                Status `json:"status"`
 	RevokedAt             string `json:"revoked_at,omitempty"`
 	RevocationReason      Reason `json:"revocation_reason,omitempty"`
+	// Scope limits what the identity is trusted to attest; nil: everything.
+	Scope *Scope `json:"scope,omitempty"`
 
 	revokedAt time.Time
 	ref       *regexp.Regexp

@@ -648,7 +648,7 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 // verificationSummary renders counts per status, strongest first.
 func verificationSummary(counts map[lineage.Verification]int) string {
 	var parts []string
-	for _, v := range []lineage.Verification{lineage.SignatureValid, lineage.RevokedKey, lineage.InvalidSignature,
+	for _, v := range []lineage.Verification{lineage.SignatureValid, lineage.OutOfScope, lineage.RevokedKey, lineage.InvalidSignature,
 		lineage.UnknownKey, lineage.Unsigned, lineage.Unverified} {
 		if counts[v] > 0 {
 			parts = append(parts, fmt.Sprintf("%s=%d", v, counts[v]))
