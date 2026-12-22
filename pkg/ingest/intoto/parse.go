@@ -71,6 +71,8 @@ type Statement struct {
 	Signer string `json:"-"`
 	// Verification is unverified after Parse and set by Verify.
 	Verification lineage.Verification `json:"-"`
+	// ScopeReason says why the statement is out_of_scope; set by Verify.
+	ScopeReason string `json:"-"`
 	// Envelope is the DSSE envelope the statement came from; nil for bare
 	// statements.
 	Envelope *Envelope `json:"-"`

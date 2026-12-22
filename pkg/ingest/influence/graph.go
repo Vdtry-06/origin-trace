@@ -105,6 +105,9 @@ func (m *merger) add(rep Report) {
 		m.issue(lineage.CodeInvalidSignature, "warning", rep.Source, "INVALID SIGNATURE (key %q): the report may have been altered after signing; its scores are recorded as invalid_signature and never counted by impact",
 			rep.Signer)
 	}
+	if rep.Verification == lineage.OutOfScope {
+		m.issue(lineage.CodeSignerOutOfScope, "warning", rep.Source, "out of scope: %s; recorded as out_of_scope and counted as unverified", rep.ScopeReason)
+	}
 	subject := map[string]bool{}
 	if rep.Statement != nil {
 		for _, s := range rep.Statement.Subject {
