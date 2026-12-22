@@ -123,16 +123,17 @@ type Gap struct {
 
 	key            string
 	id             int
-	ref            string     // ref-level kinds: the records' ref
-	edge           int        // edge-level kinds, and ref-level kinds whose records have no ref; else -1
-	input          string     // by_name
-	table, version string     // version_unknown
-	virt           []int      // version_unknown: indices into gapAnalysis.virt
-	edges          []int      // the edges its fill changes, ascending
-	nec            []int      // confirm-only: edges with no record outside the gap
-	group          *nameGroup // by_name: the two records its fill needs
-	reach          []string   // unverified, not_accepted: "place\x00version" its record names instead of the place
-	na             string     // not ranked: why
+	ref            string          // ref-level kinds: the records' ref
+	edge           int             // edge-level kinds, and ref-level kinds whose records have no ref; else -1
+	input          string          // by_name
+	table, version string          // version_unknown
+	records        map[string]bool // version_unknown: the records it copies, by run ID or edge
+	virt           []int           // version_unknown: indices into gapAnalysis.virt
+	edges          []int           // the edges its fill changes, ascending
+	nec            []int           // confirm-only: edges with no record outside the gap
+	group          *nameGroup      // by_name: the two records its fill needs
+	reach          []string        // unverified, not_accepted: "place\x00version" its record names instead of the place
+	na             string          // not ranked: why
 	confirmed      int
 	refuted        int
 	either         int
@@ -871,8 +872,9 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 	t, v := g.table, g.version
 	va, _ := a.ix.Artifact(v)
 	var es []lineage.Edge
-	attested := false // a reading attestation cannot name the version
-	copies := func(e lineage.Edge, read bool) {
+	var recs [][]string // per edge of es, the records it copies
+	attested := false   // a reading attestation cannot name the version
+	copies := func(j int, e lineage.Edge, read bool) {
 		var evs []lineage.Evidence
 		for _, ev := range e.Evidence {
 			switch {
@@ -894,20 +896,29 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 			evs = append(evs, ev)
 		}
 		if len(evs) > 0 {
+			var rs []string
+			for _, ev := range evs {
+				if ev.Ref != "" {
+					rs = append(rs, "run\x00"+ev.Ref)
+				} else {
+					rs = append(rs, fmt.Sprintf("edge\x00%d", j))
+				}
+			}
 			e.Evidence = evs
 			es = append(es, e)
+			recs = append(recs, rs)
 		}
 	}
 	for _, j := range a.ix.InEdgeIndices(t) {
 		if e := a.edges[j]; e.From != v {
 			e.To = v
-			copies(e, false)
+			copies(j, e, false)
 		}
 	}
 	for _, j := range a.ix.OutEdgeIndices(t) {
 		if e := a.edges[j]; e.To != v {
 			e.From = v
-			copies(e, true)
+			copies(j, e, true)
 		}
 	}
 	refused := map[string]bool{}
@@ -928,9 +939,14 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 		if len(refused) > 0 {
 			e.Evidence = slices.DeleteFunc(e.Evidence, func(ev lineage.Evidence) bool { return refused[ev.Ref] })
 		}
-		if len(e.Evidence) > 0 {
+		if len(e.Evidence) > 0 && a.addVirt(g, e) {
 			kept = true
-			a.addVirt(g, e)
+			if g.records == nil {
+				g.records = map[string]bool{}
+			}
+			for _, r := range recs[i] {
+				g.records[r] = true
+			}
 		}
 	}
 	switch {
@@ -2530,6 +2546,34 @@ func (a *gapAnalysis) cycleWith(S []*Gap, g *Gap) bool {
 	return false
 }
 
+// alternative reports whether g and a gap of S are two answers to one
+// question: version_unknown gaps of the same table, for different versions,
+// that copy a record in common. The record names one version of the table
+// it wrote or read, not both, so a suggestion takes at most one of them.
+// Import accepts both records (the run then wrote two versions), which is
+// why the suggestion has to leave them out itself.
+func alternative(g *Gap, S []*Gap) bool {
+	if g.Kind != GapVersionUnknown {
+		return false
+	}
+	return slices.ContainsFunc(S, func(x *Gap) bool {
+		if x == g || x.Kind != GapVersionUnknown || x.table != g.table || x.version == g.version {
+			return false
+		}
+		for r := range x.records {
+			if g.records[r] {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// alternatives reports whether S holds two gaps that are alternatives.
+func alternatives(S []*Gap) bool {
+	return slices.ContainsFunc(S, func(g *Gap) bool { return alternative(g, S) })
+}
+
 // interacts reports whether g's fill and a fill of S concern the same run:
 // a run with a gap of each, or a run whose record one fill copies (a
 // version fill, either side of a by_name group) and the other changes.
@@ -2629,7 +2673,8 @@ func (a *gapAnalysis) choose(k int) ([]*Gap, int, string) {
 	S, settled := a.greedy(k)
 	all := slices.Clone(S)
 	for _, g := range a.gaps {
-		if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) {
+		// One answer to each question: greedy's, or the first found.
+		if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) && !alternative(g, all) {
 			all = append(all, g)
 		}
 	}
@@ -2706,7 +2751,7 @@ func (a *gapAnalysis) greedy(k int) ([]*Gap, int) {
 		conf := a.newConfirmer(S, base)
 		var cands []*Gap
 		for _, g := range a.gaps {
-			if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) && !refused[g] && conf.opens(g) {
+			if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) && !refused[g] && !alternative(g, S) && conf.opens(g) {
 				cands = append(cands, g)
 			}
 		}
