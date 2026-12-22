@@ -36,7 +36,8 @@ The verifier handles keys and signatures as follows:
 - ECDSA P-256 signatures are accepted both as ASN.1 DER (cosign / Sigstore style) and as raw `r||s` (the DSSE reference implementation's form).
 - `keyid` is only a hint, which DSSE says "MUST NOT be used for security decisions". Every key is tried, and `signer` records the trust-root key that actually verified.
 - If no `keyid` is given, `invalid_signature` and `unknown_key` cannot be told apart, and the result is `unknown_key`.
-- With several signatures, the best result counts: `valid` > `out_of_scope` > `revoked_key` > `invalid_signature` > `unknown_key`. A record signed by a key out of scope and by another key whose scope covers it is `valid`.
+- With several signatures, the best result counts: `valid` > `revoked_key` > `invalid_signature` > `out_of_scope` > `unknown_key`. An out-of-scope signature counts as unverified, like an unknown key. A record signed by a key out of scope and by another key whose scope covers it is `valid`; signed by a key out of scope and by a revoked key, it is `revoked_key`, so `key_revoked` finds it.
+- A revoked key or identity is checked against its scope too: a record outside it is `out_of_scope`, never `valid_at_signing_revoked_now`, so `accept_signed_before_revocation` does not count it.
 
 **Evidence with an invalid signature never counts.** `invalid_signature` means the payload no longer matches its signature: it may have been altered after signing, e.g. a score or a builder ID changed. `impact` ignores such evidence for every evidence type and every policy, with or without `require_verified`. The note says `evidence with invalid signature ignored [...]`. Importing also never lets a non-valid record replace a `valid` one with the same identity: the valid one is kept and the import warns.
 
