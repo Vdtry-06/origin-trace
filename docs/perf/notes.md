@@ -290,7 +290,7 @@ From 10,000 to 100,000 nodes the ranking grows 16 to 17 times, `impact` 19 times
 
 The copy adds about one `impact` per policy with a suggestion: at 100,000 nodes the ranking now takes 3.2 times `impact` with trigger `use`, and 8.0 times with both policies.
 
-**At 1,000,000 nodes, on the bench runner.** The bench workflow ran by hand on both commits, started the same minute on the same runner type (4 CPUs, AMD EPYC 7763, 15.6 GiB): run 51032406388 on 4039f29 and run 51032413561 on ab2eb12 ([before](bench/actions-ubuntu-24.04-suggestion-copy-before.txt), [after](bench/actions-ubuntu-24.04-suggestion-copy-after.txt)). Each operation ran once.
+**At 1,000,000 nodes, on the bench runner.** The bench workflow ran by hand on both commits, started the same minute on the same runner type (4 CPUs, AMD EPYC 7763, 15.6 GiB): run 51032406388 on 4039f29 and run 51032413561 on ab2eb12 ([before](suggestion-copy/before.txt), [after](suggestion-copy/after.txt)). Each operation ran once.
 
 | Operation | 4039f29 | ab2eb12 |
 |---|---:|---:|
