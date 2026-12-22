@@ -68,14 +68,18 @@ type Result struct {
 }
 
 // rank orders outcomes for envelopes with several signatures:
-// valid > out_of_scope > revoked_key > invalid_signature > unknown_key.
+// valid > revoked_key > out_of_scope > invalid_signature > unknown_key.
+// The two results that keep an influence measurement from clearing under
+// require_verified rank above those that do not (RFC 0004 §2), and a
+// revoked key that also signed is the one recorded, so that key_revoked
+// finds the evidence.
 func rank(v lineage.Verification) int {
 	switch v {
 	case lineage.SignatureValid:
 		return 5
-	case lineage.OutOfScope:
-		return 4
 	case lineage.RevokedKey:
+		return 4
+	case lineage.OutOfScope:
 		return 3
 	case lineage.InvalidSignature:
 		return 2
@@ -134,15 +138,29 @@ func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
 				}
 				return Result{Status: lineage.SignatureValid, KeyID: k.KeyID}
 			}
+			// A revoked key is checked against its scope too: a record it
+			// was never trusted for must not count as signed before the
+			// revocation either.
+			if claim != nil {
+				if why := r.OutOfScope(k.KeyID, *claim); why != "" {
+					if out == nil {
+						out = &Result{Status: lineage.OutOfScope, KeyID: k.KeyID, Reason: why}
+					}
+					continue
+				}
+			}
 			if revoked == "" {
 				revoked = k.KeyID
 			}
 		}
-		if out != nil {
-			return *out
-		}
+		// One signature that several keys of the root verify (one public
+		// key under two key IDs): the best status, as for an envelope's
+		// signatures (rank).
 		if revoked != "" {
 			return Result{Status: lineage.RevokedKey, KeyID: revoked}
+		}
+		if out != nil {
+			return *out
 		}
 	}
 	if _, known := r.Key(s.KeyID); known {

@@ -802,10 +802,13 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// the edge clears, that measurement passed with no margin, even when
 	// another one, with a margin, gives upper (#116).
 	noMargin := false
-	// blocker is an out_of_scope measurement that, counted, would keep the
-	// edge from clearing: under require_verified it never decides, but it
-	// stops a clear (RFC 0004).
+	// blocker is a signed measurement that does not count (revoked_key or
+	// out_of_scope) and that, counted, would keep the edge from clearing:
+	// under require_verified it never decides, but it stops a clear (RFC
+	// 0004 §2). An unsigned measurement does not (#119), and one with an
+	// invalid signature changes nothing.
 	var blocker *lineage.Evidence
+	var blockerWhy string
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -826,15 +829,25 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 		if p.RequireVerified {
 			if v := effective(ev, opt.Trust, p); v != lineage.SignatureValid {
 				nv := fmt.Sprintf("%s:%s", ev.Type, v)
-				if v == lineage.OutOfScope {
-					if why := outOfScopeNote(ev, opt.Trust); why != "" {
-						nv += " (" + why + ")"
+				var why string
+				switch v {
+				case lineage.OutOfScope:
+					if n := outOfScopeNote(ev, opt.Trust); n != "" {
+						nv += " (" + n + ")"
+						why = "out of its signer's scope (" + n + ")"
+					} else {
+						why = "out of its signer's scope"
 					}
-					if ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&
-						(blocker == nil || *ev.Score > *blocker.Score) {
-						b := ev
-						blocker = &b
+				case lineage.RevokedKey:
+					why = "signed by a revoked key or identity"
+					if ev.Signer != "" {
+						why = "signed by " + ev.Signer + ", revoked"
 					}
+				}
+				if why != "" && ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&
+					(blocker == nil || *ev.Score > *blocker.Score) {
+					b := ev
+					blocker, blockerWhy = &b, why
 				}
 				notVerified = append(notVerified, nv)
 				continue
@@ -885,8 +898,8 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 			upperScore, upperMargin, p.Threshold)
 	}
 	if blocker != nil {
-		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g out of its signer's scope (%s) keeps it from clearing",
-			*best, p.Threshold, *blocker.Score, outOfScopeNote(*blocker, opt.Trust))
+		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g %s keeps it from clearing",
+			*best, p.Threshold, *blocker.Score, blockerWhy)
 	}
 	if opt.unmargined && noMargin {
 		return NeedsReview, "cleared with no margin"

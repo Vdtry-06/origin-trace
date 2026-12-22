@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	mrand "math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -163,5 +164,72 @@ func TestOutOfScopeMeasurementBlocksClear(t *testing.T) {
 	// Without require_verified it counts, as an unsigned one would.
 	if s, _ := note(graph(false, &hi, nil), scoped); s != Affected {
 		t.Fatalf("not require_verified: %s", s)
+	}
+}
+
+// A record signed before a rotation by a key whose scope does not cover it
+// is never counted as valid, even under a policy that accepts signatures
+// made before a rotation: import and origin-trace-keyless now record it
+// out_of_scope, and a graph that still says valid_at_signing_revoked_now
+// is read as out_of_scope with -trust. The result is needs_review, never
+// affected.
+func TestRevokedOutOfScopeNotAffected(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	doc, _ := json.Marshal(map[string]any{"version": trust.VersionV1, "keys": []map[string]any{
+		{"keyid": "k", "algorithm": "ed25519", "status": "revoked", "revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "rotated",
+			"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "scope": map[string]any{"evidence": []string{"influence"}}}}})
+	root, err := trust.Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		v    lineage.Verification
+	}{{"recorded out_of_scope", lineage.OutOfScope}, {"recorded valid_at_signing_revoked_now", lineage.ValidAtSigningRevokedNow}} {
+		evs := []lineage.Evidence{
+			{Type: lineage.Execution, Verification: c.v, Signer: "k", SignedAt: "2026-12-01T00:00:00Z", Builder: "https://ci/b",
+				Checks: &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}}}
+		g := &lineage.Graph{Version: lineage.Version,
+			Artifacts: []lineage.Artifact{{ID: "D", Kind: lineage.KindDataset}, {ID: "M", Kind: lineage.KindModel}},
+			Edges:     []lineage.Edge{{From: "D", To: "M", Relation: "trained_on", Evidence: evs}},
+			Policies: []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerUse, RequireVerified: true, AcceptSignedBeforeRevocation: true,
+				AcceptEvidence: []lineage.EvidenceType{lineage.Execution}}}}
+		if st := statusesWith(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "D"}, root); st["M"] != NeedsReview {
+			t.Errorf("%s: M is %s", c.name, st["M"])
+		}
+	}
+}
+
+// Under require_verified a signed measurement that does not count blocks a
+// clear when its score and margin reach the threshold: revoked_key, with
+// or without scopes, as out_of_scope does (RFC 0004 §2). An unsigned one
+// does not (#119), nor one with an invalid signature.
+func TestRevokedMeasurementBlocksClear(t *testing.T) {
+	lo, hi := 0.1, 0.9
+	for _, c := range []struct {
+		v    lineage.Verification
+		want Status
+		note string
+	}{
+		{lineage.RevokedKey, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 signed by k2, revoked keeps it from clearing"},
+		{lineage.Unsigned, Cleared, "influence 0.1 < threshold 0.5"},
+		{lineage.InvalidSignature, Cleared, "influence 0.1 < threshold 0.5"},
+	} {
+		e := lineage.Edge{From: "D", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{
+			{Type: lineage.Influence, Method: "m", Score: &lo, Verification: lineage.SignatureValid, Signer: "k1"},
+			{Type: lineage.Influence, Method: "m", Score: &hi, Verification: c.v, Signer: "k2"}}}
+		g := &lineage.Graph{Version: lineage.Version,
+			Artifacts: []lineage.Artifact{{ID: "D", Kind: lineage.KindDataset}, {ID: "M", Kind: lineage.KindModel}},
+			Edges:     []lineage.Edge{e},
+			Policies:  []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+		ix, issues := lineage.Build(g)
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		s, note := verdict(ix, e, g.Policies[0], Options{Mode: ModeEvidence})
+		if s != c.want || !strings.HasPrefix(note, c.note) {
+			t.Errorf("%s: %s (%s)", c.v, s, note)
+		}
 	}
 }

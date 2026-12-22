@@ -280,4 +280,27 @@ Measured once at 0c0c0ce, in WSL (2 CPUs, 3.8 GiB, `free -m` showed 993 MiB used
 
 From 10,000 to 100,000 nodes the ranking grows 16 to 17 times, `impact` 19 times. With trigger `use` the section takes 1.19 times what `impact` takes at 100,000 nodes; RFC 0002 §7 set the target at no more than `impact` itself, for up to 1,024 gaps, and this graph has about 150,000. With both policies it takes 3.85 times. One run on the Windows host just before (16 threads; the ranking runs on one) gave 344 ms for `impact`, 392 ms and 1.32 s at 100,000 nodes.
 
+**Measured again, 2026-12-22,** after every suggestion became counted by `impact` on a copy of the graph with its records (RFC 0002, correction for gaps of one run). Once each, in WSL (2 CPUs, 3.8 GiB, `free -m` showed 463 MiB used before the run, load average 0.70), nothing else running; the commit before the change (4039f29) and the change (cb92b79) one after the other:
+
+| Operation | 4039f29, 10,000 nodes | 4039f29, 100,000 nodes | cb92b79, 10,000 nodes | cb92b79, 100,000 nodes |
+|---|---:|---:|---:|---:|
+| Impact | 20.1 ms | 351 ms | 20.5 ms | 368 ms |
+| RankGaps, trigger=use | 34.0 ms, 20.3 MB | 508 ms, 199 MB | 75.4 ms, 50.4 MB | 1.17 s, 493 MB |
+| RankGaps, trigger=influence (both policies) | 121 ms, 80.2 MB | 1.65 s, 831 MB | 184 ms, 140 MB | 2.95 s, 1.42 GB |
+
+The copy adds about one `impact` per policy with a suggestion: at 100,000 nodes the ranking now takes 3.2 times `impact` with trigger `use`, and 8.0 times with both policies.
+
+**At 1,000,000 nodes, on the bench runner.** The bench workflow ran by hand on both commits, started the same minute on the same runner type (4 CPUs, AMD EPYC 7763, 15.6 GiB): run 51032406388 on 4039f29 and run 51032413561 on ab2eb12 ([before](suggestion-copy/before.txt), [after](suggestion-copy/after.txt)). Each operation ran once.
+
+| Operation | 4039f29 | ab2eb12 |
+|---|---:|---:|
+| Impact | 5.44 s | 6.91 s |
+| RankGaps, trigger=use | 6.50 s, 2.00 GB | 18.2 s, 5.42 GB |
+| RankGaps, trigger=influence (both policies) | 20.6 s, 8.33 GB | 41.9 s, 15.2 GB |
+| RankGapsExact, lifts=0 | 13.4 s | 24.4 s |
+| RankGapsExact, lifts=40, default (N=0) | 13.4 s | 23.6 s |
+| RankGapsExact, lifts=40, exact=all | 1,897 s | 1,936 s |
+
+Impact's code is the same in both, so its 27% difference is the spread between two single runs on shared runners; the ratios below take each run's own Impact, and against the other run's they would be about a quarter higher or lower. The ranking takes 2.6 times Impact with trigger `use` (1.19 before) and 6.1 times with both policies (3.79 before); in seconds, 2.8 and 2.0 times what it took. The section with many gaps that change a verdict (`lifts=40, exact=all`) changes by 2%, within the spread: there the copies of each gap cost far more than the one for the suggestion.
+
 Before 0c0c0ce the passes visited the whole graph for every 64 gaps. On the Windows host, one iteration at 10,000 nodes took 959 ms (`impact`: 14.2 ms in the same run); 100,000 nodes was not run. Now a gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach. What is left is linear: building the support graph and the verdict of each edge under each fill.

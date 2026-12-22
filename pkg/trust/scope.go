@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -77,8 +78,24 @@ func hasDotSegment(s string) bool {
 	return false
 }
 
+// ErrSubjectsUnsupported refuses a scope with subjects. A subject name is
+// chosen by the signer, while import joins the record to an artifact by
+// digest (and to a place by its uri), so a subjects scope would not limit
+// which artifacts a key vouches for. Binding subjects to the artifacts of
+// the graph is deferred (RFC 0004, "Deferred: binding subjects to
+// artifacts"); until then the dimension is refused at load rather than
+// ignored, which would trust the key for everything.
+var ErrSubjectsUnsupported = errors.New("subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004")
+
+// subjectsSupported lets this package's tests load subject patterns, whose
+// matching the deferred design keeps.
+var subjectsSupported = false
+
 // init validates the scope and parses its patterns.
 func (s *Scope) init() error {
+	if s.Subjects != nil && !subjectsSupported {
+		return fmt.Errorf("scope: %w", ErrSubjectsUnsupported)
+	}
 	for _, d := range []struct {
 		name string
 		n    int
@@ -154,6 +171,21 @@ func parsePattern(p string) (pattern, error) {
 	return pt, nil
 }
 
+// hasEncodedSeparator reports whether s has an escaped "/" or "\" (%2F,
+// %5C, in either case). A tool that decodes them reads more path segments,
+// perhaps "..", than the scope check sees, so such a subject matches no
+// prefix pattern. An exact pattern can still name it.
+func hasEncodedSeparator(s string) bool {
+	l := strings.ToLower(s)
+	return strings.Contains(l, "%2f") || strings.Contains(l, "%5c")
+}
+
+// hasBackslash reports whether s has a "\". A tool that reads it as a path
+// separator (Windows paths, some archive formats) sees segments the scope
+// check does not, perhaps "..", so such a subject matches no prefix
+// pattern either.
+func hasBackslash(s string) bool { return strings.ContainsRune(s, '\\') }
+
 // matches reports whether subject s matches the pattern.
 func (pt pattern) matches(s string) bool {
 	if isURI(s) != pt.uri {
@@ -169,7 +201,7 @@ func (pt pattern) matches(s string) bool {
 	if !pt.prefix {
 		return s == pt.value
 	}
-	return !hasDotSegment(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
+	return !hasDotSegment(s) && !hasEncodedSeparator(s) && !hasBackslash(s) && len(s) > len(pt.value) && strings.HasPrefix(s, pt.value)
 }
 
 // Check returns "" when the claim is within the scope, and otherwise why it
@@ -272,6 +304,12 @@ func (r *Root) EvidenceScope(ev lineage.Evidence) string {
 		return ""
 	}
 	c := Claim{Evidence: []lineage.EvidenceType{ev.Type}}
+	if ev.Type == lineage.Execution || ev.Type == lineage.Integrity {
+		// A signed record gives these two only together (SLSA provenance),
+		// and verify checks the scope against the whole record: judge each
+		// as the record, so that both give verify's answer and reason.
+		c.Evidence = []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
+	}
 	part := Scope{Evidence: s.Evidence}
 	switch ev.Type {
 	case lineage.Execution:
