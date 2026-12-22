@@ -90,7 +90,7 @@
 <div class="finding" id="{{.Anchor}}">
 <p><span class="status {{lower .Status}}">{{upper .Status}}</span> <span class="id">{{vis .Artifact}}</span></p>
 {{if .Digest}}<p class="muted">Digest: <span class="id">{{vis .Digest}}</span></p>{{end}}
-{{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}{{range .NameJoins}}<p class="caveat">{{vis (join .)}}</p>{{end}}
+{{if .Caveat}}<p>Caveat: {{vis .Caveat}}</p>{{end}}{{if .NoMargin}}<p class="caveat">No margin: {{vis noMarginText}}.</p>{{end}}{{range .NameJoins}}<p class="caveat">{{vis (join .)}}</p>{{end}}
 {{$f := .}}{{with parentName $f}}<p>Path: {{$f.Len}} hops from <span class="id">{{vis $f.Source}}</span>. {{sharedHops $f}} the path of <a href="#{{$f.ParentAnchor}}"><span class="id">{{vis .}}</span></a>.</p>
 <ol class="path" start="{{startAt $f}}">{{else}}<ol class="path">{{end}}
 {{range .OwnHops}}<li><span class="id">{{vis .Edge}}</span> <span class="status {{lower .Verdict}}">[{{.Verdict}}]</span>: {{vis .Note}}

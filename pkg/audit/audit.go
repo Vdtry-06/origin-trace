@@ -92,6 +92,9 @@ type Finding struct {
 	Status  impact.Status `json:"status"`
 	Reason  string        `json:"reason"`
 	Caveat  string        `json:"caveat,omitempty"`
+	// NoMargin: cleared, resting on a measurement with no margin
+	// (impact.Finding.NoMargin).
+	NoMargin bool `json:"no_clear_margin,omitempty"`
 	// NameJoins are the records joined to this artifact by URI alone (a
 	// name), not by digest.
 	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
@@ -120,6 +123,7 @@ type findingJSON struct {
 	Basis     string             `json:"basis,omitempty"`
 	Reason    string             `json:"reason"`
 	Caveat    string             `json:"caveat,omitempty"`
+	NoMargin  bool               `json:"no_clear_margin,omitempty"`
 	NameJoins []lineage.NameJoin `json:"name_joins,omitempty"`
 	Path      []Hop              `json:"path"`
 }
@@ -130,7 +134,7 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		return json.Marshal(f.hole)
 	}
 	return json.Marshal(findingJSON{Artifact: f.Artifact, Name: f.Name, Kind: f.Kind, Digest: f.Digest, Version: f.Version,
-		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Basis: f.imp.Basis(), Reason: f.Reason, Caveat: f.Caveat, NameJoins: f.NameJoins,
+		Series: f.Series, Aliases: f.Aliases, Status: f.Status, Basis: f.imp.Basis(), Reason: f.Reason, Caveat: f.Caveat, NoMargin: f.NoMargin, NameJoins: f.NameJoins,
 		Path: f.Path()})
 }
 
@@ -420,7 +424,7 @@ func Build(in Input) *Report {
 			a := artifacts[f.Artifact]
 			version, series, aliases := versionOf(a)
 			out := Finding{Artifact: f.Artifact, Name: a.Name, Kind: a.Kind, Digest: a.Digest(), Version: version, Series: series, Aliases: aliases, NameJoins: a.NameJoins(),
-				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, imp: f, rows: rows, anchor: anchors[f.Artifact]}
+				Status: f.Status, Reason: f.Reason(), Caveat: f.Caveat, NoMargin: f.NoMargin, imp: f, rows: rows, anchor: anchors[f.Artifact]}
 			if p, _ := f.Parent(); p != "" {
 				out.parent = anchors[p]
 			}

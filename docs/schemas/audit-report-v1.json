@@ -120,6 +120,9 @@
           },
           "type": "array"
         },
+        "no_clear_margin": {
+          "type": "boolean"
+        },
         "path": {
           "oneOf": [
             {

@@ -104,6 +104,13 @@ type Finding struct {
 	// the artifact crosses a declared-only edge or an artifact without a
 	// digest. It never changes Status.
 	Caveat string
+	// NoMargin marks a cleared finding that rests on an edge cleared with
+	// no margin: the policy sets no clear_margin and the deciding
+	// measurement has no stderr, so a noisy measurement just below the
+	// threshold cleared it (#116). It is cleared only because of such an
+	// edge: were those edges needs_review, it would not be. It never
+	// changes Status.
+	NoMargin bool
 
 	last *pathNode // the last hop of the path; nil when there is none
 	hole string    // set only while Report.WriteJSON marshals a skeleton
@@ -227,7 +234,8 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		Basis    string `json:"basis,omitempty"`
 		Path     []Hop  `json:"path,omitempty"`
 		Caveat   string `json:"caveat,omitempty"`
-	}{f.Artifact, f.Status, f.Basis(), f.Path(), f.Caveat})
+		NoMargin bool   `json:"no_clear_margin,omitempty"`
+	}{f.Artifact, f.Status, f.Basis(), f.Path(), f.Caveat, f.NoMargin})
 }
 
 // BasisInfluence is the basis of a cleared finding: an influence
@@ -337,6 +345,10 @@ type Options struct {
 	// ListNoLeverage makes RankGaps fill GapReport.NoLeverageGaps, so that
 	// a test can compare a count of 0 with import too.
 	ListNoLeverage bool
+
+	// unmargined: decide returns needs_review instead of cleared when the
+	// clearing measurement has no margin (markNoMargin).
+	unmargined bool
 }
 
 // Analyze computes the impact of ev on the lineage in ix.
@@ -427,8 +439,11 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	seen := map[string]bool{}
+	noMargin := 0
 	for _, p := range policies {
-		res := propagate(ix, policySources(ix, p, ev.Target, sources), p, opt)
+		srcs := policySources(ix, p, ev.Target, sources)
+		res := propagate(ix, srcs, p, opt)
+		noMargin += markNoMargin(ix, srcs, p, opt, res.Findings)
 		for _, n := range res.scopeNotes {
 			if !seen[n] {
 				seen[n] = true
@@ -440,7 +455,42 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	if n := rep.Count(Cleared); n > 0 {
 		rep.Notes = append(rep.Notes, ClearedNote(n))
 	}
+	if noMargin > 0 {
+		rep.Notes = append(rep.Notes, NoMarginNote(noMargin))
+	}
 	return rep, nil
+}
+
+// markNoMargin sets NoMargin on the cleared findings fs of policy p that
+// rest on an edge cleared with no margin, and returns how many. Such a
+// finding is no longer cleared when those edges are needs_review instead:
+// propagation runs again with them so, only when p sets no clear_margin
+// and something is cleared (a clear_margin above 0 gives every
+// measurement a margin).
+func markNoMargin(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options, fs []Finding) int {
+	if p.ClearMargin > 0 || !slices.ContainsFunc(fs, func(f Finding) bool { return f.Status == Cleared }) {
+		return 0
+	}
+	opt.unmargined = true
+	strict := propagateStatuses(ix, srcs, p, opt)
+	n := 0
+	for i := range fs {
+		if fs[i].Status == Cleared && strict[fs[i].Artifact] != Cleared {
+			fs[i].NoMargin = true
+			n++
+		}
+	}
+	return n
+}
+
+// NoMarginText marks a cleared finding with NoMargin in reports.
+const NoMarginText = "cleared with no margin: the policy sets no clear_margin and the measurement has no stderr, so a measurement just below the threshold, within its noise, clears it"
+
+// NoMarginNote says that n cleared findings rest on a measurement with no
+// margin (#116).
+func NoMarginNote(n int) string {
+	return fmt.Sprintf("%d cleared %s on influence measurements with no margin: the policy sets no clear_margin and the measurements have no stderr, so a noisy measurement just below the threshold clears; set clear_margin (docs/propagation.md)",
+		n, plural(n, "result rests", "results rest"))
 }
 
 // ClearedNote says that n cleared findings rest on influence, which is
@@ -827,6 +877,9 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	if blocker != nil {
 		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g out of its signer's scope (%s) keeps it from clearing",
 			*best, p.Threshold, *blocker.Score, outOfScopeNote(*blocker, opt.Trust))
+	}
+	if opt.unmargined && upperMargin == 0 {
+		return NeedsReview, "cleared with no margin"
 	}
 	note := fmt.Sprintf("influence %.3g < threshold %.3g", *best, p.Threshold)
 	if upperMargin > 0 {

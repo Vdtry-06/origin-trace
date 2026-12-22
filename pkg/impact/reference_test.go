@@ -22,6 +22,9 @@ type refFinding struct {
 	Basis  string `json:"basis,omitempty"`
 	Path   []Hop  `json:"path,omitempty"`
 	Caveat string `json:"caveat,omitempty"`
+	// NoMargin is added to the old layout (#116); refNoMargin computes it
+	// its own way.
+	NoMargin bool `json:"no_clear_margin,omitempty"`
 }
 
 // Reason is the old Finding.Reason.
@@ -122,8 +125,48 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 		}
 		res.Findings = append(res.Findings, f)
 	}
+	if p.ClearMargin == 0 {
+		strict := refStrictStatuses(ix, srcs, p, opt)
+		for i := range res.Findings {
+			res.Findings[i].NoMargin = res.Findings[i].Status == Cleared && strict[res.Findings[i].Artifact] != Cleared
+		}
+	}
 	refSortFindings(res.Findings)
 	return res
+}
+
+// refStrictStatuses propagates as refPropagate does, but reads an edge
+// cleared by a note without "+ margin" (decide writes the margin when there
+// is one) as needs_review: the statuses were every clear with no margin
+// not a clear.
+func refStrictStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) map[string]Status {
+	status := map[string]Status{}
+	for _, s := range srcs {
+		status[s] = Affected
+	}
+	for _, id := range ix.Order() {
+		if _, src := status[id]; src {
+			continue
+		}
+		best, reached := Cleared, false
+		for _, e := range ix.In(id) {
+			ps, ok := status[e.From]
+			if !ok {
+				continue
+			}
+			v, note := verdict(ix, e, p, opt)
+			if v == Cleared && !strings.Contains(note, "+ margin") {
+				v = NeedsReview
+			}
+			if s := min(ps, v); !reached || s > best {
+				best, reached = s, true
+			}
+		}
+		if reached {
+			status[id] = best
+		}
+	}
+	return status
 }
 
 // keyRevocation marks every artifact with evidence signed by key as
