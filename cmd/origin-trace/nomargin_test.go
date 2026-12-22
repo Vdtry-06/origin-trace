@@ -30,12 +30,15 @@ func TestNoMarginInReports(t *testing.T) {
 			if strings.Contains(out, mark) != want {
 				t.Errorf("margin %g, %s: mark %q present %t\n%s", margin, what, mark, !want, out)
 			}
+			if strings.Contains(out, "No margin:") || strings.Contains(out, "margin:** cleared with no margin") || strings.Contains(out, "margin: cleared with no margin") {
+				t.Errorf("margin %g, %s: label repeated\n%s", margin, what, out)
+			}
 		}
 		ev := "dataset_right_revoked:D"
 		check("impact text", runOK(t, 0, "impact", "-g", path, "-e", ev), "note: "+impact.NoMarginText)
 		check("impact json", runOK(t, 0, "impact", "-g", path, "-e", ev, "-format", "json"), `"no_clear_margin": true`)
-		check("audit md", runOK(t, 0, "audit", "-g", path, "-e", ev, "-format", "md"), "**No margin:** cleared with no margin")
-		check("audit html", runOK(t, 0, "audit", "-g", path, "-e", ev, "-format", "html"), "No margin: cleared with no margin")
+		check("audit md", runOK(t, 0, "audit", "-g", path, "-e", ev, "-format", "md"), "**Cleared with no margin:** the policy sets no clear\\_margin")
+		check("audit html", runOK(t, 0, "audit", "-g", path, "-e", ev, "-format", "html"), "Cleared with no margin: the policy sets no clear_margin")
 		check("audit json", runOK(t, 0, "audit", "-g", path, "-e", ev, "-format", "json"), `"no_clear_margin": true`)
 	}
 }

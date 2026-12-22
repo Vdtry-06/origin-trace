@@ -484,7 +484,11 @@ func markNoMargin(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 }
 
 // NoMarginText marks a cleared finding with NoMargin in reports.
-const NoMarginText = "cleared with no margin: the policy sets no clear_margin and a measurement has no stderr, or stderr 0, so a measurement just below the threshold, within its noise, clears it"
+const NoMarginText = "cleared with no margin: " + NoMarginReason
+
+// NoMarginReason is NoMarginText without its label, for reports that set
+// the label apart.
+const NoMarginReason = "the policy sets no clear_margin and a measurement has no stderr, or stderr 0, so a measurement just below the threshold, within its noise, clears it"
 
 // NoMarginNote says that n cleared findings rest on a measurement with no
 // margin (#116).
