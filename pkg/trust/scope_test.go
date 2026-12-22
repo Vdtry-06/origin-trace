@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,34 @@ import (
 
 // scopedRoot is a v1 root with key "ed" scoped to scope, and key "ec"
 // unscoped, using k's public keys.
+// allowSubjects lets a test load subject patterns: their matching is kept
+// for the deferred design of RFC 0004, though Parse refuses them.
+func allowSubjects(t *testing.T) {
+	subjectsSupported = true
+	t.Cleanup(func() { subjectsSupported = false })
+}
+
+// Subjects are refused at load, for keys and keyless identities, with the
+// entry: a subject name does not bind the artifact (RFC 0004, deferred).
+func TestSubjectsRefused(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"evidence": []string{"execution"}, "subjects": []string{"models/*"}}}}})
+	_, err := Parse(doc)
+	if want := `key "ed": scope: subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004`; err == nil || err.Error() != want {
+		t.Errorf("key: %v, want %s", err, want)
+	}
+	if !errors.Is(err, ErrSubjectsUnsupported) {
+		t.Error("not ErrSubjectsUnsupported")
+	}
+	id := `{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*","status":"trusted","scope":{"subjects":["models/*"]}}`
+	_, err = Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[` + id + `]}`))
+	if err == nil || !strings.HasPrefix(err.Error(), `identity "release": scope: subjects is not supported in this release`) {
+		t.Errorf("identity: %v", err)
+	}
+}
+
 func scopedRoot(t *testing.T, k *testKeys, scope map[string]any) *Root {
 	t.Helper()
 	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
@@ -27,14 +56,15 @@ func scopedRoot(t *testing.T, k *testKeys, scope map[string]any) *Root {
 }
 
 func TestSubjectPatterns(t *testing.T) {
+	allowSubjects(t)
 	k := newKeys(t)
 	r := scopedRoot(t, k, map[string]any{"subjects": []string{"s3://example-raw/*", "models/*", "photos-clean.tar", "s3://exact-bucket"}})
 	s := r.ScopeOf("ed")
 	cases := map[string]bool{
 		"s3://example-raw/a/b":        true,
 		"S3://EXAMPLE-RAW/a":          true,
-		"s3://example-raw/a%2Fb":      true,
-		"s3://example-raw/a%2fb":      true,
+		"s3://example-raw/a%2Fb":      false, // an escaped separator: no prefix pattern
+		"s3://example-raw/a%2fb":      false,
 		"s3://example-raw-evil/x":     false,
 		"s3://example-raw/../other/x": false,
 		"s3://example-raw/./a":        false,
@@ -75,6 +105,72 @@ func TestSubjectPatterns(t *testing.T) {
 	}
 }
 
+// TestSubjectPatternsTricks: the subjects of the self-review of RFC 0004,
+// against prefix patterns for s3, gs, Azure, https and plain names. An
+// escaped separator (%2F, %5C) matches no prefix pattern, nor does a "."
+// or ".." segment, a query, a fragment, user information, or a bucket or
+// host that only looks the same.
+func TestSubjectPatternsTricks(t *testing.T) {
+	allowSubjects(t)
+	k := newKeys(t)
+	r := scopedRoot(t, k, map[string]any{"subjects": []string{"s3://example-raw/*", "models/*", "https://hf.co/org/*", "gs://b/p/*",
+		"abfss://c@acct.dfs.core.windows.net/d/*", "s3://exact/a%2Fb"}})
+	s := r.ScopeOf("ed")
+	cases := map[string]bool{
+		"s3://example-raw/a":                        true,
+		"S3://EXAMPLE-RAW/a":                        true,
+		"s3://example-raw//x":                       true, // an empty segment, not a dot segment: still in the bucket
+		"s3://example-raw/%2e%2e/other":             false,
+		"s3://example-raw/%2E%2E/x":                 false,
+		"s3://example-raw/a/%2e%2e/%2e%2e/x":        false,
+		"s3://example-raw/./x":                      false,
+		"s3://example-raw/a%2F..%2Fb":               false,
+		"s3://example-raw/..%2Fother":               false,
+		"s3://example-raw/a%2f..%2fb":               false,
+		"s3://example-raw/a%5C..%5Cb":               false,
+		"s3://example-raw/a%5c..%5cb":               false,
+		"s3://example-raw/a%2Fb":                    false,
+		"s3://example-raw-evil/x":                   false,
+		"s3://example-raw%2fevil/x":                 false,
+		"s3://example-raw.evil/x":                   false,
+		"s3://example-raw:443/x":                    false,
+		"s3://u@example-raw/x":                      false,
+		"s3://example-raw/x?y":                      false,
+		"s3://example-raw/x#f":                      false,
+		"s3://example-raw":                          false,
+		"s3://example-raw/":                         false,
+		"s3://exact/a%2Fb":                          true, // an exact pattern can name it
+		"models/a":                                  true,
+		"models//x":                                 true,
+		"models/../d":                               false,
+		"models/a/..":                               false,
+		"models/%2e%2e/d":                           true, // a plain name is compared byte for byte: %2e%2e is not ".."
+		"models/a%2F..%2Fd":                         false,
+		"models/a%5C..%5Cd":                         false,
+		"Models/a":                                  false,
+		"./models/a":                                false,
+		"https://hf.co/org/m":                       true,
+		"https://HF.CO/org/m":                       true,
+		"https://hf.co:443/org/m":                   true,
+		"https://hf.co/org/%2e%2e/evil":             false,
+		"https://hf.co/org/..%2fevil":               false,
+		"https://hf.co/org/..%2Fevil":               false,
+		"https://hf.co/org%2f..%2fevil/m":           false,
+		"https://hf.co/ORG/m":                       false,
+		"gs://b/p/x":                                true,
+		"gs://b/p%2fx":                              false,
+		"gs://b/p/../q":                             false,
+		"abfss://c@acct.dfs.core.windows.net/d/x":   true,
+		"abfss://C@acct.dfs.core.windows.net/d/x":   false,
+		"abfss://c@acct.dfs.core.windows.net/d%2fx": false,
+	}
+	for sub, want := range cases {
+		if got := s.Check(Claim{Subjects: []string{sub}}) == ""; got != want {
+			t.Errorf("%q: in scope %v, want %v", sub, got, want)
+		}
+	}
+}
+
 func TestScopeDimensions(t *testing.T) {
 	k := newKeys(t)
 	r := scopedRoot(t, k, map[string]any{
@@ -108,6 +204,7 @@ func TestScopeDimensions(t *testing.T) {
 }
 
 func TestScopeLoadErrors(t *testing.T) {
+	allowSubjects(t) // its pattern cases; TestSubjectsRefused checks the refusal
 	k := newKeys(t)
 	key := func(scope any) map[string]any {
 		return map[string]any{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted", "scope": scope}
@@ -215,6 +312,7 @@ func TestUnscopedRootIgnoresClaim(t *testing.T) {
 }
 
 func TestIdentityScope(t *testing.T) {
+	allowSubjects(t)
 	id := `{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*","status":"trusted","scope":%s}`
 	r, err := Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[` + strings.Replace(id, "%s", `{"subjects":["models/*"]}`, 1) + `]}`))
 	if err != nil {
@@ -241,7 +339,6 @@ func TestScopeWarnings(t *testing.T) {
 		{map[string]any{"evidence": []string{"execution"}, "methods": []string{"m"}}, "lists methods, which only an influence report names"},
 		{map[string]any{"builders": []string{"b"}}, ""},
 		{map[string]any{"methods": []string{"m"}, "evidence": []string{"influence", "integrity"}}, ""},
-		{map[string]any{"subjects": []string{"models/*"}}, ""},
 	}
 	for _, c := range cases {
 		r := scopedRoot(t, k, c.scope) // key "ed" scoped, "ec" not
@@ -266,5 +363,29 @@ func TestScopeWarnings(t *testing.T) {
 	}
 	if (*Root)(nil).ScopeWarnings() != nil || k.root.ScopeWarnings() != nil {
 		t.Error("warnings without scopes")
+	}
+}
+
+// EvidenceScope, from the graph, gives the same answer and reason for
+// execution and integrity evidence as verify gives for the provenance they
+// came from: a scope trusting the key for one of the two covers neither.
+func TestEvidenceScopeMatchesRecord(t *testing.T) {
+	k := newKeys(t)
+	r := scopedRoot(t, k, map[string]any{"evidence": []string{"execution"}})
+	record := r.OutOfScope("ed", Claim{Evidence: []lineage.EvidenceType{lineage.Execution, lineage.Integrity}, Subjects: []string{"x"}})
+	if record == "" {
+		t.Fatal("record in scope")
+	}
+	for _, typ := range []lineage.EvidenceType{lineage.Execution, lineage.Integrity} {
+		if got := r.EvidenceScope(lineage.Evidence{Type: typ, Signer: "ed", Verification: lineage.SignatureValid}); got != record {
+			t.Errorf("%s: %q, want verify's %q", typ, got, record)
+		}
+	}
+	r = scopedRoot(t, k, map[string]any{"evidence": []string{"influence"}})
+	want := r.OutOfScope("ed", Claim{Evidence: []lineage.EvidenceType{lineage.Execution, lineage.Integrity}})
+	for _, typ := range []lineage.EvidenceType{lineage.Execution, lineage.Integrity} {
+		if got := r.EvidenceScope(lineage.Evidence{Type: typ, Signer: "ed"}); got != want || !strings.Contains(got, "not execution") {
+			t.Errorf("%s: %q, want %q", typ, got, want)
+		}
 	}
 }

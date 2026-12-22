@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -130,10 +131,17 @@ func TestCompromisedCopyOfTrustedEntry(t *testing.T) {
 }
 
 // A trusted identity whose scope does not cover the statement gives
-// out_of_scope with the reason; one whose scope covers it gives valid.
+// out_of_scope with the reason; one whose scope covers it gives valid. A
+// scope with subjects is refused when the trust root is loaded (RFC 0004:
+// deferred), here as in origin-trace.
 func TestDecideScope(t *testing.T) {
-	r, err := trust.Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[{"id":"w","issuer":"https://i","source_repository":"https://github.com/o/r",
-	 "ref":"refs/heads/main","status":"trusted","scope":{"builders":["https://ci.example/runner"],"subjects":["models/*"]}}]}`))
+	const root = `{"version":"origin-trace/trust/v1","identities":[{"id":"w","issuer":"https://i","source_repository":"https://github.com/o/r",
+	 "ref":"refs/heads/main","status":"trusted","scope":%s}]}`
+	_, err := trust.Parse([]byte(fmt.Sprintf(root, `{"builders":["https://ci.example/runner"],"subjects":["models/*"]}`)))
+	if want := `identity "w": scope: subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004`; err == nil || err.Error() != want {
+		t.Fatalf("subjects: %v, want %s", err, want)
+	}
+	r, err := trust.Parse([]byte(fmt.Sprintf(root, `{"builders":["https://ci.example/runner"]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +152,10 @@ func TestDecideScope(t *testing.T) {
 	if o.Status != lineage.SignatureValid || o.Signer != "w" {
 		t.Fatalf("in scope: %+v", o)
 	}
-	out := trust.Claim{Builder: "https://ci.example/runner", Subjects: []string{"datasets/x"}}
+	out := trust.Claim{Builder: "https://other.example/runner", Subjects: []string{"models/m.safetensors"}}
 	o = decide(checked{Keyless: true, Cert: cert, Claim: out}, r)
 	if o.Status != lineage.OutOfScope || o.Signer != "w" || o.Checks.Identity != lineage.CheckTrusted ||
-		o.Reason != "w is trusted for subjects models/*, not datasets/x" {
+		o.Reason != "w is trusted for builders https://ci.example/runner, not https://other.example/runner" {
 		t.Fatalf("out of scope: %+v", o)
 	}
 	// An unreadable statement gives the zero claim, which no scope covers.

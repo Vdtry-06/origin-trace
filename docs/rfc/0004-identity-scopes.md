@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; implemented for v0.26.0, except the forgery count of acceptance criterion 5, which waits for RFC 0003 ([§9](#9-acceptance-criteria)); `min_signers` deferred (pilot need). Open questions answered 2026-12-22 ([§10](#10-decisions)). |
+| Status | Accepted; implemented for v0.26.0 for `evidence`, `builders` and `methods`, except the forgery count of acceptance criterion 5, which waits for RFC 0003 ([§9](#9-acceptance-criteria)). **`subjects` deferred**: a subject name is chosen by the signer while import joins records to artifacts by digest, so as specified it does not limit which artifacts a key vouches for; v0.26.0 refuses a trust root that lists it, and [§11](#11-deferred-binding-subjects-to-artifacts) holds the design proposed for a release after v0.26.0. `min_signers` deferred (pilot need). Open questions answered 2026-12-22 ([§10](#10-decisions)). |
 | Before implementation | Done 2026-12-22: TUF §4.5 read verbatim; its row in [§7](#7-related-work) is corrected. |
 | Created | 2026-12-15 |
 | Depends on | [verification and trust roots](../verification.md), [graph format](../graph-format.md), [RFC 0003](0003-forgery-cost.md) |
@@ -41,7 +41,7 @@ A scope has up to four dimensions. An absent dimension means **any**. A dimensio
 |---|---|---|
 | `evidence` | the evidence types the record produces: an in-toto statement gives `execution` and `integrity`, a signed influence report gives `influence` | yes: the type follows from the signed payload's `predicateType` |
 | `builders` | SLSA provenance `runDetails.builder.id` | yes, inside the statement |
-| `subjects` | every subject `name` of the statement, or every result's `to` of an influence report; **all** must match | yes |
+| `subjects` | every subject of the statement (its `name`, or its `uri` when it has no name), or every result's `to` of an influence report; **all** must match. *Deferred: refused at load in v0.26.0 ([§11](#11-deferred-binding-subjects-to-artifacts)).* | yes |
 | `methods` | an influence report's `method` | yes |
 
 Every dimension is matched against **signed content**, never against `graph.json`, which anyone who can edit the file can change. The request also asked for a dimension on the kind of artifact (model, dataset). That kind is not in the signed record: `import intoto -subject-kind` sets it, and OpenLineage assumes it. So a scope on kind would limit mistakes, not attacks, and the RFC leaves it out ([§10](#10-decisions), decision 1).
@@ -51,6 +51,7 @@ Patterns are exact strings, or a prefix that ends in `/` followed by a single tr
 **Canonical form before matching.** A subject that is a URI, and a pattern that is one, are put in the form `import` gives them ([places and uris](../importing.md#places-and-uris)) before they are compared: scheme and host lowercased, percent-encoding made canonical, default port and one trailing `/` removed. `import` keeps `.` and `..` segments in object-store URIs (`s3`, `gs`, Azure), where they are part of a key, so normalization cannot remove them there. The scope check therefore refuses them instead:
 
 - a subject whose path has a `.` or `..` segment, or that is a URI normalization rejects (a query, a fragment, user information), matches **no prefix pattern**: only an exact pattern equal to it after normalization. `s3://example-raw/../other/x` does not match `s3://example-raw/*`;
+- a subject with an escaped separator, `%2F` or `%5C` in either case, matches **no prefix pattern** either, URI or plain name: a tool that decodes it reads more segments, perhaps `..`, than the check sees (`s3://example-raw/a%2F..%2Fb`). An exact pattern can still name it. Added after the self-review of 2026-12-22;
 - a pattern with a `.` or `..` segment, or one that is not normal (its normal form differs from it, apart from case of scheme and host), is refused at load;
 - a subject without a scheme is not a URI (an in-toto subject name such as `models/resnet.safetensors`). It is compared byte for byte, with the same rule on `.` and `..` segments. A pattern is a URI pattern exactly when it has a scheme, and a URI pattern never matches a subject without one, nor the reverse.
 
@@ -86,7 +87,7 @@ A signature that verifies with a trusted key, over a record outside that key's s
 |---|---|
 | `import intoto` / `import influence` with `-trust` | after the signature check, the scope check; `valid` becomes `out_of_scope` when it fails |
 | `origin-trace verify` | re-checks scope from the record. A graph that stores `valid` for an out-of-scope record is **downgraded**, a discrepancy (exit 4) |
-| `impact -trust` (without `-reverify`) | may downgrade `valid` to `out_of_scope` from the graph's own fields: the evidence type, the builder of execution evidence, the method of influence evidence. It can only downgrade, as today. Subjects, and the builder behind integrity evidence, are not in the graph: the full check from the record is `verify` or `-reverify` |
+| `impact -trust` (without `-reverify`) | may downgrade `valid` to `out_of_scope` from the graph's own fields: the evidence type, the builder of execution evidence, the method of influence evidence. Execution and integrity evidence are judged together, as the provenance that gives both, so the answer and its reason are `verify`'s. It can only downgrade, as today. Subjects, and the builder behind integrity evidence, are not in the graph: the full check from the record is `verify` or `-reverify` |
 | `origin-trace-keyless verify` | the same scope check for identities, after the identity match |
 | `coverage`, `audit` | `out_of_scope` evidence is listed with edges without a valid signature; the audit's verification counts get the new status |
 | gap ranking ([RFC 0002](0002-gap-leverage.md)) | an `out_of_scope` record under `require_verified` is an `unverified` gap. Its fill is a record of the same run signed by a key or identity whose scope covers it; the action says so and gives the scope. The test that fills every gap by import covers it |
@@ -138,7 +139,7 @@ A scope check is a few string comparisons per verified record, after a signature
 
 1. **Unscoped equals today.** Every existing test passes unchanged, and the property test of §4 holds. *As implemented:* every existing test and golden file passes unchanged; a root without scopes gives the same signature results with and without a claim (`TestUnscopedRootIgnoresClaim`) and the same analysis whether it says v0, v1 or no version (`TestUnscopedRootVersionsAgree`). Added on 2026-12-22: on the same random graph, a root with scopes never clears more than the same root without them and never turns a finding into `cleared` (`TestPropertyScopesOnlyDowngrade`, 20,000 graphs, half under `require_verified`), and the gap ranking agrees with filling each gap in the graph under scoped roots (`TestPropertyGapLeverageScoped`).
 2. **Each dimension.** Fixtures in `pkg/trust/testdata`: a record in scope, and one out of scope for each dimension, for keys and for keyless identities. Each gets the expected status at import, in `verify` (including the downgraded discrepancy) and in `impact -trust`.
-3. **Patterns.** Exact and `/*` matching. Anything else in a pattern (`*` elsewhere, `*` not after `/`, `?`, `[`, a `.` or `..` segment, a pattern that is not normal) is a load error that names the entry. Under `s3://example-raw/*`: `s3://example-raw/a/b` and `S3://EXAMPLE-RAW/a` match; `s3://example-raw-evil/x`, `s3://example-raw/../other/x`, `s3://example-raw/./a` and `s3://example-raw/a?x=1` do not; `s3://example-raw` matches only an exact pattern; `s3://example-raw/a%2Fb` and `s3://example-raw/a%2fb` are the same subject.
+3. **Patterns.** *Kept for §11; a trust root with subject patterns is refused in v0.26.0, and the matching is tested in `pkg/trust` only.* Exact and `/*` matching. Anything else in a pattern (`*` elsewhere, `*` not after `/`, `?`, `[`, a `.` or `..` segment, a pattern that is not normal) is a load error that names the entry. Under `s3://example-raw/*`: `s3://example-raw/a/b` and `S3://EXAMPLE-RAW/a` match; `s3://example-raw-evil/x`, `s3://example-raw/../other/x`, `s3://example-raw/./a` and `s3://example-raw/a?x=1` do not; `s3://example-raw` matches only an exact pattern; `s3://example-raw/a%2Fb` and `s3://example-raw/a%2fb` are the same subject, and neither matches a prefix pattern (an escaped separator).
 4. **Compatibility.** A scoped root is refused by the current release's reader with the version message. An unscoped root written by the new release is byte-identical to today's format.
 5. **RFC 0003.** On `examples/slsa-build` with scopes binding each runner to its builder, a record of the GPU step signed by `ci-runner-2026` becomes `out_of_scope`, and forge(model) = 2. *Implemented in part:* the record becomes `out_of_scope` at import, the model is `needs_review` under `require_verified` with the reason, and a graph edited back to `valid` is a `verify` discrepancy (`TestScopeSLSABuild`). forge(model) = 2 is checked when RFC 0003 is implemented.
 6. **Cost.** Measured once at 100K with scopes on every key (§6).
@@ -149,9 +150,40 @@ Answered on 2026-12-22.
 
 1. **No kind dimension.** The kind of an artifact is not signed content (§1.1).
 2. **`min_signers` is deferred** until a pilot needs it. §1.3 stays as the design; a policy with `min_signers` stays an unknown field.
-3. **All subjects must match.** One subject outside the scope makes the whole record `out_of_scope`, since a signature covers the whole statement.
+3. **All subjects must match.** One subject outside the scope makes the whole record `out_of_scope`, since a signature covers the whole statement. *Kept for §11; `subjects` is refused in v0.26.0.*
 4. **Import, do not refuse.** An out-of-scope record is imported with `out_of_scope`, treated as unverified (§2), and the report says why, so that `coverage` and `audit` can show it.
 5. **Prefix patterns end in `/`** (§1.1). Any other pattern is refused at load.
 6. **Canonical URIs before matching** (§1.1): normalized as `import` does, and a `.` or `..` segment, which object-store URIs keep, matches no prefix pattern.
 7. **An out-of-scope measurement keeps an edge from clearing** under `require_verified` (§2), so that scopes only downgrade, with no exception. Decided 2026-12-22, after the property test found that treating it exactly as unverified could clear more.
 8. **Gap kind.** An out-of-scope record is an `unverified` gap (§3), as decision 4 treats it as unverified.
+
+## 11. Deferred: binding subjects to artifacts
+
+*Added 2026-12-22, after a self-review of the implementation (not an independent review). Proposed for a release after v0.26.0; v0.26.0 refuses a trust root whose scope lists `subjects`, for keys and identities, with the entry: `subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004`.*
+
+**The problem.** §1.1 matches `subjects` against the subject names of the signed record. The signer chooses those names, while import joins the record to an artifact by its digest, and to a place by its `uri` (a series membership). A key limited to `models/*` can sign a statement whose subject is named `models/innocent` but whose digest is that of a production dataset already in the graph: the edge into the dataset is recorded `valid`. The same digest is in scope under one name and out of scope under another, and a subject `uri` (not checked when the subject has a name) can make the artifact a version of any place. Scopes never made results less cautious than no scope, but they did not stop what this RFC set out to stop: one trusted key signing about any artifact.
+
+**Rule.** Evidence from a signer whose scope lists `subjects` is in scope only when both hold:
+
+1. **By the record** (at import, from the record alone): for every subject, its `name` and its `uri`, when present, both match the scope.
+2. **By the final graph** (at analysis): every name and place of every target artifact of the record matches the scope. Names and places are the artifact's `name`, every `names[].name`, its `uri` and every `series[].series`; a digest ID is not one. The target artifacts are the `to` of every edge carrying evidence from the same record (grouped by `source` and `source_digest`), since a signature covers the whole statement and one subject out of scope makes the whole record out of scope (decision 3). The names of the artifact's aliases (same content) count too.
+
+When condition 2 fails, the evidence counts as `out_of_scope`, with a reason such as *ml is trusted for subjects models/\*, but its subject sha256:… is also named s3://prod-data/customers*. It only downgrades.
+
+**Where it is checked.** One function, `Root.TargetScope(ix, ev, edge)`, used by `impact -trust`, `coverage -trust`, `audit`, `stats -trust`, `verify` and `-reverify`, and `origin-trace-keyless`, so that all give the same answer and reason. Import keeps claims computed from the record only, so that what an import records does not depend on what was imported before.
+
+**`verify` reports it as `out_of_scope_in_graph`, not as a discrepancy.** Import records the status from the record, so a graph can store `valid` where the final graph gives `out_of_scope`. Counting that as a discrepancy (exit 4) would make an ordinary sequence of imports followed by `verify` exit 4. Condition 2 is therefore an analysis-time downgrade, as `-trust` downgrades a revoked key: `verify` lists such evidence on its own line, `out_of_scope_in_graph`, which is not a discrepancy, and the exit codes keep their meaning. `-reverify` and every analysis with `-trust` apply it. `origin-trace-keyless -write` does not write it into the graph. The effective status is a function of the final graph and the trust root, so it does not depend on the order of imports.
+
+**Cost.** One O(E) pass per analysis groups evidence by record; each (signer, artifact) pair is then matched once, memoized, against the few names an artifact has. A trust root without a `subjects` scope skips it entirely. To be measured on `verify` and `impact` at 100K before and after.
+
+**A name added later.** An artifact may later get a name out of scope, for example an OpenLineage event that names the same digest `s3://prod/x`. Evidence that was `valid` then counts as `out_of_scope`, and a result can go from `affected` to `needs_review` under `require_verified`. This is intended: the graph now knows the artifact as something the key is not trusted to speak about. The change goes one way, since import only adds names and never removes one, it never adds a `cleared`, and exit code 3 stays. The price: whoever can add a name, even through an unsigned record, can make results less definite, though never clear an artifact.
+
+**Property tests.**
+
+- With random `subjects` scopes and random extra names: never more `cleared`, never `needs_review` to `cleared` (an extension of `TestPropertyScopesOnlyDowngrade`).
+- Adding a name never upgrades the status of any evidence.
+- Importing attestations and OpenLineage events in every permutation gives byte-identical graphs and byte-identical `impact` output.
+- `verify`, `impact -trust`, `coverage -trust` and `origin-trace-keyless` give the same answer and reason for each evidence.
+- A trust root without `subjects` gives exactly the output of the release before.
+
+**Open question.** Should condition 2 count only names that come from verified records? It would resist an unsigned record adding a name to make results less definite, but it is more complex and accepts more: a name from an unsigned record that reveals what the artifact really is would then be ignored. The design above counts every name.

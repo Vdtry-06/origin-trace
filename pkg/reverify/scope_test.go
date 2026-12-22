@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"strings"
 	"testing"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -30,7 +29,8 @@ func (f *fixture) scoped(t *testing.T, scope map[string]any) *trust.Root {
 // Apply makes it out_of_scope. Records within the scope stay ok.
 func TestScopeDowngradesValid(t *testing.T) {
 	f := newFixture(t, true)
-	f.root = f.scoped(t, map[string]any{"subjects": []string{"models/*"}})
+	// The provenance is outside by its builder, the report by its type.
+	f.root = f.scoped(t, map[string]any{"evidence": []string{"execution", "integrity"}, "builders": []string{"https://other/b"}})
 	rep := f.verify(t, f.graph)
 	if rep.Discrepancies != 3 {
 		t.Fatalf("discrepancies %d, want 3 (execution, integrity, influence): %+v", rep.Discrepancies, rep.Findings)
@@ -38,7 +38,11 @@ func TestScopeDowngradesValid(t *testing.T) {
 	for _, typ := range []lineage.EvidenceType{lineage.Execution, lineage.Integrity, lineage.Influence} {
 		ei, vi := evidence(f.graph, "D", "M1", typ)
 		fd := finding(rep, ei, vi)
-		if fd.Result != Downgraded || fd.Actual != lineage.OutOfScope || !strings.Contains(fd.Reason, "lab is trusted for subjects models/*, not ") {
+		want := "graph says valid, record verifies as out_of_scope; lab is trusted for builders https://other/b, not https://ci/b"
+		if typ == lineage.Influence {
+			want = "graph says valid, record verifies as out_of_scope; lab is trusted for evidence execution, integrity, not influence"
+		}
+		if fd.Result != Downgraded || fd.Actual != lineage.OutOfScope || fd.Reason != want {
 			t.Errorf("%s: %s %s %q", typ, fd.Result, fd.Actual, fd.Reason)
 		}
 	}
@@ -54,9 +58,8 @@ func TestScopeDowngradesValid(t *testing.T) {
 		t.Errorf("applied graph invalid: %v", issues)
 	}
 
-	// Within the scope: the provenance names subject m1 and builder
-	// https://ci/b; the report measures with ablation about dM1.
-	f.root = f.scoped(t, map[string]any{"subjects": []string{"m1", dM1}})
+	// Within the scope: every type the two records give.
+	f.root = f.scoped(t, map[string]any{"evidence": []string{"execution", "integrity", "influence"}})
 	if rep := f.verify(t, f.graph); rep.Discrepancies != 0 {
 		t.Fatalf("in scope: %+v", rep.Findings)
 	}
