@@ -452,3 +452,41 @@ func TestVerifyClaimScopeRevokedKey(t *testing.T) {
 		t.Errorf("in scope: %+v", res)
 	}
 }
+
+// One public key under two key IDs, old revoked and new trusted with a
+// scope: a signature by it verifies under both. Out of new's scope it is
+// revoked_key with signer old, as two signatures by old and new would be
+// (rank); in scope, valid by new. The trust root warns.
+func TestVerifyOneSharedKey(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "old", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "revoked",
+			"revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "compromised"},
+		{"keyid": "new", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"methods": []string{"tracin"}}}}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hint := range []string{"old", "new", ""} {
+		sig := []Signature{{KeyID: hint, Sig: b64(ed25519.Sign(k.ed, PAE(pt, body)))}}
+		if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "shapley"}); res.Status != lineage.RevokedKey || res.KeyID != "old" {
+			t.Errorf("hint %q, out of new's scope: %+v", hint, res)
+		}
+		if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "tracin"}); res.Status != lineage.SignatureValid || res.KeyID != "new" {
+			t.Errorf("hint %q, in scope: %+v", hint, res)
+		}
+	}
+	if w := r.KeyWarnings(); len(w) != 1 || !strings.Contains(w[0], "keys old and new: the same public key") {
+		t.Errorf("warnings %q", w)
+	}
+	if w := r.Warnings(); !slices.ContainsFunc(w, func(s string) bool { return strings.Contains(s, "the same public key") }) {
+		t.Errorf("Warnings leaves out the shared key: %q", w)
+	}
+	one, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "a", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted"},
+		{"keyid": "b", "algorithm": "ecdsa-p256-sha256", "public_key_pem": pemOf(t, k.ec.Public()), "status": "trusted"}}})
+	if r, err := Parse(one); err != nil || len(r.KeyWarnings()) != 0 {
+		t.Errorf("distinct keys: %v, %q", err, r.KeyWarnings())
+	}
+}

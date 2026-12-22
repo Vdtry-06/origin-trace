@@ -190,7 +190,8 @@ func (r *Root) CompromisedIdentities() []string {
 // that do not pin source_repository_id, so a repository created later under
 // the same name (after a rename or deletion) would match them; and
 // compromised identities limited to some refs, so a certificate for another
-// ref escapes them; and scopes that cover no record (ScopeWarnings).
+// ref escapes them; keys that share a public key (KeyWarnings); and scopes
+// that cover no record (ScopeWarnings).
 func (r *Root) Warnings() []string {
 	if r == nil {
 		return nil
@@ -206,6 +207,7 @@ func (r *Root) Warnings() []string {
 				id.ID, id.Ref))
 		}
 	}
+	w = append(w, r.KeyWarnings()...)
 	return append(w, r.ScopeWarnings()...)
 }
 
