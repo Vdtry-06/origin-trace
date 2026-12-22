@@ -48,9 +48,7 @@ func newGapEval(a *gapAnalysis) *gapEval {
 			continue // greedy does not consider it either
 		}
 		e.cands = append(e.cands, g)
-		e.copy[g] = len(g.virt) > 0 || g.group != nil || slices.ContainsFunc(g.edges, func(j int) bool {
-			return a.verd[j] == Cleared && !a.reach[a.head[j]]
-		})
+		e.copy[g] = a.needsCopy(g)
 	}
 	return e
 }
@@ -480,6 +478,15 @@ func measureGreedy(t *testing.T, c greedyCase, check bool) ([]greedyRow, string)
 				t.Errorf("%s %s k=%d: the model counts %d, impact %d", c.family, c.name, k, n, m)
 			}
 		}
+		// The suggestion: with at most k gaps, the best combination,
+		// unless import refuses to fill them all together.
+		sug, settles, method := gc.a.suggest(k)
+		if m, ok := e.filled(sug); !ok || m != settles || settles < got || len(sug) > k {
+			t.Errorf("%s %s k=%d: %d gaps suggested for %d findings, impact %d", c.family, c.name, k, len(sug), settles, m)
+		}
+		if _, ok := e.filled(e.cands); len(e.cands) <= k && ok && (settles != best[k] || method != SuggestAll) {
+			t.Errorf("%s %s k=%d: %s suggestion settles %d, best %d", c.family, c.name, k, method, settles, best[k])
+		}
 		row := greedyRow{c.family, c.name, len(e.cands), k, got, e.pairs(k), best[k], len(S) < k}
 		if row.greedy > row.best || row.pair > row.best || (k == 1 && row.greedy != row.best) {
 			t.Errorf("not possible: %+v", row)
@@ -667,6 +674,47 @@ func TestGreedyNeverSuggestsACycle(t *testing.T) {
 	}
 	if !slices.ContainsFunc(S, func(g *Gap) bool { return g.Kind == GapVersionUnknown }) {
 		t.Error("greedy chose no version gap: the case tests nothing")
+	}
+}
+
+// TestSuggestAllGaps: with at most k gaps to fill, the suggestion compares
+// greedy with filling all of them.
+func TestSuggestAllGaps(t *testing.T) {
+	// The one generated pipeline (RFC 0002, "Greedy, measured") where greedy
+	// settles less than the best with at most 3 gaps: the by_name gap of a
+	// run and its unverified gap help only together.
+	r := rand.New(rand.NewPCG(892, 0x70697065))
+	gc := gapsOf(t, pipeline(r, 10+r.IntN(51), 0), revoked("S"), 3)
+	if S, got := gc.a.greedy(3); len(S) != 1 || got != 1 {
+		t.Errorf("seed 892: greedy chose %d gaps, %d findings", len(S), got)
+	}
+	if s := gc.r.Suggestion; s == nil || len(s.Gaps) != 3 || s.Settles != 2 || s.Method != SuggestAll {
+		t.Errorf("seed 892: suggestion %+v", s)
+	}
+	// A gap that adds nothing is left out: of 3, greedy takes none, and 2
+	// together settle 1 finding.
+	c := genLeverageCase(rand.New(rand.NewPCG(2368, 0x6f726967)))
+	gc = gapsOf(t, c.g, c.event, 3)
+	if len(newGapEval(gc.a).cands) != 3 {
+		t.Fatalf("seed 2368: %d gaps", len(newGapEval(gc.a).cands))
+	}
+	if s := gc.r.Suggestion; s == nil || len(s.Gaps) != 2 || s.Settles != 1 || s.Method != SuggestAll {
+		t.Errorf("seed 2368: suggestion %+v", s)
+	}
+	// More gaps than k: greedy, as before.
+	if s := gapsOf(t, trap(10, 1, 2), revoked("S"), 2).r.Suggestion; s == nil || s.Method != SuggestGreedy || s.Settles != 3 {
+		t.Errorf("3 gaps, k=2: suggestion %+v", s)
+	}
+	// Fills that import refuses together, because they close a cycle: not
+	// suggested together; greedy's choice stays.
+	gc = gapsOf(t, twoVersions(), revoked("S"), 4)
+	if _, ok := gc.a.filledGraph(newGapEval(gc.a).cands); ok || len(newGapEval(gc.a).cands) > 4 {
+		t.Fatal("twoVersions: the gaps fit in k and import accepts them all")
+	}
+	S, want := gc.a.greedy(4)
+	sug, n, method := gc.a.suggest(4)
+	if _, ok := gc.a.filledGraph(sug); !ok || n != want || len(sug) != len(S) || method != SuggestGreedy {
+		t.Errorf("twoVersions: %s suggestion of %d gaps settles %d, builds %t; greedy %d", method, len(sug), n, ok, want)
 	}
 }
 

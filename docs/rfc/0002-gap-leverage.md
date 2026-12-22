@@ -276,7 +276,7 @@ Measured on 2026-12-22, after the correction above.
 - With k = 1 greedy was the best in every case, as it must be.
 - On the pipelines with k = 3, greedy missed the best in 113 cases: in 4 no further gap gained anything alone, so it stopped early, and in 109 it chose other gaps.
 - Pair lookahead has no bound either. Its worst pipeline case with k = 3 was 4 findings of 10, and in the counterexample with a chain of three runs it settles 5 of 52, like greedy.
-- With at most k gaps, greedy can still miss: it settled less than the best in 1 of 170 pipelines for k = 3.
+- With at most k gaps, greedy can still miss: it settled less than the best in 1 of 170 pipelines for k = 3. Since this measurement, the suggestion compares greedy with filling all the gaps in that case, and takes the larger result, without the gaps that add nothing. On the measured graphs this is then always the best, except where import refuses all the fills together. It is a comparison, not a rule, because filling more can settle less (above). The table gives greedy alone.
 - On the repository's examples greedy was always the best, but only 4 cases have more than 3 gaps.
 - A search for bad cases for k = 2, among graphs of 12 artifacts and at most 8 runs, reached 2 findings of 10.
 

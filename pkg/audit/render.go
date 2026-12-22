@@ -516,6 +516,10 @@ func suggestionLine(g *impact.GapReport) string {
 	for i, x := range s.Gaps {
 		nums[i] = fmt.Sprint(x + 1)
 	}
+	if s.Method == impact.SuggestAll {
+		return fmt.Sprintf("Suggestion (settles as much as filling every gap that is ranked or counted here): fill gaps %s together; %d %s become affected.",
+			strings.Join(nums, ", "), s.Settles, plural(s.Settles, "finding", "findings"))
+	}
 	return fmt.Sprintf("Suggestion (%s, up to %d gaps; not necessarily the best combination): fill gaps %s together; %d %s become affected.",
 		s.Method, s.K, strings.Join(nums, ", "), s.Settles, plural(s.Settles, "finding", "findings"))
 }

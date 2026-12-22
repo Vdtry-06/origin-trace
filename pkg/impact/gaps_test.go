@@ -556,7 +556,7 @@ func TestRankGapsRanksAndSuggests(t *testing.T) {
 	if second.At.Run != "run-2" || *second.IfConfirmed != 0 || *second.EitherWay != 0 || second.inSuggestion != true {
 		t.Errorf("second %+v", second)
 	}
-	if s := r.Suggestion; s == nil || s.K != 3 || !slices.Equal(s.Gaps, []int{0, 1}) || s.Settles != 2 || s.Method != "greedy" {
+	if s := r.Suggestion; s == nil || s.K != 3 || !slices.Equal(s.Gaps, []int{0, 1}) || s.Settles != 2 || s.Method != SuggestAll {
 		t.Errorf("suggestion %+v", r.Suggestion)
 	}
 	if !strings.Contains(first.Action, "sign an attestation of run run-1") {

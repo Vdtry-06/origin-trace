@@ -60,7 +60,7 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "with -trust: directory source files may be read from (default: the graph's directory)")
 	mode := fs.String("mode", string(impact.ModeEvidence), "evidence | ancestry (baseline)")
 	policy := fs.String("policy", "", "analyse only this policy")
-	gapsK := fs.Int("gaps-k", 3, "size of the suggested combination of gaps to fill (greedy); 0 for none")
+	gapsK := fs.Int("gaps-k", 3, "size of the suggested combination of gaps to fill (greedy, or all gaps when they fit); 0 for none")
 	gapsExact := fs.Int("gaps-exact", -1, "how many gaps whose fill must be analysed on a copy of the graph to rank at most; 0: none (default: by the graph's size)")
 	var reportPaths multiFlag
 	fs.Var(&reportPaths, "import-report", "an import report written by import -report, to list records left out at import; repeat for several")
