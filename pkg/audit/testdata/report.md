@@ -46,14 +46,14 @@ Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (th
 | 2 | influence\_missing | D -\[trained\_on\]-&gt; M7 | 1 | n/a | 1 | M7 | measure the influence of D on M7 with a method in influence\_methods (ablation-retrain) and import the report |
 | 3 | influence\_missing | M2 -\[distilled\_from\]-&gt; M4 | 0 | n/a | 1 | M4 | measure the influence of M2 on M4 with a method in influence\_methods (ablation-retrain) and import the report |
 
-Suggestion (greedy, up to 3 gaps; not necessarily the best combination): fill gaps 1, 3, 2 together; 3 findings become affected.
+Suggestion (settles as much as filling every gap that is ranked or counted here): fill gaps 1, 3, 2 together; 3 findings become affected.
 
 How to read these numbers:
 
 - settles\_if\_confirmed counts the needs\_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count.
 - a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version\_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs\_review; settles\_if\_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence\_missing; influence\_close when the new measurement has the same method and ref as the old one, so that it replaces it).
 - settles\_either\_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive.
-- the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; choosing the best k gaps is NP-hard; it counts the findings that become affected.
+- the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; with at most k gaps to fill, filling all of them is compared too; choosing the best k gaps is NP-hard; it counts the findings that become affected.
 - the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world.
 
 ## Findings

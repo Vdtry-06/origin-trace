@@ -175,15 +175,24 @@ type NotRankedGap struct {
 	Action string `json:"action,omitempty"`
 }
 
-// Suggestion is a greedy combination of gaps: at each step, the gap that
-// settles the most further findings if confirmed. It is a suggestion:
-// choosing the best k gaps is NP-hard (RFC 0002 §4).
+// Methods of a Suggestion.
+const (
+	// SuggestGreedy: at each step, the gap that settles the most further
+	// findings if confirmed. Choosing the best k gaps is NP-hard
+	// (RFC 0002 §4), and greedy has no bound.
+	SuggestGreedy = "greedy"
+	// SuggestAll: there were at most k gaps to fill, and the suggestion
+	// settles at least as many findings as filling all of them.
+	SuggestAll = "all_gaps"
+)
+
+// Suggestion is a combination of at most K gaps to fill together.
 type Suggestion struct {
 	K int `json:"k"`
-	// Gaps are indices into Ranked, in the order greedy chose them.
+	// Gaps are indices into Ranked, in the order they were chosen.
 	Gaps    []int  `json:"gaps"`
 	Settles int    `json:"settles"`
-	Method  string `json:"method"`
+	Method  string `json:"method"` // SuggestGreedy or SuggestAll
 }
 
 // gapListCap bounds the findings listed per gap; the counts are exact.
@@ -194,7 +203,7 @@ var GapLimits = []string{
 	"settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
 	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
 	"settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
-	"the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; choosing the best k gaps is NP-hard; it counts the findings that become affected",
+	"the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; with at most k gaps to fill, filling all of them is compared too; choosing the best k gaps is NP-hard; it counts the findings that become affected",
 	"the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world",
 }
 
@@ -2146,9 +2155,9 @@ func (a *gapAnalysis) report(k int) *GapReport {
 	a.count()
 	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, ExactLimit: a.exactLimit, all: a.gaps}
 	var sug []*Gap
-	settles := 0
+	settles, method := 0, ""
 	if k > 1 {
-		sug, settles = a.greedy(k)
+		sug, settles, method = a.suggest(k)
 		if len(sug) < 2 {
 			sug = nil
 		}
@@ -2197,7 +2206,7 @@ func (a *gapAnalysis) report(k int) *GapReport {
 		r.Ranked = append(r.Ranked, *g)
 	}
 	if sug != nil {
-		s := &Suggestion{K: k, Settles: settles, Method: "greedy"}
+		s := &Suggestion{K: k, Settles: settles, Method: method}
 		for _, g := range sug {
 			s.Gaps = append(s.Gaps, idx[g])
 		}
@@ -2431,6 +2440,80 @@ func (a *gapAnalysis) cycleWith(S []*Gap, g *Gap) bool {
 		}
 	}
 	return false
+}
+
+// suggest chooses the gaps of the suggestion. With at most k gaps to fill,
+// filling all of them is a choice too, and greedy can miss it: it stops when
+// no gap gains anything alone. It is taken when it settles more, without the
+// gaps that add nothing. Greedy's choice stays when import would refuse the
+// fills together (they close a cycle), and in the rare case where one fill
+// lowers what the others settle.
+func (a *gapAnalysis) suggest(k int) ([]*Gap, int, string) {
+	S, settled := a.greedy(k)
+	all := slices.Clone(S)
+	for _, g := range a.gaps {
+		if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) {
+			all = append(all, g)
+		}
+	}
+	if len(all) > k {
+		return S, settled, SuggestGreedy
+	}
+	if len(all) == len(S) {
+		return S, settled, SuggestAll
+	}
+	n, ok := a.settledTogether(all)
+	if !ok {
+		return S, settled, SuggestGreedy
+	}
+	if n <= settled {
+		return S, settled, SuggestAll
+	}
+	for i := len(all) - 1; i >= 0; i-- { // greedy's choices last
+		rest := slices.Delete(slices.Clone(all), i, i+1)
+		if m, ok := a.settledTogether(rest); ok && m >= n {
+			all, n = rest, m
+		}
+	}
+	return all, n, SuggestAll
+}
+
+// settledTogether counts the needs_review findings that become affected once
+// the fills of S are imported. Fills that add edges, or raise a cleared one,
+// are analysed on a copy of the graph; ok is false when import would refuse
+// them together, or when -gaps-exact allows no copy.
+func (a *gapAnalysis) settledTogether(S []*Gap) (n int, ok bool) {
+	if slices.ContainsFunc(S, a.needsCopy) {
+		if a.exactLimit == 0 {
+			return 0, false
+		}
+		st, ok := a.statusesUnder(S)
+		if !ok {
+			return 0, false
+		}
+		for _, f := range a.nr {
+			if st[a.order[f]] == Affected {
+				n++
+			}
+		}
+		return n, true
+	}
+	aff := a.affectedUnder(S)
+	for _, f := range a.nr {
+		if aff[f] {
+			n++
+		}
+	}
+	return n, true
+}
+
+// needsCopy reports whether g's fill, together with others, may do what the
+// passes do not model: add edges, which can close a cycle, or raise a cleared
+// edge into an artifact the event does not reach.
+func (a *gapAnalysis) needsCopy(g *Gap) bool {
+	return len(g.virt) > 0 || g.group != nil || slices.ContainsFunc(g.edges, func(j int) bool {
+		return a.verd[j] == Cleared && !a.reach[a.head[j]]
+	})
 }
 
 // greedy chooses up to k gaps that can confirm: at each step the one that
