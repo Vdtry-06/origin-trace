@@ -289,8 +289,9 @@ func TestVerifyClaimScope(t *testing.T) {
 }
 
 // With several signatures the best counts: valid > revoked_key >
-// invalid_signature > out_of_scope > unknown_key (RFC 0004 §2: out of scope
-// counts as unverified, like an unknown key). Every pair, in both orders.
+// out_of_scope > invalid_signature > unknown_key (RFC 0004 §2: the results
+// that keep a measurement from clearing rank above those that do not).
+// Every pair, in both orders.
 func TestVerifyClaimRank(t *testing.T) {
 	k := newKeys(t)
 	_, rv, _ := ed25519.GenerateKey(rand.Reader)
@@ -313,8 +314,8 @@ func TestVerifyClaimRank(t *testing.T) {
 	}{ // best first
 		{lineage.SignatureValid, Signature{KeyID: "ec", Sig: k.ecDER(t)}},
 		{lineage.RevokedKey, Signature{KeyID: "rv", Sig: b64(ed25519.Sign(rv, msg))}},
-		{lineage.InvalidSignature, Signature{KeyID: "ec", Sig: b64([]byte("not a signature"))}},
 		{lineage.OutOfScope, Signature{KeyID: "ed", Sig: b64(ed25519.Sign(k.ed, msg))}},
+		{lineage.InvalidSignature, Signature{KeyID: "ec", Sig: b64([]byte("not a signature"))}},
 		{lineage.UnknownKey, Signature{KeyID: "x", Sig: b64(ed25519.Sign(stranger, msg))}},
 	}
 	claim := &Claim{Method: "shapley"}
