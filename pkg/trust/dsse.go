@@ -134,6 +134,17 @@ func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
 				}
 				return Result{Status: lineage.SignatureValid, KeyID: k.KeyID}
 			}
+			// A revoked key is checked against its scope too: a record it
+			// was never trusted for must not count as signed before the
+			// revocation either.
+			if claim != nil {
+				if why := r.OutOfScope(k.KeyID, *claim); why != "" {
+					if out == nil {
+						out = &Result{Status: lineage.OutOfScope, KeyID: k.KeyID, Reason: why}
+					}
+					continue
+				}
+			}
 			if revoked == "" {
 				revoked = k.KeyID
 			}

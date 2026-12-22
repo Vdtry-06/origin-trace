@@ -389,3 +389,25 @@ func TestEvidenceScopeMatchesRecord(t *testing.T) {
 		}
 	}
 }
+
+// A revoked key is checked against its scope too: out of it, the
+// signature is out_of_scope, not revoked_key, so that it never counts as
+// signed before the revocation. Within it, revoked_key as before.
+func TestVerifyClaimScopeRevokedKey(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "revoked",
+			"revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "rotated", "scope": map[string]any{"methods": []string{"tracin"}}}}})
+	r, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := []Signature{{KeyID: "ed", Sig: b64(ed25519.Sign(k.ed, PAE(pt, body)))}}
+	res := r.VerifyClaim(pt, body, sig, &Claim{Method: "shapley"})
+	if res.Status != lineage.OutOfScope || res.KeyID != "ed" || res.Reason != "ed is trusted for methods tracin, not shapley" {
+		t.Errorf("out of scope: %+v", res)
+	}
+	if res := r.VerifyClaim(pt, body, sig, &Claim{Method: "tracin"}); res.Status != lineage.RevokedKey || res.KeyID != "ed" {
+		t.Errorf("in scope: %+v", res)
+	}
+}

@@ -165,3 +165,37 @@ func TestOutOfScopeMeasurementBlocksClear(t *testing.T) {
 		t.Fatalf("not require_verified: %s", s)
 	}
 }
+
+// A record signed before a rotation by a key whose scope does not cover it
+// is never counted as valid, even under a policy that accepts signatures
+// made before a rotation: import and origin-trace-keyless now record it
+// out_of_scope, and a graph that still says valid_at_signing_revoked_now
+// is read as out_of_scope with -trust. The result is needs_review, never
+// affected.
+func TestRevokedOutOfScopeNotAffected(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	doc, _ := json.Marshal(map[string]any{"version": trust.VersionV1, "keys": []map[string]any{
+		{"keyid": "k", "algorithm": "ed25519", "status": "revoked", "revoked_at": "2026-12-02T00:00:00Z", "revocation_reason": "rotated",
+			"public_key_pem": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "scope": map[string]any{"evidence": []string{"influence"}}}}})
+	root, err := trust.Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		v    lineage.Verification
+	}{{"recorded out_of_scope", lineage.OutOfScope}, {"recorded valid_at_signing_revoked_now", lineage.ValidAtSigningRevokedNow}} {
+		evs := []lineage.Evidence{
+			{Type: lineage.Execution, Verification: c.v, Signer: "k", SignedAt: "2026-12-01T00:00:00Z", Builder: "https://ci/b",
+				Checks: &lineage.Checks{Signature: lineage.CheckValid, Identity: lineage.CheckRevoked}}}
+		g := &lineage.Graph{Version: lineage.Version,
+			Artifacts: []lineage.Artifact{{ID: "D", Kind: lineage.KindDataset}, {ID: "M", Kind: lineage.KindModel}},
+			Edges:     []lineage.Edge{{From: "D", To: "M", Relation: "trained_on", Evidence: evs}},
+			Policies: []lineage.Policy{{ID: "p", Source: "D", Trigger: lineage.TriggerUse, RequireVerified: true, AcceptSignedBeforeRevocation: true,
+				AcceptEvidence: []lineage.EvidenceType{lineage.Execution}}}}
+		if st := statusesWith(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "D"}, root); st["M"] != NeedsReview {
+			t.Errorf("%s: M is %s", c.name, st["M"])
+		}
+	}
+}
