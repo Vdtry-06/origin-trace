@@ -161,7 +161,7 @@ Pin the action to a commit SHA and set `version` to the same release ([GitHub Ac
 - **Provenance and facets**: writes the SLSA predicate a build signs and the digest facet a pipeline adds ([getting started](docs/getting-started.md#6-github-actions-attest-what-the-build-used)).
 - **Pilot kit**: `stats` holds counts only, so a team can share it; import reports also hold the graph's digests and stay with the team ([pilot](docs/pilot.md)).
 - **Safe imports**: importing the same records again changes nothing, and concurrent imports into one graph wait for each other ([importing](docs/importing.md#repeating-an-import-and-import-order)).
-- **Influence evidence** (experimental): measured influence can clear a model, but only in narrow conditions, shown by the [benchmark](docs/benchmark.md) and [case study](docs/case-study.md), and a per-edge score does not compose over several steps. `impact` and `audit` mark every clearance that rests on it ([propagation](docs/propagation.md)).
+- **Influence evidence** (experimental): measured influence can clear a model, but only in narrow conditions, shown by the [benchmark](docs/benchmark.md) and [case study](docs/case-study.md), and a per-edge score does not compose over several steps. `impact` and `audit` mark every clearance that rests on it, and those that rest on a measurement with no margin ([propagation](docs/propagation.md#clearing-with-no-margin)).
 
 ## Commands
 
