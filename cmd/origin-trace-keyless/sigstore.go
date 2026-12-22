@@ -207,7 +207,7 @@ func (v *sigstoreVerifier) check(raw []byte, toDigest string) checked {
 	hasTimestamp, hasTlog := rb.timeSources()
 	c.NoTimestamp = !hasTimestamp
 	var b bundle.Bundle
-	if err := b.UnmarshalJSON(raw); err != nil {
+	if err := b.UnmarshalJSON(withoutSigKeyIDs(raw)); err != nil {
 		c.Err = fmt.Errorf("Sigstore bundle: %w", err)
 		return c
 	}
@@ -265,6 +265,50 @@ func uniq(ss []string) []string {
 			seen[s] = true
 			out = append(out, s)
 		}
+	}
+	return out
+}
+
+// withoutSigKeyIDs returns raw without the keyid of its DSSE signatures.
+// sigstore-go picks the key by the bundle's public key hint, then gives the
+// DSSE verifier no key ID, so the verifier uses the SHA-256 of the public
+// key, and skips a signature whose keyid differs: a bundle whose signature
+// names its key ("keyid":"ci", with hint "ci") failed to verify, where
+// origin-trace import, which takes keyid as a hint, verifies it. The keyid
+// is not signed (DSSE: PAE covers the payload type and body only), and a
+// log entry is matched by payload hash and signature bytes, so leaving it
+// out changes neither. Other fields keep their bytes; raw is returned as
+// is when it does not have that shape.
+func withoutSigKeyIDs(raw []byte) []byte {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil || top["dsseEnvelope"] == nil {
+		return raw
+	}
+	var env map[string]json.RawMessage
+	var sigs []map[string]json.RawMessage
+	if json.Unmarshal(top["dsseEnvelope"], &env) != nil || json.Unmarshal(env["signatures"], &sigs) != nil {
+		return raw
+	}
+	changed := false
+	for _, s := range sigs {
+		if _, ok := s["keyid"]; ok {
+			delete(s, "keyid")
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	var err error
+	if env["signatures"], err = json.Marshal(sigs); err != nil {
+		return raw
+	}
+	if top["dsseEnvelope"], err = json.Marshal(env); err != nil {
+		return raw
+	}
+	out, err := json.Marshal(top)
+	if err != nil {
+		return raw
 	}
 	return out
 }
