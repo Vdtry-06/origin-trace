@@ -168,6 +168,8 @@ Everything is a traversal or a dominator computation over the event's support gr
 
 For scale, `impact` itself takes 335 ms at 100K nodes on the measuring machine and 4.63 s at 1M on a 4-CPU runner (`performance.md`, Go benchmarks). The target is that the section adds no more than `impact` itself at 100K and 1M with L±/L⁻ and L⁺ for up to 64 · 16 gaps, and that the report says so when L⁺ is estimated. These are targets, not measurements.
 
+*Revised 2026-12-22.* The target above was set before every suggestion was counted by `impact` on a copy of the graph with its records (§11, correction for gaps of one run). That count costs about one `impact` per policy with a suggestion, and the section no longer meets the target: at 100,000 nodes, measured once in WSL, ranking takes 3.2 times `impact` under a `use` trigger (1.45 times before), and 8.0 times for an influence policy and a `use` policy together. At 1,000,000 nodes, on a 4-CPU runner, once each: 2.6 times `impact` under a `use` trigger (1.19 before; 6.50 s to 18.2 s) and 6.1 times for both policies (3.79 before; 20.6 s to 41.9 s) ([notes](../perf/notes.md#gap-ranking-at-100k)). The count is kept because it is the only one that agrees with import for any combination of gaps: the passes did not, and a number the user acts on must be right before it is fast. Counting on the copy only when the chosen gaps interact, or when one of them changes an edge's verdict, is left for later.
+
 ## 8. Related work
 
 | Topic | What it gives | Status for this RFC |
