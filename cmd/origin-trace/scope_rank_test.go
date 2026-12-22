@@ -118,7 +118,7 @@ func TestKeyRevokedSeesSharedPublicKey(t *testing.T) {
 	g, tr := filepath.Join(dir, "graph.json"), filepath.Join(dir, "trust.json")
 	write(t, tr, root)
 	_, stderr := runBoth(t, 0, "import", "intoto", filepath.Join(dir, "preprocess.intoto.jsonl"), "-into", g, "-trust", tr, "-subject-kind", "dataset")
-	if !strings.Contains(stderr, "warning: trust root: keys old and new: the same public key") {
+	if !strings.Contains(stderr, "warning: trust root: keys old and new: the same public key: revoking one key ID does not revoke the key") {
 		t.Errorf("no warning for the shared key:\n%s", stderr)
 	}
 	runBoth(t, 0, "import", "intoto", filepath.Join(dir, "train.intoto.jsonl"), "-into", g, "-trust", tr, "-subject-kind", "model")
