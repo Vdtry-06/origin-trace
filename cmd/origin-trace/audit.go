@@ -129,11 +129,16 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 	if *trustPath != "" {
 		tb, f, err := readHashed(*trustPath)
 		if err == nil {
-			root, err = trust.Parse(tb)
+			if root, err = trust.Parse(tb); err != nil {
+				err = fmt.Errorf("%s: %w", *trustPath, err) // as trust.Load says it
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
+		}
+		for _, w := range append(root.KeyWarnings(), root.ScopeWarnings()...) {
+			fmt.Fprintln(stderr, "warning: trust root:", w)
 		}
 		tfile = &f
 		vr, err = reverify.Verify(ix.Graph, reverify.Options{GraphDir: filepath.Dir(*graph), Base: *base, Trust: root})

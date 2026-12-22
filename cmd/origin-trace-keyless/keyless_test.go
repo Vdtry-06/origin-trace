@@ -90,6 +90,13 @@ func write(t *testing.T, path string, b []byte) {
 // intoto does without -trust.
 func importBundle(t *testing.T, dir, name string) {
 	t.Helper()
+	importBundleWith(t, dir, name, nil)
+}
+
+// importBundleWith is importBundle with -trust tr: the signatures checked
+// as origin-trace import intoto checks them.
+func importBundleWith(t *testing.T, dir, name string, tr *trust.Root) {
+	t.Helper()
 	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +109,7 @@ func importBundle(t *testing.T, dir, name string) {
 	for i := range stmts {
 		stmts[i].Source, stmts[i].SourceFile = name, name
 	}
-	intoto.Verify(stmts, nil)
+	intoto.Verify(stmts, tr)
 	g, issues := intoto.ToGraphWith(stmts, nil, intoto.Options{})
 	if lineage.HasErrors(issues) {
 		t.Fatal(issues)

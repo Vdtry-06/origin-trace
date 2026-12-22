@@ -153,11 +153,14 @@ func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
 				revoked = k.KeyID
 			}
 		}
-		if out != nil {
-			return *out
-		}
+		// One signature that several keys of the root verify (one public
+		// key under two key IDs): the best status, as for an envelope's
+		// signatures (rank).
 		if revoked != "" {
 			return Result{Status: lineage.RevokedKey, KeyID: revoked}
+		}
+		if out != nil {
+			return *out
 		}
 	}
 	if _, known := r.Key(s.KeyID); known {
