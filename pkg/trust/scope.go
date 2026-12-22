@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -77,8 +78,24 @@ func hasDotSegment(s string) bool {
 	return false
 }
 
+// ErrSubjectsUnsupported refuses a scope with subjects. A subject name is
+// chosen by the signer, while import joins the record to an artifact by
+// digest (and to a place by its uri), so a subjects scope would not limit
+// which artifacts a key vouches for. Binding subjects to the artifacts of
+// the graph is deferred (RFC 0004, "Deferred: binding subjects to
+// artifacts"); until then the dimension is refused at load rather than
+// ignored, which would trust the key for everything.
+var ErrSubjectsUnsupported = errors.New("subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004")
+
+// subjectsSupported lets this package's tests load subject patterns, whose
+// matching the deferred design keeps.
+var subjectsSupported = false
+
 // init validates the scope and parses its patterns.
 func (s *Scope) init() error {
+	if s.Subjects != nil && !subjectsSupported {
+		return fmt.Errorf("scope: %w", ErrSubjectsUnsupported)
+	}
 	for _, d := range []struct {
 		name string
 		n    int

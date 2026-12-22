@@ -192,3 +192,29 @@ func TestScopeCoversNothingWarns(t *testing.T) {
 		t.Fatalf("unscoped:\n%s", errs)
 	}
 }
+
+// A trust root whose scope lists subjects is refused by every command that
+// loads it, naming the entry: a subject name does not bind the artifact
+// (RFC 0004, deferred). Nothing is analysed with the key trusted for more.
+func TestScopeSubjectsRefused(t *testing.T) {
+	dir := scopeExample(t, true)
+	tr := filepath.Join(dir, "trust.json")
+	b, _ := os.ReadFile(tr)
+	var root map[string]any
+	json.Unmarshal(b, &root)
+	root["keys"].([]any)[0].(map[string]any)["scope"] = map[string]any{"evidence": []string{"execution", "integrity"}, "subjects": []string{"models/*"}}
+	b, _ = json.Marshal(root)
+	write(t, tr, b)
+	const g = "../../examples/slsa-build/graph.json"
+	for _, args := range [][]string{
+		{"impact", "-g", g, "-e", "dataset_right_revoked:sha256:2329964a2db7", "-trust", tr},
+		{"verify", "-g", g, "-trust", tr, "-base", "../../examples"},
+		{"coverage", "-g", g, "-trust", tr},
+		{"audit", "-g", g, "-e", "dataset_right_revoked:sha256:2329964a2db7", "-trust", tr},
+	} {
+		_, errs := runBoth(t, 1, args...)
+		if !strings.Contains(errs, `key "ci-runner-2026": scope: subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004`) {
+			t.Errorf("%s: stderr:\n%s", args[0], errs)
+		}
+	}
+}

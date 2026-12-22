@@ -35,10 +35,8 @@ func TestSignedReportOutOfScope(t *testing.T) {
 		why   string
 	}{
 		{map[string]any{"evidence": []string{"influence"}, "methods": []string{"ablation-retrain"}}, lineage.SignatureValid, ""},
-		{map[string]any{"subjects": []string{digestM1}}, lineage.SignatureValid, ""},
 		{map[string]any{"methods": []string{"tracin"}}, lineage.OutOfScope, "lab is trusted for methods tracin, not ablation-retrain"},
 		{map[string]any{"evidence": []string{"execution"}}, lineage.OutOfScope, "lab is trusted for evidence execution, not influence"},
-		{map[string]any{"subjects": []string{"models/*"}}, lineage.OutOfScope, "lab is trusted for subjects models/*, not " + digestM1},
 		{map[string]any{"builders": []string{"https://ci"}}, lineage.OutOfScope, "the record names no builder"},
 	}
 	for _, c := range cases {

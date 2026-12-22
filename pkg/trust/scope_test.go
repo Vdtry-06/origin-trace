@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,34 @@ import (
 
 // scopedRoot is a v1 root with key "ed" scoped to scope, and key "ec"
 // unscoped, using k's public keys.
+// allowSubjects lets a test load subject patterns: their matching is kept
+// for the deferred design of RFC 0004, though Parse refuses them.
+func allowSubjects(t *testing.T) {
+	subjectsSupported = true
+	t.Cleanup(func() { subjectsSupported = false })
+}
+
+// Subjects are refused at load, for keys and keyless identities, with the
+// entry: a subject name does not bind the artifact (RFC 0004, deferred).
+func TestSubjectsRefused(t *testing.T) {
+	k := newKeys(t)
+	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
+		{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted",
+			"scope": map[string]any{"evidence": []string{"execution"}, "subjects": []string{"models/*"}}}}})
+	_, err := Parse(doc)
+	if want := `key "ed": scope: subjects is not supported in this release: a subject name does not bind the artifact; see RFC 0004`; err == nil || err.Error() != want {
+		t.Errorf("key: %v, want %s", err, want)
+	}
+	if !errors.Is(err, ErrSubjectsUnsupported) {
+		t.Error("not ErrSubjectsUnsupported")
+	}
+	id := `{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*","status":"trusted","scope":{"subjects":["models/*"]}}`
+	_, err = Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[` + id + `]}`))
+	if err == nil || !strings.HasPrefix(err.Error(), `identity "release": scope: subjects is not supported in this release`) {
+		t.Errorf("identity: %v", err)
+	}
+}
+
 func scopedRoot(t *testing.T, k *testKeys, scope map[string]any) *Root {
 	t.Helper()
 	doc, _ := json.Marshal(map[string]any{"version": VersionV1, "keys": []map[string]any{
@@ -27,6 +56,7 @@ func scopedRoot(t *testing.T, k *testKeys, scope map[string]any) *Root {
 }
 
 func TestSubjectPatterns(t *testing.T) {
+	allowSubjects(t)
 	k := newKeys(t)
 	r := scopedRoot(t, k, map[string]any{"subjects": []string{"s3://example-raw/*", "models/*", "photos-clean.tar", "s3://exact-bucket"}})
 	s := r.ScopeOf("ed")
@@ -81,6 +111,7 @@ func TestSubjectPatterns(t *testing.T) {
 // or ".." segment, a query, a fragment, user information, or a bucket or
 // host that only looks the same.
 func TestSubjectPatternsTricks(t *testing.T) {
+	allowSubjects(t)
 	k := newKeys(t)
 	r := scopedRoot(t, k, map[string]any{"subjects": []string{"s3://example-raw/*", "models/*", "https://hf.co/org/*", "gs://b/p/*",
 		"abfss://c@acct.dfs.core.windows.net/d/*", "s3://exact/a%2Fb"}})
@@ -173,6 +204,7 @@ func TestScopeDimensions(t *testing.T) {
 }
 
 func TestScopeLoadErrors(t *testing.T) {
+	allowSubjects(t) // its pattern cases; TestSubjectsRefused checks the refusal
 	k := newKeys(t)
 	key := func(scope any) map[string]any {
 		return map[string]any{"keyid": "ed", "algorithm": "ed25519", "public_key_pem": pemOf(t, k.ed.Public()), "status": "trusted", "scope": scope}
@@ -280,6 +312,7 @@ func TestUnscopedRootIgnoresClaim(t *testing.T) {
 }
 
 func TestIdentityScope(t *testing.T) {
+	allowSubjects(t)
 	id := `{"id":"release","issuer":"https://i","source_repository":"https://github.com/o/r","ref":"refs/tags/v.*","status":"trusted","scope":%s}`
 	r, err := Parse([]byte(`{"version":"origin-trace/trust/v1","identities":[` + strings.Replace(id, "%s", `{"subjects":["models/*"]}`, 1) + `]}`))
 	if err != nil {
@@ -306,7 +339,6 @@ func TestScopeWarnings(t *testing.T) {
 		{map[string]any{"evidence": []string{"execution"}, "methods": []string{"m"}}, "lists methods, which only an influence report names"},
 		{map[string]any{"builders": []string{"b"}}, ""},
 		{map[string]any{"methods": []string{"m"}, "evidence": []string{"influence", "integrity"}}, ""},
-		{map[string]any{"subjects": []string{"models/*"}}, ""},
 	}
 	for _, c := range cases {
 		r := scopedRoot(t, k, c.scope) // key "ed" scoped, "ec" not
