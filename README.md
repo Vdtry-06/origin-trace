@@ -191,8 +191,9 @@ Every command and flag: [commands](docs/commands.md).
 - [Commands](docs/commands.md): every command and flag
 - [Graph format](docs/graph-format.md), [importing](docs/importing.md), [identity and joins](docs/identity.md)
 - [Verification](docs/verification.md), [audit](docs/audit.md), [coverage](docs/coverage.md), [propagation](docs/propagation.md)
+- [Properties of impact analysis](docs/properties.md): four properties, why they hold, and their tests
 - [Comparison](docs/comparison.md) and [what it is, and what it is not](docs/limits.md)
-- [Performance](docs/performance.md), [benchmark](docs/benchmark.md), [case study](docs/case-study.md), [examples](examples)
+- [Performance](docs/performance.md), [benchmark](docs/benchmark.md) and its [ablation](docs/bench/ablation.md), [case study](docs/case-study.md), [examples](examples)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md)
 
 ## License

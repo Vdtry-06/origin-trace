@@ -1,0 +1,79 @@
+# Four properties of impact analysis, and why they hold
+
+This page argues four properties of `impact` from the code in `pkg/impact/impact.go` (`verdict`, `decide`, `propagateFixed`, `propagatePass`), and names the tests that check each. The arguments are sketches over the code, not machine-checked proofs. The tests are property tests on random cases and can miss one. Each property gives its conditions, the argument, what fails when a condition is dropped, and its tests.
+
+## Notation
+
+An event names a source. Every event except `key_revoked` (a dataset or derived right withdrawn, an artifact withdrawn) is analysed under one policy at a time; `artifact_revoked` uses a built-in policy with the use trigger. Key revocation is computed by another function and is outside this page. The graph is acyclic (`lineage.Build` rejects a cycle).
+
+`verdict(e)` is the state an edge gives under the policy, one of `cleared < needs_review < affected`. In ancestry mode it is always `affected`. `propagatePass` visits artifacts in topological order. A source is `affected`; an artifact `v` with at least one in-edge from an artifact with a state gets
+
+    state(v) = max over in-edges (u, v) with a state of  min(state(u), verdict(u, v)),
+
+and an artifact with no such in-edge gets no state: it is *not reached* and is not listed.
+
+Table scope ([events on one version of a table](propagation.md#events-on-one-version-of-a-table)) raises to `needs_review` an artifact derived from a table whose version was reached and not cleared, or from the unversioned table of the event's version. It never lowers a state and never gives `cleared`. `propagateFixed` repeats `propagatePass`, with the tables found so far, until a pass finds no new one.
+
+## 1. *Not reached* is exact with respect to the records
+
+**Statement.** If an artifact is not listed for an event, no chain of recorded edges leads from the event's source to it. Equivalently, every artifact with a recorded path from the source has a state.
+
+**Conditions.** The graph that was loaded; any policy; evidence mode or ancestry mode.
+
+**Argument.** Induction on the topological order. Let `s = x0, x1, …, xk = v` be a recorded path. `x0` is a source and has the state `affected`. If `x(i-1)` has a state, the edge `(x(i-1), x(i))` is an in-edge of `x(i)` from an artifact with a state. `verdict` returns one of the three states on every path through it, including the caps for inputs named without a digest and for runs that did not complete, and the out-of-scope blocker of [RFC 0004](rfc/0004-identity-scopes.md#2-a-new-verification-result). All three are above *unreached*, so the maximum is taken over a non-empty set, and `x(i)` gets a state. Table scope only adds states. Hence `v` has a state.
+
+**Without the condition.** The statement is about the records, not the world. When a true edge was never recorded, an artifact the dataset did reach can be *not reached*. In the [benchmark](benchmark.md) with 5% of the true edges unrecorded (`p_missing_edge` 0.05), under the `bottleneck` ground truth, 347 truly affected artifacts are not reached, and ancestry misses them too (`docs/bench/results.csv`). The converse, "listed implies a recorded edge path", needs a condition as well: through table scope an artifact can be listed as `needs_review` from a table whose version was reached, without an edge path from the source.
+
+**Tests.** `TestPropertyRecordedPathIsListed` (`pkg/impact/notreached_test.go`) checks the direction stated here. `TestPropertyAncestryCoversEvidence` (`pkg/impact/property_test.go`: every artifact flagged in evidence mode is affected in ancestry mode) checks the other inclusion.
+
+## 2. An input named without a digest gives at most `needs_review`
+
+**Statement.** In evidence mode, if an edge carries a record that names its input without a digest (`by_name`), and no counted record of a completed run binds that input by digest, the edge's verdict is `needs_review`: never `affected`, never `cleared`. An artifact whose every recorded path crosses such an edge is at most `needs_review`.
+
+**Conditions.**
+
+- Evidence mode. In ancestry mode every edge is `affected`.
+- The `by_name` record is kept, that is, its signature did not fail. An invalid `by_name` record still prevents `cleared` (see below).
+- The lifting record must be counted by the policy: valid for the edge, of an accepted type, and, under `require_verified`, verified. A record whose verification is `out_of_scope`, or anything else but `valid`, is not counted there. It must also be an `execution` or `integrity` record, not be `by_name` itself, and come from a run that completed.
+
+**Argument.** In `verdict`, `onlyByName(kept, counted)` is true under these conditions. The verdict is then set to `needs_review` whatever `decide` returned. The only later rule, for runs that did not complete, sets `needs_review` again or leaves it. So `verdict(e) = needs_review`. For an artifact, every term of the maximum is a minimum over a path that contains such an edge, hence at most `needs_review`. Table scope gives `needs_review` too. An invalid `by_name` record (`invalidByName`) only turns `cleared` into `needs_review` and never blocks `affected`.
+
+**Without the condition.** Add a counted, completed `execution` or `integrity` record that binds the input by digest: the cap is lifted and the edge is `affected` again (`TestByNameCapIgnoresRelation`). Remove the `by_name` records from an edge whose only other evidence is a measurement below the threshold: the measurement then clears the edge (`TestRemovingByNameRecordMayClear`). This is why property 4 excludes `by_name` records.
+
+**Tests.** `TestByNameNeedsReviewAtMost`, `TestByNameCapIgnoresRelation`, `TestRemovingByNameRecordMayClear` (`pkg/impact/byname_test.go`); `TestReverifyKeepsByNameCap` (`cmd/origin-trace/byname_test.go`).
+
+## 3. The order of import does not change the graph
+
+**Statement.** For a set of import steps, either every order of the steps imports or none does, and when they import, the written `graph.json` files are the same bytes.
+
+**Conditions.** The same records, the same flags and the same trust root; graph format v1 (origin-trace v0.22.0 and later). The statement is about the graph; how a name in an event resolves to an artifact is a separate rule.
+
+**Argument.** Importers write fragments, and one pass joins all fragments over digests, versions and places ([importing](importing.md)). An artifact's ID comes from a digest, a version or a place, never from the record that came first, so the clusters do not depend on the order (`TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree`). Evidence on an edge is a union of records, which does not depend on the order either. The verification an import records, `out_of_scope` included, is computed from the record and the trust root alone, not from what was imported before. Every write puts the graph in one canonical order ([graph format](graph-format.md)), so equal graphs give equal bytes. Since `impact` reads only the graph (and the trust root with `-trust`), its result does not depend on the order of import either.
+
+**Without the condition.** Before graph format v1, an OpenLineage dataset joined to an in-toto artifact kept the ID it had first ([importing](importing.md)). Outside the graph, an event that names a joined dataset by its OpenLineage name is refused when in-toto was imported first ([#60](https://github.com/Vdtry-06/origin-trace/issues/60), open).
+
+**Tests.** `TestPropertyImportOrderFreeV1` (300 seeds, `internal/tracebug/formatv1_property_test.go`), `TestImportOrderGivesSameGraph` (`cmd/origin-trace/determinism_test.go`), `TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree` (`pkg/lineage`).
+
+## 4. Removing evidence never adds a `cleared` artifact
+
+**Statement.** Removing one piece of evidence that is neither an influence measurement nor a `by_name` record, or removing all the evidence of one edge, never increases the number of `cleared` artifacts.
+
+**Conditions.** As stated: the removed evidence is not an influence measurement and not `by_name`, or the whole edge is emptied. The policy and the trust root stay the same.
+
+**Argument.** First, the set `C` of edges whose verdict is `cleared` can only shrink.
+
+- `decide` returns `cleared` only under an influence trigger, with at least one accepted measurement, the highest below the threshold, every score plus margin below it, and no out-of-scope measurement that reaches the threshold under `require_verified` (the blocker). All of that depends only on the influence measurements, which the removal leaves as they are. They also keep the accepted set non-empty.
+- The caps of `verdict` can then only lower the state. The `by_name` cap and its invalid-signature variant depend on whether some kept record is `by_name` (unchanged, since the removed one is not) and on whether a counted lifting record exists (it can only disappear). The rule for runs that did not complete never gives `cleared`.
+- Emptying an edge makes `decide` return `needs_review` ("no valid evidence").
+
+So an edge that is `cleared` after the removal was `cleared` before. Other verdicts can move either way (removing the only accepted record of a `use` trigger turns `affected` into `needs_review`), but none becomes `cleared`.
+
+Second, the removal deletes no edge, so the same artifacts are reached. By the formula, a reached artifact is `cleared` exactly when every in-edge from a reached artifact is in `C` or comes from a `cleared` artifact, and table scope did not raise it. By induction on the topological order, with `C` no larger, an artifact that was not `cleared` before is not `cleared` after, as long as table scope raises at least the artifacts it raised before. It does: the tables it starts from are those reached and not `cleared`, a set that by the same induction can only grow, pass after pass. So no artifact becomes `cleared`.
+
+**Without the condition.** Removing the highest of two influence measurements lets the lower one decide, and the edge becomes `cleared` (`TestRemovingHighestMeasurementMayClear`). Removing the last `by_name` record lifts the cap, and a measurement below the threshold clears the edge (`TestRemovingByNameRecordMayClear`). A graph with fewer records is not always a more cautious one.
+
+**Tests.** `TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared`, `TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared`, and the two counterexamples above (`pkg/impact/property_test.go`, `pkg/impact/byname_test.go`), 400 random graphs of 2 to 13 artifacts per property by default (`-cases` sets more).
+
+## Related
+
+[Propagation](propagation.md) states the rules these properties are about; [limits](limits.md) says what the tool does not claim; the [ablation](bench/ablation.md) measures what signatures and the third state change on the benchmark.
