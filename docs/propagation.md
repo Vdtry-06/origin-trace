@@ -32,6 +32,12 @@ For each edge, the policy gives a verdict:
 
 **Dataset versions.** When the target of an artifact event is a dataset `series` (for OpenLineage, the table name `namespace/name`), the event applies to every version of it, plus an unversioned artifact of that ID if the graph has one: each is a source, and every path starts at one of them. The report lists them as `sources`. A target `name@version` applies to that version only (if that version has the same content as another, it is an `alias` of it, and the event applies to that artifact, with a note); a version the graph does not have is an error, not an empty result. The policies consulted are those attached to the target, to each of its versions, and, for a single version, to its series; a policy attached to one version starts only from that version. See [dataset versions](importing.md#dataset-versions).
 
+### Clearing with no margin
+
+When the policy sets no `clear_margin` and a measurement has no `stderr`, or `stderr` 0, the margin is 0, and any score below the threshold clears, however noisy it is. On the [benchmark](benchmark.md) at noise sd 0.05 and τ = 0.1, this reports truly affected artifacts as `cleared` (69 under the `bottleneck` ground truth), and a margin of 0.05 removes them ([#116](https://github.com/Vdtry-06/origin-trace/issues/116)). Loading such a graph warns "no clear_margin".
+
+Reports also mark each cleared finding that rests on such an edge: it would not be cleared if every edge cleared while one of its accepted measurements had no margin were `needs_review` instead. One measurement with no margin is enough, even when another on the same edge has a `stderr` and gives the larger score + margin. `impact` prints the note *cleared with no margin: …* under the finding, and its JSON adds `"no_clear_margin": true`; the audit report marks it *Cleared with no margin* in Markdown and HTML and adds the same field in JSON. A note counts these findings. The status itself and the exit code do not change. A finding below such an edge but reached only through an artifact cleared with a margin is not marked: it is cleared either way.
+
 ### Events on one version of a table
 
 The table-level artifact `name` (no version) stands for every version. Something derived from it may have used any version: an OpenLineage job that sent no version facet, or a build that names a warehouse table without `originTrace_datasetVersion` ([joining warehouse tables](importing.md#joining-warehouse-tables)). No path from `name@v1` is not evidence that `v1` was not used.

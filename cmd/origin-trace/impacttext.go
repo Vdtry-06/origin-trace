@@ -50,6 +50,9 @@ func writeFindings(w io.Writer, fs []impact.Finding) {
 			if f.Caveat != "" {
 				fmt.Fprintf(tw, "\t\t  note: %s\n", f.Caveat)
 			}
+			if f.NoMargin {
+				fmt.Fprintf(tw, "\t\t  note: %s\n", impact.NoMarginText)
+			}
 		}
 		tw.Flush()
 		return
@@ -65,6 +68,9 @@ func writeFindings(w io.Writer, fs []impact.Finding) {
 		}
 		if f.Caveat != "" {
 			fmt.Fprintf(w, "%s  note: %s\n", blank, f.Caveat)
+		}
+		if f.NoMargin {
+			fmt.Fprintf(w, "%s  note: %s\n", blank, impact.NoMarginText)
 		}
 	}
 }

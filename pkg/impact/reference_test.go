@@ -22,6 +22,9 @@ type refFinding struct {
 	Basis  string `json:"basis,omitempty"`
 	Path   []Hop  `json:"path,omitempty"`
 	Caveat string `json:"caveat,omitempty"`
+	// NoMargin is added to the old layout (#116); refNoMargin computes it
+	// its own way.
+	NoMargin bool `json:"no_clear_margin,omitempty"`
 }
 
 // Reason is the old Finding.Reason.
@@ -122,8 +125,65 @@ func refPropagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Option
 		}
 		res.Findings = append(res.Findings, f)
 	}
+	if p.ClearMargin == 0 {
+		strict := refStrictStatuses(ix, srcs, p, opt)
+		for i := range res.Findings {
+			res.Findings[i].NoMargin = res.Findings[i].Status == Cleared && strict[res.Findings[i].Artifact] != Cleared
+		}
+	}
 	refSortFindings(res.Findings)
 	return res
+}
+
+// refStrictStatuses propagates as refPropagate does, but reads an edge
+// cleared while one of its accepted measurements has no margin as
+// needs_review. It is called only for a policy without clear_margin, so a
+// measurement has no margin when it has no stderr, or stderr 0. Which
+// measurements are accepted is worked out here from the evidence, not
+// taken from decide's note.
+func refStrictStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) map[string]Status {
+	status := map[string]Status{}
+	for _, s := range srcs {
+		status[s] = Affected
+	}
+	unmargined := func(e lineage.Edge) bool {
+		for _, ev := range e.Evidence {
+			if ev.Type != lineage.Influence || ev.Score == nil || ev.Verification == lineage.InvalidSignature ||
+				!ix.ValidEvidence(e, ev) || !p.Accepts(ev.Type) || !p.AcceptsMethod(ev.Method) {
+				continue
+			}
+			if p.RequireVerified && effective(ev, opt.Trust, p) != lineage.SignatureValid {
+				continue
+			}
+			if ev.StdErr == nil || *ev.StdErr == 0 {
+				return true
+			}
+		}
+		return false
+	}
+	for _, id := range ix.Order() {
+		if _, src := status[id]; src {
+			continue
+		}
+		best, reached := Cleared, false
+		for _, e := range ix.In(id) {
+			ps, ok := status[e.From]
+			if !ok {
+				continue
+			}
+			v, _ := verdict(ix, e, p, opt)
+			if v == Cleared && unmargined(e) {
+				v = NeedsReview
+			}
+			if s := min(ps, v); !reached || s > best {
+				best, reached = s, true
+			}
+		}
+		if reached {
+			status[id] = best
+		}
+	}
+	return status
 }
 
 // keyRevocation marks every artifact with evidence signed by key as

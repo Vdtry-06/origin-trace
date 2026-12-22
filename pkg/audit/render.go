@@ -273,6 +273,10 @@ func (r *Report) Markdown(w io.Writer) error {
 				p("Caveat: %s", mdText(f.Caveat))
 				p("")
 			}
+			if f.NoMargin {
+				p("**Cleared with no margin:** %s.", mdText(impact.NoMarginReason))
+				p("")
+			}
 			for _, j := range f.NameJoins {
 				p("%s", mdText(joinLine(j)))
 				p("")
@@ -703,6 +707,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"lower":          func(s impact.Status) string { return s.String() },
 	"version":        versionCell,
 	"join":           joinLine,
+	"noMarginText":   func() string { return impact.NoMarginReason },
 	"sources":        sourcesLine,
 	"toUpper":        strings.ToUpper,
 	"conflict":       func(c coverage.ProvenanceConflict) string { return c.Line() },
