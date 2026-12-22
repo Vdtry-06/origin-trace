@@ -147,6 +147,9 @@ func TestSubjectPatternsTricks(t *testing.T) {
 		"models/%2e%2e/d":                           true, // a plain name is compared byte for byte: %2e%2e is not ".."
 		"models/a%2F..%2Fd":                         false,
 		"models/a%5C..%5Cd":                         false,
+		`models/..\secret`:                          false, // a backslash: no prefix pattern
+		`models/a\..\..\secret`:                     false,
+		`models/a\b`:                                false,
 		"Models/a":                                  false,
 		"./models/a":                                false,
 		"https://hf.co/org/m":                       true,
