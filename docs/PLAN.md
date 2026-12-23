@@ -486,6 +486,7 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 0. **Ưu tiên cao, ngay sau v0.26.0:** [#126](https://github.com/Vdtry-06/origin-trace/issues/126), output của một run nhận hai digest. Trong một file, digest thứ hai bị bỏ không cảnh báo; qua hai lần import thì giữ cả hai: cùng các bản ghi, graph khác nhau tùy cách chia event. Gửi thiết kế trước (cảnh báo lúc import, coverage và audit báo xung đột, kết quả không phụ thuộc cách chia), liên quan mục "bằng chứng đến muộn, mâu thuẫn hoặc thay thế" (a) trong *Để sau*.
 1. Quyết định có đổi thuật toán gợi ý của `-gaps-k` không. Không tìm cận xấp xỉ: greedy không có cận hằng số, vì các khoảng trống bổ trợ nhau nên hàm mục tiêu không submodular (phản ví dụ và số đo: RFC 0002, mục *Greedy, measured*). Các hướng đã đo bên cạnh greedy: nhìn trước theo cặp, vét cạn có giới hạn số tổ hợp.
 2. Pin provider OpenLineage của e2e chính: không đổi trước khi PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) được merge và có bản phát hành provider chứa nó. Kết quả so provider 2.21.2 với commit d131b19 nằm ở `e2e/provider-names`.
+3. Báo cáo HTML: bảng Findings tràn ngang ở 700px và khi in (đã có từ trước v0.26.1, khác bảng gap). Sửa ở bản sau, kiểm bằng ảnh chụp ở 700px và bản in.
 
 ## Để sau (chỉ đưa lại khi đủ điều kiện)
 
