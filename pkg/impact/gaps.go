@@ -2378,7 +2378,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 		g.Action += a.reachClause(g)
 	case GapVersionUnknown:
 		g.At = GapAt{Artifact: g.table, Version: g.version}
-		var wrote, read []string
+		var wrote, read, attRead []string // attRead: read by an attestation, by uri
 		for _, vi := range g.virt {
 			ve := a.virt[vi]
 			for _, ev := range ve.edge.Evidence {
@@ -2389,6 +2389,9 @@ func (a *gapAnalysis) finish(g *Gap) {
 					wrote = append(wrote, ev.Ref)
 				} else if ve.from == a.pos[g.version] && !slices.Contains(read, ev.Ref) {
 					read = append(read, ev.Ref)
+					if !olRecord(ev) {
+						attRead = append(attRead, ev.Ref)
+					}
 				}
 			}
 		}
@@ -2404,7 +2407,22 @@ func (a *gapAnalysis) finish(g *Gap) {
 		}
 		if len(read) > 0 {
 			if va, _ := a.ix.Artifact(g.version); va.Digest() != "" {
-				parts = append(parts, fmt.Sprintf("record which version of %s %s read: a dataset version facet with a digest on that input, or an attestation that lists the digest", g.table, runList(read)))
+				// The digest goes in the originTrace_digest facet, not in
+				// datasetVersion. The version facet alone names another
+				// artifact (the table at that version, with no digest), so
+				// it does not settle the gap and the action does not offer it.
+				var olRead []string
+				for _, r := range read {
+					if !slices.Contains(attRead, r) {
+						olRead = append(olRead, r)
+					}
+				}
+				if len(olRead) > 0 {
+					parts = append(parts, fmt.Sprintf("record which version of %s %s read: the originTrace_digest facet with %s on that input in the run's event, imported again", g.table, runList(olRead), va.Digest()))
+				}
+				if len(attRead) > 0 {
+					parts = append(parts, fmt.Sprintf("record which version of %s %s read: list %s for that input in the attestation and import it again", g.table, runList(attRead), va.Digest()))
+				}
 			} else {
 				// No digest for an attestation to list: only an event can
 				// name this version, by its dataset version facet.

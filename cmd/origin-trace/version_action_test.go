@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,9 +10,9 @@ import (
 )
 
 // The action of a version_unknown gap read by an OpenLineage run, whole,
-// in JSON and Markdown: with a digest, the version can be named by a facet
-// with the digest or by an attestation that lists it; without one, only the
-// run's event can name it, by its dataset version facet.
+// in JSON and Markdown: with a digest, the run's event names the version by
+// the originTrace_digest facet with that digest (not by datasetVersion);
+// without one, by its dataset version facet.
 func TestVersionUnknownActionText(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
 	table := e2eTable.ns + "/" + e2eTable.name
@@ -20,7 +21,7 @@ func TestVersionUnknownActionText(t *testing.T) {
 		name, sha, want string
 	}{
 		{"digest", e2eX, "record which version of " + table + " run " + e2eRun(2) +
-			" read: a dataset version facet with a digest on that input, or an attestation that lists the digest"},
+			" read: the originTrace_digest facet with sha256:" + e2eX + " on that input in the run's event, imported again"},
 		{"no digest", "", "record which version of " + table + " run " + e2eRun(2) +
 			" read: the dataset version facet of " + table + "@v1 on that input in the run's event, imported again"},
 	} {
@@ -39,6 +40,65 @@ func TestVersionUnknownActionText(t *testing.T) {
 		if !strings.Contains(md, "| "+mdEscaped(c.want)+" |") {
 			t.Errorf("%s: Markdown has no row ending in the action %q\n%s", c.name, c.want, md)
 		}
+	}
+}
+
+// A version with a digest, read by an OpenLineage run: the event again with
+// the originTrace_digest facet, as the action says, settles what the gap
+// predicts. The dataset version facet alone settles nothing: it names the
+// table at v1, not the version with the digest, so the action leaves it
+// out. Read by an attestation that names the table by uri, the action asks
+// for the digest in the attestation, and that import settles the gap too.
+func TestVersionDigestActionByImport(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	table := e2eTable.ns + "/" + e2eTable.name
+	digest := "sha256:" + e2eX
+	load := e2eVersionEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, "v1", e2eX)
+	trainEv := func(in e2eDataset) string {
+		return e2eOLEvent("COMPLETE", e2eRun(2), "shop.train", []e2eDataset{in}, []e2eDataset{e2eDY})
+	}
+	byEvent := func(confirm func(c *e2e, g e2eGap)) e2eCase {
+		return e2eCase{kind: "version_unknown",
+			build: func(c *e2e) (string, string) {
+				c.events(load, trainEv(e2eTable))
+				return e2eEvent, "builtin:default-use"
+			},
+			confirm: confirm}
+	}
+	pred, confirmed, _ := runE2E(t, byEvent(func(c *e2e, g e2eGap) {
+		c.events(trainEv(e2eDataset{e2eTable.ns, e2eTable.name, e2eX}))
+	}))
+	if want := "read: the originTrace_digest facet with " + digest + " on that input in the run's event, imported again"; !strings.HasSuffix(pred.Action, want) {
+		t.Errorf("event: action %q\nwant suffix %q", pred.Action, want)
+	}
+	if pred.IfConfirmed == nil || *pred.IfConfirmed != len(confirmed) || len(confirmed) == 0 {
+		t.Errorf("event: predicted %v %v, import settled %v", pred.IfConfirmed, pred.Findings, confirmed)
+	}
+	_, confirmed, _ = runE2E(t, byEvent(func(c *e2e, g e2eGap) {
+		c.events(strings.Replace(trainEv(e2eTable), `"name":"shop.public.orders"}`, `"name":"shop.public.orders","facets":{"version":{"_producer":"https://example.com","_schemaURL":"https://openlineage.io/spec/facets/1-0-1/DatasetVersionDatasetFacet.json#/$defs/DatasetVersionDatasetFacet","datasetVersion":"v1"}}}`, 1))
+	}))
+	if len(confirmed) != 0 {
+		t.Errorf("the dataset version facet alone settled %v", confirmed)
+	}
+
+	train := func(c *e2e, dep string) {
+		c.intoto(c.attestation(filepath.Join(c.dir, "train.intoto.jsonl"), e2eSubject("y", e2eY), []string{dep}, false))
+	}
+	k := e2eCase{kind: "version_unknown",
+		build: func(c *e2e) (string, string) {
+			c.events(load)
+			train(c, fmt.Sprintf(`{"uri":%q}`, table))
+			return e2eEvent, "builtin:default-use"
+		},
+		confirm: func(c *e2e, g e2eGap) { train(c, e2eDep(table, e2eX)) },
+	}
+	pred, confirmed, _ = runE2E(t, k)
+	if want := "list " + digest + " for that input in the attestation and import it again"; !strings.HasSuffix(pred.Action, want) ||
+		strings.Contains(pred.Action, "facet") {
+		t.Errorf("attestation: action %q\nwant suffix %q", pred.Action, want)
+	}
+	if pred.IfConfirmed == nil || *pred.IfConfirmed != len(confirmed) || len(confirmed) == 0 {
+		t.Errorf("attestation: predicted %v %v, import settled %v", pred.IfConfirmed, pred.Findings, confirmed)
 	}
 }
 
