@@ -758,6 +758,13 @@
           "n": 0,
           "total": 8,
           "items": []
+        },
+        {
+          "name": "runs_with_two_versions",
+          "description": "OpenLineage runs that name two or more versions of one dataset as output, or as input: a run writes one version of an output, so a record is wrong or the run wrote several; which, the records do not say. Every version keeps its edges",
+          "n": 0,
+          "total": 0,
+          "items": []
         }
       ],
       "provenance_conflicts": [],

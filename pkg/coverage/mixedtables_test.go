@@ -24,7 +24,7 @@ func TestTablesWithAndWithoutVersion(t *testing.T) {
 	if m.N != 1 || strings.Join(m.Items, " ") != "T" || m.Total != 4 {
 		t.Fatalf("metric %+v", m)
 	}
-	if r.Metrics[len(r.Metrics)-3].Name != MixedVersionTables {
+	if r.Metrics[len(r.Metrics)-4].Name != MixedVersionTables {
 		t.Error("tables_with_and_without_version is not just before digest_algorithm_unmatched")
 	}
 	shown := false

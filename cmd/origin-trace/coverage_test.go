@@ -34,12 +34,13 @@ func TestCoverageCommand(t *testing.T) {
 			Items []string `json:"items"`
 		} `json:"metrics"`
 	}
-	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 14 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" ||
+	if err := json.Unmarshal([]byte(runOK(t, 0, "coverage", "-g", gaps, "-o", "json")), &rep); err != nil || len(rep.Metrics) != 15 || rep.Metrics[6].Name != "artifacts_joined_by_name" || rep.Metrics[7].Name != "provenance_conflicts" || rep.Metrics[8].Name != "provenance_unchecked_name_joins" ||
 		rep.Metrics[9].Name != "name_joins_without_version" || rep.Metrics[9].N != 0 ||
 		rep.Metrics[10].Name != "datasets_same_name_different_namespace" || rep.Metrics[10].N != 0 ||
 		rep.Metrics[11].Name != "tables_with_and_without_version" || rep.Metrics[11].N != 0 ||
 		rep.Metrics[12].Name != "digest_algorithm_unmatched" || rep.Metrics[12].N != 0 ||
-		rep.Metrics[13].Name != "artifacts_from_graph_v0" || rep.Metrics[13].N != 0 {
+		rep.Metrics[13].Name != "artifacts_from_graph_v0" || rep.Metrics[13].N != 0 ||
+		rep.Metrics[14].Name != "runs_with_two_versions" || rep.Metrics[14].N != 0 {
 		t.Fatalf("json: %v %+v", err, rep)
 	}
 	if m := rep.Metrics[4]; m.Name != "models_without_inputs" || m.N != 1 || m.Items[0] != "base" {
