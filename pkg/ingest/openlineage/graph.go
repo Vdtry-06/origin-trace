@@ -34,7 +34,22 @@ type run struct {
 	streaming    bool
 	inputs       []Dataset
 	outputs      []Dataset
-	conflicts    []string // datasets given two different versions in this run
+	// inKeys, outKeys: the version each dataset of inputs, outputs names
+	// (versionKey), "" for none.
+	inKeys, outKeys []string
+	// mentions: for each dataset of inputs and outputs that names a
+	// version, the events that named it, for the warning about a run
+	// that names two versions of one dataset.
+	mentions map[mentionKey][]string
+	// ids: the artifact each dataset of inputs and outputs resolved to,
+	// set by add.
+	inIDs, outIDs []string
+}
+
+// mentionKey is one dataset of a run, on one side, by its index.
+type mentionKey struct {
+	side  string
+	index int
 }
 
 // ToGraph merges events into a copy of existing (nil starts an empty graph).
@@ -140,6 +155,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
 	})
 	// m.edges is stale from here on; nothing below attaches edges.
+	m.warnTwoVersions(existing, runs, imported, rename)
 	if len(imported) > 0 {
 		m.checkCycle(imported)
 	}
@@ -221,7 +237,7 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 		}
 		r := byID[ev.Run.RunID]
 		if r == nil {
-			r = &run{id: ev.Run.RunID, where: ev.Source + " run " + ev.Run.RunID, job: *ev.Job, types: map[string]bool{}}
+			r = &run{id: ev.Run.RunID, where: ev.Source + " run " + ev.Run.RunID, job: *ev.Job, types: map[string]bool{}, mentions: map[mentionKey][]string{}}
 			byID[r.id] = r
 			order = append(order, r)
 		} else if r.job.Namespace != ev.Job.Namespace || r.job.Name != ev.Job.Name {
@@ -235,8 +251,8 @@ func (m *merger) group(events []Event, st *Stats) []*run {
 		if jt := ev.Job.Facets.JobType; jt != nil && (jt.ProcessingType == "STREAMING" || jt.ProcessingType == "SERVICE") {
 			r.streaming = true
 		}
-		r.inputs = r.union(r.inputs, ev.Inputs)
-		r.outputs = r.union(r.outputs, ev.Outputs)
+		r.inputs, r.inKeys = r.union(r.inputs, r.inKeys, ev.Inputs, lineage.SideInput, ev)
+		r.outputs, r.outKeys = r.union(r.outputs, r.outKeys, ev.Outputs, lineage.SideOutput, ev)
 	}
 	st.Runs = len(order)
 	return order
@@ -342,26 +358,42 @@ func later(a, b string) bool {
 	return a > b
 }
 
-// union adds the datasets of b missing from a (by namespace/name). For a
-// dataset already in a, facets that only b carries are added, so a dataset
-// seen first without and later with an originTrace_digest or version facet
-// keeps the facet. Two different versions of one dataset in a run are
-// recorded as a conflict.
-func (r *run) union(a, b []Dataset) []Dataset {
+// union adds the datasets of b, which event ev names on side, to a, whose
+// versions are keys (versionKey). A dataset names one artifact by its
+// namespace, name and the version it names, if any: by digest
+// (originTrace_digest) or by datasetVersion (the version facet), both
+// read from the same event. A dataset already in a with the same version
+// gets the facets only b carries. A dataset that names no version adds
+// its facets to the first of a that has its namespace and name; the first
+// that names a version takes the place of one that names none, so a
+// dataset seen first without and later with a version keeps the version.
+// Two versions of one dataset are two datasets: the run's edges go to
+// both, as two imports of its events give, and the import warns
+// (#126). A digest in one event and a datasetVersion in another are two
+// versions too: nothing says they are one.
+func (r *run) union(a []Dataset, keys []string, b []Dataset, side string, ev Event) ([]Dataset, []string) {
 	for _, d := range b {
-		found := false
+		k := versionKey(d)
+		at := -1
 		for i := range a {
 			if a[i].Namespace != d.Namespace || a[i].Name != d.Name {
 				continue
 			}
-			found = true
-			va, okA, errA := a[i].Version()
-			vb, okB, errB := d.Version()
-			if okA && okB && errA == nil && errB == nil && va != vb {
-				r.conflicts = append(r.conflicts, fmt.Sprintf("%s has versions %q and %q", d.ID(), va, vb))
+			if keys[i] == k || k == "" {
+				at = i
+				break
 			}
+			if keys[i] == "" && !r.namesVersion(a, keys, d) {
+				at, keys[i] = i, k
+				break
+			}
+		}
+		if at < 0 {
+			a, keys = append(a, d), append(keys, k)
+			at = len(a) - 1
+		} else {
 			merged := map[string]json.RawMessage{}
-			for k, v := range a[i].Facets {
+			for k, v := range a[at].Facets {
 				merged[k] = v
 			}
 			for k, v := range d.Facets {
@@ -369,14 +401,47 @@ func (r *run) union(a, b []Dataset) []Dataset {
 					merged[k] = v
 				}
 			}
-			a[i].Facets = merged
-			break
+			a[at].Facets = merged
 		}
-		if !found {
-			a = append(a, d)
+		if k != "" {
+			mk := mentionKey{side, at}
+			r.mentions[mk] = append(r.mentions[mk], ev.EventType+" at "+ev.EventTime)
 		}
 	}
-	return a
+	return a, keys
+}
+
+// namesVersion reports whether a dataset of a with d's namespace and name
+// names a version.
+func (r *run) namesVersion(a []Dataset, keys []string, d Dataset) bool {
+	for i := range a {
+		if a[i].Namespace == d.Namespace && a[i].Name == d.Name && keys[i] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// versionKey is the version d names: its accepted digests and its
+// datasetVersion, or "" when it names none. A facet that does not parse
+// gives a key of its own, so that resolve reports it.
+func versionKey(d Dataset) string {
+	var parts []string
+	if ds, ok, err := d.Digest(); err != nil {
+		parts = append(parts, "digest facet "+string(d.Facets[DigestFacet]))
+	} else if ok {
+		dg, err := lineage.AcceptedDigests(ds)
+		if err != nil {
+			parts = append(parts, "digest facet "+string(d.Facets[DigestFacet]))
+		}
+		parts = append(parts, dg...)
+	}
+	if v, ok, err := d.Version(); err != nil {
+		parts = append(parts, "version facet "+string(d.Facets[VersionFacet]))
+	} else if ok && v != "" {
+		parts = append(parts, "version "+v)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 // add maps one run; it reports whether the run produced edges.
@@ -412,18 +477,11 @@ func (m *merger) add(r *run, st *Stats) bool {
 		why = "run ended " + terminal[0]
 	}
 	if outcome != "" {
-		if len(r.conflicts) > 0 {
-			why += "; a dataset has two versions in this run: " + strings.Join(r.conflicts, "; ")
-		}
-		if len(r.inputs) == 0 || len(r.outputs) == 0 || len(r.conflicts) > 0 {
+		if len(r.inputs) == 0 || len(r.outputs) == 0 {
 			m.issue(code, "warning", r.where, "skipped: %s; no edges", why)
 			return false
 		}
 		m.issue(lineage.CodeOLRunNotComplete, "warning", r.where, "%s: its edges are recorded with outcome %s, and impact counts them needs_review at most", why, outcome)
-	}
-	if len(r.conflicts) > 0 {
-		m.issue(lineage.CodeOLRunTwoVersions, "error", r.where, "a dataset has two versions in one run: %s", strings.Join(r.conflicts, "; "))
-		return false
 	}
 	if len(r.inputs) == 0 || len(r.outputs) == 0 {
 		st.Complete++
@@ -455,6 +513,7 @@ func (m *merger) add(r *run, st *Stats) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
+	r.inIDs, r.outIDs = ins, outs
 	if outcome == "" {
 		st.Complete++
 	}
@@ -725,6 +784,69 @@ func (m *merger) checkCycle(imported map[string]bool) {
 	m.issue(lineage.CodeCycle, "error", "openlineage",
 		"cycle: %s; runs: %s. Without a version facet a dataset is named by namespace/name only, so a table rewritten over time is a single artifact here, and a run that writes a table an earlier run read closes a loop. Emit DatasetVersionDatasetFacet (facet key \"version\") on these datasets so that each version gets its own ID, or import such runs into separate graphs",
 		strings.Join(path, " "), strings.Join(runs, ", "))
+}
+
+// warnTwoVersions warns about each run that names two or more versions of
+// one dataset on one side in the graph as it now is
+// (lineage.RunTwoVersions), when the run is one of this import or the
+// conflict is new: this import's events alone, with what an earlier import
+// recorded for the run, or an artifact this import joined to a dataset can
+// make it. Each version this import read is given with the events that
+// named it, the others as recorded by an earlier import.
+func (m *merger) warnTwoVersions(existing *lineage.Graph, runs []*run, imported map[string]bool, rename map[string]string) {
+	conflicts := lineage.RunTwoVersions(m.g)
+	if len(conflicts) == 0 {
+		return
+	}
+	old := map[string]bool{}
+	for _, c := range lineage.RunTwoVersions(existing) {
+		old[fmt.Sprint(c)] = true
+	}
+	byID := map[string]*run{}
+	for _, r := range runs {
+		if imported[r.id] {
+			byID[r.id] = r
+		}
+	}
+	for _, c := range conflicts {
+		r := byID[c.Run]
+		if r == nil && old[fmt.Sprint(c)] {
+			continue
+		}
+		where := "openlineage run " + c.Run
+		read := map[string][]string{} // version ID -> events of this import
+		if r != nil {
+			where = r.where
+			ids, side := r.outIDs, lineage.SideOutput
+			if c.Side == lineage.SideInput {
+				ids, side = r.inIDs, lineage.SideInput
+			}
+			for i, id := range ids {
+				id = cmp.Or(rename[id], id)
+				for _, e := range r.mentions[mentionKey{side, i}] {
+					if !slices.Contains(read[id], e) {
+						read[id] = append(read[id], e)
+					}
+				}
+			}
+		}
+		var parts []string
+		for _, v := range c.Versions {
+			if evs := read[v]; len(evs) > 0 {
+				slices.Sort(evs)
+				parts = append(parts, fmt.Sprintf("%s (%s)", v, strings.Join(evs, ", ")))
+			} else {
+				parts = append(parts, v+" (recorded by an earlier import)")
+			}
+		}
+		why := "A run writes one version of an output, so a record is wrong or the run wrote several"
+		if c.Side == lineage.SideInput {
+			why = "A run reads one version of an input, so a record is wrong or the run read several"
+		}
+		m.issue(lineage.CodeOLRunTwoVersions, "warning", where,
+			"run names %d versions of %s as %s: %s. %s; which, the records do not say. Each version keeps its edges, and coverage counts the run (runs_with_two_versions)",
+			len(c.Versions), c.Dataset, c.Side, strings.Join(parts, "; "), why)
+	}
 }
 
 // runOutcome is the outcome of a run that ended with terminal, FAIL or
