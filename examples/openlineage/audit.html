@@ -15,7 +15,18 @@
   th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
   th { background: #f3f3f3; }
   code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
-  td > code, td.id { overflow-wrap: break-word; }
+  td > code { overflow-wrap: break-word; }
+  @media (min-width: 60rem) {
+    table.gaps { table-layout: fixed; }
+    table.gaps th:nth-child(1) { width: 2em; }
+    table.gaps th:nth-child(2) { width: 8.5em; }
+    table.gaps th:nth-child(3) { width: 18%; }
+    table.gaps th:nth-child(4), table.gaps th:nth-child(5), table.gaps th:nth-child(6) { width: 5.5em; }
+    table.gaps th:nth-child(7) { width: 13%; }
+  }
+  @media (max-width: 60rem) {
+    table.gaps td { overflow-wrap: anywhere; }
+  }
   .status { font-weight: 700; white-space: nowrap; }
   .affected { color: #9b1c1c; }
   .needs_review { color: #8a5a00; }
