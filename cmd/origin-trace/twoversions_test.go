@@ -140,3 +140,71 @@ func TestRunTwoVersionsNotRecordedAudit(t *testing.T) {
 		t.Errorf("audit adds the clause without a version not recorded:\n%s", md)
 	}
 }
+
+// The two_versions cap through the CLI: run 1 names two versions of
+// s3://lake/x as its output, so each is needs_review at most, with a note
+// naming the run and both versions, and a two_versions gap of each. A
+// signed attestation of the run listing one version, with the input,
+// settles that version, as the gap predicts; the other stays.
+func TestRunTwoVersionsCap(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	other := e2eDataset{e2eDX.ns, e2eDX.name, e2eY}
+	build := func(c *e2e) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}),
+			e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{other}))
+	}
+	event := "dataset_right_revoked:sha256:" + e2eS[:12]
+	c := newE2E(t)
+	build(c)
+	x, y := "sha256:"+e2eX[:12], "sha256:"+e2eY[:12]
+	st := c.statuses(event, "builtin:default-use")
+	if st[x] != "needs_review" || st[y] != "needs_review" {
+		t.Fatalf("statuses %v", st)
+	}
+	text := runOK(t, 3, "impact", "-g", c.graph, "-e", event)
+	note := "run " + e2eRun(1) + " names 2 versions of s3://lake/x as output (" + x + ", " + y + "): it wrote one, or its records are wrong, so needs_review at most"
+	if !strings.Contains(text, note) {
+		t.Errorf("no note %q:\n%s", note, text)
+	}
+	var gaps []e2eGap
+	for _, g := range c.gaps(event, "builtin:default-use") {
+		if g.Gap == "two_versions" {
+			gaps = append(gaps, g)
+		}
+	}
+	if len(gaps) != 2 || gaps[0].At["run"] != e2eRun(1) || gaps[0].At["artifact"] != "s3://lake/x" {
+		t.Fatalf("two_versions gaps %+v", gaps)
+	}
+	for _, g := range gaps {
+		v := g.At["version"]
+		want := "run " + e2eRun(1) + " names more than one version of s3://lake/x as its output; if it wrote " + v +
+			", sign an attestation of the run that lists it as its output, with its inputs by digest (sha256:" + e2eS[:12] + "), with a key in the trust root and import it with -trust"
+		if g.Action != want {
+			t.Errorf("action %q\nwant %q", g.Action, want)
+		}
+		if g.IfConfirmed == nil || *g.IfConfirmed != 1 || len(g.Findings) != 1 || g.Findings[0] != v {
+			t.Errorf("gap of %s settles %v %v", v, g.IfConfirmed, g.Findings)
+		}
+		k := e2eCase{build: func(c *e2e) (string, string) { build(c); return event, "builtin:default-use" }}
+		d := e2eX
+		if v == y {
+			d = e2eY
+		}
+		got := k.settles(t, func(c *e2e) {
+			c.intoto(c.attestation(filepath.Join(c.dir, "fill.intoto.jsonl"), e2eSubject("x", d), []string{e2eDep("", e2eS)}, false))
+		})
+		if len(got) != 1 || got[0] != v {
+			t.Errorf("the attestation of %s settled %v", v, got)
+		}
+	}
+	// An event of another run that names one version only lifts nothing:
+	// run 1's records stay on the edge, and another run's record is
+	// another edge only when its job differs. The same job and edge: lifted.
+	k := e2eCase{build: func(c *e2e) (string, string) { build(c); return event, "builtin:default-use" }}
+	got := k.settles(t, func(c *e2e) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(2), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
+	})
+	if len(got) != 1 || got[0] != x {
+		t.Errorf("a completed run naming one version settled %v, want [%s]", got, x)
+	}
+}

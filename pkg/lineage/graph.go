@@ -73,6 +73,9 @@ type Index struct {
 	versions  map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
 	names     map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
 	digests   map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
+	// twoVersions: RunTwoVersions of Graph, by run, side and dataset,
+	// computed on first use (Index.TwoVersions).
+	twoVersions *twoVersionsOnce
 }
 
 // Load reads a JSON lineage document from path.
@@ -147,7 +150,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		errf("graph", "format %q is not read by this origin-trace, which reads %s and %s; use a release that reads it", g.Version, Version, VersionV0)
 	}
 
-	ix := &Index{Graph: g, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
+	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
 		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {

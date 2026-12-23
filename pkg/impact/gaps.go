@@ -69,6 +69,11 @@ const (
 	// GapInvalidByName: a measurement would clear the edge, but a record
 	// with an invalid signature names the input without a digest.
 	GapInvalidByName GapKind = "invalid_by_name"
+	// GapTwoVersions: run R names two or more versions of a dataset as its
+	// output (or input), so its records of this version are needs_review at
+	// most (#126). The fill is a signed attestation of R that lists the
+	// version by digest, with the other end of each of R's edges at it.
+	GapTwoVersions GapKind = "two_versions"
 )
 
 // confirms reports whether a fill of this kind can make its part of a path
@@ -127,8 +132,10 @@ type Gap struct {
 	edge           int             // edge-level kinds, and ref-level kinds whose records have no ref; else -1
 	input          string          // by_name
 	table, version string          // version_unknown
+	side, dataset  string          // two_versions: lineage.SideOutput or SideInput, and the dataset
+	named          string          // two_versions: the version
 	records        map[string]bool // version_unknown: the records it copies, by run ID or edge
-	virt           []int           // version_unknown: indices into gapAnalysis.virt
+	virt           []int           // version_unknown, two_versions: indices into gapAnalysis.virt
 	edges          []int           // the edges its fill changes, ascending
 	nec            []int           // confirm-only: edges with no record outside the gap
 	group          *nameGroup      // by_name: the two records its fill needs
@@ -332,6 +339,10 @@ type gapAnalysis struct {
 	mustBuf [2][]uint64 // must, block
 	mustT   [2][]int32
 	nrRank  []int // per artifact: its place in nr, -1 if not needs_review
+
+	// named: the versions each run's OpenLineage records name, by run,
+	// side and dataset (lineage.NamedVersions), built on first use.
+	named map[lineage.RunDataset][]string
 }
 
 // denseGapPasses makes the passes visit every node (tests compare).
@@ -479,6 +490,8 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 			g.na = naInvalidByName
 		case GapUnverified, GapNotAccepted:
 			a.placeEdges(g)
+		case GapTwoVersions:
+			a.twoVersionEdges(g)
 		}
 	}
 	return a
@@ -580,6 +593,14 @@ func (a *gapAnalysis) refGap(kind GapKind, ref string, j int, input string) *Gap
 	return a.gap(kind, key, func(g *Gap) { g.ref, g.edge, g.input = ref, edge, input })
 }
 
+// twoVersionsGap returns the two_versions gap of run's records of version
+// v on side, one of the versions of dataset it names.
+func (a *gapAnalysis) twoVersionsGap(run, side, v, dataset string) *Gap {
+	return a.gap(GapTwoVersions, "t\x00"+run+"\x00"+side+"\x00"+v, func(g *Gap) {
+		g.ref, g.side, g.named, g.dataset = run, side, v, dataset
+	})
+}
+
 func (a *gapAnalysis) edgeGap(kind GapKind, j int) *Gap {
 	return a.gap(kind, "e\x00"+strconv.Itoa(j), func(g *Gap) { g.edge = j })
 }
@@ -618,6 +639,17 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 		for _, ev := range kept {
 			if ev.Outcome != "" {
 				add(a.refGap(GapIncompleteRun, ev.Ref, j, ""))
+			}
+		}
+	}
+	if runTwoVersions(a.ix, ek, kept, counted) != nil {
+		for _, ev := range kept {
+			for _, c := range a.ix.TwoVersions(ek, ev) {
+				v := e.To
+				if c.Side == lineage.SideInput {
+					v = e.From
+				}
+				add(a.twoVersionsGap(ev.Ref, c.Side, v, c.Dataset))
 			}
 		}
 	}
@@ -823,7 +855,8 @@ func (a *gapAnalysis) placeEdges(g *Gap) {
 				if g.matches(ev, j) && ev.Type != lineage.Integrity && ev.Type != lineage.Influence {
 					ev.FromDigest, ev.ToDigest = "", ""
 					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks = lineage.SignatureValid, "", "", nil
-					ev.Outcome = "" // the attestation import adds has none
+					ev.FromDatasets, ev.ToDatasets = nil, nil // OpenLineage records only
+					ev.Outcome = ""                           // the attestation import adds has none
 					v.Evidence = append(v.Evidence, ev)
 				}
 			}
@@ -893,6 +926,16 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 			if read {
 				ev.ByName = false
 			}
+			// Import records that the run named the version as the table
+			// (from_datasets, to_datasets): the version may be one of
+			// several tables'.
+			if lineage.OpenLineageRecord(ev) {
+				if read {
+					ev.FromDatasets = []string{t}
+				} else {
+					ev.ToDatasets = []string{t}
+				}
+			}
 			evs = append(evs, ev)
 		}
 		if len(evs) > 0 {
@@ -955,6 +998,141 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 	case !kept && attested:
 		g.na = naVersionAttest
 	}
+}
+
+// twoVersionEdges adds the edges two_versions gap g's fill adds: a signed
+// attestation of the run that lists the version by digest, with the other
+// end of each of the run's edges at it (its inputs, when it wrote the
+// version; its output, when it read it). Import adds such a record on an
+// edge of its own (relation built_from), next to the run's OpenLineage
+// edge, which stays needs_review: the attestation's edge is what counts.
+// An end without a digest cannot be named by an attestation, so its edge
+// gets no record.
+func (a *gapAnalysis) twoVersionEdges(g *Gap) {
+	v := g.named
+	if !a.hasDigest(v) {
+		g.na = naTwoNoDigest
+		return
+	}
+	idx := a.ix.InEdgeIndices(v)
+	if g.side == lineage.SideInput {
+		idx = a.ix.OutEdgeIndices(v)
+	}
+	digest := func(id string) string {
+		art, _ := a.ix.Artifact(id)
+		return art.Digest()
+	}
+	var es []lineage.Edge
+	for _, j := range idx {
+		e := a.edges[j]
+		other := e.From
+		if g.side == lineage.SideInput {
+			other = e.To
+		}
+		if !a.hasDigest(other) || !slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool {
+			return ev.Ref == g.ref && slices.ContainsFunc(a.ix.TwoVersions(e, ev), func(c lineage.RunVersions) bool { return c.Side == g.side })
+		}) {
+			continue
+		}
+		att := lineage.Edge{From: e.From, To: e.To, Relation: attestationRelation, Evidence: []lineage.Evidence{
+			{Type: lineage.Execution, Ref: "gap-fill", Verification: lineage.SignatureValid},
+			{Type: lineage.Integrity, Ref: "gap-fill", Verification: lineage.SignatureValid, FromDigest: digest(e.From), ToDigest: digest(e.To)},
+		}}
+		if !slices.ContainsFunc(es, func(x lineage.Edge) bool { return x.From == att.From && x.To == att.To }) {
+			es = append(es, att)
+		}
+	}
+	kept, cyclic := false, false
+	for _, e := range es {
+		if a.closesCycle(e) {
+			cyclic = true
+			continue
+		}
+		kept = a.addVirt(g, e) || kept
+	}
+	switch {
+	case kept:
+	case cyclic:
+		g.na = naCycle
+	default:
+		g.na = naTwoNoEdge
+	}
+}
+
+// attestationRelation is the relation of the edges import intoto adds
+// (intoto.Relation).
+const attestationRelation = "built_from"
+
+// conflicts reports whether g's fill makes a run name a version of a
+// dataset it named another version of, or adds one to a run that already
+// names two: it copies a run's OpenLineage record to a version (a
+// version_unknown fill, a by_name group). The two_versions cap then falls
+// on edges the fill does not touch, so such a fill is analysed on a copy
+// of the graph, as one that lifts is.
+func (a *gapAnalysis) conflicts(g *Gap) bool {
+	if g.Kind != GapVersionUnknown && g.Kind != GapByName {
+		return false
+	}
+	if a.named == nil {
+		a.named = lineage.NamedVersions(a.ix.Graph)
+	}
+	added := map[lineage.RunDataset][]string{}
+	seriesOf := func(id string) []string {
+		if art, ok := a.ix.Artifact(id); ok {
+			var out []string
+			for _, m := range art.Series {
+				out = append(out, m.Series)
+			}
+			return out
+		}
+		if gr := g.group; gr != nil && gr.id == id {
+			return []string{g.input}
+		}
+		return nil
+	}
+	note := func(run, side, id string, field []string) bool {
+		ds := field
+		if len(ds) == 0 {
+			ds = seriesOf(id)
+		}
+		for _, d := range ds {
+			k := lineage.RunDataset{Run: run, Side: side, Dataset: d}
+			if !slices.Contains(added[k], id) {
+				added[k] = append(added[k], id)
+			}
+			for _, v := range slices.Concat(a.named[k], added[k]) {
+				if v != id {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var edges []lineage.Edge
+	for _, vi := range g.virt {
+		edges = append(edges, a.virt[vi].edge)
+	}
+	if gr := g.group; gr != nil {
+		for _, e := range gr.writes {
+			e.To = gr.id
+			edges = append(edges, e)
+		}
+		for _, e := range gr.reads {
+			e.From = gr.id
+			edges = append(edges, e)
+		}
+	}
+	for _, e := range edges {
+		for _, ev := range e.Evidence {
+			if !lineage.OpenLineageRecord(ev) || ev.Ref == "" {
+				continue
+			}
+			if note(ev.Ref, lineage.SideOutput, e.To, ev.ToDatasets) || note(ev.Ref, lineage.SideInput, e.From, ev.FromDatasets) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // olRecord reports whether ev is the record of an OpenLineage event: an
@@ -1024,12 +1202,14 @@ const (
 	naNotPlace      = "the input is not a place or table without a version, so the fill cannot be named"
 	naNoWriter      = "no run in the graph wrote the input, by name or with a digest, so no import can record where the version that was read came from"
 	naWriterVersion = "no run in the graph wrote the input by name, only versions of it; which of them was read is a version_unknown question, not one a by_name fill answers"
-	naVersionAttest = "the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace_digest facet, and the attestation again, listing that digest"
+	naVersionAttest = "the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace_digest facet next to its datasetVersion on that output, and the attestation again, listing that digest"
 	naManyWriters   = "several runs wrote the input; which of them wrote the version that was read is not known"
 	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
 	naCycle         = "the records would close a cycle, which import refuses"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
+	naTwoNoDigest   = "the version has no digest, and only the run that names two versions records it: an attestation names its inputs and outputs by digest, a new event of R still names two versions, and another run's record is another edge, so no import lifts it"
+	naTwoNoEdge     = "the other end of each of the run's edges at this version has no digest, so an attestation of the run cannot name both ends of any of them"
 	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
 	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
 )
@@ -1252,6 +1432,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 				if effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c := ev
 					c.Verification, c.Signer, c.SignedAt, c.Checks = lineage.SignatureValid, "", "", nil
+					c.FromDatasets, c.ToDatasets = nil, nil // OpenLineage records only
 					if c.Type != lineage.Influence {
 						c.Outcome = "" // the attestation import adds has none
 					}
@@ -1343,7 +1524,9 @@ func (a *gapAnalysis) acceptedRecord(e lineage.Edge) (lineage.Evidence, bool) {
 			// or an influence report, nothing else.
 			switch {
 			case t == lineage.Execution && !a.p.RequireVerified:
-				ev.Verification = lineage.Unsigned
+				// A run of its own: the record of a run that names two
+				// versions of a dataset is capped (two_versions).
+				ev.Verification, ev.Ref = lineage.Unsigned, "gap-fill "+e.Key()
 			case t != lineage.Influence:
 				continue
 			}
@@ -1451,7 +1634,7 @@ func (a *gapAnalysis) lowers(g *Gap, S []*Gap, vS func(int) Status) bool {
 func (a *gapAnalysis) limitExact(conf *confirmer) {
 	var need []*Gap
 	for _, g := range a.gaps {
-		if g.na == "" && g.Kind.confirms() && (a.lowers(g, nil, conf.vS) || a.lifts(g, nil)) {
+		if g.na == "" && g.Kind.confirms() && (a.lowers(g, nil, conf.vS) || a.lifts(g, nil) || a.conflicts(g)) {
 			need = append(need, g)
 		}
 	}
@@ -1658,7 +1841,7 @@ func (a *gapAnalysis) newConfirmer(S []*Gap, base []bool) *confirmer {
 // edge is analysed on its own and always kept.
 func (c *confirmer) opens(g *Gap) bool {
 	a, S := c.a, c.S
-	if a.lowers(g, S, c.vS) || a.lifts(g, S) || a.interacts(g, S) {
+	if a.lowers(g, S, c.vS) || a.lifts(g, S) || a.interacts(g, S) || a.conflicts(g) {
 		return true
 	}
 	with := append(slices.Clip(S), g)
@@ -1709,8 +1892,13 @@ func (c *confirmer) chunk(chunk []*Gap) (words []uint64, touched []int32, exact 
 	}
 	for b, g := range chunk {
 		low := a.lowers(g, S, c.vS)
-		if (low || a.lifts(g, S)) && !a.mayCopy(g) {
+		if (low || a.lifts(g, S) || a.conflicts(g)) && !a.mayCopy(g) {
 			continue // beyond the limit: no bit, so it settles nothing more
+		}
+		if a.conflicts(g) {
+			// The cap its fill makes falls on edges it does not touch.
+			exact[b] = a.exactAffected(append(slices.Clip(S), g))
+			continue
 		}
 		if low || a.interacts(g, S) {
 			// Its fill changes what a fill of S adds, or the reverse:
@@ -2342,6 +2530,33 @@ func (a *gapAnalysis) finish(g *Gap) {
 	case GapIncompleteRun:
 		g.At = GapAt{Run: g.ref, Step: step()}
 		g.Action = fmt.Sprintf("import the record of a completed run of %s (%s did not complete)", stepName(step()), runName(g.ref))
+	case GapTwoVersions:
+		g.At = GapAt{Run: g.ref, Artifact: g.dataset, Version: g.named}
+		var others []string
+		for _, vi := range g.virt {
+			e := a.virt[vi].edge
+			o := e.From
+			if g.side == lineage.SideInput {
+				o = e.To
+			}
+			if !slices.Contains(others, o) {
+				others = append(others, o)
+			}
+		}
+		va, _ := a.ix.Artifact(g.named)
+		list, with := "its output", "its inputs"
+		if g.side == lineage.SideInput {
+			list, with = "an input", "its output"
+		}
+		verb, it := "wrote", "it"
+		if g.side == lineage.SideInput {
+			verb = "read"
+		}
+		if d := va.Digest(); !strings.HasPrefix(d, g.named) {
+			it = "its digest, " + d + "," // the ID is not its digest
+		}
+		g.Action = fmt.Sprintf("%s names more than one version of %s as its %s; if it %s %s, sign an attestation of the run that lists %s as %s, with %s by digest (%s), with a key in the trust root and import it with -trust",
+			runName(g.ref), g.dataset, g.side, verb, g.named, it, list, with, strings.Join(others, ", "))
 	case GapUnverified:
 		g.At = GapAt{Run: g.ref, Step: step()}
 		key, scope := "a key in the trust root", ""

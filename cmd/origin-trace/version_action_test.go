@@ -53,7 +53,9 @@ func TestVersionDigestActionByImport(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
 	table := e2eTable.ns + "/" + e2eTable.name
 	digest := "sha256:" + e2eX
-	load := e2eVersionEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, "v1", e2eX)
+	// The version has a digest and no datasetVersion: a datasetVersion on
+	// the input names another artifact, the table at that version.
+	load := e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{{e2eTable.ns, e2eTable.name, e2eX}})
 	trainEv := func(in e2eDataset) string {
 		return e2eOLEvent("COMPLETE", e2eRun(2), "shop.train", []e2eDataset{in}, []e2eDataset{e2eDY})
 	}

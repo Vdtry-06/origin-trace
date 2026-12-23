@@ -96,7 +96,71 @@ func genLeverageCase(r *rand.Rand) *propCase {
 				Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
 		}
 	}
+	if r.IntN(3) == 0 {
+		genTwoVersions(r, g)
+	}
 	return c
+}
+
+// genTwoVersions adds a run whose OpenLineage records name two or three
+// versions of one dataset S as its output, or as an input (#126): edges
+// into (out of) each version, with an unsigned execution record of run
+// "ol" and, sometimes, to_datasets (from_datasets) naming S. Edges go
+// forward, as genCase's do, so the graph stays acyclic.
+func genTwoVersions(r *rand.Rand, g *lineage.Graph) {
+	n := len(g.Artifacts)
+	var free []int
+	for i := 1; i < n; i++ {
+		if len(g.Artifacts[i].Series) == 0 && !slices.ContainsFunc(g.Artifacts, func(a lineage.Artifact) bool {
+			return slices.ContainsFunc(a.Series, func(m lineage.Membership) bool { return m.Series == g.Artifacts[i].ID })
+		}) {
+			free = append(free, i)
+		}
+	}
+	if len(free) < 2 {
+		return
+	}
+	r.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
+	vs := free[:2+r.IntN(min(2, len(free)-1))]
+	input := r.IntN(2) == 0
+	for k, v := range vs {
+		a := &g.Artifacts[v]
+		a.Series = []lineage.Membership{{Series: "S", Version: fmt.Sprintf("s%d", k), Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
+		if r.IntN(4) > 0 && a.Digest() == "" {
+			a.SetDigest(fmt.Sprintf("sha256:%064x", 0x500+v))
+		}
+		// The other end: before v for an output, after it for an input.
+		lo, hi := 0, v
+		if input {
+			lo, hi = v+1, n
+		}
+		if lo >= hi {
+			continue
+		}
+		for range 1 + r.IntN(2) {
+			o := lo + r.IntN(hi-lo)
+			from, to := g.Artifacts[o].ID, a.ID
+			if input {
+				from, to = a.ID, g.Artifacts[o].ID
+			}
+			ev := lineage.Evidence{Type: lineage.Execution, Ref: "ol", Verification: lineage.Unsigned}
+			if r.IntN(2) == 0 {
+				if input {
+					ev.FromDatasets = []string{"S"}
+				} else {
+					ev.ToDatasets = []string{"S"}
+				}
+			}
+			j := slices.IndexFunc(g.Edges, func(e lineage.Edge) bool { return e.From == from && e.To == to })
+			if j < 0 {
+				g.Edges = append(g.Edges, lineage.Edge{From: from, To: to, Relation: "derived_from"})
+				j = len(g.Edges) - 1
+			}
+			if !slices.ContainsFunc(g.Edges[j].Evidence, func(x lineage.Evidence) bool { return x.Ref == "ol" && x.Type == lineage.Execution }) {
+				g.Edges[j].Evidence = append(g.Edges[j].Evidence, ev)
+			}
+		}
+	}
 }
 
 type gapCase struct {
@@ -265,7 +329,7 @@ func leverageCheck(stats *[3]int, prep func(t *testing.T, r *rand.Rand, c *propC
 		if gc.r.NeedsReview != len(nr) {
 			return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
 		}
-		eitherOf := map[string][]string{}
+		eitherOf := map[string][]*Gap{}
 		for _, g := range gc.r.all {
 			var confirmed []string
 			affected := map[string]bool{}
@@ -307,7 +371,7 @@ func leverageCheck(stats *[3]int, prep func(t *testing.T, r *rand.Rand, c *propC
 					if s, ok := after[f]; !ok || s == Cleared {
 						either = append(either, f)
 						if affected[f] {
-							eitherOf[f] = append(eitherOf[f], fmt.Sprint(g.nec, g.table, g.version))
+							eitherOf[f] = append(eitherOf[f], g)
 						}
 					}
 				}
@@ -320,10 +384,28 @@ func leverageCheck(stats *[3]int, prep func(t *testing.T, r *rand.Rand, c *propC
 		// RFC 0002 §3.2: a finding that becomes affected is settled either
 		// way by one gap at most. Two questions about the same records (by_name
 		// and unverified of one run) stand on the same support and count as
-		// one; two gaps in series can each clear it.
+		// one; two gaps in series can each clear it. A two_versions gap asks
+		// about the run's records of one version, on every edge where they
+		// are the only records: any other gap necessary on one of those
+		// edges (one of the whole run, not_accepted of the edge) asks about
+		// the same records, and the two stand on the same support too.
 		for f, gs := range eitherOf {
-			if gs = slices.Compact(sorted(gs)); len(gs) > 1 {
-				return fmt.Sprintf("%s is settled either way by %d gaps: %q", f, len(gs), gs)
+			var ids []string
+			for _, g := range gs {
+				ids = append(ids, fmt.Sprint(g.nec, g.table, g.version))
+			}
+			if ids = slices.Compact(sorted(ids)); len(ids) <= 1 {
+				continue
+			}
+			for _, x := range gs {
+				for _, y := range gs {
+					same := fmt.Sprint(x.nec, x.table, x.version) == fmt.Sprint(y.nec, y.table, y.version)
+					nested := (x.Kind == GapTwoVersions || y.Kind == GapTwoVersions) &&
+						slices.ContainsFunc(x.nec, func(j int) bool { return slices.Contains(y.nec, j) })
+					if !same && !nested {
+						return fmt.Sprintf("%s is settled either way by %d gaps: %q", f, len(ids), ids)
+					}
+				}
 			}
 		}
 		return ""
@@ -363,12 +445,15 @@ func TestPropertyGapKindsCovered(t *testing.T) {
 	seen := map[GapKind]int{}
 	groups, groupsSettle := 0, 0
 	reach, na := map[GapKind]int{}, map[GapKind]int{}
-	reachSettle, groupsOnVersion := 0, 0
+	reachSettle, groupsOnVersion, twoSettle := 0, 0, 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
 		c := genLeverageCase(r)
 		if gc := gapsOf(t, c.g, c.event, 0); gc != nil {
 			for _, g := range gc.r.all {
 				seen[g.Kind]++
+				if g.Kind == GapTwoVersions && g.confirmed > 0 {
+					twoSettle++
+				}
 				if len(g.reach) > 0 {
 					reach[g.Kind]++
 					if g.confirmed > 0 {
@@ -401,12 +486,15 @@ func TestPropertyGapKindsCovered(t *testing.T) {
 	}
 	t.Logf("by_name groups: %d (%d on a version in the graph), %d settling something; reaching a version: %v, %d settling something; not ranked: %v", groups, groupsOnVersion, groupsSettle, reach, reachSettle, na)
 	for _, k := range []GapKind{GapByName, GapIncompleteRun, GapUnverified, GapNotAccepted, GapVersionUnknown,
-		GapInfluenceMissing, GapInfluenceClose, GapInvalidByName} {
+		GapInfluenceMissing, GapInfluenceClose, GapInvalidByName, GapTwoVersions} {
 		if seen[k] == 0 && *propCases >= 400 {
 			t.Errorf("no %s gap in %d cases", k, *propCases)
 		}
 	}
-	t.Logf("gaps by kind: %v", seen)
+	if (na[GapTwoVersions] == seen[GapTwoVersions] || twoSettle == 0) && *propCases >= 4000 {
+		t.Errorf("two_versions: %d gaps, %d not ranked, %d settling something, in %d cases", seen[GapTwoVersions], na[GapTwoVersions], twoSettle, *propCases)
+	}
+	t.Logf("gaps by kind: %v; two_versions settling something: %d", seen, twoSettle)
 }
 
 // Filling every gap found on a needs_review edge makes it affected or
