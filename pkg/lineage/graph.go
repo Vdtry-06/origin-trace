@@ -290,6 +290,13 @@ func Build(g *Graph) (*Index, []Issue) {
 					errf(where, "%s set on %s evidence; only execution evidence has it", end.field, ev.Type)
 					continue
 				}
+				if !OpenLineageRecord(ev) {
+					errf(where, "%s set on evidence that is not an OpenLineage record (one with a source or source_digest, or not unsigned); only OpenLineage records have it", end.field)
+					continue
+				}
+				if !slices.IsSorted(end.names) || len(slices.Compact(slices.Clone(end.names))) != len(end.names) {
+					errf(where, "%s %q is not sorted, or names a dataset twice", end.field, end.names)
+				}
 				// A dataset that is not one of the end's would hide which
 				// dataset the run named the end as.
 				for _, n := range end.names {

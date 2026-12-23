@@ -287,3 +287,19 @@ func TestRunDatasetNotRecorded(t *testing.T) {
 		t.Errorf("a new graph: %+v", c)
 	}
 }
+
+// The warning gives this import's events only for a version they named as
+// the dataset in conflict. Here run r1 named content a as u in an earlier
+// import; this import names a as t and b as u: two versions of u, a
+// recorded by an earlier import even though this import names a (as t).
+func TestRunTwoVersionsWarningPerDataset(t *testing.T) {
+	first := olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("u", digestA)})
+	second := olEvent("r1", "2026-12-01T00:00:02Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("t", digestA), dsAt("u", digestB)})
+	g, _, _ := mustGraph(t, []Event{first}, nil)
+	_, issues, _ := mustGraph(t, []Event{second}, g)
+	m := twoVersionMessages(issues)
+	want := "run names 2 versions of s3://lake/u as output: sha256:aaaaaaaaaaaa (recorded by an earlier import); sha256:bbbbbbbbbbbb (COMPLETE at 2026-12-01T00:00:02Z)."
+	if len(m) != 1 || !strings.Contains(m[0], want) {
+		t.Fatalf("warnings %q", m)
+	}
+}

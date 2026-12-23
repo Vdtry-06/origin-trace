@@ -846,14 +846,20 @@ func (m *merger) warnTwoVersions(existing *lineage.Graph, runs []*run, imported 
 			continue
 		}
 		where := "openlineage run " + c.Run
-		read := map[string][]string{} // version ID -> events of this import
+		// version ID -> the events of this import that named it as
+		// c.Dataset; a version they named as another dataset only, or not
+		// at all, is recorded by an earlier import.
+		read := map[string][]string{}
 		if r != nil {
 			where = r.where
-			ids, side := r.outIDs, lineage.SideOutput
+			ids, ds, side := r.outIDs, r.outputs, lineage.SideOutput
 			if c.Side == lineage.SideInput {
-				ids, side = r.inIDs, lineage.SideInput
+				ids, ds, side = r.inIDs, r.inputs, lineage.SideInput
 			}
 			for i, id := range ids {
+				if place(ds[i]) != c.Dataset {
+					continue
+				}
 				id = cmp.Or(rename[id], id)
 				for _, e := range r.mentions[mentionKey{side, i}] {
 					if !slices.Contains(read[id], e) {
@@ -865,7 +871,9 @@ func (m *merger) warnTwoVersions(existing *lineage.Graph, runs []*run, imported 
 		var parts []string
 		for _, v := range c.Versions {
 			how := "recorded by an earlier import"
-			if evs := read[v]; len(evs) > 0 {
+			// A version whose dataset is not recorded comes from a record
+			// of an earlier import, whatever this one named.
+			if evs := read[v]; len(evs) > 0 && !slices.Contains(c.NotRecorded, v) {
 				slices.Sort(evs)
 				how = strings.Join(evs, ", ")
 			}

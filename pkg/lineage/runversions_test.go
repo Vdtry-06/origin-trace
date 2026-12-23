@@ -63,15 +63,28 @@ func TestValidateDatasets(t *testing.T) {
 		edit func(*Graph)
 		want string
 	}{
-		{"not a version of it", func(g *Graph) { g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/u"} },
-			`to_datasets names "s3://lake/u", which sha256:aaaaaaaaaaaa is not a version of`},
+		{"not a version of it", func(g *Graph) { g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/w"} },
+			`to_datasets names "s3://lake/w", which sha256:aaaaaaaaaaaa is not a version of`},
 		{"from side", func(g *Graph) { g.Edges[0].Evidence[0].FromDatasets = []string{"s3://lake/t"} },
 			`from_datasets names "s3://lake/t", which s3://lake/src is not a version of`},
 		{"integrity evidence", func(g *Graph) {
 			g.Edges[0].Evidence[0] = Evidence{Type: Integrity, ToDigest: "sha256:" + strings.Repeat("a", 64), ToDatasets: []string{"s3://lake/t"}}
 		}, "to_datasets set on integrity evidence; only execution evidence has it"},
+		{"evidence with a source", func(g *Graph) {
+			g.Edges[0].Evidence[0].Source, g.Edges[0].Evidence[0].SourceDigest = "build.intoto.jsonl", "sha256:"+strings.Repeat("c", 64)
+			g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/t"}
+		}, "to_datasets set on evidence that is not an OpenLineage record"},
+		{"signed evidence", func(g *Graph) {
+			g.Edges[0].Evidence[0].Verification = SignatureValid
+			g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/t"}
+		}, "to_datasets set on evidence that is not an OpenLineage record"},
+		{"not sorted", func(g *Graph) { g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/u", "s3://lake/t"} },
+			`to_datasets ["s3://lake/u" "s3://lake/t"] is not sorted, or names a dataset twice`},
+		{"twice", func(g *Graph) { g.Edges[0].Evidence[0].ToDatasets = []string{"s3://lake/t", "s3://lake/t"} },
+			`to_datasets ["s3://lake/t" "s3://lake/t"] is not sorted, or names a dataset twice`},
 	} {
 		g := twoTableGraph()
+		g.Artifacts[1].Series = append(g.Artifacts[1].Series, Membership{Series: "s3://lake/u", Basis: BasisDigest, Source: SourceOpenLineage})
 		c.edit(g)
 		_, issues := Build(g)
 		found := false

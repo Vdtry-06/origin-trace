@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
 
 // #126 through the CLI: one run's output with two originTrace_digest
@@ -92,5 +95,48 @@ func TestRunTwoVersionsCountsRuns(t *testing.T) {
 	md := runOK(t, 3, "audit", "-g", c.graph, "-e", "dataset_right_revoked:sha256:"+e2eS[:12], "-format", "md")
 	if !strings.Contains(md, "The graph holds 1 run(s) whose records name") {
 		t.Errorf("audit does not count one run:\n%s", md)
+	}
+}
+
+// A graph written before v0.27.0: content a is a version of t and of u,
+// and r1's record does not say which it named a as. The conflict on u
+// counts (no conflict is missed), coverage marks it, and the audit's
+// limitation says that this run may be none.
+func TestRunTwoVersionsNotRecordedAudit(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	ol := []lineage.Evidence{{Type: lineage.Execution, Ref: "r1", Verification: lineage.Unsigned}}
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+		{ID: "s3://lake/src", Kind: lineage.KindDataset},
+		{ID: "sha256:aaaaaaaaaaaa", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("a", 64)},
+			Series: []lineage.Membership{{Series: "s3://lake/t", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}, {Series: "s3://lake/u", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}},
+		{ID: "sha256:bbbbbbbbbbbb", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("b", 64)},
+			Series: []lineage.Membership{{Series: "s3://lake/u", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}},
+	}, Edges: []lineage.Edge{
+		{From: "s3://lake/src", To: "sha256:aaaaaaaaaaaa", Relation: "airflow://x/load", Evidence: ol},
+		{From: "s3://lake/src", To: "sha256:bbbbbbbbbbbb", Relation: "airflow://x/load", Evidence: ol},
+	}}
+	b, err := lineage.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "graph.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if text := runOK(t, 0, "coverage", "-g", path); !strings.Contains(text, "run r1 names 2 versions of s3://lake/u as output: sha256:aaaaaaaaaaaa (dataset not recorded), sha256:bbbbbbbbbbbb") {
+		t.Errorf("coverage:\n%s", text)
+	}
+	md := runOK(t, 3, "audit", "-g", path, "-e", "dataset_right_revoked:s3://lake/src", "-format", "md")
+	if !strings.Contains(md, "The graph holds 1 run(s) whose records name") || !strings.Contains(md, "1 of them name a version that is a version of more than one dataset, with no record of which the run named it as (dataset not recorded") {
+		t.Errorf("audit:\n%s", md)
+	}
+	// With the dataset recorded, the clause is not there.
+	c := newE2E(t)
+	c.events(
+		e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}),
+		e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{{e2eDX.ns, e2eDX.name, e2eY}}),
+	)
+	if md := runOK(t, 3, "audit", "-g", c.graph, "-e", "dataset_right_revoked:sha256:"+e2eS[:12], "-format", "md"); strings.Contains(md, "of them name a version") {
+		t.Errorf("audit adds the clause without a version not recorded:\n%s", md)
 	}
 }
