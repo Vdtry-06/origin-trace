@@ -46,7 +46,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 11. **Commit có chữ ký** (`git commit -S`).
 12. **Trình tự làm việc** theo mục "Cách Claude CLI thực hiện một giai đoạn" trong `docs/PLAN.md`.
 13. Trả lời người dùng bằng tiếng Việt; commit message và tài liệu tiếng Anh giữ nguyên tiếng Anh.
-14. **Trước khi phát hành: đo lại mọi con số** trích trong release notes, RFC và docs tại đúng commit sẽ tag; đếm theo dữ liệu, không theo thư mục. Lý do: v0.25.0 phát hành với hai số sai (RFC 0002 ghi 106/3.776 ca, đo trước khi hành vi đổi; release notes ghi "9 examples" vì đếm thư mục, thật ra 8 ví dụ có `graph.json`).
+14. **Trước khi phát hành: đo lại mọi con số** trích trong release notes, RFC và docs tại đúng commit sẽ tag; đếm theo dữ liệu, không theo thư mục. Lý do: v0.25.0 phát hành với hai số sai (RFC 0002 ghi 106/3.776 ca, đo trước khi hành vi đổi; release notes ghi "9 examples" vì đếm thư mục, thật ra 8 ví dụ có `graph.json`). **So sánh hiệu năng giữa hai bản dùng workflow `perf-compare`** (`.github/workflows/perf-compare.yml`): build cả hai trong cùng một job, chạy xen kẽ A/B, ghi CPU; không so hai lần chạy trên hai runner, vì runner có thể nhận CPU khác (v0.25.0 và v0.26.0 đo verify 1M trên EPYC 9V74 và 9V45).
 
 ## Lệnh hay dùng
 
