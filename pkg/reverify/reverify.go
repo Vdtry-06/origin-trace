@@ -655,14 +655,18 @@ func (v *verifier) read(p *parsed, rel, k string) {
 	}
 }
 
-// statementSig verifies statement i of p, once. It verifies a copy:
-// intoto.Verify records the result in the statement it is given.
+// statementSig verifies statement i of p, once, as intoto.Verify does. It
+// verifies a copy: intoto.VerifyAs records the result in the statement it
+// is given. The claim the scopes are checked against comes from the
+// provenance parsed once for the statement (provenance), not parsed again.
 func (v *verifier) statementSig(p *parsed, i int) (lineage.Verification, string, string) {
 	r := &p.sigs[i]
 	r.once.Do(func() {
-		ss := []intoto.Statement{p.stmts[i]}
-		intoto.Verify(ss, v.trust)
-		r.status, r.signer, r.scope = ss[0].Verification, ss[0].Signer, ss[0].ScopeReason
+		st := p.stmts[i]
+		rp := v.provenance(p, i)
+		c := intoto.ClaimFrom(st, rp.prov, rp.err)
+		intoto.VerifyAs(&st, v.trust, &c)
+		r.status, r.signer, r.scope = st.Verification, st.Signer, st.ScopeReason
 	})
 	return r.status, r.signer, r.scope
 }

@@ -314,3 +314,15 @@ Impact's code is the same in both, so its 27% difference is the spread between t
 The ranking takes 3.6 times Impact with trigger `use` and 8.8 times with both policies at 100,000 nodes, and 3.0 and 6.7 times at 1,000,000. Against cb92b79 in WSL and ab2eb12 on the runner, the ranking took 2 to 10% less time and Impact 15 to 18% less, so the ratios are higher; Impact alone differed by 27% between the two single runs at 1,000,000 nodes above, with the same code, so a ratio from one run moves by as much.
 
 Before 0c0c0ce the passes visited the whole graph for every 64 gaps. On the Windows host, one iteration at 10,000 nodes took 959 ms (`impact`: 14.2 ms in the same run); 100,000 nodes was not run. Now a gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach. What is left is linear: building the support graph and the verdict of each edge under each fill.
+
+## verify: the scope claim from the kept provenance
+
+Since v0.26.0, verify built each statement's scope claim with `intoto.Claim`, which parsed the provenance predicate a second time; verify already parses it once and keeps it for its own checks. The claim now comes from the kept provenance, with the same values. Measured with the perf-compare workflow (`BenchmarkVerify`, 1,000,000 nodes, 4 CPUs, go1.27.5, A and B in turn, 3 rounds each; medians):
+
+| Run | CPU | A | B | B / A | allocs/op A → B |
+|---|---|---|---|---|---|
+| [51367040907](https://github.com/Vdtry-06/origin-trace/actions/runs/51367040907) | AMD EPYC 9V45 | v0.25.0, 29.91 s | v0.26.0, 31.51 s | 1.054 | 67.6 M → 80.1 M |
+| [51381859522](https://github.com/Vdtry-06/origin-trace/actions/runs/51381859522) | Intel Xeon Platinum 8370C | v0.26.1, 52.27 s | this change, 50.54 s | 0.967 | 80.1 M → 69.6 M |
+| [51384635867](https://github.com/Vdtry-06/origin-trace/actions/runs/51384635867) | AMD EPYC 9V74 | v0.25.0, 52.35 s | this change, 52.80 s | 1.009 | 67.6 M → 69.6 M |
+
+In the second run every round of the change was faster than every round of v0.26.1; in the third the rounds overlap (v0.25.0 52.31–52.77 s, the change 52.45–53.49 s). Times are not comparable between runs: on an EPYC 9V74, v0.25.0 took 39.5 s in the bench workflow (run 51278969547) and 52.35 s here. The 2.0 M allocations left over v0.25.0 are the claim's two slices per statement (its evidence types and subjects), built whether or not a key has a scope. In-process memory profiles at 100,000 nodes on Windows: 6.76 M allocations in v0.25.0, 8.01 M in v0.26.1, 6.96 M with the change.

@@ -46,8 +46,16 @@ func VerifyAs(st *Statement, root *trust.Root, claim *trust.Claim) {
 // it has no name). Another predicate type gives no evidence type and no
 // builder, so a scope with evidence or builders never covers it.
 func Claim(st Statement) trust.Claim {
+	prov, err := ParseProvenance(st)
+	return ClaimFrom(st, prov, err)
+}
+
+// ClaimFrom is Claim(st) for a caller that has already parsed st: prov and
+// err are what ParseProvenance(st) returned. It saves parsing the
+// predicate twice.
+func ClaimFrom(st Statement, prov Provenance, err error) trust.Claim {
 	c := trust.Claim{}
-	if prov, err := ParseProvenance(st); err == nil {
+	if err == nil {
 		c.Evidence = []lineage.EvidenceType{lineage.Execution, lineage.Integrity}
 		c.Builder = prov.BuilderID
 	} else if st.PredicateType == SLSAProvenance1 {
