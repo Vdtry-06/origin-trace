@@ -15,7 +15,19 @@
   th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
   th { background: #f3f3f3; }
   code, .id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
-  td > code, td.id { overflow-wrap: break-word; }
+  td > code { overflow-wrap: break-word; }
+  table.gaps td:nth-child(2) > code { white-space: nowrap; }
+  @media (min-width: 60rem) {
+    table.gaps { table-layout: fixed; }
+    table.gaps th:nth-child(1) { width: 2em; }
+    table.gaps th:nth-child(2) { width: 11em; }
+    table.gaps th:nth-child(3) { width: 18%; }
+    table.gaps th:nth-child(4), table.gaps th:nth-child(5), table.gaps th:nth-child(6) { width: 5.5em; }
+    table.gaps th:nth-child(7) { width: 13%; }
+  }
+  @media (max-width: 60rem) {
+    table.gaps td { overflow-wrap: anywhere; }
+  }
   .status { font-weight: 700; white-space: nowrap; }
   .affected { color: #9b1c1c; }
   .needs_review { color: #8a5a00; }
@@ -64,7 +76,7 @@
 <h3>Policy <span class="id">lic-D</span></h3>
 <p>1 finding needs review; 1 gap settles at least one of them.</p>
 <p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
-<table>
+<table class="gaps">
 <tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
 <tr><td>1</td><td><code>not_accepted</code></td><td class="id">D -[trained_on]-&gt; M7</td><td>1</td><td>1</td><td>n/a</td><td class="id">M7</td><td>record D -[trained_on]-&gt; M7 with evidence the policy accepts (integrity, execution, influence)</td></tr>
 </table>
@@ -74,7 +86,7 @@
 <h3>Policy <span class="id">consent-D</span></h3>
 <p>3 findings need review; 3 gaps settle at least one of them.</p>
 <p>Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (the default for this graph&#39;s size).</p>
-<table>
+<table class="gaps">
 <tr><th>#</th><th>Gap</th><th>Where</th><th>Settles if confirmed</th><th>Settles either way</th><th>Settles if refuted</th><th>Findings settled</th><th>Action</th></tr>
 <tr><td>1</td><td><code>influence_missing</code></td><td class="id">M1 -[merged_from]-&gt; M2</td><td>1</td><td>n/a</td><td>2</td><td class="id">M2</td><td>measure the influence of M1 on M2 with a method in influence_methods (ablation-retrain) and import the report</td></tr>
 <tr><td>2</td><td><code>influence_missing</code></td><td class="id">D -[trained_on]-&gt; M7</td><td>1</td><td>n/a</td><td>1</td><td class="id">M7</td><td>measure the influence of D on M7 with a method in influence_methods (ablation-retrain) and import the report</td></tr>

@@ -2378,7 +2378,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 		g.Action += a.reachClause(g)
 	case GapVersionUnknown:
 		g.At = GapAt{Artifact: g.table, Version: g.version}
-		var wrote, read []string
+		var wrote, read, attRead []string // attRead: read by an attestation, by uri
 		for _, vi := range g.virt {
 			ve := a.virt[vi]
 			for _, ev := range ve.edge.Evidence {
@@ -2389,6 +2389,9 @@ func (a *gapAnalysis) finish(g *Gap) {
 					wrote = append(wrote, ev.Ref)
 				} else if ve.from == a.pos[g.version] && !slices.Contains(read, ev.Ref) {
 					read = append(read, ev.Ref)
+					if !olRecord(ev) {
+						attRead = append(attRead, ev.Ref)
+					}
 				}
 			}
 		}
@@ -2404,7 +2407,22 @@ func (a *gapAnalysis) finish(g *Gap) {
 		}
 		if len(read) > 0 {
 			if va, _ := a.ix.Artifact(g.version); va.Digest() != "" {
-				parts = append(parts, fmt.Sprintf("record which version of %s %s read: a dataset version facet with a digest on that input, or an attestation that lists the digest", g.table, runList(read)))
+				// The digest goes in the originTrace_digest facet, not in
+				// datasetVersion. The version facet alone names another
+				// artifact (the table at that version, with no digest), so
+				// it does not settle the gap and the action does not offer it.
+				var olRead []string
+				for _, r := range read {
+					if !slices.Contains(attRead, r) {
+						olRead = append(olRead, r)
+					}
+				}
+				if len(olRead) > 0 {
+					parts = append(parts, fmt.Sprintf("record which version of %s %s read: the originTrace_digest facet with %s on that input in the run's event, imported again", g.table, runList(olRead), va.Digest()))
+				}
+				if len(attRead) > 0 {
+					parts = append(parts, fmt.Sprintf("record which version of %s %s read: list %s for that input in the attestation and import it again", g.table, runList(attRead), va.Digest()))
+				}
 			} else {
 				// No digest for an attestation to list: only an event can
 				// name this version, by its dataset version facet.
@@ -2668,29 +2686,45 @@ func (a *gapAnalysis) settledOnCopy(S []*Gap) (n int, ok bool) {
 	return n, true
 }
 
+// maxFillings bounds the ways of filling every gap that choose compares:
+// one per combination of answers when some gaps are alternatives.
+const maxFillings = 16
+
 // choose picks the gaps of the suggestion, with the count the passes give.
+//
+// "Filling every gap" takes one answer to each question where gaps are
+// alternatives, so there can be several ways to do it: choose compares
+// them all, and claims all_gaps only when greedy's choice or the best of
+// them settles at least as much as every one. With more ways than
+// maxFillings, or one larger than k, or one import refuses, it claims
+// nothing and keeps greedy's.
 func (a *gapAnalysis) choose(k int) ([]*Gap, int, string) {
 	S, settled := a.greedy(k)
-	all := slices.Clone(S)
-	for _, g := range a.gaps {
-		// One answer to each question: greedy's, or the first found.
-		if g.Kind.confirms() && g.na == "" && !slices.Contains(S, g) && !alternative(g, all) {
-			all = append(all, g)
-		}
-	}
-	if len(all) > k {
-		return S, settled, SuggestGreedy
-	}
-	if len(all) == len(S) {
-		return S, settled, SuggestAll
-	}
-	n, ok := a.settledTogether(all)
+	fills, ok := a.fillings(k, S)
 	if !ok {
 		return S, settled, SuggestGreedy
 	}
-	if n <= settled {
+	var best []*Gap
+	bestN := -1
+	for _, all := range fills {
+		if sameGaps(all, S) {
+			if settled > bestN {
+				best, bestN = slices.Clone(S), settled
+			}
+			continue
+		}
+		n, ok := a.settledTogether(all)
+		if !ok {
+			return S, settled, SuggestGreedy
+		}
+		if n > bestN {
+			best, bestN = all, n
+		}
+	}
+	if bestN <= settled {
 		return S, settled, SuggestAll
 	}
+	all, n := best, bestN
 	for i := len(all) - 1; i >= 0; i-- { // greedy's choices last
 		rest := slices.Delete(slices.Clone(all), i, i+1)
 		if m, ok := a.settledTogether(rest); ok && m >= n {
@@ -2698,6 +2732,118 @@ func (a *gapAnalysis) choose(k int) ([]*Gap, int, string) {
 		}
 	}
 	return all, n, SuggestAll
+}
+
+// fillings returns every way of filling all the gaps that can confirm: the
+// gaps that are no one's alternative, with one maximal set of answers from
+// each group of alternatives. Greedy's choices come first in each, in its
+// order, then the rest in the order of the gaps. ok is false when there are
+// more than maxFillings ways, or one has more than k gaps.
+func (a *gapAnalysis) fillings(k int, S []*Gap) (fills [][]*Gap, ok bool) {
+	var pool []*Gap
+	for _, g := range a.gaps {
+		if g.Kind.confirms() && g.na == "" {
+			pool = append(pool, g)
+		}
+	}
+	// Groups of alternatives: gaps joined, directly or through others, by
+	// sharing a record. The others are in every filling.
+	group := make(map[*Gap]int, len(pool))
+	var groups [][]*Gap
+	for _, g := range pool {
+		if _, seen := group[g]; seen || !alternative(g, pool) {
+			continue
+		}
+		id := len(groups)
+		members := []*Gap{g}
+		group[g] = id
+		for i := 0; i < len(members); i++ {
+			for _, h := range pool {
+				if _, seen := group[h]; !seen && alternative(h, []*Gap{members[i]}) {
+					group[h] = id
+					members = append(members, h)
+				}
+			}
+		}
+		groups = append(groups, members)
+	}
+	// The maximal sets of each group with no two alternatives.
+	answers := make([][][]*Gap, len(groups))
+	total := 1
+	for i, members := range groups {
+		if len(members) > 12 {
+			return nil, false
+		}
+		for mask := 1; mask < 1<<len(members); mask++ {
+			var set []*Gap
+			for j, g := range members {
+				if mask&(1<<j) != 0 {
+					set = append(set, g)
+				}
+			}
+			if alternatives(set) {
+				continue
+			}
+			maximal := true
+			for j, g := range members {
+				if mask&(1<<j) == 0 && !alternative(g, set) {
+					maximal = false
+					break
+				}
+			}
+			if maximal {
+				answers[i] = append(answers[i], set)
+			}
+		}
+		total *= len(answers[i])
+		if total > maxFillings {
+			return nil, false
+		}
+	}
+	choice := make([]int, len(groups))
+	for {
+		in := map[*Gap]bool{}
+		for _, g := range pool {
+			if _, alt := group[g]; !alt {
+				in[g] = true
+			}
+		}
+		for i, c := range choice {
+			for _, g := range answers[i][c] {
+				in[g] = true
+			}
+		}
+		var all []*Gap
+		for _, g := range S {
+			if in[g] {
+				all = append(all, g)
+			}
+		}
+		for _, g := range pool {
+			if in[g] && !slices.Contains(S, g) {
+				all = append(all, g)
+			}
+		}
+		if len(all) > k {
+			return nil, false
+		}
+		fills = append(fills, all)
+		i := 0
+		for ; i < len(choice); i++ {
+			if choice[i]++; choice[i] < len(answers[i]) {
+				break
+			}
+			choice[i] = 0
+		}
+		if i == len(choice) {
+			return fills, true
+		}
+	}
+}
+
+// sameGaps reports whether S and T hold the same gaps.
+func sameGaps(S, T []*Gap) bool {
+	return len(S) == len(T) && !slices.ContainsFunc(S, func(g *Gap) bool { return !slices.Contains(T, g) })
 }
 
 // settledTogether counts the needs_review findings that become affected once

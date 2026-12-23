@@ -1,0 +1,263 @@
+{
+ "version": "origin-trace/v1",
+ "artifacts": [
+  {
+   "id": "postgres://db.example.com:5432/app.public.t1",
+   "kind": "dataset",
+   "kind_assumed": true
+  },
+  {
+   "id": "postgres://db.example.com:5432/app.public.t4@v4",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "series": [
+    {
+     "series": "postgres://db.example.com:5432/app.public.t4",
+     "version": "v4",
+     "basis": "name",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "s3://lake/o2.parquet",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "uri": "s3://lake/o2.parquet"
+  },
+  {
+   "id": "s3://lake/o5.parquet",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "uri": "s3://lake/o5.parquet"
+  },
+  {
+   "id": "sha256:137907098219",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "name": "s3://raw/d.csv",
+   "digests": {
+    "sha256": "137907098219a8b3b0e7c3ffab66762c309b3e9fba2c790765c3ec205370a81d"
+   },
+   "series": [
+    {
+     "series": "s3://raw/d.csv",
+     "basis": "digest",
+     "source": "intoto"
+    },
+    {
+     "series": "s3://raw/d.csv",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:1c8c4c0b793c",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "digests": {
+    "sha256": "1c8c4c0b793c309ec66806e4962131d601622234a078afe21f394d2ac0e0be75"
+   },
+   "series": [
+    {
+     "series": "postgres://db.example.com:5432/app.public.t1",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:2efb38cb316d",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "digests": {
+    "sha256": "2efb38cb316d6cb9b46b02a80c23d3e1096c4cfd4fb3a045769d80218897366e"
+   },
+   "series": [
+    {
+     "series": "s3://lake/o7.parquet",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:409399c2324b",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "digests": {
+    "sha256": "409399c2324be57610c6e98337ad710871c0d576a07fb3653bccec3207ae24cb"
+   },
+   "series": [
+    {
+     "series": "s3://lake/o3.parquet",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:708ce64b3b77",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "digests": {
+    "sha256": "708ce64b3b7792b4eafa84027b0f48f9fbfb8ef5f1ec97b0bb9a2476f8fe0fbd"
+   },
+   "series": [
+    {
+     "series": "postgres://db.example.com:5432/app.public.t1",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:7740ba26d6c9",
+   "kind": "dataset",
+   "kind_assumed": true,
+   "digests": {
+    "sha256": "7740ba26d6c9f4d91b5f23c986fb5c45ee4ba0539c58e4ca22c43584388cbc7d"
+   },
+   "series": [
+    {
+     "series": "postgres://db.example.com:5432/app.public.t4",
+     "basis": "digest",
+     "source": "openlineage"
+    }
+   ]
+  },
+  {
+   "id": "sha256:b2f330030d1f",
+   "kind": "artifact",
+   "name": "s3://lake/o2.parquet",
+   "digests": {
+    "sha256": "b2f330030d1faec6f257b43d93bb0466257fc31ff662b66e32ffc2baf1ce6f54"
+   },
+   "series": [
+    {
+     "series": "s3://lake/o2.parquet",
+     "basis": "digest",
+     "source": "intoto"
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "postgres://db.example.com:5432/app.public.t1",
+   "to": "sha256:1c8c4c0b793c",
+   "relation": "airflow://sched.example.com/job6",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000006",
+     "verification": "unsigned",
+     "outcome": "failed"
+    }
+   ]
+  },
+  {
+   "from": "s3://lake/o2.parquet",
+   "to": "sha256:409399c2324b",
+   "relation": "airflow://sched.example.com/job3",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000003",
+     "verification": "unsigned",
+     "claimed_at": "2026-12-03T00:05:00Z"
+    }
+   ]
+  },
+  {
+   "from": "sha256:137907098219",
+   "to": "postgres://db.example.com:5432/app.public.t1",
+   "relation": "airflow://sched.example.com/job1",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000001",
+     "verification": "unsigned",
+     "claimed_at": "2026-12-01T00:05:00Z"
+    }
+   ]
+  },
+  {
+   "from": "sha256:137907098219",
+   "to": "sha256:2efb38cb316d",
+   "relation": "airflow://sched.example.com/job7",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000007",
+     "verification": "unsigned",
+     "claimed_at": "2026-12-07T00:05:00Z"
+    }
+   ]
+  },
+  {
+   "from": "sha256:137907098219",
+   "to": "sha256:b2f330030d1f",
+   "relation": "built_from",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "w/97/b-a1.intoto.jsonl",
+     "signer": "ci",
+     "builder": "https://ci.example.com/r",
+     "verification": "valid",
+     "source": "b-a1.intoto.jsonl",
+     "source_digest": "sha256:d2f6c41ca6da0743a4ae0ebe3cc5095972248a23fac70b55623e9cc2446ec527"
+    },
+    {
+     "type": "integrity",
+     "ref": "w/97/b-a1.intoto.jsonl",
+     "signer": "ci",
+     "verification": "valid",
+     "from_digest": "sha256:137907098219a8b3b0e7c3ffab66762c309b3e9fba2c790765c3ec205370a81d",
+     "to_digest": "sha256:b2f330030d1faec6f257b43d93bb0466257fc31ff662b66e32ffc2baf1ce6f54",
+     "source": "b-a1.intoto.jsonl",
+     "source_digest": "sha256:d2f6c41ca6da0743a4ae0ebe3cc5095972248a23fac70b55623e9cc2446ec527"
+    }
+   ]
+  },
+  {
+   "from": "sha256:708ce64b3b77",
+   "to": "postgres://db.example.com:5432/app.public.t4@v4",
+   "relation": "airflow://sched.example.com/job4",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000004",
+     "verification": "unsigned",
+     "claimed_at": "2026-12-04T00:05:00Z"
+    }
+   ]
+  },
+  {
+   "from": "sha256:7740ba26d6c9",
+   "to": "s3://lake/o5.parquet",
+   "relation": "airflow://sched.example.com/job5",
+   "evidence": [
+    {
+     "type": "execution",
+     "ref": "0193c2d0-1a00-7000-8000-000000000005",
+     "verification": "unsigned",
+     "claimed_at": "2026-12-05T00:05:00Z"
+    }
+   ]
+  }
+ ],
+ "policies": [
+  {
+   "id": "p",
+   "source": "sha256:137907098219",
+   "trigger": "use",
+   "accept_evidence": [
+    "execution",
+    "integrity"
+   ]
+  }
+ ]
+}
