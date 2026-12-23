@@ -37,7 +37,7 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
+  perf-compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
