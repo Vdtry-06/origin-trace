@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       ref_a:
-        description: First ref (tag, branch or commit)
+        description: First ref (tag, branch or commit SHA)
         default: v0.25.0
       ref_b:
-        description: Second ref (tag, branch or commit)
+        description: Second ref (tag, branch or commit SHA)
         default: v0.26.0
       benchmarks:
         description: Benchmark names, comma-separated (top-level names, e.g. BenchmarkVerify,BenchmarkImpact)
@@ -61,8 +61,14 @@ jobs:
       - name: check the inputs
         run: |
           set -euo pipefail
-          for r in "$REF_A" "$REF_B"; do
-            git rev-parse --verify --quiet "$r^{commit}" > /dev/null || { echo "::error::not a commit: $r"; exit 1; }
+          # A tag or commit resolves as is; a branch, in this checkout, only
+          # as origin/<branch>.
+          for side in A B; do
+            if [[ $side == A ]]; then r=$REF_A; else r=$REF_B; fi
+            [[ $r =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || { echo "::error::not a ref name: $r"; exit 1; }
+            sha=$(git rev-parse --verify --quiet "$r^{commit}" || git rev-parse --verify --quiet "origin/$r^{commit}") ||
+              { echo "::error::not a tag, branch or commit: $r"; exit 1; }
+            echo "SHA_$side=$sha" >> "$GITHUB_ENV"
           done
           [[ $ROUNDS =~ ^[1-9][0-9]?$ ]] || { echo "::error::rounds must be 1-99, not $ROUNDS"; exit 1; }
           [[ $OT_BENCH_SIZES =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::error::sizes must be node counts, comma-separated"; exit 1; }
@@ -75,8 +81,7 @@ jobs:
           mkdir -p "$out"
           echo "OUT=$out" >> "$GITHUB_ENV"
           for side in a b; do
-            if [[ $side == a ]]; then ref=$REF_A; else ref=$REF_B; fi
-            sha=$(git rev-parse "$ref^{commit}")
+            if [[ $side == a ]]; then ref=$REF_A sha=$SHA_A; else ref=$REF_B sha=$SHA_B; fi
             git worktree add --detach "$RUNNER_TEMP/src-$side" "$sha"
             (cd "$RUNNER_TEMP/src-$side" && go test -c -o "$RUNNER_TEMP/$side.test" "$PKG")
             echo "$side,$ref,$sha" >> "$out/refs.csv"
