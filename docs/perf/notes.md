@@ -303,4 +303,14 @@ The copy adds about one `impact` per policy with a suggestion: at 100,000 nodes 
 
 Impact's code is the same in both, so its 27% difference is the spread between two single runs on shared runners; the ratios below take each run's own Impact, and against the other run's they would be about a quarter higher or lower. The ranking takes 2.6 times Impact with trigger `use` (1.19 before) and 6.1 times with both policies (3.79 before); in seconds, 2.8 and 2.0 times what it took. The section with many gaps that change a verdict (`lifts=40, exact=all`) changes by 2%, within the spread: there the copies of each gap cost far more than the one for the suggestion.
 
+**On the code of v0.26.0** (c9bbb8c, which also has the mark for clearances with no margin), once each, nothing else running. In WSL ([output](v0.26.0/wsl-100k.txt)) and on the bench runner, run 51143845539 (4 CPUs, AMD EPYC 7763, 15.6 GiB; [output](v0.26.0/actions-ubuntu-24.04-1m.txt)):
+
+| Operation | WSL, 10,000 nodes | WSL, 100,000 nodes | Runner, 1,000,000 nodes |
+|---|---:|---:|---:|
+| Impact | 17.7 ms | 301 ms | 5.88 s |
+| RankGaps, trigger=use | 64.4 ms, 50.4 MB | 1.10 s, 493 MB | 17.8 s, 5.42 GB |
+| RankGaps, trigger=influence (both policies) | 170 ms, 141 MB | 2.65 s, 1.42 GB | 39.5 s, 15.2 GB |
+
+The ranking takes 3.6 times Impact with trigger `use` and 8.8 times with both policies at 100,000 nodes, and 3.0 and 6.7 times at 1,000,000. Against cb92b79 in WSL and ab2eb12 on the runner, the ranking took 2 to 10% less time and Impact 15 to 18% less, so the ratios are higher; Impact alone differed by 27% between the two single runs at 1,000,000 nodes above, with the same code, so a ratio from one run moves by as much.
+
 Before 0c0c0ce the passes visited the whole graph for every 64 gaps. On the Windows host, one iteration at 10,000 nodes took 959 ms (`impact`: 14.2 ms in the same run); 100,000 nodes was not run. Now a gap goes through the affected pass only if its fill opens an edge from an affected artifact, and the passes visit only what the fills reach. What is left is linear: building the support graph and the verdict of each edge under each fill.

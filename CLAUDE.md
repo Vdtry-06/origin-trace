@@ -35,7 +35,7 @@ Package mới đặt trong `pkg/<tên>/`, ví dụ `pkg/ingest/intoto`, `pkg/tru
 
 1. **Chỉ dùng Go standard library.** Muốn thêm dependency phải dừng lại và hỏi người dùng, kèm lý do vì sao stdlib không đủ.
 2. **Mỗi giai đoạn trong PLAN.md làm trên một nhánh** dạng `<loại>/<tên>`, với loại là một trong `feat`, `fix`, `test`, `perf`, `docs`, `release`; commit nhỏ, cuối cùng mở một PR. Không push thẳng vào `main`. Không `git push -f`.
-3. **Trước khi commit**, các lệnh sau phải pass: `gofmt -l .` (không in ra gì), `go vet ./...`, `go test -race ./...`.
+3. **Trước khi commit**, các lệnh sau phải pass: `gofmt -l .` (không in ra gì), `go vet ./...`, `go test -race ./...`. Chỉ commit khi lệnh kiểm tra trả mã thoát 0: chạy kiểm tra, đọc mã thoát của chính nó, rồi mới commit ở bước riêng. Không nối `git commit` (hay `git push`) sau lệnh khác bằng `;`, sau một lệnh in log (`tail`, `echo`, `grep`), hay sau một pipe: mã thoát khi đó là của lệnh in log, không phải của kiểm tra. Lý do: ba lần commit (hai lần cả push) đã lọt qua kiểm tra fail vì cách nối này (2026-12-07, 2026-12-14, 2026-12-22).
 4. **Mọi tính năng mới phải có test**, gồm cả case lỗi. Fixture để trong `testdata/` của package.
 5. **Xác minh đặc tả từ nguồn gốc** (in-toto, SLSA, DSSE, OpenLineage, ODRL) trước khi viết parser. Không viết theo trí nhớ. Ghi URL và phiên bản đặc tả vào comment đầu file parser.
 6. **Không phá định dạng `graph.json` hiện có.** Field mới phải `omitempty` và tương thích ngược. Nếu buộc phải đổi, tăng `version` và viết code migrate.

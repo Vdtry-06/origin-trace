@@ -285,7 +285,7 @@ func (r *Root) KeyWarnings() []string {
 			continue
 		}
 		if id, ok := first[string(der)]; ok {
-			w = append(w, fmt.Sprintf("keys %s and %s: the same public key: a signature by it verifies under both and takes the better status of the two (valid, then revoked, then out_of_scope); give each public key one entry", id, k.KeyID))
+			w = append(w, fmt.Sprintf("keys %s and %s: the same public key: revoking one key ID does not revoke the key: a signature by it verifies under both and takes the better status of the two (valid, then revoked, then out_of_scope), so it stays valid wherever the other entry is trusted and covers the record; give each public key one entry", id, k.KeyID))
 			continue
 		}
 		first[string(der)] = k.KeyID
