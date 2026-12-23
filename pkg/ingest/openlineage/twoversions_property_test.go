@@ -43,7 +43,7 @@ func TestPropertyTwoVersionsSplitFree(t *testing.T) {
 	if testing.Short() {
 		cases = 40
 	}
-	conflicts, warned := 0, 0
+	conflicts, warned, recorded := 0, 0, 0
 	for seed := uint64(1); seed <= uint64(cases); seed++ {
 		r := rand.New(rand.NewPCG(seed, 0x6f726967))
 		events := genTwoVersionEvents(r)
@@ -67,6 +67,9 @@ func TestPropertyTwoVersionsSplitFree(t *testing.T) {
 			t.Fatalf("seed %d: one import warns %v, the graph holds %v", seed, got, keys(held))
 		}
 		wantBytes := marshal(t, want)
+		if bytes.Contains(wantBytes, []byte(`_datasets"`)) {
+			recorded++
+		}
 		for try := 0; try < 20; try++ {
 			files, ok := splitEvents(r, events)
 			if !ok {
@@ -84,10 +87,10 @@ func TestPropertyTwoVersionsSplitFree(t *testing.T) {
 			}
 		}
 	}
-	if conflicts == 0 || warned != conflicts {
-		t.Fatalf("%d event sets with a run naming two versions, %d warned", conflicts, warned)
+	if conflicts == 0 || warned != conflicts || recorded == 0 {
+		t.Fatalf("%d event sets with a run naming two versions, %d warned, %d with from_datasets or to_datasets", conflicts, warned, recorded)
 	}
-	t.Logf("%d event sets, %d with a run naming two versions of a dataset", cases, conflicts)
+	t.Logf("%d event sets, %d with a run naming two versions of a dataset, %d with from_datasets or to_datasets", cases, conflicts, recorded)
 }
 
 // genTwoVersionEvents gives one to three runs, each with two to four events
@@ -95,9 +98,18 @@ func TestPropertyTwoVersionsSplitFree(t *testing.T) {
 // named, by its digest, its datasetVersion or both, as one of two versions;
 // version K always has digest K and datasetVersion vK. One dataset of the
 // run takes its version and its form anew in each event; the others keep
-// those of the first event.
+// those of the first event. In half the sets, version K of every dataset
+// has one content (a table copied into another): one artifact is then a
+// version of several datasets, and only from_datasets / to_datasets tell
+// which a run named it as (the review of #137).
 func genTwoVersionEvents(r *rand.Rand) []Event {
-	digest := func(ds string, k int) string { return strings.Repeat(fmt.Sprintf("%02x%02x", ds[0], k), 16) }
+	shared := r.IntN(2) == 0
+	digest := func(ds string, k int) string {
+		if shared {
+			return strings.Repeat(fmt.Sprintf("00%02x", k), 16)
+		}
+		return strings.Repeat(fmt.Sprintf("%02x%02x", ds[0], k), 16)
+	}
 	var events []Event
 	for j := 1; j <= 1+r.IntN(3); j++ {
 		run := fmt.Sprintf("0190a000-0000-7000-8000-%012d", j)

@@ -1,7 +1,9 @@
 package openlineage
 
 import (
+	"bytes"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +28,7 @@ func runEvent(typ, at string, out Dataset) Event {
 var (
 	digestA = map[string]string{DigestFacet: `{"sha256":"` + strings.Repeat("a", 64) + `"}`}
 	digestB = map[string]string{DigestFacet: `{"sha256":"` + strings.Repeat("b", 64) + `"}`}
+	digestC = map[string]string{DigestFacet: `{"sha256":"` + strings.Repeat("c", 64) + `"}`}
 	labelV2 = map[string]string{VersionFacet: `{"datasetVersion":"v2"}`}
 )
 
@@ -132,30 +135,155 @@ func TestRunTwoVersionsNotComplete(t *testing.T) {
 	}
 }
 
-// A conflict can appear in an import that has no event of the run: run r1
-// wrote t (digest a) and u (digest b); run r2 names content b as a version
-// of t, so b is a version of t too, and r1 now names two versions of t.
-// The import warns about r1, with every version recorded by an earlier
-// import. An import that adds no conflict does not warn again.
-func TestRunTwoVersionsByJoin(t *testing.T) {
-	r1 := runEvent(Complete, "2026-12-01T00:00:01Z", outT(digestA))
-	u := outT(digestB)
-	u.Name = "u"
-	r1.Outputs = append(r1.Outputs, u)
+func dsAt(name string, facets map[string]string) Dataset {
+	d := outT(facets)
+	d.Name = name
+	return d
+}
+
+func olEvent(run, at string, ins, outs []Dataset) Event {
+	return Event{EventType: Complete, EventTime: at, Run: &Run{RunID: run}, Job: &Job{Namespace: "airflow://x", Name: "job-" + run}, Inputs: ins, Outputs: outs}
+}
+
+func evidenceOf(t *testing.T, g *lineage.Graph, from, to, run string) lineage.Evidence {
+	t.Helper()
+	for _, e := range g.Edges {
+		if e.From == from && e.To == to {
+			for _, ev := range e.Evidence {
+				if ev.Ref == run {
+					return ev
+				}
+			}
+		}
+	}
+	t.Fatalf("no evidence of %s on %s -> %s", run, from, to)
+	return lineage.Evidence{}
+}
+
+// The review of #137: run r1 wrote t (content a) and u (content b); run
+// r2 copied a into u, so a is a version of t and of u. r1 named a as t
+// only: it names one version of u, and no conflict is reported. The
+// evidence records it (to_datasets), and the graph is the same in one
+// import and in two, in either order. The same on the input side.
+func TestRunNamedDatasetRecorded(t *testing.T) {
+	a, b := digestA, digestB
+	for _, side := range []string{lineage.SideOutput, lineage.SideInput} {
+		var r1, r2 Event
+		if side == lineage.SideOutput {
+			r1 = olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("t", a), dsAt("u", b)})
+			r2 = olEvent("r2", "2026-12-01T00:00:02Z", []Dataset{dsAt("x", nil)}, []Dataset{dsAt("u", a)})
+		} else {
+			r1 = olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("t", a), dsAt("u", b)}, []Dataset{dsAt("y", nil)})
+			r2 = olEvent("r2", "2026-12-01T00:00:02Z", []Dataset{dsAt("x", nil)}, []Dataset{dsAt("u", a)})
+		}
+		var graphs [][]byte
+		for name, files := range map[string][][]Event{"one file": {{r1, r2}}, "r1 then r2": {{r1}, {r2}}, "r2 then r1": {{r2}, {r1}}} {
+			var g *lineage.Graph
+			for _, f := range files {
+				var issues []lineage.Issue
+				g, issues, _ = mustGraph(t, f, g)
+				if m := twoVersionMessages(issues); len(m) != 0 {
+					t.Errorf("%s %s: warns %q", side, name, m)
+				}
+			}
+			if c := lineage.RunTwoVersions(g); len(c) != 0 {
+				t.Errorf("%s %s: conflicts %+v", side, name, c)
+			}
+			if side == lineage.SideOutput {
+				if ev := evidenceOf(t, g, "s3://lake/src", "sha256:aaaaaaaaaaaa", "r1"); !slices.Equal(ev.ToDatasets, []string{"s3://lake/t"}) || ev.FromDatasets != nil {
+					t.Errorf("%s: r1's evidence %+v", name, ev)
+				}
+				if ev := evidenceOf(t, g, "s3://lake/x", "sha256:aaaaaaaaaaaa", "r2"); !slices.Equal(ev.ToDatasets, []string{"s3://lake/u"}) {
+					t.Errorf("%s: r2's evidence %+v", name, ev)
+				}
+				// b is a version of u only: no field.
+				if ev := evidenceOf(t, g, "s3://lake/src", "sha256:bbbbbbbbbbbb", "r1"); ev.ToDatasets != nil {
+					t.Errorf("%s: r1's evidence to b %+v", name, ev)
+				}
+			} else if ev := evidenceOf(t, g, "sha256:aaaaaaaaaaaa", "s3://lake/y", "r1"); !slices.Equal(ev.FromDatasets, []string{"s3://lake/t"}) || ev.ToDatasets != nil {
+				t.Errorf("%s: r1's evidence %+v", name, ev)
+			}
+			b, err := lineage.Marshal(g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			graphs = append(graphs, b)
+		}
+		for _, b := range graphs[1:] {
+			if !bytes.Equal(b, graphs[0]) {
+				t.Errorf("%s: graphs differ:\n%s\n%s", side, graphs[0], b)
+			}
+		}
+	}
+}
+
+// One run that writes one content to t and to u names it as both: no
+// conflict, and to_datasets lists both. A third table later given that
+// content does not add to what r1 named.
+func TestRunOneContentTwoDatasets(t *testing.T) {
+	r1 := olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("t", digestA), dsAt("u", digestA)})
 	g, issues, _ := mustGraph(t, []Event{r1}, nil)
 	if m := twoVersionMessages(issues); len(m) != 0 {
-		t.Fatalf("first import warns %q", m)
+		t.Fatalf("warns %q", m)
 	}
-	r2 := Event{EventType: Complete, EventTime: "2026-12-01T00:00:03Z", Run: &Run{RunID: "r2"}, Job: &Job{Namespace: "airflow://x", Name: "copy"},
-		Inputs: []Dataset{{Namespace: "s3://lake", Name: "x"}}, Outputs: []Dataset{outT(digestB)}}
-	g, issues, _ = mustGraph(t, []Event{r2}, g)
-	m := twoVersionMessages(issues)
-	if len(m) != 1 || !strings.HasPrefix(m[0], "openlineage run r1: run names 2 versions of s3://lake/t as output: sha256:aaaaaaaaaaaa (recorded by an earlier import); sha256:bbbbbbbbbbbb (recorded by an earlier import)") {
-		t.Fatalf("warnings %q", m)
+	if ev := evidenceOf(t, g, "s3://lake/src", "sha256:aaaaaaaaaaaa", "r1"); !slices.Equal(ev.ToDatasets, []string{"s3://lake/t", "s3://lake/u"}) {
+		t.Fatalf("evidence %+v", ev)
 	}
-	other := Event{EventType: Complete, EventTime: "2026-12-01T00:00:04Z", Run: &Run{RunID: "r3"}, Job: &Job{Namespace: "airflow://x", Name: "copy"},
-		Inputs: []Dataset{{Namespace: "s3://lake", Name: "x"}}, Outputs: []Dataset{{Namespace: "s3://lake", Name: "y"}}}
-	if _, issues, _ := mustGraph(t, []Event{other}, g); len(twoVersionMessages(issues)) != 0 {
-		t.Fatalf("an import of another run warns again: %q", twoVersionMessages(issues))
+	r2 := olEvent("r2", "2026-12-01T00:00:02Z", []Dataset{dsAt("x", nil)}, []Dataset{dsAt("w", digestA)})
+	g, _, _ = mustGraph(t, []Event{r2}, g)
+	if ev := evidenceOf(t, g, "s3://lake/src", "sha256:aaaaaaaaaaaa", "r1"); !slices.Equal(ev.ToDatasets, []string{"s3://lake/t", "s3://lake/u"}) {
+		t.Fatalf("after r2: evidence %+v", ev)
+	}
+}
+
+// A graph written before v0.27.0 can hold an end that is a version of two
+// datasets with no record of which one the run named. It counts for both,
+// as not recorded, so a real conflict is never missed; an import of other
+// runs does not write a guess for it.
+func TestRunDatasetNotRecorded(t *testing.T) {
+	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{
+		{ID: "s3://lake/src", Kind: lineage.KindDataset},
+		{ID: "sha256:aaaaaaaaaaaa", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("a", 64)},
+			Series: []lineage.Membership{{Series: "s3://lake/t", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}, {Series: "s3://lake/u", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}},
+		{ID: "sha256:bbbbbbbbbbbb", Kind: lineage.KindDataset, Digests: map[string]string{"sha256": strings.Repeat("b", 64)},
+			Series: []lineage.Membership{{Series: "s3://lake/u", Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}},
+	}, Edges: []lineage.Edge{
+		{From: "s3://lake/src", To: "sha256:aaaaaaaaaaaa", Relation: "airflow://x/job-r1", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "r1", Verification: lineage.Unsigned}}},
+		{From: "s3://lake/src", To: "sha256:bbbbbbbbbbbb", Relation: "airflow://x/job-r1", Evidence: []lineage.Evidence{{Type: lineage.Execution, Ref: "r1", Verification: lineage.Unsigned}}},
+	}}
+	want := []lineage.RunVersions{{Run: "r1", Dataset: "s3://lake/u", Side: lineage.SideOutput,
+		Versions: []string{"sha256:aaaaaaaaaaaa", "sha256:bbbbbbbbbbbb"}, NotRecorded: []string{"sha256:aaaaaaaaaaaa"}}}
+	if c := lineage.RunTwoVersions(g); !reflect.DeepEqual(c, want) {
+		t.Fatalf("conflicts %+v", c)
+	}
+	if line := want[0].Line(); !strings.Contains(line, "sha256:aaaaaaaaaaaa (dataset not recorded), sha256:bbbbbbbbbbbb") {
+		t.Errorf("line %q", line)
+	}
+	// An import that adds a conflict on another run says which version is
+	// not recorded.
+	more := olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("u", digestC)})
+	if _, issues, _ := mustGraph(t, []Event{more}, g); len(twoVersionMessages(issues)) != 1 ||
+		!strings.Contains(twoVersionMessages(issues)[0], "sha256:aaaaaaaaaaaa (recorded by an earlier import; dataset not recorded)") {
+		t.Errorf("warnings %q", twoVersionMessages(issues))
+	}
+	other := olEvent("r3", "2026-12-01T00:00:03Z", []Dataset{dsAt("p", nil)}, []Dataset{dsAt("w", digestA)})
+	g2, _, _ := mustGraph(t, []Event{other}, g)
+	if ev := evidenceOf(t, g2, "s3://lake/src", "sha256:aaaaaaaaaaaa", "r1"); ev.ToDatasets != nil {
+		t.Errorf("an import guessed what r1 named: %+v", ev)
+	}
+	if c := lineage.RunTwoVersions(g2); len(c) != 1 || !reflect.DeepEqual(c[0], want[0]) {
+		t.Errorf("after another import: %+v", c)
+	}
+	// Importing r1's events again does not make it recorded: the earlier
+	// record may come from events that named a as u. Importing them into a
+	// new graph does.
+	again := olEvent("r1", "2026-12-01T00:00:01Z", []Dataset{dsAt("src", nil)}, []Dataset{dsAt("t", digestA), dsAt("u", digestB)})
+	g3, _, _ := mustGraph(t, []Event{again}, g)
+	if ev := evidenceOf(t, g3, "s3://lake/src", "sha256:aaaaaaaaaaaa", "r1"); ev.ToDatasets != nil {
+		t.Errorf("a record not recorded became recorded by a replacement: %+v", ev)
+	}
+	fresh, _, _ := mustGraph(t, []Event{again}, nil)
+	if c := lineage.RunTwoVersions(fresh); len(c) != 0 {
+		t.Errorf("a new graph: %+v", c)
 	}
 }

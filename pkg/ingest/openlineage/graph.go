@@ -117,6 +117,7 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		}
 	}
 	fresh := len(g.Artifacts)
+	m.series = lineage.SeriesByID(g.Artifacts)
 	m.examined = len(g.Artifacts) + len(g.Edges)
 	m.warnOldPostgresNames()
 
@@ -138,15 +139,18 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 		return g, m.issues, st, m.examined
 	}
 	m.edges = edges
+	m.series = lineage.SeriesByID(g.Artifacts)
 	for i := range m.pending {
 		p := &m.pending[i]
 		p.from, p.to = cmp.Or(rename[p.from], p.from), cmp.Or(rename[p.to], p.to)
 	}
 	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
 	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
+		func(kept *lineage.Evidence, p pendingEdge) { m.keepDatasets(kept, p.from, p.to, p.ev) },
 		func(p pendingEdge, from, to string) {
 			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
 		})
+	lineage.NormalizeDatasets(g)
 	// An uncertain edge (by_name or outcome only) on a cycle yields, from
 	// this import or an earlier one, of either importer (review of #78, F4
 	// and the final review). YieldUncertain searches for cycles only when
@@ -185,6 +189,9 @@ type merger struct {
 	examined int
 	// warnedTable: series already warned about as not joinable tables.
 	warnedTable map[string]bool
+	// series: each artifact's series, as the graph was before this import
+	// joined anything, then, after the join, as it is (lineage.NamedAs).
+	series map[string][]string
 }
 
 // edgeKey identifies an edge (lineage.EdgeKey).
@@ -518,10 +525,13 @@ func (m *merger) add(r *run, st *Stats) bool {
 		st.Complete++
 	}
 	relation := r.job.Namespace + "/" + r.job.Name
-	ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome}
 	edges := false
-	for _, in := range ins {
-		for _, out := range outs {
+	for i, in := range ins {
+		for j, out := range outs {
+			// The datasets the run names each end as: kept where an end is a
+			// version of more than one dataset (lineage.NormalizeDatasets).
+			ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome,
+				FromDatasets: []string{place(r.inputs[i])}, ToDatasets: []string{place(r.outputs[j])}}
 			if in == out {
 				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", in)
 				continue
@@ -554,7 +564,7 @@ type pendingEdge struct {
 // import saw it complete; this one only part of its events) is kept as is.
 // edgeAt finds an edge by key, as attach does (merger.edges), so that each
 // pending edge looks up one edge rather than scanning them all.
-func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), warn func(p pendingEdge, from, to string)) {
+func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), keep func(kept *lineage.Evidence, p pendingEdge), warn func(p pendingEdge, from, to string)) {
 	if len(pending) == 0 {
 		return
 	}
@@ -585,8 +595,11 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 		if !ok {
 			return false
 		}
-		for _, ev := range g.Edges[i].Evidence {
+		for j, ev := range g.Edges[i].Evidence {
 			if ev.Type == p.ev.Type && ev.Ref == p.ev.Ref && ev.Outcome == "" {
+				// Kept as is, but for the datasets this import names it as.
+				kept := &g.Edges[i].Evidence[j]
+				keep(kept, p)
 				return true
 			}
 		}
@@ -749,11 +762,30 @@ func (m *merger) attach(from, to, relation string, ev lineage.Evidence) {
 	e := &m.g.Edges[idx]
 	for i, x := range e.Evidence {
 		if x.Type == ev.Type && x.Ref == ev.Ref {
+			m.keepDatasets(&ev, from, to, x)
 			e.Evidence[i] = ev
 			return
 		}
 	}
 	e.Evidence = append(e.Evidence, ev)
+}
+
+// keepDatasets adds to ev the datasets that old, a copy of the same record
+// on the edge from -> to, names its ends as, so that replacing a record
+// never drops a dataset it named (lineage.NamedAs, lineage.UnionDatasets).
+func (m *merger) keepDatasets(ev *lineage.Evidence, from, to string, old lineage.Evidence) {
+	ev.FromDatasets = lineage.UnionDatasets(lineage.NamedAs(old.FromDatasets, m.series[from]), lineage.NamedAs(ev.FromDatasets, m.series[from]))
+	ev.ToDatasets = lineage.UnionDatasets(lineage.NamedAs(old.ToDatasets, m.series[to]), lineage.NamedAs(ev.ToDatasets, m.series[to]))
+}
+
+// place is the dataset's place, the series its versions belong to: its
+// normalized uri when it is a file or object, else namespace/name (as
+// resolve gives it).
+func place(d Dataset) string {
+	if uri, err := d.uri(); err == nil && uri != "" {
+		return uri
+	}
+	return d.ID()
 }
 
 // checkCycle reports a cycle that involves edges from the imported runs,
@@ -832,12 +864,15 @@ func (m *merger) warnTwoVersions(existing *lineage.Graph, runs []*run, imported 
 		}
 		var parts []string
 		for _, v := range c.Versions {
+			how := "recorded by an earlier import"
 			if evs := read[v]; len(evs) > 0 {
 				slices.Sort(evs)
-				parts = append(parts, fmt.Sprintf("%s (%s)", v, strings.Join(evs, ", ")))
-			} else {
-				parts = append(parts, v+" (recorded by an earlier import)")
+				how = strings.Join(evs, ", ")
 			}
+			if slices.Contains(c.NotRecorded, v) {
+				how += "; dataset not recorded"
+			}
+			parts = append(parts, fmt.Sprintf("%s (%s)", v, how))
 		}
 		why := "A run writes one version of an output, so a record is wrong or the run wrote several"
 		if c.Side == lineage.SideInput {

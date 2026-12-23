@@ -250,6 +250,8 @@ A discrepancy means the graph claims more than its records support. `verify` the
 
 Discrepancies are printed to stderr.
 
+**OpenLineage evidence is not re-verified, `from_datasets` and `to_datasets` included.** An OpenLineage record is not signed, and the graph does not keep the event files it came from (only the run ID, as `ref`), so `verify` has nothing to read it again from and reports it `skipped`. The datasets a run named an end as are as trustworthy as the rest of that evidence: whoever can edit the graph can remove a name, and so hide that a run named two versions, as they can remove the edge itself. An edit made between imports shows in the [import reports](audit.md#import-reports-and-the-graph): each holds the sha256 of the graph before and after its write, and `audit -import-report` reports the chain `stale` or `broken` when a write has no report. Re-reading OpenLineage evidence needs the graph to keep the run's events ([#136](https://github.com/Vdtry-06/origin-trace/issues/136)).
+
 Graphs written before v0.7.0 have no `source_digest`. For their in-toto evidence, `verify` uses `ref` as the file, but only when `ref` looks like a path, and tries every statement in it. Influence evidence from those graphs cannot be re-verified.
 
 When sources are outside the graph's directory, pass `-base`. For example, `examples/openlineage` reads `../slsa-build`:

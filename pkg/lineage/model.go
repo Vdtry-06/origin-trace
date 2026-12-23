@@ -70,6 +70,14 @@ type Evidence struct {
 	// influence aside, is all by name as needs_review at most, never
 	// affected and never cleared.
 	ByName bool `json:"by_name,omitempty"`
+	// FromDatasets and ToDatasets name, on OpenLineage execution evidence,
+	// the datasets (series) the run named the edge's input and output as,
+	// when that end is a version of more than one dataset: one content in
+	// two tables, say. They are written only then, so that a graph with no
+	// such end is as before v0.27.0. Without them, such an end counts as
+	// named as each of its datasets (lineage.RunTwoVersions). Since v0.27.0.
+	FromDatasets []string `json:"from_datasets,omitempty"`
+	ToDatasets   []string `json:"to_datasets,omitempty"`
 	// Checks are the separate results of a Sigstore verification (signature,
 	// identity), written by origin-trace-keyless. Evidence that has them can
 	// only be re-verified by origin-trace-keyless.
