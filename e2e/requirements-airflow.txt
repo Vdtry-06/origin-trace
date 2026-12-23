@@ -15,8 +15,9 @@ annotated-types==0.8.0 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
 anyio==4.16.0 \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
-apache-airflow-core==3.4.0 \
-    --hash=sha256:f04800503c650a63c2f0ab84c7bc68658f2ca4a4fa2838c14f7cba6c9a94a241
+apache-airflow-core==3.4.1 \
+    --hash=sha256:4559a86cb0de1725abbe5edf32c19407ce5fdcf4f2dea262007e65e705ca474f \
+    --hash=sha256:94315329b7eef008963c2beb341fb17444c137002ec62b48d01dc4f680330430
 apache-airflow-providers-common-compat==1.23.0 \
     --hash=sha256:566a5bc9a04da8b415b5394cb24db1a09627b6ac05b72ddd7e8559ba29dd64dc
 apache-airflow-providers-common-io==1.11.0 \
