@@ -1,0 +1,170 @@
+name: perf-compare
+# Compares the Go benchmarks of two refs on one runner: both are built in
+# the same job with the same Go, then run in turn, A B A B ..., so that both
+# see the same CPU and the same neighbours. Use it for any performance
+# comparison between two versions (CLAUDE.md, rule 14); runs on different
+# runners can get different CPUs. Not part of the main CI: it runs by hand,
+# and on pull requests that change it, with a small size and one round.
+#
+# The artifact holds the machine (CPU, memory, Go version, kernel), both
+# commits, the raw output of every round, every round's ns/op, B/op and
+# allocs/op (results.csv), and the medians (summary.md, also the job
+# summary).
+on:
+  workflow_dispatch:
+    inputs:
+      ref_a:
+        description: First ref (tag, branch or commit)
+        default: v0.25.0
+      ref_b:
+        description: Second ref (tag, branch or commit)
+        default: v0.26.0
+      benchmarks:
+        description: Benchmark names, comma-separated (top-level names, e.g. BenchmarkVerify,BenchmarkImpact)
+        default: BenchmarkVerify
+      sizes:
+        description: Node counts, comma-separated (OT_BENCH_SIZES)
+        default: "1000000"
+      rounds:
+        description: Rounds per ref
+        default: "3"
+      package:
+        description: Package holding the benchmarks
+        default: ./pkg/perf
+  pull_request:
+    paths:
+      - ".github/workflows/perf-compare.yml"
+permissions:
+  contents: read
+jobs:
+  perf-compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      REF_A: ${{ inputs.ref_a || 'v0.25.0' }}
+      REF_B: ${{ inputs.ref_b || 'v0.26.0' }}
+      BENCHMARKS: ${{ inputs.benchmarks || 'BenchmarkVerify' }}
+      OT_BENCH_SIZES: ${{ inputs.sizes || '10000' }}
+      ROUNDS: ${{ inputs.rounds || '1' }}
+      PKG: ${{ inputs.package || './pkg/perf' }}
+      # Both refs build with the Go set up below, never another toolchain.
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: check the inputs
+        run: |
+          set -euo pipefail
+          for r in "$REF_A" "$REF_B"; do
+            git rev-parse --verify --quiet "$r^{commit}" > /dev/null || { echo "::error::not a commit: $r"; exit 1; }
+          done
+          [[ $ROUNDS =~ ^[1-9][0-9]?$ ]] || { echo "::error::rounds must be 1-99, not $ROUNDS"; exit 1; }
+          [[ $OT_BENCH_SIZES =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::error::sizes must be node counts, comma-separated"; exit 1; }
+          [[ $BENCHMARKS =~ ^Benchmark[A-Za-z0-9_]*(,Benchmark[A-Za-z0-9_]*)*$ ]] || { echo "::error::benchmarks must be names like BenchmarkVerify, comma-separated"; exit 1; }
+          [[ $PKG =~ ^\./[A-Za-z0-9_/.-]+$ && $PKG != *..* ]] || { echo "::error::package must be a path like ./pkg/perf"; exit 1; }
+      - name: build both test binaries
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/perf-compare"
+          mkdir -p "$out"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          for side in a b; do
+            if [[ $side == a ]]; then ref=$REF_A; else ref=$REF_B; fi
+            sha=$(git rev-parse "$ref^{commit}")
+            git worktree add --detach "$RUNNER_TEMP/src-$side" "$sha"
+            (cd "$RUNNER_TEMP/src-$side" && go test -c -o "$RUNNER_TEMP/$side.test" "$PKG")
+            echo "$side,$ref,$sha" >> "$out/refs.csv"
+          done
+          {
+            echo "cpu: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo "cpus: $(nproc)"
+            echo "memory_gib: $(free -m | awk '/Mem/{printf "%.1f", $2/1024}')"
+            echo "go: $(go version)"
+            echo "binary_a: $(go version "$RUNNER_TEMP/a.test")"
+            echo "binary_b: $(go version "$RUNNER_TEMP/b.test")"
+            echo "kernel: $(uname -sr)"
+            echo "runner: ${ImageOS:-} ${ImageVersion:-}"
+            echo "run: $GITHUB_RUN_ID, $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "benchmarks: $BENCHMARKS"
+            echo "sizes: $OT_BENCH_SIZES"
+            echo "rounds: $ROUNDS per ref, in turn: a b a b ..."
+            echo "package: $PKG"
+          } > "$out/machine.txt"
+          cat "$out/machine.txt" "$out/refs.csv"
+      - name: run in turn, A B A B
+        run: |
+          set -euo pipefail
+          bench="^(${BENCHMARKS//,/|})\$"
+          for ((i = 1; i <= ROUNDS; i++)); do
+            for side in a b; do
+              f="$OUT/round-$i-$side.txt"
+              echo "== round $i, $side ($(date -u +%H:%M:%S))"
+              # The package's own directory, as go test runs it.
+              (cd "$RUNNER_TEMP/src-$side/$PKG" &&
+                "$RUNNER_TEMP/$side.test" -test.run '^$' -test.bench "$bench" -test.benchmem \
+                  -test.benchtime 1x -test.count 1 -test.timeout 300m) | tee "$f"
+              grep -q '^Benchmark.* ns/op' "$f" || { echo "::error::round $i, $side: no benchmark result"; exit 1; }
+            done
+          done
+      - name: medians
+        run: |
+          python3 -I - "$OUT" <<'EOF'
+          import csv, os, re, statistics, sys
+          out = sys.argv[1]
+          refs = {r[0]: (r[1], r[2]) for r in csv.reader(open(os.path.join(out, "refs.csv")))}
+          line = re.compile(r"^(Benchmark\S+?)(?:-\d+)?\s+\d+\s+(.*)$")
+          rows, runs = [], {}
+          for name in sorted(os.listdir(out)):
+              m = re.fullmatch(r"round-(\d+)-([ab])\.txt", name)
+              if not m:
+                  continue
+              rnd, side = int(m[1]), m[2]
+              for l in open(os.path.join(out, name)):
+                  b = line.match(l.strip())
+                  if not b:
+                      continue
+                  vals = dict((u, float(v)) for v, u in re.findall(r"([\d.]+) (\S+)", b[2]))
+                  rows.append([b[1], side, rnd, vals.get("ns/op", ""), vals.get("B/op", ""), vals.get("allocs/op", "")])
+                  runs.setdefault((b[1], side), []).append(vals)
+          with open(os.path.join(out, "results.csv"), "w", newline="") as f:
+              w = csv.writer(f)
+              w.writerow(["benchmark", "side", "round", "ns_op", "b_op", "allocs_op"])
+              w.writerows(sorted(rows, key=lambda r: (r[0], r[2], r[1])))
+          def med(name, side, unit):
+              xs = [v[unit] for v in runs.get((name, side), []) if unit in v]
+              return statistics.median(xs) if xs else None
+          def secs(ns):
+              return "" if ns is None else f"{ns / 1e9:.3f} s"
+          def each(name, side):
+              return ", ".join(f"{v['ns/op'] / 1e9:.3f}" for v in runs.get((name, side), []))
+          machine = open(os.path.join(out, "machine.txt")).read()
+          md = ["# perf-compare", "", "```", machine.rstrip(), "```", "",
+                f"A = `{refs['a'][0]}` ({refs['a'][1][:12]}), B = `{refs['b'][0]}` ({refs['b'][1][:12]}). Medians of every round; each round's time in seconds after it.", "",
+                "| Benchmark | A median | B median | B / A | A rounds (s) | B rounds (s) | A B/op | B B/op | A allocs/op | B allocs/op |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+          for name in sorted({n for n, _ in runs}):
+              a, b = med(name, "a", "ns/op"), med(name, "b", "ns/op")
+              ratio = f"{b / a:.3f}" if a and b else ""
+              fmt = lambda x: "" if x is None else f"{x:.0f}"
+              md.append(f"| {name} | {secs(a)} | {secs(b)} | {ratio} | {each(name, 'a')} | {each(name, 'b')} | "
+                        f"{fmt(med(name, 'a', 'B/op'))} | {fmt(med(name, 'b', 'B/op'))} | {fmt(med(name, 'a', 'allocs/op'))} | {fmt(med(name, 'b', 'allocs/op'))} |")
+          text = "\n".join(md) + "\n"
+          open(os.path.join(out, "summary.md"), "w").write(text)
+          print(text)
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
+          if not runs:
+              sys.exit("no benchmark results")
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-compare
+          path: ${{ env.OUT }}
+          if-no-files-found: error
