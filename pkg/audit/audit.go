@@ -621,8 +621,14 @@ func limitations(r *Report) []string {
 			break
 		}
 	}
-	if n := len(r.Coverage.Graph.RunsWithTwoVersions); n > 0 {
-		out = append(out, fmt.Sprintf("The graph holds %d run(s) whose records name two or more versions of one dataset, as output or as input (coverage: runs_with_two_versions). A run writes one version of an output, so a record is wrong or the run wrote several; the records do not say which. Every version keeps its edges, so what derives from any of them is reached.", n))
+	for _, m := range r.Coverage.Graph.Metrics {
+		if m.Name != coverage.RunsWithTwoVersions || m.N == 0 {
+			continue
+		}
+		// m.N counts runs; RunsWithTwoVersions has one entry per run,
+		// side and dataset.
+		n := m.N
+		out = append(out, fmt.Sprintf("The graph holds %d run(s) whose records name two or more versions of one dataset, as output or as input (coverage: runs_with_two_versions). A run writes one version of an output and reads one version of an input, so a record is wrong or the run wrote or read several; the records do not say which. Every version keeps its edges, so what derives from any of them is reached.", n))
 	}
 	// Not only on paths: the artifact a record split off by its digest
 	// algorithm is, by definition, not on the event's paths.

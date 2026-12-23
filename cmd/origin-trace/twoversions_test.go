@@ -66,3 +66,31 @@ func TestRunTwoVersionsCommands(t *testing.T) {
 		t.Errorf("graphs differ:\n%s\n%s", graphs["one file"], graphs["two files"])
 	}
 }
+
+// One run that names two versions of two datasets is one run: the audit's
+// limitation counts runs, not (run, side, dataset) entries, and coverage
+// text gives each dataset with its versions.
+func TestRunTwoVersionsCountsRuns(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	y2 := e2eDataset{e2eDY.ns, e2eDY.name, strings.Repeat("4", 64)}
+	x3 := e2eDataset{e2eDX.ns, e2eDX.name, strings.Repeat("5", 64)}
+	c := newE2E(t)
+	c.events(
+		e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{e2eDX, e2eDY}),
+		e2eOLEvent("COMPLETE", e2eRun(1), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{x3, y2}),
+	)
+	text := runOK(t, 0, "coverage", "-g", c.graph)
+	for _, want := range []string{
+		"runs_with_two_versions               1/1",
+		"run " + e2eRun(1) + " names 2 versions of s3://lake/x as output: sha256:222222222222, sha256:555555555555",
+		"run " + e2eRun(1) + " names 2 versions of s3://lake/y as output: sha256:333333333333, sha256:444444444444",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("coverage text lacks %q:\n%s", want, text)
+		}
+	}
+	md := runOK(t, 3, "audit", "-g", c.graph, "-e", "dataset_right_revoked:sha256:"+e2eS[:12], "-format", "md")
+	if !strings.Contains(md, "The graph holds 1 run(s) whose records name") {
+		t.Errorf("audit does not count one run:\n%s", md)
+	}
+}

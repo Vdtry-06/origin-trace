@@ -1,6 +1,7 @@
 package lineage
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -37,6 +38,11 @@ func OpenLineageRecord(ev Evidence) bool {
 // run's events were split across imports. A version is an artifact with a
 // membership in the dataset's series; the dataset without a version (the
 // place itself) is not one.
+// Line is c for people: run, side, dataset and versions.
+func (c RunVersions) Line() string {
+	return fmt.Sprintf("run %s names %d versions of %s as %s: %s", c.Run, len(c.Versions), c.Dataset, c.Side, strings.Join(c.Versions, ", "))
+}
+
 func RunTwoVersions(g *Graph) []RunVersions {
 	if g == nil {
 		return nil
