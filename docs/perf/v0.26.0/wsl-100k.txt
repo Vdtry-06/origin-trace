@@ -1,0 +1,10 @@
+# Machine: WSL 2 on the Windows host: 2 CPUs, 3.8 GiB memory; free -m showed 461 MiB used before the run, load average 1.27 (the build)
+# Commit: c9bbb8c6ca53e682ce3991a14604866866d4e037, 2026-12-23
+# Command: go test ./pkg/perf -run '^$' -bench '^(BenchmarkImpact|BenchmarkRankGaps)$' -benchmem -count 1
+BenchmarkImpact/nodes=10000-2         	      68	  17661232 ns/op	 7061640 B/op	   20190 allocs/op
+BenchmarkImpact/nodes=100000-2        	       4	 300543764 ns/op	73659272 B/op	  201102 allocs/op
+BenchmarkRankGaps/trigger=use/nodes=10000-2         	      16	  64376665 ns/op	50432866 B/op	  399471 allocs/op
+BenchmarkRankGaps/trigger=use/nodes=100000-2        	       1	1096177154 ns/op	493207480 B/op	 3980817 allocs/op
+BenchmarkRankGaps/trigger=influence/nodes=10000-2   	       6	 169915818 ns/op	140525953 B/op	 1082408 allocs/op
+BenchmarkRankGaps/trigger=influence/nodes=100000-2  	       1	2650294319 ns/op	1420526232 B/op	10796809 allocs/op
+ok  	github.com/Vdtry-06/origin-trace/pkg/perf	11.854s
