@@ -1,0 +1,1 @@
+{"keys": [{"keyid": "ci", "algorithm": "ecdsa-p256-sha256", "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVEp1i70zVRw8agxDCUCSJ5UbiaOU\nPXDuHpAEK27t5Ibewgruo/wbz6KgbN6iZZbqszx/tVI6HAdtKQpWqi06rQ==\n-----END PUBLIC KEY-----\n", "status": "trusted"}]}
