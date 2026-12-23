@@ -279,6 +279,32 @@ func Build(g *Graph) (*Index, []Issue) {
 			if ev.ByName && ev.FromDigest != "" {
 				errf(where, "by_name set on evidence that commits to from_digest %s", ev.FromDigest)
 			}
+			for _, end := range []struct {
+				field, id string
+				names     []string
+			}{{"from_datasets", e.From, ev.FromDatasets}, {"to_datasets", e.To, ev.ToDatasets}} {
+				if len(end.names) == 0 {
+					continue
+				}
+				if ev.Type != Execution {
+					errf(where, "%s set on %s evidence; only execution evidence has it", end.field, ev.Type)
+					continue
+				}
+				if !OpenLineageRecord(ev) {
+					errf(where, "%s set on evidence that is not an OpenLineage record (one with a source or source_digest, or not unsigned); only OpenLineage records have it", end.field)
+					continue
+				}
+				if !slices.IsSorted(end.names) || len(slices.Compact(slices.Clone(end.names))) != len(end.names) {
+					errf(where, "%s %q is not sorted, or names a dataset twice", end.field, end.names)
+				}
+				// A dataset that is not one of the end's would hide which
+				// dataset the run named the end as.
+				for _, n := range end.names {
+					if a, ok := ix.artifacts[end.id]; ok && !a.InSeries(n) {
+						errf(where, "%s names %q, which %s is not a version of", end.field, n, end.id)
+					}
+				}
+			}
 			switch {
 			case ev.Outcome == "":
 			case !ev.Outcome.Known():

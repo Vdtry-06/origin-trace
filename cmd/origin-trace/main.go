@@ -877,6 +877,12 @@ func printCoverage(stdout io.Writer, rep coverage.Report) {
 			fmt.Fprintln(stdout, "  (not compared: every source of these inputs knows the artifact by name only, or cannot be told)")
 			continue
 		}
+		if m.Name == coverage.RunsWithTwoVersions {
+			for _, c := range rep.RunsWithTwoVersions {
+				fmt.Fprintf(stdout, "  %s\n", c.Line())
+			}
+			continue
+		}
 		for _, it := range m.Items {
 			fmt.Fprintf(stdout, "  %s\n", it)
 		}

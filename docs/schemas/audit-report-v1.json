@@ -635,6 +635,12 @@
             }
           ]
         },
+        "runs_with_two_versions": {
+          "items": {
+            "$ref": "#/$defs/lineage.RunVersions"
+          },
+          "type": "array"
+        },
         "schema": {
           "type": "string"
         },
@@ -1003,6 +1009,46 @@
         "id",
         "source",
         "trigger"
+      ],
+      "type": "object"
+    },
+    "lineage.RunVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "not_recorded": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        },
+        "versions": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run",
+        "dataset",
+        "side",
+        "versions"
       ],
       "type": "object"
     },

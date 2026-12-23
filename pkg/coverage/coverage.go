@@ -74,6 +74,9 @@ type Report struct {
 	// always present in JSON, empty when there is none.
 	ProvenanceConflicts []ProvenanceConflict `json:"provenance_conflicts"`
 	ProvenanceUnchecked []ProvenanceConflict `json:"provenance_unchecked_name_joins"`
+	// RunsWithTwoVersions details the runs_with_two_versions metric: each
+	// run, side and dataset with its versions. Absent when there is none.
+	RunsWithTwoVersions []lineage.RunVersions `json:"runs_with_two_versions,omitempty"`
 }
 
 // ProvenanceConflict is an input of an artifact that some source records and
@@ -186,6 +189,7 @@ const (
 	MixedVersionTables       = "tables_with_and_without_version"
 	DigestAlgorithmUnmatched = "digest_algorithm_unmatched"
 	FromGraphV0              = "artifacts_from_graph_v0"
+	RunsWithTwoVersions      = "runs_with_two_versions"
 	verificationStored       = "stored, not re-verified"
 	verificationTrust        = "stored, downgraded by the trust root"
 	verificationReverified   = "re-verified from source records"
@@ -201,6 +205,7 @@ const (
 	descNameJoinsNoVersion   = "warehouse tables an in-toto dependency names without a version (no digest, no originTrace_datasetVersion): which version was used is not known"
 	descMixedVersionTables   = "datasets (tables, file locations) in the graph both without a version and with versions: what derives from the dataset without a version may have used any version, so impact marks it needs_review at least when an event reaches the dataset or a version"
 	descDigestAlgUnmatched   = "artifacts known by a content digest (git object IDs left out) in another algorithm than the graph's main one: a record that names the same content by another algorithm gets another artifact, and lineage stops between them (reported only, never joined)"
+	descRunsWithTwoVersions  = "OpenLineage runs that name two or more versions of one dataset as output, or as input: a run writes one version of an output and reads one version of an input, so a record is wrong or the run wrote or read several; which, the records do not say. Every version keeps its edges"
 	descFromGraphV0          = "artifacts holding a name, version or join carried over from a graph in format v0 (source graph_v0): format v0's rules made it, and importing the source records again may give another graph"
 	descSameNameOtherNS      = "Postgres datasets whose {database}.{schema}.{table} the graph also holds under another namespace (host or port): if both name one server, lineage recorded under the other is not followed (reported only, never merged)"
 )
@@ -342,7 +347,24 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		fromV0.Items = []string{}
 	}
 
-	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName, &mixed, &digestAlg, &fromV0} {
+	twoVersions := Metric{Name: RunsWithTwoVersions, Description: descRunsWithTwoVersions, Items: []string{}}
+	r.RunsWithTwoVersions = lineage.RunTwoVersions(g)
+	for _, c := range r.RunsWithTwoVersions {
+		if !slices.Contains(twoVersions.Items, c.Run) {
+			twoVersions.Items = append(twoVersions.Items, c.Run)
+		}
+	}
+	runs := map[string]bool{}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			if lineage.OpenLineageRecord(ev) && ev.Ref != "" {
+				runs[ev.Ref] = true
+			}
+		}
+	}
+	twoVersions.Total = len(runs)
+
+	for _, m := range []*Metric{&declared, &unsigned, &noDigest, &noVersion, &noInputs, &noProv, &byName, &conflicts, &unchecked, &tableNoVersion, &sameName, &mixed, &digestAlg, &fromV0, &twoVersions} {
 		m.N = len(m.Items)
 		r.Metrics = append(r.Metrics, *m)
 	}
@@ -487,12 +509,13 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 // Shown returns the metrics a text report prints: every metric, except
 // provenance_conflicts, provenance_unchecked_name_joins,
 // name_joins_without_version, datasets_same_name_different_namespace,
-// tables_with_and_without_version, digest_algorithm_unmatched and
-// artifacts_from_graph_v0 when they are empty (JSON always has them).
+// tables_with_and_without_version, digest_algorithm_unmatched,
+// artifacts_from_graph_v0 and runs_with_two_versions when they are empty
+// (JSON always has them).
 func (r Report) Shown() []Metric {
 	var out []Metric
 	for _, m := range r.Metrics {
-		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace || m.Name == MixedVersionTables || m.Name == DigestAlgorithmUnmatched || m.Name == FromGraphV0) && m.N == 0 {
+		if (m.Name == ProvenanceConflicts || m.Name == ProvenanceUnchecked || m.Name == NameJoinsWithoutVersion || m.Name == SameNameOtherNamespace || m.Name == MixedVersionTables || m.Name == DigestAlgorithmUnmatched || m.Name == FromGraphV0 || m.Name == RunsWithTwoVersions) && m.N == 0 {
 			continue
 		}
 		out = append(out, m)

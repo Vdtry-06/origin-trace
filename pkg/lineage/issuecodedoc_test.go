@@ -35,7 +35,7 @@ var issueCodeDocs = map[IssueCode]issueCodeDoc{
 	CodeOLRunFailed:            {"openlineage", "A run that ended FAIL, left out as `openlineage_run_streaming` is."},
 	CodeOLRunAborted:           {"openlineage", "A run that ended ABORT, left out as `openlineage_run_streaming` is."},
 	CodeOLRunNotComplete:       {"openlineage", "A run that did not complete (the five codes above) whose edges are recorded with an `outcome`. `impact` counts them `needs_review` at most."},
-	CodeOLRunTwoVersions:       {"openlineage", "Error: a dataset has two versions in one completed run."},
+	CodeOLRunTwoVersions:       {"openlineage", "A run names two or more versions of one dataset as output, or as input, in one import or with an earlier one. Each version keeps its edges; `coverage` counts the run (`runs_with_two_versions`)."},
 	CodeOLRunNoInputsOrOutputs: {"openlineage", "A completed run without inputs or without outputs. No edges."},
 	CodeOLEmptyDatasetVersion:  {"openlineage", "A version facet with an empty `datasetVersion`. The dataset is treated as having no version."},
 	CodeOLLegacyNamespace:      {"openlineage", "The graph has datasets under a namespace form written by an older release, so one table may be two artifacts. Import the events again into a new graph to merge them."},

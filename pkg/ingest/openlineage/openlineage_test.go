@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestChainAcrossEvents(t *testing.T) {
 	}
 	want := lineage.Evidence{Type: lineage.Execution, Ref: "01890000-0000-7000-8000-000000000001",
 		Verification: lineage.Unsigned, ClaimedAt: "2026-11-01T10:05:00Z"}
-	if ab.Relation != "airflow/etl.extract" || len(ab.Evidence) != 1 || ab.Evidence[0] != want {
+	if ab.Relation != "airflow/etl.extract" || len(ab.Evidence) != 1 || !reflect.DeepEqual(ab.Evidence[0], want) {
 		t.Errorf("A -> B: %+v", ab)
 	}
 	bc := edge(g, idB, idC)

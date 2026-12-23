@@ -2,6 +2,7 @@ package openlineage
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,15 +149,22 @@ func TestTwoVersionsInOneRun(t *testing.T) {
 	start := Event{EventType: Start, EventTime: "2026-12-01T00:00:00Z", Run: &Run{RunID: "r"}, Job: &Job{Namespace: "j", Name: "n"},
 		Inputs: []Dataset{ds("iceberg://lake", "sales.orders", "1")}}
 	end := complete("r", []Dataset{ds("iceberg://lake", "sales.orders", "2")}, []Dataset{ds("s3://out", "x", "")})
-	_, issues, _ := ToGraph([]Event{start, end}, nil)
-	if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), `has versions "1" and "2"`) {
+	g, issues, _ := mustGraph(t, []Event{start, end}, nil)
+	want := "run names 2 versions of iceberg://lake/sales.orders as input: iceberg://lake/sales.orders@1 (START at 2026-12-01T00:00:00Z); iceberg://lake/sales.orders@2 (COMPLETE at 2026-12-01T00:00:00Z)"
+	if lineage.HasErrors(issues) || !strings.Contains(messages(issues), want) {
 		t.Fatalf("issues %v", issues)
+	}
+	// Both versions keep their edges (#126).
+	for _, v := range []string{"@1", "@2"} {
+		if !slices.ContainsFunc(g.Edges, func(e lineage.Edge) bool { return e.From == tbl+v && e.To == "s3://out/x" }) {
+			t.Errorf("no edge from %s%s: %+v", tbl, v, g.Edges)
+		}
 	}
 
 	// The version given only on a later event of the run is kept.
 	start.Inputs = []Dataset{ds("iceberg://lake", "sales.orders", "")}
 	end.Inputs = []Dataset{ds("iceberg://lake", "sales.orders", "4")}
-	g, _, _ := mustGraph(t, []Event{start, end}, nil)
+	g, _, _ = mustGraph(t, []Event{start, end}, nil)
 	if artifact(g, tbl+"@4") == nil {
 		t.Fatalf("artifacts %+v", g.Artifacts)
 	}

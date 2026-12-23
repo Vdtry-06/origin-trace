@@ -87,8 +87,8 @@ const (
 var skipCodes = map[IssueCode]bool{
 	CodeOLStaticDatasetEvent: true, CodeOLStaticJobEvent: true, CodeOLRunStreaming: true,
 	CodeOLRunConflictingEnd: true, CodeOLRunNoEnd: true, CodeOLRunFailed: true, CodeOLRunAborted: true,
-	CodeOLRunTwoVersions: true, CodeOLRunNoInputsOrOutputs: true,
-	CodeNotProvenance: true, CodeProvenanceInvalid: true, CodeDependencySkipped: true, CodeDependencyIsSubject: true,
+	CodeOLRunNoInputsOrOutputs: true,
+	CodeNotProvenance:          true, CodeProvenanceInvalid: true, CodeDependencySkipped: true, CodeDependencyIsSubject: true,
 	CodeDuplicateMeasurement: true, CodeInvalidArtifact: true, CodeInvalidEdge: true, CodeSelfEdge: true,
 }
 

@@ -60,6 +60,10 @@ type EdgeKey struct{ From, To, Relation string }
 // of each edge, by EdgeKey, so that a caller that adds to the edges next
 // does not index them again.
 func ReassembleIndexed(g *Graph, fresh int) (map[string]string, map[EdgeKey]int, []Issue) {
+	// Before anything is joined: the datasets each OpenLineage record named
+	// its ends as, while each end still has the series it had then.
+	fillDatasets(g, fresh)
+	defer NormalizeDatasets(g)
 	var issues []Issue
 	errf := func(code IssueCode, f string, a ...any) {
 		issues = append(issues, Issue{Severity: "error", Where: "graph", Message: fmt.Sprintf(f, a...), Code: code})
@@ -323,11 +327,16 @@ func describeCluster(c Cluster) string {
 // addEvidence adds ev to e: evidence from the same record (type, ref,
 // from_digest, to_digest) is replaced, unless the one there is valid and ev
 // is not; then the valid one stays (with by_name added, which only caps the
-// edge) and a message says so.
+// edge) and a message says so. The datasets an OpenLineage record names
+// its ends as are those of both copies.
 func addEvidence(e *Edge, ev Evidence) string {
 	for i, x := range e.Evidence {
 		if x.Type != ev.Type || x.Ref != ev.Ref || x.FromDigest != ev.FromDigest || x.ToDigest != ev.ToDigest {
 			continue
+		}
+		if OpenLineageRecord(x) && OpenLineageRecord(ev) {
+			ev.FromDatasets = UnionDatasets(x.FromDatasets, ev.FromDatasets)
+			ev.ToDatasets = UnionDatasets(x.ToDatasets, ev.ToDatasets)
 		}
 		if x.Verification == SignatureValid && ev.Verification != SignatureValid {
 			e.Evidence[i].ByName = x.ByName || ev.ByName

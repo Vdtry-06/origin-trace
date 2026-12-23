@@ -621,6 +621,28 @@ func limitations(r *Report) []string {
 			break
 		}
 	}
+	for _, m := range r.Coverage.Graph.Metrics {
+		if m.Name != coverage.RunsWithTwoVersions || m.N == 0 {
+			continue
+		}
+		// m.N counts runs; RunsWithTwoVersions has one entry per run,
+		// side and dataset.
+		n := m.N
+		// Runs with an entry that counts a version whose dataset is not
+		// recorded (a graph written before v0.27.0): such an entry may be
+		// no conflict at all.
+		unsure := map[string]bool{}
+		for _, c := range r.Coverage.Graph.RunsWithTwoVersions {
+			if len(c.NotRecorded) > 0 {
+				unsure[c.Run] = true
+			}
+		}
+		text := fmt.Sprintf("The graph holds %d run(s) whose records name two or more versions of one dataset, as output or as input (coverage: runs_with_two_versions). A run writes one version of an output and reads one version of an input, so a record is wrong or the run wrote or read several; the records do not say which. Every version keeps its edges, so what derives from any of them is reached.", n)
+		if k := len(unsure); k > 0 {
+			text += fmt.Sprintf(" %d of them name a version that is a version of more than one dataset, with no record of which the run named it as (dataset not recorded: a graph written before v0.27.0): counted for each, so no conflict is missed, and they may be none.", k)
+		}
+		out = append(out, text)
+	}
 	// Not only on paths: the artifact a record split off by its digest
 	// algorithm is, by definition, not on the event's paths.
 	for _, m := range r.Coverage.Graph.Metrics {
