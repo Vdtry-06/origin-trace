@@ -32,7 +32,7 @@ Gaps whose fill must be predicted on a copy of the graph: at most 8 analysed (th
 
 Not ranked:
 
-- 1 version\_unknown gap: the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace\_digest facet, and the attestation again, listing that digest.
+- 1 version\_unknown gap: the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace\_digest facet next to its datasetVersion on that output, and the attestation again, listing that digest.
 - 1 by\_name gap: no run in the graph wrote the input by name, only versions of it; which of them was read is a version\_unknown question, not one a by\_name fill answers.
 
 How to read these numbers:
