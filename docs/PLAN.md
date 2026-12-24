@@ -491,6 +491,8 @@ Khi người dùng báo đã push tag `vX.Y.Z`, Claude kiểm release trước k
 2. Quyết định có đổi thuật toán gợi ý của `-gaps-k` không. Không tìm cận xấp xỉ: greedy không có cận hằng số, vì các khoảng trống bổ trợ nhau nên hàm mục tiêu không submodular (phản ví dụ và số đo: RFC 0002, mục *Greedy, measured*). Các hướng đã đo bên cạnh greedy: nhìn trước theo cặp, vét cạn có giới hạn số tổ hợp.
 3. Pin provider OpenLineage của e2e chính: không đổi trước khi PR [apache/airflow#78991](https://github.com/apache/airflow/pull/78991) được merge và có bản phát hành provider chứa nó. Kết quả so provider 2.21.2 với commit d131b19 nằm ở `e2e/provider-names`.
 4. Báo cáo HTML: bảng Findings tràn ngang ở 700px và khi in (đã có từ trước v0.26.1, khác bảng gap). Sửa ở bản sau, kiểm bằng ảnh chụp ở 700px và bản in.
+   - Digest dài trong cột Action của bảng gap: digest 64 ký tự xuống dòng nhiều lần, một hàng cao khoảng 15 dòng ở 1300px. Ví dụ hướng sửa: rút gọn khi hiển thị, để bản đầy đủ trong `title`. Markdown và JSON giữ bản đầy đủ.
+   - Cột Where của gap và cột Version của finding chỉ ghi dataset đầu tiên khi một phiên bản thuộc nhiều dataset mà run nêu hai phiên bản (action thì đã nêu đủ). Muốn sửa phải đổi `at.artifact` trong JSON, vốn là một ID duy nhất, nên để bản sau.
 
 ## Để sau (chỉ đưa lại khi đủ điều kiện)
 
