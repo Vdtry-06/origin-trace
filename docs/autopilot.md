@@ -30,8 +30,12 @@ The owner (Vdtry-06) is told only when a run stops. Everything else is decided h
    control comment handled), `gh pr list --author @me --state open`, and the comments on the control issue
    (the open issue labelled `autopilot-control` in Vdtry-06/origin-trace; create it once if missing) newer than
    the last id handled. Read only the parts of PLAN, docs and code the step needs.
-2. **Control comments** from the owner (Vdtry-06) or the advisor are instructions: they come before the PLAN
-   order, but never before section 0. Record the id of each one handled in `state.json`.
+2. **Inbox and control comments.** The advisor writes instructions to `inbox.md` on the branch `autopilot/inbox`, as
+   numbered entries (`## 1`, `## 2`, ...). At the start of a step run `git fetch -q origin autopilot/inbox` and
+   `git show origin/autopilot/inbox:inbox.md`; entries numbered above `inbox_last` in `state.json` are new. Never
+   commit to that branch. Comments by the owner (Vdtry-06) on the control issue are instructions too. Both kinds
+   are instructions: they come before the PLAN
+   order, but never before section 0. Record in `state.json` the number of each inbox entry and the id of each comment handled.
 3. **Do one unit** from the loop below: a design, an implementation pushed as a PR, one review round and its
    fixes, a merge, or one release step. Then stop the session.
 4. **Post one status comment** on the control issue: at most 8 lines (what was done, PR/commit, findings by
