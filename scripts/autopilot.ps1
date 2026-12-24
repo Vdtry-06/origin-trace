@@ -16,7 +16,9 @@ $prompt = 'Run ONE autopilot step: follow docs/autopilot.md (read section 0, 1a 
 for ($i = 1; $i -le $MaxSteps; $i++) {
     $log = Join-Path $reports ("step-{0}-{1:D3}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $i)
     Write-Host ("[{0}] step {1} -> {2}" -f (Get-Date -Format 'HH:mm:ss'), $i, $log)
-    claude -p $prompt *> $log
+    # Tools are allowed on the command line: project allow rules were not applied to `claude -p` runs.
+    # Deny rules in .claude/settings.json and the guard hook still apply.
+    claude -p $prompt --allowedTools Bash PowerShell Edit Write Read Glob Grep WebFetch WebSearch Agent *> $log
     if ($LASTEXITCODE -ne 0) { Write-Host "claude exited with $LASTEXITCODE; see $log"; break }
     if (Test-Path $stop) { Write-Host 'Autopilot stopped (see the stop report).'; break }
     Start-Sleep -Seconds $PauseSeconds
