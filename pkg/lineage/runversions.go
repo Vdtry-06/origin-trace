@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // RunVersions is one run that names one dataset (a series: a table or a
@@ -66,6 +67,71 @@ func SeriesByID(as []Artifact) map[string][]string {
 	return series
 }
 
+// RunDataset is a run naming a dataset on one side.
+type RunDataset struct{ Run, Side, Dataset string }
+
+// namedAt returns the datasets an OpenLineage record names one end of its
+// edge as, and whether that is recorded: field (from_datasets or
+// to_datasets) when set; else every dataset of the end (series), recorded
+// only when there is at most one. Unlike NamedAs, it lists them all, so
+// that a conflict is counted for each.
+func namedAt(field, series []string) ([]string, bool) {
+	switch {
+	case len(field) > 0:
+		return field, true
+	case len(series) > 1:
+		return series, false
+	}
+	return series, true
+}
+
+type twoVersionsOnce struct {
+	once sync.Once
+	m    map[RunDataset]RunVersions
+}
+
+// TwoVersions returns the entries of RunTwoVersions of the graph that
+// OpenLineage record ev on edge e is part of: its run names e's output (or
+// input) as a dataset of which it names two or more versions. Evidence that
+// is not an OpenLineage record is part of none. Safe for concurrent use.
+func (ix *Index) TwoVersions(e Edge, ev Evidence) []RunVersions {
+	if !OpenLineageRecord(ev) || ev.Ref == "" {
+		return nil
+	}
+	tv := ix.twoVersions
+	if tv == nil {
+		return nil
+	}
+	tv.once.Do(func() {
+		tv.m = map[RunDataset]RunVersions{}
+		for _, c := range RunTwoVersions(ix.Graph) {
+			tv.m[RunDataset{c.Run, c.Side, c.Dataset}] = c
+		}
+	})
+	if len(tv.m) == 0 {
+		return nil
+	}
+	var out []RunVersions
+	at := func(side, id string, field []string) {
+		a := ix.artifacts[id]
+		var series []string
+		for _, m := range a.Series {
+			if !slices.Contains(series, m.Series) {
+				series = append(series, m.Series)
+			}
+		}
+		ds, _ := namedAt(field, series)
+		for _, d := range ds {
+			if c, ok := tv.m[RunDataset{ev.Ref, side, d}]; ok && slices.Contains(c.Versions, id) {
+				out = append(out, c)
+			}
+		}
+	}
+	at(SideOutput, e.To, ev.ToDatasets)
+	at(SideInput, e.From, ev.FromDatasets)
+	return out
+}
+
 // RunTwoVersions lists the runs of g whose OpenLineage records name two or
 // more versions of one dataset on one side, sorted by run, side and
 // dataset. It reads the graph only, so it does not depend on how the
@@ -82,18 +148,32 @@ func RunTwoVersions(g *Graph) []RunVersions {
 	if g == nil {
 		return nil
 	}
+	return runVersions(g, 2)
+}
+
+// NamedVersions returns, for each run, side and dataset, the versions the
+// run's OpenLineage records name, sorted: one or more (RunTwoVersions
+// lists those with two or more).
+func NamedVersions(g *Graph) map[RunDataset][]string {
+	out := map[RunDataset][]string{}
+	if g == nil {
+		return out
+	}
+	for _, c := range runVersions(g, 1) {
+		out[RunDataset{c.Run, c.Side, c.Dataset}] = c.Versions
+	}
+	return out
+}
+
+// runVersions lists, by run, side and dataset, the versions OpenLineage
+// records name, when there are at least `least` of them.
+func runVersions(g *Graph, least int) []RunVersions {
 	series := SeriesByID(g.Artifacts)
 	type key struct{ run, side, dataset string }
 	seen := map[key][]string{}
 	unknown := map[key][]string{}
 	at := func(run, side, id string, field []string) {
-		ds, recorded := series[id], true
-		switch {
-		case len(field) > 0:
-			ds = field
-		case len(ds) > 1:
-			recorded = false
-		}
+		ds, recorded := namedAt(field, series[id])
 		for _, s := range ds {
 			k := key{run, side, s}
 			if !slices.Contains(seen[k], id) {
@@ -115,7 +195,7 @@ func RunTwoVersions(g *Graph) []RunVersions {
 	}
 	var out []RunVersions
 	for k, ids := range seen {
-		if len(ids) < 2 {
+		if len(ids) < least {
 			continue
 		}
 		slices.Sort(ids)

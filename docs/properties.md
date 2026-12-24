@@ -1,6 +1,6 @@
-# Four properties of impact analysis, and why they hold
+# Five properties of impact analysis, and why they hold
 
-This page argues four properties of `impact` from the code in `pkg/impact/impact.go` (`verdict`, `decide`, `propagateFixed`, `propagatePass`), and names the tests that check each. The arguments are sketches over the code, not machine-checked proofs. The tests are property tests on random cases and can miss one. Each property gives its conditions, the argument, what fails when a condition is dropped, and its tests.
+This page argues five properties of `impact` from the code in `pkg/impact/impact.go` (`verdict`, `decide`, `propagateFixed`, `propagatePass`), and names the tests that check each. The arguments are sketches over the code, not machine-checked proofs. The tests are property tests on random cases and can miss one. Each property gives its conditions, the argument, what fails when a condition is dropped, and its tests.
 
 ## Notation
 
@@ -20,7 +20,7 @@ Table scope ([events on one version of a table](propagation.md#events-on-one-ver
 
 **Conditions.** The graph that was loaded; any policy; evidence mode or ancestry mode.
 
-**Argument.** Induction on the topological order. Let `s = x0, x1, …, xk = v` be a recorded path. `x0` is a source and has the state `affected`. If `x(i-1)` has a state, the edge `(x(i-1), x(i))` is an in-edge of `x(i)` from an artifact with a state. `verdict` returns one of the three states on every path through it, including the caps for inputs named without a digest and for runs that did not complete, and the out-of-scope blocker of [RFC 0004](rfc/0004-identity-scopes.md#2-a-new-verification-result). All three are above *unreached*, so the maximum is taken over a non-empty set, and `x(i)` gets a state. Table scope only adds states. Hence `v` has a state.
+**Argument.** Induction on the topological order. Let `s = x0, x1, …, xk = v` be a recorded path. `x0` is a source and has the state `affected`. If `x(i-1)` has a state, the edge `(x(i-1), x(i))` is an in-edge of `x(i)` from an artifact with a state. `verdict` returns one of the three states on every path through it, including the caps for inputs named without a digest, for runs that did not complete and for runs that name two versions of one dataset, and the out-of-scope blocker of [RFC 0004](rfc/0004-identity-scopes.md#2-a-new-verification-result). All three are above *unreached*, so the maximum is taken over a non-empty set, and `x(i)` gets a state. Table scope only adds states. Hence `v` has a state.
 
 **Without the condition.** The statement is about the records, not the world. When a true edge was never recorded, an artifact the dataset did reach can be *not reached*. In the [benchmark](benchmark.md) with 5% of the true edges unrecorded (`p_missing_edge` 0.05), under the `bottleneck` ground truth, 347 truly affected artifacts are not reached, and ancestry misses them too (`docs/bench/results.csv`). The converse, "listed implies a recorded edge path", needs a condition as well: through table scope an artifact can be listed as `needs_review` from a table whose version was reached, without an edge path from the source.
 
@@ -63,7 +63,7 @@ Table scope ([events on one version of a table](propagation.md#events-on-one-ver
 **Argument.** First, the set `C` of edges whose verdict is `cleared` can only shrink.
 
 - `decide` returns `cleared` only under an influence trigger, with at least one accepted measurement, the highest below the threshold, every score plus margin below it, and no out-of-scope measurement that reaches the threshold under `require_verified` (the blocker). All of that depends only on the influence measurements, which the removal leaves as they are. They also keep the accepted set non-empty.
-- The caps of `verdict` can then only lower the state. The `by_name` cap and its invalid-signature variant depend on whether some kept record is `by_name` (unchanged, since the removed one is not) and on whether a counted lifting record exists (it can only disappear). The rule for runs that did not complete never gives `cleared`.
+- The caps of `verdict` can then only lower the state. The `by_name` cap and its invalid-signature variant depend on whether some kept record is `by_name` (unchanged, since the removed one is not) and on whether a counted lifting record exists (it can only disappear). The rule for runs that did not complete never gives `cleared`. The cap for a run that names two versions of one dataset (property 5) never gives `cleared` and never blocks it, so whether it applies does not change whether an edge is `cleared`. It is the one cap that is not local: it depends on the run's records on other edges, so the removal can end a conflict and lift it on an edge it did not touch. That turns `needs_review` into `affected` at most.
 - Emptying an edge makes `decide` return `needs_review` ("no valid evidence").
 
 So an edge that is `cleared` after the removal was `cleared` before. Other verdicts can move either way (removing the only accepted record of a `use` trigger turns `affected` into `needs_review`), but none becomes `cleared`.
@@ -72,7 +72,28 @@ Second, the removal deletes no edge, so the same artifacts are reached. By the f
 
 **Without the condition.** Removing the highest of two influence measurements lets the lower one decide, and the edge becomes `cleared` (`TestRemovingHighestMeasurementMayClear`). Removing the last `by_name` record lifts the cap, and a measurement below the threshold clears the edge (`TestRemovingByNameRecordMayClear`). A graph with fewer records is not always a more cautious one.
 
-**Tests.** `TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared`, `TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared`, and the two counterexamples above (`pkg/impact/property_test.go`, `pkg/impact/byname_test.go`), 400 random graphs of 2 to 13 artifacts per property by default (`-cases` sets more).
+**Tests.** `TestPropertyRemoveNonInfluenceEvidenceNeverAddsCleared`, `TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared`, and the two counterexamples above (`pkg/impact/property_test.go`, `pkg/impact/byname_test.go`), 400 random graphs of 2 to 13 artifacts per property by default (`-cases` sets more). `TestPropertyRemoveEvidenceTwoVersionsNeverAddsCleared` (`pkg/impact/twoversions_test.go`) does the same on graphs where up to a third of the cases have a run that names two or three versions of one dataset, and removes one of that run's records in 1,849 of 20,000 cases.
+
+## 5. A run that names two versions of one dataset gives at most `needs_review`
+
+**Statement.** In evidence mode, take an edge with a kept OpenLineage record of run R, where R's records name two or more versions of dataset D on one side (as output, or as input), and the edge's end on that side is one of them, named as D. If no counted `execution` or `integrity` record of a completed run that is not itself such a record is on the edge, the edge is never `affected`. It is `needs_review`, or `cleared` when `decide` clears it. An artifact whose every recorded path crosses such an edge is at most `needs_review`, unless one of those edges is `cleared`.
+
+**Conditions.**
+
+- Evidence mode. In ancestry mode every edge is `affected`.
+- The record is an OpenLineage record: `execution`, `unsigned`, with no source file. Attestations and influence reports never set the cap. The record is kept: its signature did not fail.
+- Which dataset R named the end as comes from `to_datasets` or `from_datasets` ([graph format](graph-format.md#evidence)). Without the field (a graph written before v0.27.0), an end that is a version of several datasets counts as named as each, so no conflict is missed.
+- The lifting record must be counted by the policy, as in property 2. It must be an `execution` or `integrity` record of a completed run (no `outcome`), and not a record of a run that names two versions of a dataset at that end. Examples are a signed attestation of R that lists the version, and the event of another completed run of the same job, on the same edge.
+
+**Argument.** In `verdict`, `runTwoVersions` returns the conflicts under these conditions, read from `lineage.RunTwoVersions` over the whole graph (once per index). The verdict is then set to `needs_review` unless it is `cleared`, and no later rule raises it. For an artifact, the argument of property 2 applies.
+
+**Why it never blocks `cleared`.** R writes one version of an output and reads one version of an input. So one of its records is wrong, or it wrote or read several (it appends, say), and the records do not say which. The cap says the edge may not be real. A measurement below the threshold on the edge still holds: if the edge is real, the influence was measured low, and if it is not, there was none. The cap for runs that did not complete does the same, for the same reason.
+
+**The cap is not local.** Whether an edge is capped depends on R's records on other edges, the edges of its other versions. Adding a record of another version caps an edge that did not change, and removing one can lift the cap. Property 4 still holds (see there). The gap model checks this: a fill that copies a run's record to a version is analysed on a copy of the graph when it makes the run name a second version.
+
+**Without the condition.** With one version, R's record counts as usual and the edge is `affected` (`TestTwoVersionsNeedsReviewAtMost`). A signed attestation, or the event of another completed run on the edge, lifts the cap. A run that did not complete, `declared` evidence, a record with an invalid signature, a record the policy does not count, and another run that names the same two versions do not lift it (`TestTwoVersionsCapLifted`). When R named the end as another dataset (`to_datasets`), there is no conflict (`TestTwoVersionsSideAndDataset`).
+
+**Tests.** `TestTwoVersionsNeedsReviewAtMost`, `TestTwoVersionsCapNeverBlocksCleared`, `TestTwoVersionsCapLifted`, `TestTwoVersionsSideAndDataset`, `TestPropertyTwoVersionsCap` (`pkg/impact/twoversions_test.go`), `TestRunTwoVersionsCap` (`cmd/origin-trace/twoversions_test.go`, through import and the gap report). The property test checks the statement against `lineage.RunTwoVersions` directly, on 400 random graphs by default. With `-cases 20000` it checked 14,367 capped edges.
 
 ## Related
 

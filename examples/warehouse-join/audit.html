@@ -79,7 +79,7 @@
 
 <p>Not ranked:</p>
 <ul>
-<li>1 version_unknown gap: the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace_digest facet, and the attestation again, listing that digest.</li>
+<li>1 version_unknown gap: the version has no digest, and the record that read the table is an attestation, which names its inputs by digest only: no single import records that it read this version. It takes two: the event that wrote the version again, with the originTrace_digest facet next to its datasetVersion on that output, and the attestation again, listing that digest.</li>
 <li>1 by_name gap: no run in the graph wrote the input by name, only versions of it; which of them was read is a version_unknown question, not one a by_name fill answers.</li>
 </ul>
 <p>How to read these numbers:</p>

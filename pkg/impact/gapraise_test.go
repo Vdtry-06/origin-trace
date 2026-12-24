@@ -71,16 +71,35 @@ func TestGapFillRaisesClearedEdge(t *testing.T) {
 // graph settles N02. The case is kept as a fixture (testdata), so that a
 // change to the case generator does not change it.
 func TestGapLeverageSeed27068(t *testing.T) {
-	b, err := os.ReadFile("testdata/gaps-seed-27068.json")
+	checkLeverageFixture(t, "testdata/gaps-seed-27068.json")
+}
+
+// Seed 6021 of TestPropertyGapLeverageScoped, where #140 was found, with
+// the case generator of the two_versions cap: its case and the scopes of
+// its trust root, kept as a fixture.
+func TestGapLeverageSeed6021(t *testing.T) {
+	checkLeverageFixture(t, "testdata/gaps-seed-6021.json")
+}
+
+// checkLeverageFixture runs checkLeverage on a case kept in testdata: a
+// graph, an event and, when set, the scopes of keys k1 and k2.
+func checkLeverageFixture(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var c struct {
-		Graph *lineage.Graph `json:"graph"`
-		Event lineage.Event  `json:"event"`
+		Graph  *lineage.Graph            `json:"graph"`
+		Event  lineage.Event             `json:"event"`
+		Scopes map[string]map[string]any `json:"scopes"`
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
+	}
+	if c.Scopes != nil {
+		gapTrust, _ = scopeRoots(t, c.Scopes)
+		defer func() { gapTrust = nil }()
 	}
 	var stats [3]int
 	if msg := checkLeverage(t, &stats, &propCase{g: c.Graph, event: c.Event}); msg != "" {

@@ -682,6 +682,7 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	counted := countedEvidence(ix, e, p, opt)
 	byName := onlyByName(kept, counted)
 	outcomes := notComplete(kept, counted)
+	twoVersions := runTwoVersions(ix, e, kept, counted)
 	// A record with an invalid signature never counts, but one that names
 	// the input without a digest still keeps a measurement from clearing:
 	// a record that was replaced or altered (impact -reverify marks it
@@ -712,7 +713,60 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		s = NeedsReview
 		note += fmt.Sprintf("; recorded only by runs that did not complete (outcome %s), so needs_review at most", strings.Join(outcomes, ","))
 	}
+	if len(twoVersions) > 0 && s != Cleared {
+		// A run that names two versions of one dataset: one of its records
+		// is wrong, or it wrote (read) several; this edge may not be real.
+		s = NeedsReview
+		note += "; " + twoVersionsNote(twoVersions) + ", so needs_review at most"
+	}
 	return s, note
+}
+
+// runTwoVersions returns the conflicts (lineage.RunTwoVersions) that the
+// two_versions cap rests on: kept evidence on e (all but invalid
+// signatures) is the OpenLineage record of a run that names e's output, or
+// input, as one of two or more versions of a dataset (#126). Whether a
+// record contradicts itself does not depend on the policy, so any kept
+// record sets the cap. It is lifted, as the by_name cap is, only by a
+// counted execution or integrity record of a completed run that is not
+// itself such a record: an attestation of the run that lists the version,
+// say. It never blocks cleared: a measurement below the threshold holds
+// whether or not the run wrote the version.
+func runTwoVersions(ix *lineage.Index, e lineage.Edge, kept, counted []lineage.Evidence) []lineage.RunVersions {
+	var out []lineage.RunVersions
+	for _, ev := range kept {
+		for _, c := range ix.TwoVersions(e, ev) {
+			if !slices.ContainsFunc(out, func(x lineage.RunVersions) bool { return x.Run == c.Run && x.Side == c.Side && x.Dataset == c.Dataset }) {
+				out = append(out, c)
+			}
+		}
+	}
+	if len(out) == 0 || slices.ContainsFunc(counted, func(ev lineage.Evidence) bool {
+		return recordsRun(ev) && ev.Outcome == "" && len(ix.TwoVersions(e, ev)) == 0
+	}) {
+		return nil
+	}
+	return out
+}
+
+// twoVersionsNote names the runs and the versions of the two_versions cap.
+func twoVersionsNote(cs []lineage.RunVersions) string {
+	var parts []string
+	for _, c := range cs {
+		verb := "wrote"
+		if c.Side == lineage.SideInput {
+			verb = "read"
+		}
+		vs := make([]string, len(c.Versions))
+		for i, v := range c.Versions {
+			vs[i] = v
+			if slices.Contains(c.NotRecorded, v) {
+				vs[i] += " (dataset not recorded)"
+			}
+		}
+		parts = append(parts, fmt.Sprintf("run %s names %d versions of %s as %s (%s): it %s one, or its records are wrong", c.Run, len(c.Versions), c.Dataset, c.Side, strings.Join(vs, ", "), verb))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // countedEvidence returns the evidence decide counts on e: valid for the

@@ -145,7 +145,11 @@ func TestScopeFromReachedVersionOnlyWhenNotCleared(t *testing.T) {
 // trained on T: an event on T@5 reaches T and M through those edges, so
 // both stay affected even though T is also the table T@5 belongs to.
 func TestTableScopeNeverLowersAffected(t *testing.T) {
-	exec := []lineage.Evidence{{Type: lineage.Execution, Ref: "run", Verification: lineage.Unsigned}}
+	// One run per edge: a run that read T@5 and T@6 would name two versions
+	// of T, and its edges would be needs_review at most (#126).
+	exec := func(run string) []lineage.Evidence {
+		return []lineage.Evidence{{Type: lineage.Execution, Ref: run, Verification: lineage.Unsigned}}
+	}
 	g := &lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{
 			{ID: "T@5", Kind: lineage.KindDataset, Series: []lineage.Membership{{Series: "T", Version: "5", Basis: "name", Source: "graph_v0"}}},
@@ -155,9 +159,9 @@ func TestTableScopeNeverLowersAffected(t *testing.T) {
 			{ID: "N", Kind: lineage.KindModel},
 		},
 		Edges: []lineage.Edge{
-			{From: "T@5", To: "T", Relation: "load", Evidence: exec},
-			{From: "T", To: "M", Relation: "train", Evidence: exec},
-			{From: "T@6", To: "N", Relation: "train", Evidence: exec},
+			{From: "T@5", To: "T", Relation: "load", Evidence: exec("load")},
+			{From: "T", To: "M", Relation: "train", Evidence: exec("train-m")},
+			{From: "T@6", To: "N", Relation: "train", Evidence: exec("train-n")},
 		},
 	}
 	ix, issues := lineage.Build(g)
