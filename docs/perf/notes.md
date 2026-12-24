@@ -326,3 +326,18 @@ Since v0.26.0, verify built each statement's scope claim with `intoto.Claim`, wh
 | [51384635867](https://github.com/Vdtry-06/origin-trace/actions/runs/51384635867) | AMD EPYC 9V74 | v0.25.0, 52.35 s | this change, 52.80 s | 1.009 | 67.6 M → 69.6 M |
 
 In the second run every round of the change was faster than every round of v0.26.1; in the third the rounds overlap (v0.25.0 52.31–52.77 s, the change 52.45–53.49 s). Times are not comparable between runs: on an EPYC 9V74, v0.25.0 took 39.5 s in the bench workflow (run 51278969547) and 52.35 s here. The 2.0 M allocations left over v0.25.0 are the claim's two slices per statement (its evidence types and subjects), built whether or not a key has a scope. In-process memory profiles at 100,000 nodes on Windows: 6.76 M allocations in v0.25.0, 8.01 M in v0.26.1, 6.96 M with the change.
+
+## v0.26.1 against main before v0.27.0
+
+Measured with the perf-compare workflow, v0.26.1 (A) and `dc8baf1` (B) in turn, 3 rounds each, 4 CPUs, go1.27.5; medians. The graphs have no run that names two versions of a dataset. Runs [51560138768](https://github.com/Vdtry-06/origin-trace/actions/runs/51560138768) (`pkg/perf`, 100,000 nodes, AMD EPYC 9V74) and [51559834252](https://github.com/Vdtry-06/origin-trace/actions/runs/51559834252) (import, AMD EPYC 9V45):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Coverage | 105 ms | 97 ms | 0.925 | 109 MB → 116 MB |
+| Impact | 307 ms | 310 ms | 1.010 | 73.7 MB → 73.7 MB |
+| RankGaps, trigger=use | 982 ms | 1.023 s | 1.041 | 512 MB → 528 MB |
+| RankGaps, trigger=influence (both policies) | 2.378 s | 2.552 s | 1.073 | 1.46 GB → 1.56 GB |
+| Verify | 4.280 s | 4.123 s | 0.963 | 1.35 GB → 1.28 GB |
+| ImportNotComplete (OpenLineage, 1,000 failed runs into 100,000 edges) | 545 ms | 566 ms | 1.038 | 483 MB → 527 MB |
+
+With trigger `use` and in the import row every round of B was slower than every round of A (0.970–0.983 s against 1.007–1.051 s, and 540–557 ms against 558–576 ms); in the other rows the rounds overlap. On B the ranking takes 3.3 times `impact` with trigger `use` and 8.2 times with both policies.
