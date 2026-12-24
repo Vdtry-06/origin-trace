@@ -41,6 +41,7 @@ A gap is an uncertainty the analysis already reports, given a name and a place. 
 | `incomplete_run` | run R | cap "recorded only by runs that did not complete" | a record of a completed run of the same step reading X | confirm |
 | `unverified` | run R or report | "policy requires verified evidence; … not valid" | a record of R whose signature the trust root verifies, by a signer whose scope covers it ([RFC 0004](0004-identity-scopes.md)) | confirm |
 | `not_accepted` | edge | "evidence [...] not accepted by policy", "no valid evidence" | a record of a type the policy accepts | confirm |
+| `two_versions` | run R and version V of dataset D (added after v0.26.1) | cap "run R names 2 versions of D" | a signed attestation of R that lists V, with the other end of each of R's edges at V, by digest | confirm |
 | `version_unknown` | artifact A (a location or table reached without a version) | scope note "in the graph without a version" | which version of A the step read or wrote (a version facet, an output digest) | confirm; refute only if the import attaches the version to the run's existing output (open question 4) |
 | `digest_algorithm` | integrity record on an edge | integrity evidence whose digest no recorded digest of the artifact matches (`ValidEvidence`) | the artifact's digest in the record's algorithm | confirm (a mismatch leaves the record ignored, as it is now) |
 | `influence_missing` | edge, influence trigger | "influence trigger but no influence measurement" | an influence measurement with an accepted method | confirm, refute, inconclusive |
