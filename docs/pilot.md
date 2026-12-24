@@ -6,7 +6,7 @@ A pilot is one team trying origin-trace on one real case for about a week: a dat
 
 - **A case.** A dataset (a warehouse table, a file set) that feeds one or more models, with lineage you can import: OpenLineage events from the pipeline, SLSA provenance from the training build, or both. [Getting started](getting-started.md) shows both on Airflow and GitHub Actions.
 - **origin-trace v0.24.0 or later** on the machine where you import ([install](getting-started.md#part-a-a-verified-binary-and-a-first-audit-report)). `import -report` and `stats` are not in releases before v0.19.0, `audit -import-report` and the action's `import-report` input not before v0.23.0, and import reports with the graph's digests not before v0.24.0 (earlier releases refuse them). If your builds are signed with `actions/attest`, also `origin-trace-keyless`, from the same release ([below](#signed-with-actionsattest-keyless)).
-- **The GitHub Action**, pinned to the v0.26.1 commit, with `version: v0.26.1` ([GitHub Action](github-action.md)).
+- **The GitHub Action**, pinned to the v0.27.0 commit, with `version: v0.27.0` ([GitHub Action](github-action.md)).
 - **Someone to run the audit who is not an author of origin-trace.** The pilot tests whether a team can use the tool without its authors' help. Whether that person helped build the pipeline or the graph is up to you; the form asks.
 
 **Keep `graph.json` and `trust.json` private.** `graph.json` names your tables, files, models, jobs and hosts; `trust.json` names your repositories, workflows and keys. The action reads both from the repository its workflow runs in. If that repository is public, do not commit them there: run the pilot's workflow in a private repository instead.
@@ -82,9 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: Vdtry-06/origin-trace@556c640eb7d7c50573e8911f25d1c71fcc20bb5c # v0.26.1
+      - uses: Vdtry-06/origin-trace@cc51c12cf0343f8c49679067f8419e73d28d3153 # v0.27.0
         with:
-          version: v0.26.1
+          version: v0.27.0
           graph: lineage/graph.json
           event: dataset_right_revoked:<dataset ID>
           trust: lineage/trust.json
