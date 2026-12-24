@@ -132,7 +132,8 @@ type Gap struct {
 	edge           int             // edge-level kinds, and ref-level kinds whose records have no ref; else -1
 	input          string          // by_name
 	table, version string          // version_unknown
-	side, dataset  string          // two_versions: lineage.SideOutput or SideInput, and the dataset
+	side, dataset  string          // two_versions: lineage.SideOutput or SideInput, and the first dataset
+	datasets       []string        // two_versions: every dataset the run names two versions of, v among them
 	named          string          // two_versions: the version
 	records        map[string]bool // version_unknown: the records it copies, by run ID or edge
 	virt           []int           // version_unknown, two_versions: indices into gapAnalysis.virt
@@ -595,11 +596,18 @@ func (a *gapAnalysis) refGap(kind GapKind, ref string, j int, input string) *Gap
 }
 
 // twoVersionsGap returns the two_versions gap of run's records of version
-// v on side, one of the versions of dataset it names.
+// v on side, one of the versions of dataset it names. A version of several
+// datasets the run names two versions of has one gap, naming them all.
 func (a *gapAnalysis) twoVersionsGap(run, side, v, dataset string) *Gap {
-	return a.gap(GapTwoVersions, "t\x00"+run+"\x00"+side+"\x00"+v, func(g *Gap) {
-		g.ref, g.side, g.named, g.dataset = run, side, v, dataset
+	g := a.gap(GapTwoVersions, "t\x00"+run+"\x00"+side+"\x00"+v, func(g *Gap) {
+		g.ref, g.side, g.named = run, side, v
 	})
+	if !slices.Contains(g.datasets, dataset) {
+		g.datasets = append(g.datasets, dataset)
+		slices.Sort(g.datasets)
+		g.dataset = g.datasets[0]
+	}
+	return g
 }
 
 func (a *gapAnalysis) edgeGap(kind GapKind, j int) *Gap {
@@ -1210,7 +1218,7 @@ const (
 	naCycle         = "the records would close a cycle, which import refuses"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
-	naTwoNoDigest   = "the version has no digest, and only the run that names two versions records it: an attestation names its inputs and outputs by digest, a new event of R still names two versions, and another run's record is another edge, so no import lifts it"
+	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it"
 	naTwoNoEdge     = "the other end of each of the run's edges at this version has no digest, so an attestation of the run cannot name both ends of any of them"
 	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
 	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
@@ -2562,7 +2570,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 			it = "its digest, " + d + "," // the ID is not its digest
 		}
 		g.Action = fmt.Sprintf("%s names more than one version of %s as its %s; if it %s %s, sign an attestation of the run that lists %s as %s, with %s by digest (%s), with a key in the trust root and import it with -trust",
-			runName(g.ref), g.dataset, g.side, verb, g.named, it, list, with, strings.Join(others, ", "))
+			runName(g.ref), strings.Join(g.datasets, " and of "), g.side, verb, g.named, it, list, with, strings.Join(others, ", "))
 	case GapUnverified:
 		g.At = GapAt{Run: g.ref, Step: step()}
 		key, scope := "a key in the trust root", ""

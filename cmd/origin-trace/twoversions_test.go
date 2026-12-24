@@ -197,9 +197,11 @@ func TestRunTwoVersionsCap(t *testing.T) {
 			t.Errorf("the attestation of %s settled %v", v, got)
 		}
 	}
-	// An event of another run that names one version only lifts nothing:
-	// run 1's records stay on the edge, and another run's record is
-	// another edge only when its job differs. The same job and edge: lifted.
+	// A completed event of another run of the same job, naming one version
+	// only, lands on the same edge as run 1's records: a counted record of
+	// another completed run lifts the cap there, so x settles (run 1's
+	// records stay on the edge, and do not keep it capped). y, which the
+	// event does not name, stays capped.
 	k := e2eCase{build: func(c *e2e) (string, string) { build(c); return event, "builtin:default-use" }}
 	got := k.settles(t, func(c *e2e) {
 		c.events(e2eOLEvent("COMPLETE", e2eRun(2), "shop.load", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))

@@ -270,3 +270,82 @@ func TestPropertyRemoveEvidenceTwoVersionsNeverAddsCleared(t *testing.T) {
 	}
 	t.Logf("records of a run naming two versions removed: %d", removedOL)
 }
+
+// conflicts: a fill that would make a run name a second version is
+// predicted exactly. Run R reads table T by name and version V1 of T, and
+// writes Q; run W2 writes V2, a version of T, from S. The version_unknown
+// gap "R read V2" would, if confirmed, make R name V1 and V2 of T as its
+// input: the two_versions cap keeps Q needs_review, so the gap settles
+// nothing, as importing its fill shows.
+func TestGapFillConflictsWithAVersion(t *testing.T) {
+	art := func(id string, digest int, series ...lineage.Membership) lineage.Artifact {
+		a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, Series: series}
+		if digest > 0 {
+			a.SetDigest(fmt.Sprintf("sha256:%064x", digest))
+		}
+		return a
+	}
+	of := func(v string) lineage.Membership {
+		return lineage.Membership{Series: "T", Version: v, Basis: lineage.BasisName, Source: lineage.SourceOpenLineage}
+	}
+	run := func(ref string, byName bool) []lineage.Evidence {
+		return []lineage.Evidence{{Type: lineage.Execution, Ref: ref, Verification: lineage.Unsigned, ByName: byName}}
+	}
+	g := &lineage.Graph{Version: lineage.Version,
+		Artifacts: []lineage.Artifact{art("S", 1), art("T", 0), art("V1", 2, of("1")), art("V2", 3, of("2")), art("Q", 4)},
+		Edges: []lineage.Edge{
+			{From: "S", To: "V2", Relation: "job", Evidence: run("W2", false)},
+			{From: "T", To: "Q", Relation: "job", Evidence: run("R", true)},
+			{From: "V1", To: "Q", Relation: "job", Evidence: run("R", false)},
+		},
+		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerUse}},
+	}
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "S"}
+	if st, _ := statusesOf(t, g, ev); st["Q"] != NeedsReview {
+		t.Fatalf("before: %v", st)
+	}
+	gc := gapsOf(t, g, ev, 0)
+	var vu *Gap
+	for _, x := range gc.r.all {
+		if x.Kind == GapVersionUnknown && x.table == "T" && x.version == "V2" {
+			vu = x
+		}
+	}
+	if vu == nil {
+		t.Fatal("no version_unknown gap for R reading V2")
+	}
+	if vu.confirmed != 0 || len(vu.Findings) != 0 {
+		t.Errorf("settles_if_confirmed %d %v, want 0", vu.confirmed, vu.Findings)
+	}
+	if st, _ := statusesOf(t, applyGaps(t, gc.a, g, []*Gap{vu}), ev); st["Q"] != NeedsReview {
+		t.Errorf("filled graph: %v, want Q needs_review", st)
+	}
+}
+
+// A version of two datasets the run names two versions of has one
+// two_versions gap, whose action names both; its fill settles the version.
+func TestTwoVersionsGapNamesEveryDataset(t *testing.T) {
+	g := twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerUse})
+	for i := range g.Artifacts {
+		if a := &g.Artifacts[i]; a.ID != "X" {
+			a.Series = append(a.Series, lineage.Membership{Series: "S2", Version: a.Series[0].Version, Basis: lineage.BasisName, Source: lineage.SourceOpenLineage})
+		}
+	}
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "X"}
+	gc := gapsOf(t, g, ev, 0)
+	var gs []*Gap
+	for _, x := range gc.r.all {
+		if x.Kind == GapTwoVersions && x.named == "A" {
+			gs = append(gs, x)
+		}
+	}
+	if len(gs) != 1 {
+		t.Fatalf("%d two_versions gaps of A, want 1", len(gs))
+	}
+	if want := "names more than one version of S and of S2 as its output"; !strings.Contains(gs[0].Action, want) {
+		t.Errorf("action %q, want it to contain %q", gs[0].Action, want)
+	}
+	if st, _ := statusesOf(t, applyGaps(t, gc.a, g, gs), ev); st["A"] != Affected || st["B"] != NeedsReview {
+		t.Errorf("filled graph: %v", st)
+	}
+}
