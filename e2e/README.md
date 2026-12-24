@@ -73,7 +73,7 @@ The Airflow and dbt events of `main`, `upper-host` and the special names are com
 
 - **Postgres** `postgres:18.7`, pinned by the digest of its multi-architecture index, `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328`. It runs as a service container, with port 5432 also published as 5433.
 - **Python packages.** Each venv is installed with `pip install --require-hashes --only-binary :all:` from a lock that pins every package, dependencies included, by version and sha256:
-  - [`requirements-airflow.txt`](requirements-airflow.txt): Airflow 3.4.0 with the postgres and openlineage providers, at the versions of Airflow's `constraints-3.4.0/constraints-3.12.txt`, except two raised for security advisories: `dnspython` 2.9.2 (constraints: 2.9.1; GHSA-vvf4-9x63-8xvv) and `apache-airflow-providers-smtp` 3.2.2 (constraints: 3.2.0; PYSEC-2026-4396);
+  - [`requirements-airflow.txt`](requirements-airflow.txt): Airflow 3.4.1 with the postgres and openlineage providers, at the versions of Airflow's `constraints-3.4.0/constraints-3.12.txt`, except those raised for security advisories: `apache-airflow` and `apache-airflow-core` 3.4.1 (before: 3.4.0; GHSA-wh26-m7f7-f77g), with the `apache-airflow-task-sdk` 1.4.1 (before: 1.4.0) and `pyyaml` 6.0.4 (constraints: 6.0.3) that core 3.4.1 requires, `dnspython` 2.9.2 (constraints: 2.9.1; GHSA-vvf4-9x63-8xvv) and `apache-airflow-providers-smtp` 3.2.2 (constraints: 3.2.0; PYSEC-2026-4396). The other packages stay at the 3.4.0 constraints so that the OpenLineage provider does not change;
   - [`requirements-dbt.txt`](requirements-dbt.txt): dbt-core 1.12.8, dbt-postgres 1.11.0, openlineage-dbt 1.55.0.
 - **Python itself** is the runner's (Ubuntu 24.04, Python 3.12.3). The locks pin wheels for that platform (x86_64).
 
@@ -99,7 +99,7 @@ The mapping lives in `DIRECT_WHEELS` in [`lock_from_report.py`](lock_from_report
 
 ### Updating the locks
 
-1. In the workflow, replace the locked install of one venv with a plain `pip install --report <file>` of the top-level packages. For Airflow, add the constraints file.
+1. In the workflow, replace the locked install of one venv with a plain `pip install --report <file>` of the top-level packages. For Airflow, add the constraints file, with the lines of the packages raised above changed to their new versions.
 2. Run the workflow on a pull request and download the `e2e-out` artifact. It is untrusted data: give it a new directory, and read it with `python -I`.
 3. Run `python3 -I e2e/lock_from_report.py <report> "<header>" > e2e/requirements-<name>.txt`.
 4. Restore the locked install, and list the new versions in the pull request for review.
