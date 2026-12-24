@@ -177,7 +177,8 @@ type GapReport struct {
 	Suggestion       *Suggestion `json:"suggestion,omitempty"`
 	Limits           []string    `json:"limits"`
 
-	all []*Gap // every gap found, ranked or not (tests)
+	all      []*Gap // every gap found, ranked or not (tests)
+	repeated []*Gap // the by_name gaps not raised, as repeating a version_unknown gap (tests)
 }
 
 // NotRankedGap is a gap the report does not rank, and why.
@@ -1003,8 +1004,12 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 			if g.records == nil {
 				g.records = map[string]bool{}
 			}
+			// The records copied: those left once a run whose copy closes
+			// a cycle is refused (#142 asks whether the gap copies a run).
 			for _, r := range recs[i] {
-				g.records[r] = true
+				if !strings.HasPrefix(r, "run\x00") || !refused[strings.TrimPrefix(r, "run\x00")] {
+					g.records[r] = true
+				}
 			}
 		}
 	}
@@ -1229,11 +1234,15 @@ const (
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
 	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) would settle the version"
-	naTwoNoDigestIn = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it (another edge) would settle what it wrote"
+	naTwoNoDigestIn = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it and wrote the same output (another edge) would settle that output"
 	naTwoNoEdge     = "the other end of each of the run's edges at this version has no digest, so an attestation of the run cannot name both ends of any of them"
 	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
 	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
 )
+
+// gapKeepRepeats, set by tests, raises the by_name gaps that repeat a
+// version_unknown gap, to compare the two.
+var gapKeepRepeats bool
 
 func (a *gapAnalysis) nameGroup(g *Gap) {
 	x, ok := a.ix.Artifact(g.input)
@@ -1284,11 +1293,12 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 		}
 		gr.id, gr.existing = vs[0], true
 		// "Did the run read version V of X?" is then also the
-		// version_unknown gap of X and V, when that gap copies the run's
-		// records: one question, and one record answers it, the run's
-		// record listing V's digest. The writer's record the by_name fill
-		// adds is not needed, since V is in the graph (#142).
-		if vu, ok := a.byKey[string(GapVersionUnknown)+"\x00v\x00"+g.input+"\x00"+vs[0]]; ok && vu.na == "" && vu.records["run\x00"+g.ref] {
+		// version_unknown gap of X and V, when that gap copies both
+		// records the by_name fill needs, the run's read and the writer's
+		// write (none of them refused for a cycle): one question, and the
+		// version_unknown action asks for every record the by_name fill
+		// needed (#142).
+		if vu, ok := a.byKey[string(GapVersionUnknown)+"\x00v\x00"+g.input+"\x00"+vs[0]]; !gapKeepRepeats && ok && vu.na == "" && vu.records["run\x00"+g.ref] && vu.records["run\x00"+gr.writer] {
 			g.repeats, g.na = true, naRepeats
 			return
 		}
@@ -2462,6 +2472,11 @@ func applyNameGroup(g *lineage.Graph, x *Gap, gr *nameGroup) {
 func (a *gapAnalysis) report(k int) *GapReport {
 	a.count()
 	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, ExactLimit: a.exactLimit, all: slices.DeleteFunc(slices.Clone(a.gaps), func(g *Gap) bool { return g.repeats })}
+	for _, g := range a.gaps {
+		if g.repeats {
+			r.repeated = append(r.repeated, g)
+		}
+	}
 	var sug []*Gap
 	settles, method := 0, ""
 	if k > 1 {

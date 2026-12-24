@@ -336,14 +336,47 @@ func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
 	if gc.r.NeedsReview != len(nr) {
 		return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
 	}
+	// #142: a by_name gap is left out only when the version_unknown gap it
+	// repeats predicts at least what it would: analysed with it raised, the
+	// by_name gap settles if confirmed a subset of what that gap settles.
+	if len(gc.r.repeated) > 0 {
+		gapKeepRepeats = true
+		kc := gapsOf(t, c.g, c.event, 0)
+		gapKeepRepeats = false
+		byKey := map[string]*Gap{}
+		for _, g := range gc.r.all {
+			byKey[g.key] = g
+		}
+		for _, x := range gc.r.repeated {
+			var bn *Gap
+			for _, g := range kc.r.all {
+				if g.key == x.key {
+					bn = g
+				}
+			}
+			if bn == nil || bn.group == nil {
+				continue // not ranked if raised (a cycle): it predicts nothing
+			}
+			vu := byKey[string(GapVersionUnknown)+"\x00v\x00"+x.input+"\x00"+bn.group.id]
+			if vu == nil {
+				return fmt.Sprintf("by_name %q left out, no version_unknown gap of its version", x.key)
+			}
+			for _, f := range bn.Findings {
+				if !slices.Contains(vu.Findings, f) {
+					return fmt.Sprintf("by_name %q left out: it settles %v if confirmed, version_unknown %q settles %v", x.key, bn.Findings, vu.key, vu.Findings)
+				}
+			}
+		}
+	}
 	// #142: a by_name gap whose group sits on a version in the graph is not
-	// raised next to the version_unknown gap of that version and run.
+	// raised next to the version_unknown gap of that version that copies
+	// both its records, the run's read and the writer's write.
 	for _, x := range gc.r.all {
 		if x.Kind != GapByName || x.group == nil || !x.group.existing {
 			continue
 		}
 		for _, y := range gc.r.all {
-			if y.Kind == GapVersionUnknown && y.na == "" && y.table == x.input && y.version == x.group.id && y.records["run\x00"+x.ref] {
+			if y.Kind == GapVersionUnknown && y.na == "" && y.table == x.input && y.version == x.group.id && y.records["run\x00"+x.ref] && y.records["run\x00"+x.group.writer] {
 				return fmt.Sprintf("by_name %q repeats version_unknown %q", x.key, y.key)
 			}
 		}

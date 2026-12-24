@@ -112,13 +112,68 @@ func checkLeverageFixture(t *testing.T, path string) {
 
 // Seeds 42905 and 84506 of TestPropertyGapLeverageExhaustive, with the case
 // generator before the two_versions cap (#142): a by_name gap whose group
-// sits on a version in the graph repeated the version_unknown gap of that
-// version and run, and both settled the same finding either way. The
-// by_name gap is no longer raised.
+// sits on a version in the graph and the version_unknown gap of that
+// version both settled the same finding either way. In 42905 the
+// version_unknown gap copies the run's read and the writer's write, so
+// the by_name gap is no longer raised. In 84506 the writer has only an
+// integrity record, which it does not copy: both stay, one question.
 func TestGapLeverageSeed42905(t *testing.T) {
 	checkLeverageFixture(t, "testdata/gaps-seed-42905.json")
 }
 
 func TestGapLeverageSeed84506(t *testing.T) {
 	checkLeverageFixture(t, "testdata/gaps-seed-84506.json")
+}
+
+// Seed 534104 of TestPropertyGapLeverageExhaustive (review of #142): run r1
+// reads table N01 by name into N04, and N01's version N06 normally into
+// N02. Copying r1's read of N02 into N06 -> N02 closes a cycle, so the
+// version_unknown gap of N06 copies none of r1's records: it does not ask
+// whether r1 read N06, and the by_name gap stays, settling N04.
+func TestGapLeverageSeed534104(t *testing.T) {
+	checkLeverageFixture(t, "testdata/gaps-seed-534104.json")
+	b := byNameOf(t, "testdata/gaps-seed-534104.json", "r1", "N01")
+	if b == nil || !slices.Equal(b.Findings, []string{"N04"}) {
+		t.Errorf("by_name gap of r1: %+v", b)
+	}
+}
+
+// Seed 9190 of TestPropertyGapLeverageScoped (review of #142): the writer
+// of table N07 has only an integrity record, which the version_unknown
+// gap of N07's version N02 does not copy; that gap does not ask for the
+// writer's record, and the by_name gap stays, settling N09.
+func TestGapLeverageSeed9190(t *testing.T) {
+	checkLeverageFixture(t, "testdata/gaps-seed-9190.json")
+	b := byNameOf(t, "testdata/gaps-seed-9190.json", "r2", "N07")
+	if b == nil || !slices.Equal(b.Findings, []string{"N09"}) {
+		t.Errorf("by_name gap of r2: %+v", b)
+	}
+}
+
+// byNameOf returns the by_name gap of run ref reading input in the case
+// kept at path, nil if it is not raised.
+func byNameOf(t *testing.T, path, ref, input string) *Gap {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Graph  *lineage.Graph            `json:"graph"`
+		Event  lineage.Event             `json:"event"`
+		Scopes map[string]map[string]any `json:"scopes"`
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Scopes != nil {
+		gapTrust, _ = scopeRoots(t, c.Scopes)
+		defer func() { gapTrust = nil }()
+	}
+	for _, g := range gapsOf(t, c.Graph, c.Event, 0).r.all {
+		if g.Kind == GapByName && g.ref == ref && g.input == input {
+			return g
+		}
+	}
+	return nil
 }
