@@ -606,7 +606,12 @@ type Graph struct {
 	Version   string     `json:"version"`
 	Artifacts []Artifact `json:"artifacts"`
 	Edges     []Edge     `json:"edges"`
-	Policies  []Policy   `json:"policies,omitempty"`
+	// LeftOutEdges are the uncertain edges (Uncertain) that import leaves
+	// out of Edges because they lie on a cycle (SplitUncertain). They are
+	// recorded, with their evidence, so that the graph does not depend on
+	// the order of import; impact counts them needs_review at most.
+	LeftOutEdges []Edge   `json:"left_out_edges,omitempty"`
+	Policies     []Policy `json:"policies,omitempty"`
 	// ReadFrom is the format Parse read the graph in, when it was an older
 	// one converted in memory (VersionV0); empty otherwise. It is not
 	// written.

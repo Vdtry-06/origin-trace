@@ -109,6 +109,9 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, st, 0
 	}
+	// The edges an earlier import left out for a cycle take part again; they
+	// are split off again below, from every recorded edge.
+	lineage.RestoreLeftOut(g)
 	m := &merger{g: g, edges: map[edgeKey]int{}, fragments: map[string]int{}, joinByURI: opt.JoinByURI}
 	for i, e := range g.Edges {
 		k := edgeKey{From: e.From, To: e.To, Relation: e.Relation}
@@ -146,18 +149,14 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	}
 	edgeAt := func(k edgeKey) (int, bool) { i, ok := m.edges[k]; return i, ok }
 	attachNotComplete(g, m.pending, edgeAt, func(p pendingEdge) { m.attach(p.from, p.to, p.relation, p.ev) },
-		func(kept *lineage.Evidence, p pendingEdge) { m.keepDatasets(kept, p.from, p.to, p.ev) },
-		func(p pendingEdge, from, to string) {
-			m.issue(lineage.CodeCycle, "warning", p.where, "edge %s -> %s (outcome %s) not recorded: it would close a cycle with lineage already in the graph. %s", from, to, p.ev.Outcome, versionHint)
-		})
+		func(kept *lineage.Evidence, p pendingEdge) { m.keepDatasets(kept, p.from, p.to, p.ev) })
 	lineage.NormalizeDatasets(g)
-	// An uncertain edge (by_name or outcome only) on a cycle yields, from
-	// this import or an earlier one, of either importer (review of #78, F4
-	// and the final review). YieldUncertain searches for cycles only when
-	// the graph has such an edge.
-	lineage.YieldUncertain(g, func(e lineage.Edge) {
-		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.YieldMessage(e), versionHint)
-	})
+	// An uncertain edge (by_name or outcome only) on a cycle is left out of
+	// edges and kept in left_out_edges, from this import or an earlier one,
+	// of any importer.
+	for _, e := range lineage.NewlyLeftOut(lineage.SplitUncertain(g), existing, rename) {
+		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.LeftOutMessage(e), versionHint)
+	}
 	// m.edges is stale from here on; nothing below attaches edges.
 	m.warnTwoVersions(existing, runs, imported, rename)
 	if len(imported) > 0 {
@@ -556,40 +555,13 @@ type pendingEdge struct {
 	where    string
 }
 
-// attachNotComplete attaches the pending edges in order, except one that
-// would close a cycle with the edges already in g: before v0.20.0 such a
-// run gave no edge, so its edges must not turn an import that worked into
-// a cycle error. warn is called for each edge left out. An edge that
+// attachNotComplete attaches the pending edges in order; one that closes a
+// cycle is left out later (lineage.SplitUncertain). An edge that
 // already holds the same run's evidence without an outcome (an earlier
 // import saw it complete; this one only part of its events) is kept as is.
 // edgeAt finds an edge by key, as attach does (merger.edges), so that each
 // pending edge looks up one edge rather than scanning them all.
-func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), keep func(kept *lineage.Evidence, p pendingEdge), warn func(p pendingEdge, from, to string)) {
-	if len(pending) == 0 {
-		return
-	}
-	adj := map[string][]string{}
-	for _, e := range g.Edges {
-		adj[e.From] = append(adj[e.From], e.To)
-	}
-	reaches := func(from, to string) bool {
-		seen := map[string]bool{from: true}
-		stack := []string{from}
-		for len(stack) > 0 {
-			n := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if n == to {
-				return true
-			}
-			for _, x := range adj[n] {
-				if !seen[x] {
-					seen[x] = true
-					stack = append(stack, x)
-				}
-			}
-		}
-		return false
-	}
+func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edgeKey) (int, bool), attach func(pendingEdge), keep func(kept *lineage.Evidence, p pendingEdge)) {
 	completed := func(from, to string, p pendingEdge) bool {
 		i, ok := edgeAt(edgeKey{From: from, To: to, Relation: p.relation})
 		if !ok {
@@ -613,12 +585,7 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 		if completed(from, to, p) {
 			continue
 		}
-		if reaches(to, from) {
-			warn(p, from, to)
-			continue
-		}
 		attach(p)
-		adj[from] = append(adj[from], to)
 	}
 }
 

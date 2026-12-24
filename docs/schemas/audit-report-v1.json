@@ -587,6 +587,12 @@
         "edges": {
           "type": "integer"
         },
+        "left_out_edges": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "metrics": {
           "oneOf": [
             {
@@ -1088,6 +1094,9 @@
         },
         "evidence_index": {
           "type": "integer"
+        },
+        "list": {
+          "type": "string"
         },
         "reason": {
           "type": "string"

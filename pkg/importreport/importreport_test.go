@@ -250,12 +250,12 @@ func TestCompare(t *testing.T) {
 	}
 	r := New("intoto", "dev")
 	r.Compare(before, after)
-	if r.Artifacts != (Artifacts{2, 3, 1}) || r.Edges != (Edges{1, 2, 1, 1}) || r.EvidenceAdded != 4 {
+	if r.Artifacts != (Artifacts{2, 3, 1}) || r.Edges != (Edges{Before: 1, After: 2, Created: 1, ExistingWithNewEvidence: 1}) || r.EvidenceAdded != 4 {
 		t.Errorf("compare: %+v %+v %d", r.Artifacts, r.Edges, r.EvidenceAdded)
 	}
 	r = New("intoto", "dev")
 	r.Compare(nil, after)
-	if r.Artifacts != (Artifacts{0, 3, 3}) || r.Edges != (Edges{0, 2, 2, 0}) || r.EvidenceAdded != 5 {
+	if r.Artifacts != (Artifacts{0, 3, 3}) || r.Edges != (Edges{After: 2, Created: 2}) || r.EvidenceAdded != 5 {
 		t.Errorf("compare from nothing: %+v %+v %d", r.Artifacts, r.Edges, r.EvidenceAdded)
 	}
 }

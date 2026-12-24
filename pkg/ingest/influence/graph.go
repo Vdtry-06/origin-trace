@@ -32,6 +32,8 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
+	// A measurement of an edge left out for a cycle is evidence on it too.
+	lineage.RestoreLeftOut(g)
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byName: map[string][]int{},
 		seen: map[measurement]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
@@ -57,6 +59,7 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	for _, rep := range reports {
 		m.add(rep)
 	}
+	lineage.SplitUncertain(g) // as it was: a measurement makes no edge sure
 	return g, m.issues, m.examined
 }
 

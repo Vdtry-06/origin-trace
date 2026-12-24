@@ -213,8 +213,12 @@ func (r *evidenceRows) hop(h impact.Hop) Hop {
 	// The hop's edge by index, not by its key: two edges can share a key
 	// (#43). The re-verified copy impact ran on has the edges in the same
 	// order as Recorded; the key check guards against any other graph.
-	if ei, ok := h.EdgeIndex(); ok && ei < len(r.recorded.Edges) && r.recorded.Edges[ei].Key() == h.Edge {
-		for vi, ev := range r.recorded.Edges[ei].Evidence {
+	if ei, ok := h.EdgeIndex(); ok && ei < r.recorded.NumRecorded() {
+		e, _ := r.recorded.RecordedEdge(ei)
+		if e.Key() != h.Edge {
+			return hop
+		}
+		for vi, ev := range e.Evidence {
 			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Checks: ev.Checks, SignedAt: ev.SignedAt, Signer: ev.Signer,
 				Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
 			if vf, ok := r.verified[[2]int{ei, vi}]; ok {
@@ -403,7 +407,7 @@ func Build(in Input) *Report {
 	rows := &evidenceRows{recorded: in.Recorded, verified: map[[2]int]reverify.Finding{}}
 	if in.Verify != nil {
 		for _, f := range in.Verify.Findings {
-			rows.verified[[2]int{f.EdgeIndex, f.EvidenceIndex}] = f
+			rows.verified[[2]int{f.EdgeNumber(in.Recorded), f.EvidenceIndex}] = f
 		}
 	}
 
@@ -470,8 +474,10 @@ func Build(in Input) *Report {
 				continue
 			}
 			r.Summary.NeedsKeyless++
-			if j := f.EdgeIndex; j >= 0 && j < len(in.Recorded.Edges) && reached[in.Recorded.Edges[j].From] && reached[in.Recorded.Edges[j].To] {
-				r.Summary.NeedsKeylessOnPaths++
+			if j := f.EdgeNumber(in.Recorded); j >= 0 && j < in.Recorded.NumRecorded() {
+				if e, _ := in.Recorded.RecordedEdge(j); reached[e.From] && reached[e.To] {
+					r.Summary.NeedsKeylessOnPaths++
+				}
 			}
 		}
 	}
@@ -492,7 +498,11 @@ func onPaths(c coverage.Report, g *lineage.Graph, reached map[string]bool) []Gap
 		for i, it := range m.Items {
 			on := reached[it]
 			if j, isEdge := m.ItemEdge(i); isEdge {
-				on = j < len(g.Edges) && reached[g.Edges[j].From] && reached[g.Edges[j].To]
+				on = false
+				if j < g.NumRecorded() {
+					e, _ := g.RecordedEdge(j)
+					on = reached[e.From] && reached[e.To]
+				}
 			}
 			if on {
 				gaps = append(gaps, Gap{Metric: m.Name, Item: it})
@@ -597,6 +607,10 @@ func limitations(r *Report) []string {
 				m.N, plural(m.N, "artifact holds", "artifacts hold")))
 		}
 	}
+	if n := len(r.Coverage.Graph.LeftOutEdges); n > 0 {
+		out = append(out, fmt.Sprintf("The graph holds %d %s left out of edges for a cycle (coverage: left_out_edges). Every record on such an edge names its input without a digest, or is of a run that did not complete. %s. The gap ranking gives no numbers on such a graph: what an import would give there is not predicted.",
+			n, plural(n, "edge", "edges"), leftOutRule(r.Settings.Mode)))
+	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")
 	}
@@ -657,6 +671,15 @@ func limitations(r *Report) []string {
 		}
 	}
 	return out
+}
+
+// leftOutRule says how an analysis in mode counts an edge left out for a
+// cycle.
+func leftOutRule(mode impact.Mode) string {
+	if mode == impact.ModeAncestry {
+		return "Mode ancestry counts it as any other edge"
+	}
+	return "Impact counts it needs_review at most"
 }
 
 // importLimitations say what the import reports tell of records left out

@@ -4,7 +4,7 @@ This page argues five properties of `impact` from the code in `pkg/impact/impact
 
 ## Notation
 
-An event names a source. Every event except `key_revoked` (a dataset or derived right withdrawn, an artifact withdrawn) is analysed under one policy at a time; `artifact_revoked` uses a built-in policy with the use trigger. Key revocation is computed by another function and is outside this page. The graph is acyclic (`lineage.Build` rejects a cycle).
+An event names a source. Every event except `key_revoked` (a dataset or derived right withdrawn, an artifact withdrawn) is analysed under one policy at a time; `artifact_revoked` uses a built-in policy with the use trigger. Key revocation is computed by another function and is outside this page. The edges in `edges` are acyclic (`lineage.Build` rejects a cycle). The recorded edges are those and the ones in `left_out_edges`, which close cycles.
 
 `verdict(e)` is the state an edge gives under the policy, one of `cleared < needs_review < affected`. In ancestry mode it is always `affected`. `propagatePass` visits artifacts in topological order. A source is `affected`; an artifact `v` with at least one in-edge from an artifact with a state gets
 
@@ -12,15 +12,17 @@ An event names a source. Every event except `key_revoked` (a dataset or derived 
 
 and an artifact with no such in-edge gets no state: it is *not reached* and is not listed.
 
+With `left_out_edges`, whose verdict is at most `needs_review` in evidence mode, there is no topological order. `propagateCyclic` then works out the three states from the strongest down, each breadth first over all recorded edges, and gives the same maximum (`TestPropertyLeftOutStatuses` compares it with the formula, iterated until nothing changes).
+
 Table scope ([events on one version of a table](propagation.md#events-on-one-version-of-a-table)) raises to `needs_review` an artifact derived from a table whose version was reached and not cleared, or from the unversioned table of the event's version. It never lowers a state and never gives `cleared`. `propagateFixed` repeats `propagatePass`, with the tables found so far, until a pass finds no new one.
 
 ## 1. *Not reached* is exact with respect to the records
 
-**Statement.** If an artifact is not listed for an event, no chain of recorded edges leads from the event's source to it. Equivalently, every artifact with a recorded path from the source has a state.
+**Statement.** If an artifact is not listed for an event, no chain of recorded edges, those in `left_out_edges` included, leads from the event's source to it. Equivalently, every artifact with a recorded path from the source has a state.
 
 **Conditions.** The graph that was loaded; any policy; evidence mode or ancestry mode.
 
-**Argument.** Induction on the topological order. Let `s = x0, x1, …, xk = v` be a recorded path. `x0` is a source and has the state `affected`. If `x(i-1)` has a state, the edge `(x(i-1), x(i))` is an in-edge of `x(i)` from an artifact with a state. `verdict` returns one of the three states on every path through it, including the caps for inputs named without a digest, for runs that did not complete and for runs that name two versions of one dataset, and the out-of-scope blocker of [RFC 0004](rfc/0004-identity-scopes.md#2-a-new-verification-result). All three are above *unreached*, so the maximum is taken over a non-empty set, and `x(i)` gets a state. Table scope only adds states. Hence `v` has a state.
+**Argument.** Induction on the topological order. Let `s = x0, x1, …, xk = v` be a recorded path. `x0` is a source and has the state `affected`. If `x(i-1)` has a state, the edge `(x(i-1), x(i))` is an in-edge of `x(i)` from an artifact with a state. `verdict` returns one of the three states on every path through it, including the caps for inputs named without a digest, for runs that did not complete and for runs that name two versions of one dataset, and the out-of-scope blocker of [RFC 0004](rfc/0004-identity-scopes.md#2-a-new-verification-result). All three are above *unreached*, so the maximum is taken over a non-empty set, and `x(i)` gets a state. Table scope only adds states. Hence `v` has a state. With `left_out_edges` the induction is on the length of the path: the last of the three breadth-first searches follows every recorded edge out of an artifact with a state.
 
 **Without the condition.** The statement is about the records, not the world. When a true edge was never recorded, an artifact the dataset did reach can be *not reached*. In the [benchmark](benchmark.md) with 5% of the true edges unrecorded (`p_missing_edge` 0.05), under the `bottleneck` ground truth, 347 truly affected artifacts are not reached, and ancestry misses them too (`docs/bench/results.csv`). The converse, "listed implies a recorded edge path", needs a condition as well: through table scope an artifact can be listed as `needs_review` from a table whose version was reached, without an edge path from the source.
 
@@ -44,15 +46,17 @@ Table scope ([events on one version of a table](propagation.md#events-on-one-ver
 
 ## 3. The order of import does not change the graph
 
-**Statement.** For a set of import steps, either every order of the steps imports or none does, and when they import, the written `graph.json` files are the same bytes.
+**Statement.** For a set of import steps, all orders of the steps that import write the same `graph.json`, byte for byte.
 
-**Conditions.** The same records, the same flags and the same trust root; graph format v1 (origin-trace v0.22.0 and later). The statement is about the graph; how a name in an event resolves to an artifact is a separate rule.
+**Conditions.** The same records, the same flags and the same trust root; origin-trace v0.27.1 or later, and a graph that no earlier release wrote. All events of a run are in one step, or [#136](https://github.com/Vdtry-06/origin-trace/issues/136) applies. The statement is about the graph; how a name in an event resolves to an artifact is a separate rule.
 
-**Argument.** Importers write fragments, and one pass joins all fragments over digests, versions and places ([importing](importing.md)). An artifact's ID comes from a digest, a version or a place, never from the record that came first, so the clusters do not depend on the order (`TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree`). Evidence on an edge is a union of records, which does not depend on the order either. The verification an import records, `out_of_scope` included, is computed from the record and the trust root alone, not from what was imported before. Every write puts the graph in one canonical order ([graph format](graph-format.md)), so equal graphs give equal bytes. Since `impact` reads only the graph (and the trust root with `-trust`), its result does not depend on the order of import either.
+**Argument.** Importers write fragments, and one pass joins all fragments over digests, versions and places ([importing](importing.md)). An artifact's ID comes from a digest, a version or a place, never from the record that came first, so the clusters do not depend on the order (`TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree`). Evidence on an edge is a union of records, which does not depend on the order either. The verification an import records, `out_of_scope` included, is computed from the record and the trust root alone, not from what was imported before. An uncertain edge on a cycle is not dropped but kept in `left_out_edges`; each import starts from all recorded edges and leaves out every uncertain edge whose ends are in one strongly connected component, a function of that set (`TestPropertyLeftOutOrderFree`). Every write puts the graph in one canonical order ([graph format](graph-format.md)), so equal graphs give equal bytes. Since `impact` reads only the graph (and the trust root with `-trust`), its result does not depend on the order of import either.
 
-**Without the condition.** Before graph format v1, an OpenLineage dataset joined to an in-toto artifact kept the ID it had first ([importing](importing.md)). Outside the graph, an event that names a joined dataset by its OpenLineage name is refused when in-toto was imported first ([#60](https://github.com/Vdtry-06/origin-trace/issues/60), open).
+**An order can be refused.** A cycle of sure edges is an error, and nothing is written. When a record says that two artifacts on such a cycle are one, the edge between them is dropped and the cycle can end, so the orders that import that record first succeed, and those that meet the cycle first are refused (`TestOrderRefusedBeforeJoin`). No order writes another graph.
 
-**Tests.** `TestPropertyImportOrderFreeV1` (300 seeds, `internal/tracebug/formatv1_property_test.go`), `TestImportOrderGivesSameGraph` (`cmd/origin-trace/determinism_test.go`), `TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree` (`pkg/lineage`).
+**Without the condition.** From v0.20.0 to v0.27.0, an uncertain edge on a cycle was dropped, and the graph could depend on the order. Before graph format v1, an OpenLineage dataset joined to an in-toto artifact kept the ID it had first ([importing](importing.md)). Outside the graph, an event that names a joined dataset by its OpenLineage name is refused when in-toto was imported first ([#60](https://github.com/Vdtry-06/origin-trace/issues/60), open).
+
+**Tests.** `TestPropertyLeftOutOrderFree`, `TestOrderRefusedBeforeJoin` (`internal/tracebug/leftout_property_test.go`), `TestLeftOutEdgesAnyOrder` (`cmd/origin-trace/leftout_test.go`), `TestPropertyImportOrderFreeV1` (300 seeds, `internal/tracebug/formatv1_property_test.go`), `TestImportOrderGivesSameGraph` (`cmd/origin-trace/determinism_test.go`), `TestPropertyAssembleOrderFree`, `TestPropertyReassembleOrderFree` (`pkg/lineage`).
 
 ## 4. Removing evidence never adds a `cleared` artifact
 
@@ -85,7 +89,7 @@ Second, the removal deletes no edge, so the same artifacts are reached. By the f
 - Which dataset R named the end as comes from `to_datasets` or `from_datasets` ([graph format](graph-format.md#evidence)). Without the field (a graph written before v0.27.0), an end that is a version of several datasets counts as named as each, so no conflict is missed.
 - The lifting record must be counted by the policy, as in property 2. It must be an `execution` or `integrity` record of a completed run (no `outcome`), and not a record of a run that names two versions of a dataset at that end. Examples are a signed attestation of R that lists the version, and the event of another completed run of the same job, on the same edge.
 
-**Argument.** In `verdict`, `runTwoVersions` returns the conflicts under these conditions, read from `lineage.RunTwoVersions` over the whole graph (once per index). The verdict is then set to `needs_review` unless it is `cleared`, and no later rule raises it. For an artifact, the argument of property 2 applies.
+**Argument.** In `verdict`, `runTwoVersions` returns the conflicts under these conditions, read from `lineage.RunTwoVersions` over every recorded edge (once per index). The verdict is then set to `needs_review` unless it is `cleared`, and no later rule raises it. For an artifact, the argument of property 2 applies.
 
 **Why it never blocks `cleared`.** R writes one version of an output and reads one version of an input. So one of its records is wrong, or it wrote or read several (it appends, say), and the records do not say which. The cap says the edge may not be real. A measurement below the threshold on the edge still holds: if the edge is real, the influence was measured low, and if it is not, there was none. The cap for runs that did not complete does the same, for the same reason.
 
