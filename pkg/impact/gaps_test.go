@@ -314,102 +314,108 @@ func TestPropertyGapLeverageScoped(t *testing.T) {
 // set, changes the case first.
 func leverageCheck(stats *[3]int, prep func(t *testing.T, r *rand.Rand, c *propCase)) func(t *testing.T, r *rand.Rand, c0 *propCase) string {
 	return func(t *testing.T, r *rand.Rand, c0 *propCase) string {
-		defer func(c int) { gapListCap = c }(gapListCap)
-		gapListCap = 1 << 30
 		c := genLeverageCase(r)
 		if prep != nil {
 			prep(t, r, c)
 		}
-		gc := gapsOf(t, c.g, c.event, 0)
-		if gc == nil {
-			return ""
-		}
-		before, _ := statusesOf(t, c.g, c.event)
-		nr := needsReview(before)
-		if gc.r.NeedsReview != len(nr) {
-			return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
-		}
-		eitherOf := map[string][]*Gap{}
-		for _, g := range gc.r.all {
-			var confirmed []string
-			affected := map[string]bool{}
-			if g.Kind.confirms() {
-				after, ok := statusesOf(t, applyGaps(t, gc.a, c.g, []*Gap{g}), c.event)
-				if !ok {
-					return fmt.Sprintf("%s: the fill makes the graph invalid", g.key)
-				}
-				for _, f := range nr {
-					if s, ok := after[f]; !ok || s != NeedsReview {
-						confirmed = append(confirmed, f)
-						if s == Affected {
-							affected[f] = true
-						}
-					}
-				}
-				if g.confirmed != len(confirmed) || !slices.Equal(sorted(g.Findings), confirmed) {
-					return fmt.Sprintf("%s %q: settles_if_confirmed %d %v, filled graph %v", g.Kind, g.key, g.confirmed, g.Findings, confirmed)
-				}
-				stats[0]++
-			}
-			if g.Kind.refutes() {
-				after, _ := statusesOf(t, applyRefute(t, gc.a, c.g, g), c.event)
-				var refuted []string
-				for _, f := range nr {
-					if s, ok := after[f]; !ok || s == Cleared {
-						refuted = append(refuted, f)
-					}
-				}
-				if g.refuted != len(refuted) || !slices.Equal(sorted(g.FindingsIfRefuted), refuted) {
-					return fmt.Sprintf("%s %q: settles_if_refuted %d %v, refuted graph %v", g.Kind, g.key, g.refuted, g.FindingsIfRefuted, refuted)
-				}
-				stats[1]++
-			}
-			if g.Kind.eitherWay() {
-				after, _ := statusesOf(t, applyNegative(t, g, c.g), c.event)
-				var either []string
-				for _, f := range confirmed {
-					if s, ok := after[f]; !ok || s == Cleared {
-						either = append(either, f)
-						if affected[f] {
-							eitherOf[f] = append(eitherOf[f], g)
-						}
-					}
-				}
-				if g.either != len(either) {
-					return fmt.Sprintf("%s %q: settles_either_way %d, filled and negated graphs give %v", g.Kind, g.key, g.either, either)
-				}
-				stats[2]++
-			}
-		}
-		// RFC 0002 §3.2: a finding that becomes affected is settled either
-		// way by one gap at most. Two questions about the same records (by_name
-		// and unverified of one run) stand on the same support and count as
-		// one; two gaps in series can each clear it. A two_versions gap asks
-		// about the run's records of one version, on every edge where they
-		// are the only records: any other gap necessary on one of those
-		// edges (one of the whole run, not_accepted of the edge) asks about
-		// the same records, and the two stand on the same support too.
-		for f, gs := range eitherOf {
-			var ids []string
-			for _, g := range gs {
-				ids = append(ids, fmt.Sprint(g.nec, g.table, g.version))
-			}
-			if ids = slices.Compact(sorted(ids)); len(ids) <= 1 {
-				continue
-			}
-			for _, x := range gs {
-				for _, y := range gs {
-					same := fmt.Sprint(x.nec, x.table, x.version) == fmt.Sprint(y.nec, y.table, y.version)
-					nested := (x.Kind == GapTwoVersions || y.Kind == GapTwoVersions) &&
-						slices.ContainsFunc(x.nec, func(j int) bool { return slices.Contains(y.nec, j) })
-					if !same && !nested {
-						return fmt.Sprintf("%s is settled either way by %d gaps: %q", f, len(ids), ids)
-					}
-				}
-			}
-		}
+		return checkLeverage(t, stats, c)
+	}
+}
+
+// checkLeverage fills each gap of c in the graph itself and compares what
+// Analyze gives with what the ranking predicted.
+func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
+	defer func(c int) { gapListCap = c }(gapListCap)
+	gapListCap = 1 << 30
+	gc := gapsOf(t, c.g, c.event, 0)
+	if gc == nil {
 		return ""
 	}
+	before, _ := statusesOf(t, c.g, c.event)
+	nr := needsReview(before)
+	if gc.r.NeedsReview != len(nr) {
+		return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
+	}
+	eitherOf := map[string][]*Gap{}
+	for _, g := range gc.r.all {
+		var confirmed []string
+		affected := map[string]bool{}
+		if g.Kind.confirms() {
+			after, ok := statusesOf(t, applyGaps(t, gc.a, c.g, []*Gap{g}), c.event)
+			if !ok {
+				return fmt.Sprintf("%s: the fill makes the graph invalid", g.key)
+			}
+			for _, f := range nr {
+				if s, ok := after[f]; !ok || s != NeedsReview {
+					confirmed = append(confirmed, f)
+					if s == Affected {
+						affected[f] = true
+					}
+				}
+			}
+			if g.confirmed != len(confirmed) || !slices.Equal(sorted(g.Findings), confirmed) {
+				return fmt.Sprintf("%s %q: settles_if_confirmed %d %v, filled graph %v", g.Kind, g.key, g.confirmed, g.Findings, confirmed)
+			}
+			stats[0]++
+		}
+		if g.Kind.refutes() {
+			after, _ := statusesOf(t, applyRefute(t, gc.a, c.g, g), c.event)
+			var refuted []string
+			for _, f := range nr {
+				if s, ok := after[f]; !ok || s == Cleared {
+					refuted = append(refuted, f)
+				}
+			}
+			if g.refuted != len(refuted) || !slices.Equal(sorted(g.FindingsIfRefuted), refuted) {
+				return fmt.Sprintf("%s %q: settles_if_refuted %d %v, refuted graph %v", g.Kind, g.key, g.refuted, g.FindingsIfRefuted, refuted)
+			}
+			stats[1]++
+		}
+		if g.Kind.eitherWay() {
+			after, _ := statusesOf(t, applyNegative(t, g, c.g), c.event)
+			var either []string
+			for _, f := range confirmed {
+				if s, ok := after[f]; !ok || s == Cleared {
+					either = append(either, f)
+					if affected[f] {
+						eitherOf[f] = append(eitherOf[f], g)
+					}
+				}
+			}
+			if g.either != len(either) {
+				return fmt.Sprintf("%s %q: settles_either_way %d, filled and negated graphs give %v", g.Kind, g.key, g.either, either)
+			}
+			stats[2]++
+		}
+	}
+	// RFC 0002 §3.2: a finding that becomes affected is settled either
+	// way by one gap at most. Two questions about the same records (by_name
+	// and unverified of one run) stand on the same support and count as
+	// one; two gaps in series can each clear it. A two_versions gap asks
+	// about the run's records of one version, on every edge where they
+	// are the only records: any other gap necessary on one of those
+	// edges (one of the whole run, not_accepted of the edge) asks about
+	// the same records, and the two stand on the same support too.
+	for f, gs := range eitherOf {
+		var ids []string
+		for _, g := range gs {
+			ids = append(ids, fmt.Sprint(g.nec, g.table, g.version))
+		}
+		if ids = slices.Compact(sorted(ids)); len(ids) <= 1 {
+			continue
+		}
+		for _, x := range gs {
+			for _, y := range gs {
+				same := fmt.Sprint(x.nec, x.table, x.version) == fmt.Sprint(y.nec, y.table, y.version)
+				nested := (x.Kind == GapTwoVersions || y.Kind == GapTwoVersions) &&
+					slices.ContainsFunc(x.nec, func(j int) bool { return slices.Contains(y.nec, j) })
+				if !same && !nested {
+					return fmt.Sprintf("%s is settled either way by %d gaps: %q", f, len(ids), ids)
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // The sparse passes give what the dense ones give: every number, finding

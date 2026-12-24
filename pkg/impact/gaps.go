@@ -145,6 +145,7 @@ type Gap struct {
 	refuted        int
 	either         int
 	inSuggestion   bool
+	blocks         bool // its confirming record clears some edge (labelEdge)
 	exactKept      bool // its fill is analysed on copies, within the limit
 }
 
@@ -736,6 +737,7 @@ func (a *gapAnalysis) labelEdge(j int, gs []*Gap) (labels, blocks []int32) {
 		// edge, and only under an influence trigger (decide).
 		if g.Kind.confirms() && a.p.Trigger != lineage.TriggerUse && a.verdictWith(a.fillEdge(a.edges[j], j, []*Gap{g}), nil) < NeedsReview {
 			blocks = append(blocks, int32(g.id))
+			g.blocks = true
 		}
 		if !g.Kind.refutes() && a.necessary(g, j, kept) {
 			labels = append(labels, int32(g.id))
@@ -1701,13 +1703,17 @@ func (a *gapAnalysis) reachBound() []int {
 func (a *gapAnalysis) mayCopy(g *Gap) bool { return a.exactLimit < 0 || g.exactKept }
 
 // lifts reports whether adding g's fill to those of S raises a cleared edge
-// into an artifact the event does not reach now. The edges out of that
-// artifact have no verdict in the model (only edges out of what the event
-// reaches do), so such a fill is analysed on a copy of the graph.
+// into an artifact the event does not reach now, or, when g's record also
+// clears an edge, into any artifact. The edges out of an artifact the
+// event does not reach have no verdict in the model (only edges out of what
+// the event reaches do). And a cleared edge is not support: the passes that
+// find what g's record clears do not see the support it adds, so they would
+// count as cleared a finding that the raised edge keeps needs_review. Such
+// a fill is analysed on a copy of the graph.
 func (a *gapAnalysis) lifts(g *Gap, S []*Gap) bool {
 	var with []*Gap
 	for _, j := range g.edges {
-		if a.verd[j] != Cleared || a.reach[a.head[j]] {
+		if a.verd[j] != Cleared || a.reach[a.head[j]] && !g.blocks {
 			continue
 		}
 		if with == nil {
