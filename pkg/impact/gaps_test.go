@@ -336,6 +336,18 @@ func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
 	if gc.r.NeedsReview != len(nr) {
 		return fmt.Sprintf("findings_needs_review %d, analysis has %d", gc.r.NeedsReview, len(nr))
 	}
+	// #142: a by_name gap whose group sits on a version in the graph is not
+	// raised next to the version_unknown gap of that version and run.
+	for _, x := range gc.r.all {
+		if x.Kind != GapByName || x.group == nil || !x.group.existing {
+			continue
+		}
+		for _, y := range gc.r.all {
+			if y.Kind == GapVersionUnknown && y.na == "" && y.table == x.input && y.version == x.group.id && y.records["run\x00"+x.ref] {
+				return fmt.Sprintf("by_name %q repeats version_unknown %q", x.key, y.key)
+			}
+		}
+	}
 	eitherOf := map[string][]*Gap{}
 	for _, g := range gc.r.all {
 		var confirmed []string
@@ -395,7 +407,10 @@ func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
 	// about the run's records of one version, on every edge where they
 	// are the only records: any other gap necessary on one of those
 	// edges (one of the whole run, not_accepted of the edge) asks about
-	// the same records, and the two stand on the same support too.
+	// the same records, and the two stand on the same support too. A
+	// by_name gap whose group sits on a version in the graph asks what the
+	// version_unknown gap of that version asks (#142): it is not raised,
+	// and would count as the same question.
 	for f, gs := range eitherOf {
 		var ids []string
 		for _, g := range gs {
@@ -406,7 +421,9 @@ func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
 		}
 		for _, x := range gs {
 			for _, y := range gs {
-				same := fmt.Sprint(x.nec, x.table, x.version) == fmt.Sprint(y.nec, y.table, y.version)
+				same := fmt.Sprint(x.nec, x.table, x.version) == fmt.Sprint(y.nec, y.table, y.version) ||
+					x.Kind == GapByName && x.group != nil && x.group.existing && y.Kind == GapVersionUnknown && y.table == x.input && y.version == x.group.id ||
+					y.Kind == GapByName && y.group != nil && y.group.existing && x.Kind == GapVersionUnknown && x.table == y.input && x.version == y.group.id
 				nested := (x.Kind == GapTwoVersions || y.Kind == GapTwoVersions) &&
 					slices.ContainsFunc(x.nec, func(j int) bool { return slices.Contains(y.nec, j) })
 				if !same && !nested {

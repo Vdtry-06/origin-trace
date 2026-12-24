@@ -109,3 +109,16 @@ func checkLeverageFixture(t *testing.T, path string) {
 		t.Error("no gap checked")
 	}
 }
+
+// Seeds 42905 and 84506 of TestPropertyGapLeverageExhaustive, with the case
+// generator before the two_versions cap (#142): a by_name gap whose group
+// sits on a version in the graph repeated the version_unknown gap of that
+// version and run, and both settled the same finding either way. The
+// by_name gap is no longer raised.
+func TestGapLeverageSeed42905(t *testing.T) {
+	checkLeverageFixture(t, "testdata/gaps-seed-42905.json")
+}
+
+func TestGapLeverageSeed84506(t *testing.T) {
+	checkLeverageFixture(t, "testdata/gaps-seed-84506.json")
+}

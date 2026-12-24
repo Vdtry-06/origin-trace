@@ -1,0 +1,88 @@
+{
+  "event": {
+    "type": "artifact_revoked",
+    "target": "N00"
+  },
+  "graph": {
+    "version": "origin-trace/v1",
+    "artifacts": [
+      {
+        "id": "N00",
+        "kind": "dataset",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "series": [
+          {
+            "series": "N02",
+            "version": "v0",
+            "basis": "name",
+            "source": "graph_v0"
+          }
+        ]
+      },
+      {
+        "id": "N01",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+        }
+      },
+      {
+        "id": "N02",
+        "kind": "model"
+      },
+      {
+        "id": "N03",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000004"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "N01",
+        "to": "N02",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "ref": "r1",
+            "verification": "unverified",
+            "from_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+          },
+          {
+            "type": "influence",
+            "score": 0.43,
+            "method": "ablation"
+          }
+        ]
+      },
+      {
+        "from": "N02",
+        "to": "N03",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "ref": "r2",
+            "signer": "k2",
+            "verification": "revoked_key",
+            "by_name": true,
+            "to_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+          }
+        ]
+      }
+    ],
+    "policies": [
+      {
+        "id": "p",
+        "source": "N00",
+        "trigger": "influence",
+        "threshold": 0.2,
+        "require_verified": true
+      }
+    ]
+  }
+}

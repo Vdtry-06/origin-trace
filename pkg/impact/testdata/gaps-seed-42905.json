@@ -1,0 +1,380 @@
+{
+  "event": {
+    "type": "artifact_revoked",
+    "target": "N00"
+  },
+  "graph": {
+    "version": "origin-trace/v1",
+    "artifacts": [
+      {
+        "id": "N00",
+        "kind": "dataset",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "series": [
+          {
+            "series": "N02",
+            "version": "v0",
+            "basis": "name",
+            "source": "graph_v0"
+          }
+        ]
+      },
+      {
+        "id": "N01",
+        "kind": "model"
+      },
+      {
+        "id": "N02",
+        "kind": "dataset"
+      },
+      {
+        "id": "N03",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000004"
+        }
+      },
+      {
+        "id": "N04",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000005"
+        }
+      },
+      {
+        "id": "N05",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000006"
+        }
+      },
+      {
+        "id": "N06",
+        "kind": "dataset",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000007"
+        }
+      },
+      {
+        "id": "N07",
+        "kind": "model",
+        "digests": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000008"
+        }
+      },
+      {
+        "id": "N08",
+        "kind": "dataset"
+      },
+      {
+        "id": "N09",
+        "kind": "model",
+        "digests": {
+          "sha256": "000000000000000000000000000000000000000000000000000000000000000a"
+        }
+      },
+      {
+        "id": "N10",
+        "kind": "dataset",
+        "digests": {
+          "sha256": "000000000000000000000000000000000000000000000000000000000000000b"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "N01",
+        "to": "N02",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "declared",
+            "ref": "r2",
+            "verification": "valid"
+          },
+          {
+            "type": "influence",
+            "ref": "report-r1",
+            "signer": "k1",
+            "verification": "valid",
+            "score": 0.56,
+            "method": "tracin",
+            "stderr": 0.06
+          }
+        ]
+      },
+      {
+        "from": "N02",
+        "to": "N03",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "execution",
+            "ref": "r3",
+            "verification": "valid"
+          },
+          {
+            "type": "integrity",
+            "ref": "r2",
+            "verification": "revoked_key",
+            "by_name": true,
+            "to_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+          }
+        ]
+      },
+      {
+        "from": "N02",
+        "to": "N04",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "execution",
+            "ref": "r3",
+            "verification": "valid",
+            "by_name": true
+          }
+        ]
+      },
+      {
+        "from": "N00",
+        "to": "N05",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "ref": "r2",
+            "verification": "valid",
+            "by_name": true,
+            "to_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000006"
+          }
+        ]
+      },
+      {
+        "from": "N01",
+        "to": "N05",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "execution",
+            "ref": "r3",
+            "signer": "k1",
+            "verification": "valid"
+          },
+          {
+            "type": "declared",
+            "ref": "r3",
+            "signer": "k2",
+            "verification": "revoked_key"
+          },
+          {
+            "type": "influence",
+            "ref": "report-r2",
+            "signer": "k2",
+            "verification": "valid",
+            "score": 0.89,
+            "method": "ablation",
+            "stderr": 0
+          }
+        ]
+      },
+      {
+        "from": "N03",
+        "to": "N05",
+        "relation": "derived_from",
+        "evidence": null
+      },
+      {
+        "from": "N03",
+        "to": "N06",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "ref": "r3",
+            "verification": "valid",
+            "from_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+            "to_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000007"
+          }
+        ]
+      },
+      {
+        "from": "N05",
+        "to": "N06",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "declared",
+            "ref": "r2"
+          },
+          {
+            "type": "execution",
+            "ref": "r1",
+            "signer": "k1",
+            "verification": "invalid_signature"
+          }
+        ]
+      },
+      {
+        "from": "N03",
+        "to": "N07",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "signer": "k1",
+            "from_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+            "to_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000008"
+          }
+        ]
+      },
+      {
+        "from": "N04",
+        "to": "N07",
+        "relation": "derived_from",
+        "evidence": null
+      },
+      {
+        "from": "N05",
+        "to": "N07",
+        "relation": "derived_from",
+        "evidence": null
+      },
+      {
+        "from": "N05",
+        "to": "N08",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "execution",
+            "ref": "r3",
+            "signer": "k1",
+            "verification": "valid"
+          },
+          {
+            "type": "execution",
+            "signer": "k2",
+            "verification": "revoked_key"
+          }
+        ]
+      },
+      {
+        "from": "N07",
+        "to": "N08",
+        "relation": "derived_from",
+        "evidence": null
+      },
+      {
+        "from": "N03",
+        "to": "N09",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "declared",
+            "ref": "r2",
+            "signer": "k2",
+            "verification": "valid"
+          },
+          {
+            "type": "execution",
+            "ref": "r1",
+            "signer": "k1",
+            "verification": "unknown_key"
+          },
+          {
+            "type": "execution",
+            "signer": "k1",
+            "verification": "unsigned"
+          }
+        ]
+      },
+      {
+        "from": "N06",
+        "to": "N09",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "integrity",
+            "ref": "r3",
+            "signer": "k2",
+            "verification": "valid",
+            "from_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000007",
+            "to_digest": "sha256:000000000000000000000000000000000000000000000000000000000000000a"
+          },
+          {
+            "type": "influence",
+            "ref": "report-r2",
+            "verification": "unsigned",
+            "score": 0.48,
+            "method": "ablation"
+          },
+          {
+            "type": "execution",
+            "ref": "r1",
+            "verification": "valid",
+            "outcome": "failed"
+          }
+        ]
+      },
+      {
+        "from": "N01",
+        "to": "N10",
+        "relation": "derived_from",
+        "evidence": null
+      },
+      {
+        "from": "N05",
+        "to": "N10",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "declared",
+            "ref": "r3",
+            "signer": "k1",
+            "verification": "valid"
+          },
+          {
+            "type": "influence",
+            "ref": "report-r3",
+            "signer": "k2",
+            "verification": "valid",
+            "score": 0.98,
+            "method": "tracin",
+            "stderr": 0.09
+          },
+          {
+            "type": "execution"
+          }
+        ]
+      },
+      {
+        "from": "N08",
+        "to": "N10",
+        "relation": "derived_from",
+        "evidence": [
+          {
+            "type": "influence",
+            "signer": "k2",
+            "verification": "valid",
+            "score": 0.27,
+            "method": "tracin",
+            "stderr": 0.06
+          }
+        ]
+      }
+    ],
+    "policies": [
+      {
+        "id": "p",
+        "source": "N00",
+        "trigger": "use",
+        "accept_evidence": [
+          "integrity",
+          "execution",
+          "influence"
+        ]
+      }
+    ]
+  }
+}

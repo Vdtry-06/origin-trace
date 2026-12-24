@@ -1803,3 +1803,57 @@ func TestGapsOfOneRunByImport(t *testing.T) {
 		}
 	}
 }
+
+// #142: run 1 writes the place s3://lake/x by name, run 2 writes its one
+// version X with a digest, and an attestation reads s3://lake/x by uri.
+// "Did the attestation read X?" is one question: the version_unknown gap
+// of X is raised and the by_name gap, whose group would sit on X, is not.
+// Importing what the version_unknown action asks for settles what it
+// predicts; the attestation listing X's digest alone does too.
+func TestGapsByNameRepeatsVersionUnknown(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	att := func(c *e2e) string { return filepath.Join(c.dir, "clean.intoto.jsonl") }
+	k := e2eCase{build: func(c *e2e) (string, string) {
+		c.events(
+			e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDXAt}),
+			e2eOLEvent("COMPLETE", e2eRun(2), "etl.snap", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}),
+		)
+		c.intoto(c.attestation(att(c), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
+		return e2eEvent, "builtin:default-use"
+	}}
+	c := newE2E(t)
+	event, policy := k.build(c)
+	ranked, notRanked := c.report(event, policy)
+	for _, g := range notRanked {
+		if g.Gap == "by_name" {
+			t.Errorf("by_name gap not ranked: %+v", g)
+		}
+	}
+	var vu *e2eGap
+	for i, g := range ranked {
+		switch g.Gap {
+		case "by_name":
+			t.Errorf("by_name gap ranked: %v", g.At)
+		case "version_unknown":
+			vu = &ranked[i]
+		}
+	}
+	if vu == nil || vu.IfConfirmed == nil || *vu.IfConfirmed != 1 || vu.At["version"] != "sha256:"+e2eX[:12] {
+		t.Fatalf("version_unknown gap %+v in %+v", vu, ranked)
+	}
+	readAgain := func(c *e2e) {
+		c.intoto(c.attestation(att(c), e2eSubject("y", e2eY), []string{e2eDep("s3://lake/x", e2eX)}, false))
+	}
+	// The action: the writer's event again with the digest facet, and the
+	// attestation again listing X's digest.
+	got := k.settles(t, func(c *e2e) {
+		c.events(e2eOLEvent("COMPLETE", e2eRun(1), "etl.export", []e2eDataset{e2eDS}, []e2eDataset{e2eDX}))
+		readAgain(c)
+	})
+	if !slices.Equal(got, e2eSorted(vu.Findings)) {
+		t.Errorf("the action settled %v, predicted %v", got, vu.Findings)
+	}
+	if got := k.settles(t, readAgain); !slices.Equal(got, e2eSorted(vu.Findings)) {
+		t.Errorf("the attestation alone settled %v, want %v", got, vu.Findings)
+	}
+}

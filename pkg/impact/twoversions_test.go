@@ -370,7 +370,7 @@ func TestTwoVersionsNoDigestNotRanked(t *testing.T) {
 	// job2 writes A: A settles.
 	g := twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerUse})
 	g.Artifacts[1].Digests = nil
-	if na := naOf(g, "A"); na != naTwoNoDigest {
+	if na := naOf(g, "A"); na != "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) would settle the version" {
 		t.Errorf("output: reason %q", na)
 	}
 	g.Edges = append(g.Edges, lineage.Edge{From: "X", To: "A", Relation: "job2", Evidence: exec("R2")})
@@ -393,7 +393,7 @@ func TestTwoVersionsNoDigestNotRanked(t *testing.T) {
 	if st, _ := statusesOf(t, g, ev); st["Q"] != NeedsReview {
 		t.Fatalf("input, before: %v", st)
 	}
-	if na := naOf(g, "A"); na != naTwoNoDigestIn {
+	if na := naOf(g, "A"); na != "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it (another edge) would settle what it wrote" {
 		t.Errorf("input: reason %q", na)
 	}
 	g.Edges = append(g.Edges, lineage.Edge{From: "A", To: "Q", Relation: "job2", Evidence: exec("R2")})
