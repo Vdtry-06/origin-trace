@@ -1,6 +1,8 @@
 package impact
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"testing"
 
@@ -61,5 +63,30 @@ func TestGapFillRaisesClearedEdge(t *testing.T) {
 	}
 	if !slices.Equal(sorted(r1.Findings), []string{"A"}) || r1.confirmed != 1 {
 		t.Errorf("predicted %d %v, the filled graph settles [A]", r1.confirmed, r1.Findings)
+	}
+}
+
+// Seed 27068 of TestPropertyGapLeverageExhaustive, the same fault as #140:
+// signing report r3 was predicted to settle N02 and N06, and the filled
+// graph settles N02. The case is kept as a fixture (testdata), so that a
+// change to the case generator does not change it.
+func TestGapLeverageSeed27068(t *testing.T) {
+	b, err := os.ReadFile("testdata/gaps-seed-27068.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Graph *lineage.Graph `json:"graph"`
+		Event lineage.Event  `json:"event"`
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	var stats [3]int
+	if msg := checkLeverage(t, &stats, &propCase{g: c.Graph, event: c.Event}); msg != "" {
+		t.Error(msg)
+	}
+	if stats[0] == 0 {
+		t.Error("no gap checked")
 	}
 }
