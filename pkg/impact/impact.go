@@ -1618,7 +1618,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			note += "; " + uncheckedHint(reverified)
 		}
 		if j >= len(ix.Graph.Edges) {
-			note += "; " + leftOutNote
+			note += "; " + leftOutNote + leftOutCap
 		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: j + 1}
 		if i, ok := seen[e.To]; ok {

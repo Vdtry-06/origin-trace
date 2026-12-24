@@ -242,6 +242,10 @@ type PolicyResult struct {
 	Gaps *impact.GapReport `json:"gaps,omitempty"`
 }
 
+// leftOutGap is the Metric of a Gap that is an edge left out for a cycle,
+// named after the coverage report's list.
+const leftOutGap = "left_out_edges"
+
 // Gap is a coverage gap that lies on a path the event reaches.
 type Gap struct {
 	Metric string `json:"metric"`
@@ -492,6 +496,8 @@ func Build(in Input) *Report {
 //
 // Edge items are matched by their edge's index and artifact items by ID, so
 // an artifact whose ID reads like an edge key is not taken for one (#43).
+// The metrics about edges do not count those left out for a cycle, so these
+// are added as gaps of their own: a path can depend on one alone.
 func onPaths(c coverage.Report, g *lineage.Graph, reached map[string]bool) []Gap {
 	gaps := []Gap{}
 	for _, m := range c.Metrics {
@@ -507,6 +513,11 @@ func onPaths(c coverage.Report, g *lineage.Graph, reached map[string]bool) []Gap
 			if on {
 				gaps = append(gaps, Gap{Metric: m.Name, Item: it})
 			}
+		}
+	}
+	for _, e := range g.LeftOutEdges {
+		if reached[e.From] && reached[e.To] {
+			gaps = append(gaps, Gap{Metric: leftOutGap, Item: e.Key()})
 		}
 	}
 	return gaps

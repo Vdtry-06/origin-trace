@@ -12,7 +12,10 @@ import (
 )
 
 // leftOutNote ends the note of a hop over an edge left out for a cycle.
-const leftOutNote = "the edge is left out of edges for a cycle (left_out_edges), so needs_review at most"
+const leftOutNote = "the edge is left out of edges for a cycle (left_out_edges)"
+
+// leftOutCap follows leftOutNote where the edge does not give cleared.
+const leftOutCap = ", so needs_review at most"
 
 // recordedVerdict is verdict for recorded edge j. In evidence mode an edge
 // left out for a cycle gives needs_review at most, whatever its evidence: a
@@ -24,6 +27,9 @@ func recordedVerdict(ix *lineage.Index, j int, p lineage.Policy, opt Options) (S
 	if leftOut && opt.Mode != ModeAncestry {
 		s = min(s, NeedsReview)
 		note += "; " + leftOutNote
+		if s != Cleared {
+			note += leftOutCap
+		}
 	}
 	return s, note
 }
@@ -169,7 +175,7 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 		if v.root != "" {
 			v.note = scopeNote(roots[v.root], v.root, v.from)
 			if leftOut && opt.Mode != ModeAncestry {
-				v.note += "; " + leftOutNote
+				v.note += "; " + leftOutNote + leftOutCap
 			}
 			// A hop out of the root starts the path there, unless the root
 			// is itself needs_review or affected, over a path from

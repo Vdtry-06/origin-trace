@@ -247,3 +247,132 @@ func TestLeftOutLongChain(t *testing.T) {
 		t.Errorf("%d needs_review, want %d", c, n-1)
 	}
 }
+
+// TestPropertyLeavesOut: leavesOut, which looks only at the edges near the
+// ones a fill adds, agrees with the split of the whole graph.
+func TestPropertyLeavesOut(t *testing.T) {
+	yes, no := 0, 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
+		addUncertain(r, c)
+		c.g.LeftOutEdges = nil
+		ix, issues := lineage.Build(c.g)
+		if lineage.HasErrors(issues) {
+			return fmt.Sprintf("invalid graph: %v", issues)
+		}
+		rep, err := Analyze(ix, c.event, Options{})
+		if err != nil {
+			return err.Error()
+		}
+		a := newGapAnalysis(ix, ix.Resolve(c.event.Target), rep.Results[0], Options{})
+		ids := []string{"new1", "new2"} // content the graph does not have
+		for _, art := range c.g.Artifacts {
+			ids = append(ids, art.ID)
+		}
+		for range 10 {
+			var es []lineage.Edge
+			for range 1 + r.IntN(4) {
+				ev := lineage.Evidence{Type: lineage.Execution, Ref: "f", Verification: lineage.Unsigned}
+				if r.IntN(3) == 0 {
+					ev.Outcome = lineage.OutcomeFailed
+				}
+				es = append(es, lineage.Edge{From: ids[r.IntN(len(ids))], To: ids[r.IntN(len(ids))], Relation: "fill", Evidence: []lineage.Evidence{ev}})
+			}
+			want := lineage.UncertainOnCycle(slices.Concat(c.g.Edges, es))
+			if got := a.leavesOut(es); got != want {
+				return fmt.Sprintf("leavesOut %v, want %v: adding %+v", got, want, es)
+			}
+			if want {
+				yes++
+			} else {
+				no++
+			}
+		}
+		return ""
+	})
+	if yes < *propCases || no < *propCases {
+		t.Errorf("%d fills leave edges out, %d do not: too few of one", yes, no)
+	}
+}
+
+// TestPropertyRemoveEvidenceLeftOutNeverAddsCleared: property 4 of
+// docs/properties.md on graphs with edges left out for a cycle.
+func TestPropertyRemoveEvidenceLeftOutNeverAddsCleared(t *testing.T) {
+	onLeftOut, cleared := 0, 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
+		addUncertain(r, c)
+		if len(c.g.LeftOutEdges) == 0 {
+			return ""
+		}
+		type pos struct{ e, v int } // v -1: all the evidence of the edge
+		var cands []pos
+		for i, e := range c.g.RecordedEdges() {
+			left := i >= len(c.g.Edges)
+			if !left {
+				cands = append(cands, pos{i, -1})
+			}
+			records := 0
+			for _, ev := range e.Evidence {
+				if ev.Type != lineage.Influence {
+					records++
+				}
+			}
+			for v, ev := range e.Evidence {
+				// Without a record a left out edge is refused.
+				if ev.Type != lineage.Influence && !ev.ByName && (!left || records > 1) {
+					cands = append(cands, pos{i, v})
+				}
+			}
+		}
+		if len(cands) == 0 {
+			return ""
+		}
+		before := propStatuses(t, c.g, c.event, ModeEvidence)
+		if countCleared(before) > 0 {
+			cleared++
+		}
+		for _, p := range cands {
+			g := clone(t, c.g)
+			e, left := g.RecordedEdge(p.e)
+			if left {
+				onLeftOut++
+			}
+			if p.v < 0 {
+				e.Evidence = nil
+			} else {
+				e.Evidence = slices.Delete(e.Evidence, p.v, p.v+1)
+			}
+			after := propStatuses(t, g, c.event, ModeEvidence)
+			for id, s := range after {
+				if s == Cleared && before[id] != Cleared {
+					return fmt.Sprintf("removing evidence %d of %s clears %s (was %s)", p.v, e.Key(), id, before[id])
+				}
+			}
+		}
+		return ""
+	})
+	if onLeftOut == 0 || cleared == 0 {
+		t.Errorf("%d removals from left out edges, %d graphs with cleared artifacts", onLeftOut, cleared)
+	}
+}
+
+// TestLeftOutEdgeClearedNote: a left out edge that its measurement clears
+// does not say needs_review at most.
+func TestLeftOutEdgeClearedNote(t *testing.T) {
+	g := leftOutGraph(lineage.Evidence{Type: lineage.Execution, Ref: "f", Verification: lineage.Unsigned, Outcome: lineage.OutcomeFailed}, 0.1)
+	ix, issues := lineage.Build(g)
+	if lineage.HasErrors(issues) {
+		t.Fatal(issues)
+	}
+	rep, err := Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "a"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := rep.Results[0].Findings
+	i := slices.IndexFunc(fs, func(f Finding) bool { return f.Artifact == "b" })
+	if i < 0 {
+		t.Fatalf("findings %+v", fs)
+	}
+	if f, note := fs[i], fs[i].Reason(); f.Status != Cleared || !strings.Contains(note, leftOutNote) || strings.Contains(note, "needs_review at most") {
+		t.Errorf("%s %s: %s", f.Artifact, f.Status, note)
+	}
+}

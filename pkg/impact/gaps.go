@@ -328,6 +328,7 @@ type gapAnalysis struct {
 	nr         []int  // needs_review findings, by position, in report order
 	verd       []Status
 	edges      []lineage.Edge
+	uncertain  bool // an edge of edges is uncertain (lineage.Uncertain)
 	gaps       []*Gap
 	byKey      map[string]*Gap
 	touch      [][]int32 // per edge: gaps whose fill changes it
@@ -390,7 +391,7 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 	n := len(order)
 	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n), exactLimit: -1,
 		isSrc: make([]bool, n), r0: make([]bool, n), reach: make([]bool, n), rt: make([]bool, n),
-		edges: ix.Graph.Edges, byKey: map[string]*Gap{}}
+		edges: ix.Graph.Edges, uncertain: lineage.HasUncertain(ix.Graph), byKey: map[string]*Gap{}}
 	for i, id := range order {
 		a.pos[id] = i
 	}
@@ -1201,15 +1202,52 @@ func olRecord(ev lineage.Evidence) bool {
 // nor a copy of the graph say what the fill gives. An end of es that is not
 // in the graph is new content.
 func (a *gapAnalysis) leavesOut(es []lineage.Edge) bool {
-	// Without an edge against the topological order there is no cycle.
-	if !slices.ContainsFunc(es, func(e lineage.Edge) bool {
-		u, ok1 := a.pos[e.From]
-		w, ok2 := a.pos[e.To]
-		return !ok1 || !ok2 || u > w
-	}) {
+	if !a.uncertain && !slices.ContainsFunc(es, lineage.Uncertain) {
 		return false
 	}
-	return lineage.UncertainOnCycle(slices.Concat(a.edges, es))
+	// The graph has no cycle, so one takes an edge of es against the
+	// topological order, or one to or from new content. Its other edges are
+	// reachable from that edge's end, and none passes last, the highest
+	// position such an edge starts from: only edges found so are looked at.
+	last := -1
+	var stack []string
+	seen := map[string]bool{}
+	enter := func(id string) {
+		if i, ok := a.pos[id]; !seen[id] && (!ok || i <= last) {
+			seen[id] = true
+			stack = append(stack, id)
+		}
+	}
+	var ends []string
+	out := map[string][]lineage.Edge{}
+	for _, e := range es {
+		out[e.From] = append(out[e.From], e)
+		u, ok1 := a.pos[e.From]
+		w, ok2 := a.pos[e.To]
+		if ok1 && ok2 && u <= w {
+			continue
+		}
+		if ends = append(ends, e.To); ok1 {
+			last = max(last, u)
+		}
+	}
+	for _, id := range ends {
+		enter(id)
+	}
+	var near []lineage.Edge
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, j := range a.ix.OutEdgeIndices(id) {
+			near = append(near, a.edges[j])
+			enter(a.edges[j].To)
+		}
+		for _, e := range out[id] {
+			near = append(near, e)
+			enter(e.To)
+		}
+	}
+	return lineage.UncertainOnCycle(near)
 }
 
 // closesCycle reports whether adding e to the graph would close a cycle.

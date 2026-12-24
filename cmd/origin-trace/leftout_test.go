@@ -171,3 +171,36 @@ func TestLeftOutEdgesValidated(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditListsLeftOutEdgeOnPath: the one edge that leads to a finding is
+// left out, and the audit lists it among the gaps on the event's paths.
+func TestAuditListsLeftOutEdgeOnPath(t *testing.T) {
+	dir := t.TempDir()
+	g := filepath.Join(dir, "g.json")
+	x, y := olDataset("s3://b", "x", ""), olDataset("s3://b", "y", "")
+	runOK(t, 0, append(leftOutRun(t, filepath.Join(dir, "a.jsonl"), "FAIL", "b1", "j1", x, y), "-into", g)...)
+	runOK(t, 0, append(leftOutRun(t, filepath.Join(dir, "b.jsonl"), "COMPLETE", "b2", "j2", y, x), "-into", g)...)
+	out := filepath.Join(dir, "audit.json")
+	runOK(t, 3, "audit", "-g", g, "-e", "artifact_revoked:s3://b/x", "-format", "json", "-o", out)
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r struct {
+		Coverage struct {
+			OnPaths []struct{ Metric, Item string } `json:"on_paths"`
+		} `json:"coverage"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, gap := range r.Coverage.OnPaths {
+		if gap.Metric == "left_out_edges" {
+			got = append(got, gap.Item)
+		}
+	}
+	if want := []string{"s3://b/x -[jobs/j1]-> s3://b/y"}; !slices.Equal(got, want) {
+		t.Errorf("left out edges on the paths: %q, want %q", got, want)
+	}
+}
