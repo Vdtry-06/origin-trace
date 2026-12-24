@@ -349,3 +349,55 @@ func TestTwoVersionsGapNamesEveryDataset(t *testing.T) {
 		t.Errorf("filled graph: %v", st)
 	}
 }
+
+// A version without a digest: its two_versions gap is not ranked, with the
+// reason for its side, and a record of another run, of another job, on an
+// edge of its own settles what the reason says.
+func TestTwoVersionsNoDigestNotRanked(t *testing.T) {
+	ev := lineage.Event{Type: lineage.DatasetRightRevoked, Target: "X"}
+	exec := func(ref string) []lineage.Evidence {
+		return []lineage.Evidence{{Type: lineage.Execution, Ref: ref, Verification: lineage.Unsigned}}
+	}
+	naOf := func(g *lineage.Graph, v string) string {
+		for _, x := range gapsOf(t, g, ev, 0).r.all {
+			if x.Kind == GapTwoVersions && x.named == v {
+				return x.na
+			}
+		}
+		return "no gap"
+	}
+	// Output: R names A and B of S as output; A has no digest. Run R2 of
+	// job2 writes A: A settles.
+	g := twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerUse})
+	g.Artifacts[1].Digests = nil
+	if na := naOf(g, "A"); na != naTwoNoDigest {
+		t.Errorf("output: reason %q", na)
+	}
+	g.Edges = append(g.Edges, lineage.Edge{From: "X", To: "A", Relation: "job2", Evidence: exec("R2")})
+	if st, _ := statusesOf(t, g, ev); st["A"] != Affected || st["B"] != NeedsReview {
+		t.Errorf("output, another run wrote A: %v", st)
+	}
+	// Input: R reads A and B of S and writes Q; A has no digest. Run R2 of
+	// job2 reads A and writes Q: Q settles.
+	g = twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerUse})
+	g.Artifacts[1].Digests = nil
+	q := lineage.Artifact{ID: "Q", Kind: lineage.KindDataset}
+	q.SetDigest(fmt.Sprintf("sha256:%064x", 99))
+	g.Artifacts = append(g.Artifacts, q)
+	g.Edges = []lineage.Edge{
+		{From: "X", To: "A", Relation: "w", Evidence: exec("W1")},
+		{From: "X", To: "B", Relation: "w", Evidence: exec("W2")},
+		{From: "A", To: "Q", Relation: "job", Evidence: exec("R")},
+		{From: "B", To: "Q", Relation: "job", Evidence: exec("R")},
+	}
+	if st, _ := statusesOf(t, g, ev); st["Q"] != NeedsReview {
+		t.Fatalf("input, before: %v", st)
+	}
+	if na := naOf(g, "A"); na != naTwoNoDigestIn {
+		t.Errorf("input: reason %q", na)
+	}
+	g.Edges = append(g.Edges, lineage.Edge{From: "A", To: "Q", Relation: "job2", Evidence: exec("R2")})
+	if st, _ := statusesOf(t, g, ev); st["Q"] != Affected {
+		t.Errorf("input, another run read A: %v", st)
+	}
+}

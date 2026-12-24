@@ -1022,6 +1022,9 @@ func (a *gapAnalysis) twoVersionEdges(g *Gap) {
 	v := g.named
 	if !a.hasDigest(v) {
 		g.na = naTwoNoDigest
+		if g.side == lineage.SideInput {
+			g.na = naTwoNoDigestIn
+		}
 		return
 	}
 	idx := a.ix.InEdgeIndices(v)
@@ -1218,7 +1221,8 @@ const (
 	naCycle         = "the records would close a cycle, which import refuses"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
-	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it"
+	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) settle the version"
+	naTwoNoDigestIn = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it (another edge) settle what it wrote"
 	naTwoNoEdge     = "the other end of each of the run's edges at this version has no digest, so an attestation of the run cannot name both ends of any of them"
 	naIntoPlace     = "its edges end at a place, an output without a digest, and an attestation names its output by digest, so no signed record, and no other record the policy accepts, reaches the place. Record the version of that output (the originTrace_digest facet in the run's event), so that a signed record can reach the content; the place stays a finding, since the run's earlier record names it"
 	naPlaceVersions = "its edges end at a place, an output without a digest, that has several versions in the graph; an attestation names its output by digest, and which version the run wrote is not known: see the version_unknown gaps of that place. The place stays a finding, since the run's earlier record names it"
