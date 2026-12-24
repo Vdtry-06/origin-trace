@@ -8,7 +8,7 @@ Recorded in GitHub Actions run [47085774742](https://github.com/Vdtry-06/origin-
 - Airflow 3.4.0, apache-airflow-providers-openlineage 2.21.0, apache-airflow-providers-postgres 7.1.1, apache-airflow-providers-common-sql 2.4.0, openlineage-python 1.55.0;
 - dbt-core 1.12.8, dbt-postgres 1.11.0, openlineage-dbt 1.55.0.
 
-The exact packages, pinned by sha256, are in [`e2e/requirements-airflow.txt`](../../../../../e2e/requirements-airflow.txt) and [`e2e/requirements-dbt.txt`](../../../../../e2e/requirements-dbt.txt).
+The exact packages, pinned by sha256, are in `e2e/requirements-airflow.txt` and `e2e/requirements-dbt.txt` as they were then ([Airflow](https://github.com/Vdtry-06/origin-trace/blob/f4f2e11/e2e/requirements-airflow.txt), [dbt](https://github.com/Vdtry-06/origin-trace/blob/f4f2e11/e2e/requirements-dbt.txt)). The locks in [`e2e/`](../../../../../e2e/README.md#pinned-dependencies) may have newer versions since.
 
 | File | What ran | sha256 |
 |---|---|---|
