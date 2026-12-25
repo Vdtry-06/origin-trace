@@ -8,6 +8,7 @@ package influence
 // with the square of the input.
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -115,9 +116,10 @@ func (m *refMerger) add(rep Report) {
 		for j, x := range e.Evidence {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
 				found = true
-				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue("warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
-						e.Key(), ev.Method, ev.Ref, ev.Verification)
+				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid ||
+					x.Verification != lineage.InvalidSignature && ev.Verification == lineage.InvalidSignature { // since v0.27.1; these graphs have no Unconfirmed
+					m.issue("warning", where, "kept the %s measurement on %s (method %s, ref %s): this one is %s and does not replace it",
+						cmp.Or(x.Verification, lineage.Unverified), e.Key(), ev.Method, ev.Ref, ev.Verification)
 				} else {
 					e.Evidence[j] = ev
 				}

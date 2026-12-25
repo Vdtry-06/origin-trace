@@ -290,10 +290,12 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 // be found; unverified when there is no source to check. Skipped evidence
 // keeps its status; a skipped revoked_key (no source record) loses signed_at
 // and checks. A record recorded as invalid_signature stays so when there is
-// no source to check: not finding it does not make it count.
+// no source to check: not finding it does not make it count. Neither does an
+// unsigned measurement become unverified, which means signed.
 //
-// An influence measurement that is not confirmed is marked Unconfirmed: a
-// high one that is dropped must not leave a low one to clear the edge.
+// An influence measurement that is not confirmed is marked Unconfirmed
+// (unconfirmed). Applying the findings of a second Verify to the result
+// never loses a mark that the records do not lift.
 func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	out, err := g.Clone()
 	if err != nil {
@@ -303,7 +305,7 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		e, _ := out.RecordedEdge(f.EdgeNumber(out))
 		ev := &e.Evidence[f.EvidenceIndex]
 		if ev.Type == lineage.Influence && f.Result != Skipped {
-			ev.Unconfirmed = unconfirmed(f, stored(*ev))
+			ev.Unconfirmed = unconfirmed(f, stored(*ev), ev.Unconfirmed)
 		}
 		switch f.Result {
 		case OK, Upgraded, StatusChanged, Downgraded:
@@ -315,7 +317,7 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		case ContentMismatch, RecordNotFound:
 			ev.Verification, ev.Checks, ev.SignedAt = lineage.InvalidSignature, nil, ""
 		case SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless:
-			if stored(*ev) != lineage.InvalidSignature {
+			if st := stored(*ev); st != lineage.InvalidSignature && !(st == lineage.Unsigned && ev.Type == lineage.Influence) {
 				ev.Verification = lineage.Unverified
 			}
 			ev.Checks, ev.SignedAt = nil, ""
@@ -329,18 +331,21 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 }
 
 // unconfirmed reports whether finding f leaves a measurement, recorded with
-// status st, unconfirmed: its record does not give it, or a signature the
-// graph says verified cannot be checked or does not verify. Whether a
-// record that never verified is there to read again changes nothing: it
+// status st, unconfirmed; marked says that it was before. A record that
+// gives the measurement confirms it when its signature verifies, or, for a
+// measurement not marked, when its status is still the one recorded. Any
+// other status says that the record is not as it was: unverified means that
+// it was signed. A record that cannot be read confirms nothing, except that
+// an unsigned measurement claims no signature that could be checked: it
 // counts, or not, as it did.
-func unconfirmed(f Finding, st lineage.Verification) bool {
+func unconfirmed(f Finding, st lineage.Verification, marked bool) bool {
 	switch f.Result {
 	case ContentMismatch, RecordNotFound:
 		return true
 	case OK, Upgraded, StatusChanged, Downgraded:
-		return verifiedBy(st) && !verifiedBy(f.Actual)
+		return !verifiedBy(f.Actual) && (marked || f.Actual != st)
 	}
-	return verifiedBy(st)
+	return marked || st != lineage.Unsigned
 }
 
 // parsed is one source file, read once (once) by whichever check needs it

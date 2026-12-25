@@ -2831,7 +2831,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 			if ev.Type == lineage.Influence && a.ix.ValidEvidence(*first, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
 				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
 				ms = append(ms, fmt.Sprintf("method %s, ref %s", ev.Method, ev.Ref))
-				signed = signed || ev.Verification == lineage.SignatureValid
+				signed = signed || ev.Verification == lineage.SignatureValid || ev.Unconfirmed && ev.Signer != ""
 			}
 		}
 		g.Action = fmt.Sprintf("measure the influence of %s on %s again with a smaller error (threshold %.3g)%s, and import it with the same method and ref as the measurement it replaces (%s), so that it replaces it: a report with another ref is added next to the old measurement, which still keeps the edge from clearing",

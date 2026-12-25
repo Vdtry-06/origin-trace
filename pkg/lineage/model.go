@@ -110,9 +110,27 @@ type Evidence struct {
 	// confirm (reverify.Apply): its record is missing or changed, does not
 	// give this measurement, or has a signature that no longer verifies.
 	// impact then does not let other measurements clear the edge in its
-	// place. Importing the report again replaces the evidence, and the
-	// mark with it. Since v0.27.1.
+	// place. A later verify lifts the mark when the record verifies again,
+	// and so does importing the report again (Keeps). Since v0.27.1.
 	Unconfirmed bool `json:"unconfirmed,omitempty"`
+}
+
+// Keeps reports whether influence evidence ev stays when an import brings
+// next, another copy of the same measurement (method and ref): when only ev
+// is valid; when next has an invalid signature and ev has not, or is
+// marked unconfirmed; and when ev is marked, was signed, and next does not
+// verify. So a record that proves less never removes a measurement.
+func (ev Evidence) Keeps(next Evidence) bool {
+	switch {
+	case next.Verification == SignatureValid:
+		return false
+	case ev.Verification == SignatureValid:
+		return true
+	case next.Verification == InvalidSignature:
+		return ev.Verification != InvalidSignature || ev.Unconfirmed
+	}
+	verified := next.Verification == RevokedKey || next.Verification == ValidAtSigningRevokedNow || next.Verification == OutOfScope
+	return ev.Unconfirmed && ev.Signer != "" && !verified
 }
 
 // RecordPath is the file re-verification reads for ev, or "" when there is

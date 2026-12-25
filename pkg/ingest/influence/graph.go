@@ -1,6 +1,7 @@
 package influence
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -166,9 +167,9 @@ func (m *merger) add(rep Report) {
 		for j, x := range e.Evidence {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
 				found = true
-				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
-						e.Key(), ev.Method, ev.Ref, ev.Verification)
+				if x.Keeps(ev) {
+					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the %s measurement on %s (method %s, ref %s): this one is %s and does not replace it",
+						cmp.Or(x.Verification, lineage.Unverified), e.Key(), ev.Method, ev.Ref, ev.Verification)
 				} else {
 					e.Evidence[j] = ev
 				}

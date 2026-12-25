@@ -267,3 +267,26 @@ func TestReassembleKeepsMethods(t *testing.T) {
 		t.Errorf("evidence %+v, want both methods", ev)
 	}
 }
+
+// TestReassembleKeepsStrongerCopy: of two copies of a measurement on edges
+// that become one, that with an invalid signature goes, in either order.
+func TestReassembleKeepsStrongerCopy(t *testing.T) {
+	for _, vs := range [][2]Verification{{Unsigned, InvalidSignature}, {InvalidSignature, Unsigned}} {
+		g := &Graph{Version: Version, Artifacts: []Artifact{
+			version("t@1", "t", "1", digestOf("a")),
+			version("t@2", "t", "2", digestOf("a")),
+			{ID: "M", Kind: KindModel},
+		}}
+		for i, v := range vs {
+			score := 0.5
+			g.Edges = append(g.Edges, Edge{From: g.Artifacts[i].ID, To: "M", Relation: "r",
+				Evidence: []Evidence{{Type: Influence, Method: "m", Ref: "r", Score: &score, Verification: v}}})
+		}
+		if _, issues := Reassemble(g, 0); HasErrors(issues) || len(g.Edges) != 1 {
+			t.Fatalf("issues %v\nedges %+v", issues, g.Edges)
+		}
+		if ev := g.Edges[0].Evidence; len(ev) != 1 || ev[0].Verification != Unsigned {
+			t.Errorf("%v: %+v", vs, ev)
+		}
+	}
+}
