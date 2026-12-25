@@ -208,12 +208,13 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	defer root.Close()
 
 	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
-		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
+		byID: map[string]lineage.Artifact{}, byDigest: map[string]string{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
 		digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
-		if a.Digest() != "" {
-			v.byDigest[normDigest(a.Digest())] = a
+		dgs, _ := lineage.AcceptedDigests(a.Digests)
+		for _, d := range dgs {
+			v.byDigest[d] = a.ID
 		}
 	}
 	for id, a := range v.byID {
@@ -379,11 +380,12 @@ type verifier struct {
 	graphDir, base string
 	// shownBase is the base as the caller gave it, for messages: reports
 	// never print an absolute path the user did not type.
-	shownBase      string
-	root           *os.Root
-	trust          *trust.Root
-	sigstore       SigstoreVerifier
-	byID, byDigest map[string]lineage.Artifact
+	shownBase string
+	root      *os.Root
+	trust     *trust.Root
+	sigstore  SigstoreVerifier
+	byID      map[string]lineage.Artifact
+	byDigest  map[string]string // each accepted digest -> artifact ID
 	// digests holds each artifact's digests as "<alg>:<hex>", normalized.
 	digests map[string][]string
 	// paths holds within's answer for each source path seen (a pathResult).
@@ -875,19 +877,17 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 	return m
 }
 
-// resolve maps a report's from/to value to an artifact ID (by ID or digest).
+// resolve maps a report's from/to value to an artifact ID. As in the import,
+// a full digest finds only the artifact that has it (any of its digests),
+// not one that only has it as its ID.
 func (v *verifier) resolve(val string) string {
+	if d, ok := lineage.FullDigest(val); ok {
+		return v.byDigest[d]
+	}
 	if a, ok := v.byID[val]; ok {
 		return a.ID
 	}
-	if alg, hex, ok := strings.Cut(val, ":"); ok {
-		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
-			if a, ok := v.byDigest[dgs[0]]; ok {
-				return a.ID
-			}
-		}
-	}
-	return ""
+	return v.byDigest[normDigest(val)]
 }
 
 // checkInfluence lists how report r fails to produce evidence ev on edge e.

@@ -325,7 +325,7 @@ func describeCluster(c Cluster) string {
 }
 
 // addEvidence adds ev to e: evidence from the same record (type, ref,
-// from_digest, to_digest) is replaced, unless the one there is valid and ev
+// from_digest, to_digest, and for influence the method) is replaced, unless the one there is valid and ev
 // is not; then the valid one stays (with by_name added, which only caps the
 // edge) and a message says so. The datasets an OpenLineage record names
 // its ends as are those of both copies.
@@ -333,6 +333,9 @@ func addEvidence(e *Edge, ev Evidence) string {
 	for i, x := range e.Evidence {
 		if x.Type != ev.Type || x.Ref != ev.Ref || x.FromDigest != ev.FromDigest || x.ToDigest != ev.ToDigest {
 			continue
+		}
+		if ev.Type == Influence && x.Method != ev.Method {
+			continue // another measurement, as in import influence
 		}
 		if OpenLineageRecord(x) && OpenLineageRecord(ev) {
 			ev.FromDatasets = UnionDatasets(x.FromDatasets, ev.FromDatasets)

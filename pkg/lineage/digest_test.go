@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,29 @@ func TestClone(t *testing.T) {
 	c.Edges[0].Evidence = append(c.Edges[0].Evidence, Evidence{Type: Declared})
 	if orig.Artifacts[0].ID != "A" || *orig.Edges[0].Evidence[0].Score != 0.5 || len(orig.Edges[0].Evidence) != 1 {
 		t.Fatal("clone shares memory with the original")
+	}
+}
+
+func TestFullDigest(t *testing.T) {
+	lengths := map[string]int{"sha384": 96, "sha3_384": 96, "sha512": 128, "sha3_512": 128,
+		"gitCommit": 40, "gitTree": 40, "gitBlob": 40, "gitTag": 40}
+	for _, alg := range AcceptedDigestAlgorithms {
+		n := lengths[alg]
+		if n == 0 {
+			n = 64
+		}
+		if got, ok := FullDigest(alg + ":" + strings.Repeat("A", n)); !ok || got != alg+":"+strings.Repeat("a", n) {
+			t.Errorf("%s with %d digits: %q %v", alg, n, got, ok)
+		}
+		for _, bad := range []string{strings.Repeat("a", 12), strings.Repeat("a", n+1), strings.Repeat("g", n), ""} {
+			if got, ok := FullDigest(alg + ":" + bad); ok {
+				t.Errorf("%s:%s is not a full digest, got %q", alg, bad, got)
+			}
+		}
+	}
+	for _, bad := range []string{"", "M", "md5:" + strings.Repeat("a", 32), strings.Repeat("a", 64)} {
+		if _, ok := FullDigest(bad); ok {
+			t.Errorf("%q is not a full digest", bad)
+		}
 	}
 }

@@ -243,3 +243,58 @@ func TestAuditIsReproducible(t *testing.T) {
 		}
 	}
 }
+
+// TestInfluenceOrderWithJoin: two methods with one ref measure the edges of
+// two runs, which name the input by different digests; an attestation says
+// both digests are one content, so the edges become one. Every order that
+// imports writes the same bytes, with both measurements.
+func TestInfluenceOrderWithJoin(t *testing.T) {
+	dir := t.TempDir()
+	x256, x512, y := strings.Repeat("a", 64), strings.Repeat("c", 128), strings.Repeat("b", 64)
+	file := func(name, s string) string {
+		p := filepath.Join(dir, name)
+		write(t, p, []byte(s))
+		return p
+	}
+	dataset := func(name, alg, digest string) string {
+		return `{"namespace":"ns","name":"` + name + `","facets":{"originTrace_digest":{"_producer":"https://example.com","_schemaURL":"https://example.com/s.json","` + alg + `":"` + digest + `"}}}`
+	}
+	event := func(name, run, alg, digest string) string {
+		return file(name, `{"eventType":"COMPLETE","eventTime":"2026-01-01T00:00:00Z","producer":"https://example.com",`+
+			`"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","run":{"runId":"`+run+`"},`+
+			`"job":{"namespace":"j","name":"one"},"inputs":[`+dataset("x", alg, digest)+`],"outputs":[`+dataset("y", "sha256", y)+`]}`)
+	}
+	report := func(name, method, from, score string) string {
+		return file(name, `{"version":"origin-trace/influence-report/v0","method":"`+method+`","measured_at":"2026-01-01T00:00:00Z",`+
+			`"results":[{"from":"`+from+`","to":"sha256:`+y+`","relation":"j/one","ref":"m.json","score":`+score+`}]}`)
+	}
+	steps := [][2]string{
+		{"openlineage", event("one.json", "00000000-0000-0000-0000-000000000001", "sha256", x256)},
+		{"openlineage", event("two.json", "00000000-0000-0000-0000-000000000002", "sha512", x512)},
+		{"influence", report("high.json", "one", "sha256:"+x256, "0.9")},
+		{"influence", report("low.json", "two", "sha512:"+x512, "0.01")},
+		{"intoto", file("join.json", `{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"x","digest":{"sha256":"`+x256+`","sha512":"`+x512+`"}}],`+
+			`"predicateType":"https://slsa.dev/provenance/v1","predicate":{"buildDefinition":{"buildType":"https://example.com/b","externalParameters":{},`+
+			`"resolvedDependencies":[{"name":"raw","digest":{"sha256":"`+strings.Repeat("d", 64)+`"}}]},"runDetails":{"builder":{"id":"https://example.com/ci"}}}}`)},
+	}
+	var want []byte
+	for _, order := range [][]int{{0, 1, 4, 2, 3}, {0, 1, 2, 3, 4}, {0, 1, 3, 2, 4}, {1, 3, 0, 2, 4}, {4, 1, 0, 3, 2}, {0, 2, 4, 1, 3}} {
+		g := filepath.Join(t.TempDir(), "graph.json")
+		for _, k := range order {
+			runOK(t, 0, "import", steps[k][0], steps[k][1], "-into", g)
+		}
+		b, err := os.ReadFile(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == nil {
+			want = b
+		}
+		if !bytes.Equal(b, want) {
+			t.Errorf("order %v writes another graph:\n%s\n---\n%s", order, b, want)
+		}
+	}
+	if n := bytes.Count(want, []byte(`"score"`)); n != 2 {
+		t.Errorf("%d measurements in the graph, want 2:\n%s", n, want)
+	}
+}

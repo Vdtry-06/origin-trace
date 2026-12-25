@@ -207,7 +207,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` | yes | `origin-trace/influence-report/v0` |
 | `method` | yes | Measurement method → `evidence.method` |
 | `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
-| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an OpenLineage `namespace/name`, the ID a graph in format v0 gave it) or an ID it had before artifacts were joined, so that a report written against an earlier graph still finds it. A name two artifacts keep is an error. The edge `from → to` must exist. |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an OpenLineage `namespace/name`, the ID a graph in format v0 gave it) or an ID it had before artifacts were joined, so that a report written against an earlier graph still finds it. A full digest never matches a name or an ID, only a digest. A name two artifacts keep is an error, unless it is the ID of one. The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
 | `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |

@@ -486,3 +486,38 @@ func TestOutsideBaseReasonShowsBaseAsGiven(t *testing.T) {
 		t.Fatalf("report base %q, want %q", rep.Base, filepath.ToSlash(rel))
 	}
 }
+
+// TestInfluenceEndsByDigest: verify finds a report's ends as the import
+// does: by any digest of an artifact, and a full digest never by an ID.
+func TestInfluenceEndsByDigest(t *testing.T) {
+	d512 := "sha512:" + strings.Repeat("d", 128)
+	f := newFixture(t, true)
+	stmt := strings.Replace(influenceStmt(), `"from":"`+dD+`"`, `"from":"`+d512+`"`, 1)
+	f.write(t, "reports/infl.intoto.jsonl", envelope(f.key, stmt, stmt))
+	g := clone(t, f.graph)
+	for i := range g.Artifacts {
+		if g.Artifacts[i].ID == "D" {
+			g.Artifacts[i].Digests = lineage.DigestSet(dD, d512)
+		}
+	}
+	ei, vi := evidence(g, "D", "M1", lineage.Influence)
+	g.Edges[ei].Evidence[vi].SourceDigest = ""
+	if fd := finding(f.verify(t, g), ei, vi); fd.Discrepancy {
+		t.Errorf("by the second digest: %+v", fd)
+	}
+
+	// The digest is now only the ID of the artifact the edge comes from.
+	for i := range g.Artifacts {
+		if g.Artifacts[i].ID == "D" {
+			g.Artifacts[i].ID, g.Artifacts[i].Digests = d512, lineage.DigestSet(dD)
+		}
+	}
+	for i := range g.Edges {
+		if g.Edges[i].From == "D" {
+			g.Edges[i].From = d512
+		}
+	}
+	if fd := finding(f.verify(t, g), ei, vi); !fd.Discrepancy || !strings.Contains(fd.Reason, "wrong edge") {
+		t.Errorf("by an ID that is another content's digest: %+v", fd)
+	}
+}

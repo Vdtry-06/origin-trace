@@ -49,3 +49,38 @@ func TestResultMatchesV1Names(t *testing.T) {
 		t.Errorf("issues %v", issues)
 	}
 }
+
+// TestFullDigestIsNotAName: a full digest names content, so it never finds
+// an artifact that only has it as a name or an ID, and such a name does not
+// make it ambiguous.
+func TestFullDigestIsNotAName(t *testing.T) {
+	d := "sha256:" + strings.Repeat("d", 64)
+	declared := []lineage.Evidence{{Type: lineage.Declared}}
+	graph := func(as ...lineage.Artifact) *lineage.Graph {
+		g := &lineage.Graph{Version: lineage.Version, Artifacts: append([]lineage.Artifact{{ID: "A", Kind: lineage.KindDataset}}, as...)}
+		for _, a := range as {
+			g.Edges = append(g.Edges, lineage.Edge{From: "A", To: a.ID, Relation: "r", Evidence: declared})
+		}
+		return g
+	}
+	named := lineage.Artifact{ID: "Z", Kind: lineage.KindModel, Digests: lineage.DigestSet("sha256:" + strings.Repeat("e", 64)),
+		Names: []lineage.Name{{Name: d, Basis: lineage.BasisDigest, Source: lineage.SourceInToto}}}
+	content := lineage.Artifact{ID: "Y", Kind: lineage.KindModel, Digests: lineage.DigestSet(d)}
+	reps := []Report{{Method: "m", Source: "r.json", Results: []Result{{From: "A", To: d, Score: ptr(0)}}}}
+
+	for what, g := range map[string]*lineage.Graph{
+		"name": graph(named),
+		"ID":   graph(lineage.Artifact{ID: d, Kind: lineage.KindModel}),
+	} {
+		if _, issues := ToGraph(reps, g); !strings.Contains(messages(issues), "matches no artifact") {
+			t.Errorf("digest that is only the %s of an artifact: issues %v", what, issues)
+		}
+	}
+	out, issues := ToGraph(reps, graph(named, content))
+	if lineage.HasErrors(issues) {
+		t.Fatalf("issues %v", issues)
+	}
+	if y, z := influenceOn(out, "A", "Y", ""), influenceOn(out, "A", "Z", ""); len(y) != 1 || len(z) != 0 {
+		t.Errorf("on the content: %+v; on the artifact with the name: %+v", y, z)
+	}
+}
