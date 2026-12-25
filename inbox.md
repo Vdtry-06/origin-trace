@@ -17,3 +17,10 @@ Answer to report #159: a smaller scope for v0.27.1, then code.
 ## 3
 
 Before the v0.27.1 release gate, look at the open Dependabot PRs. #107 (sigstore-go 1.4.1 to 1.4.2 in cmd/origin-trace-keyless) changes a shipped binary: read its release notes; if it fixes a security issue or a verification bug, take it into v0.27.1 (its own PR, full checks) and list it under Fixes; otherwise v0.28.0. #63, #64 and #106 (GitHub Actions) go to v0.28.0 after checking the release workflow still passes. Close report #159, it is answered.
+
+## 4
+
+Answer to report #163, approved by the owner.
+1. Option (a): fix the 3 critical and 2 important findings of round 4 in #160, tests first (one failing test per finding, from the private reproductions), and allow up to 2 more review rounds on the delta (rounds 5 and 6). If round 6 is still not clean: revert only the round 3 change that caused the new critical, run one review round on that, release v0.27.1 with the two pre-existing criticals left for v0.27.2, and say so in the advisories, not in public notes. Minor findings and the nit: fix if small, otherwise open issues for v0.28.0.
+2. Yes, create a third draft security advisory, private, for the two pre-existing criticals (affected v0.19.1 to v0.27.0). Publish all three advisories together after the release that fixes them. Keep reproductions private until then.
+Then continue with report #163 section 7, items 2 to 5. Close #163.
