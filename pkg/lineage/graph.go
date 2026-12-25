@@ -68,11 +68,14 @@ type Index struct {
 	artifacts map[string]Artifact
 	out       map[string][]int // artifact ID -> indices into Graph.Edges
 	in        map[string][]int
-	order     []string            // topological order
-	series    map[string][]string // series -> IDs of its versions, in graph order
-	versions  map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
-	names     map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
-	digests   map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
+	// leftOut, leftIn: the edges left out for a cycle, by their ends, as
+	// numbers of recorded edges (Graph.RecordedEdge); nil when there is none.
+	leftOut, leftIn map[string][]int
+	order           []string            // topological order
+	series          map[string][]string // series -> IDs of its versions, in graph order
+	versions        map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
+	names           map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
+	digests         map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
 	// twoVersions: RunTwoVersions of Graph, by run, side and dataset,
 	// computed on first use (Index.TwoVersions).
 	twoVersions *twoVersionsOnce
@@ -223,7 +226,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 	}
 
-	for i, e := range g.Edges {
+	checkEdge := func(e Edge) bool {
 		where := "edge " + e.Key()
 		okFrom, okTo := ix.has(e.From), ix.has(e.To)
 		if !okFrom {
@@ -279,6 +282,9 @@ func Build(g *Graph) (*Index, []Issue) {
 			if ev.ByName && ev.Type != Execution && ev.Type != Integrity {
 				errf(where, "by_name set on %s evidence; only execution and integrity evidence have it", ev.Type)
 			}
+			if ev.Unconfirmed && ev.Type != Influence {
+				errf(where, "unconfirmed set on %s evidence; only influence evidence has it", ev.Type)
+			}
 			if ev.ByName && ev.FromDigest != "" {
 				errf(where, "by_name set on evidence that commits to from_digest %s", ev.FromDigest)
 			}
@@ -329,9 +335,38 @@ func Build(g *Graph) (*Index, []Issue) {
 				}
 			}
 		}
-		if okFrom && okTo {
+		return okFrom && okTo
+	}
+	for i, e := range g.Edges {
+		if checkEdge(e) {
 			ix.out[e.From] = append(ix.out[e.From], i)
 			ix.in[e.To] = append(ix.in[e.To], i)
+		}
+	}
+	if len(g.LeftOutEdges) > 0 {
+		ix.leftOut, ix.leftIn = map[string][]int{}, map[string][]int{}
+		keys := make(map[EdgeKey]bool, g.NumRecorded())
+		for _, e := range g.Edges {
+			keys[EdgeKey{e.From, e.To, e.Relation}] = true
+		}
+		comp := components(slices.Concat(g.Edges, g.LeftOutEdges))
+		for i, e := range g.LeftOutEdges {
+			where := "left out edge " + e.Key()
+			if checkEdge(e) {
+				ix.leftOut[e.From] = append(ix.leftOut[e.From], len(g.Edges)+i)
+				ix.leftIn[e.To] = append(ix.leftIn[e.To], len(g.Edges)+i)
+			}
+			k := EdgeKey{e.From, e.To, e.Relation}
+			if keys[k] {
+				errf(where, "the edge is recorded twice")
+			}
+			keys[k] = true
+			if !Uncertain(e) {
+				errf(where, "only an edge whose every record names the input without a digest (by_name) or is of a run that did not complete (outcome) can be left out")
+			}
+			if comp[e.From] != comp[e.To] {
+				errf(where, "the edge is not on a cycle of the recorded edges, so it belongs in edges")
+			}
 		}
 	}
 
@@ -509,6 +544,14 @@ func (ix *Index) InEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.in[i
 // The edges must not be modified.
 func (ix *Index) OutEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.out[id]) }
 
+// LeftOutInEdges and LeftOutOutEdges return the edges into and out of id
+// that are left out for a cycle, as numbers of recorded edges
+// (Graph.RecordedEdge), in graph order. The slices must not be modified.
+func (ix *Index) LeftOutInEdges(id string) []int { return ix.leftIn[id] }
+
+// LeftOutOutEdges: see LeftOutInEdges.
+func (ix *Index) LeftOutOutEdges(id string) []int { return ix.leftOut[id] }
+
 func (ix *Index) edgeRefs(idx []int) iter.Seq[*Edge] {
 	return func(yield func(*Edge) bool) {
 		for _, j := range idx {
@@ -616,12 +659,12 @@ func (e Edge) DeclaredOnly() bool {
 }
 
 // ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no
-// incoming edge, in graph order. Their inputs are not recorded, so no
+// incoming recorded edge, in graph order. Their inputs are not recorded, so no
 // revocation can be traced to them.
 func (ix *Index) ModelsWithoutInputs() []string {
 	var out []string
 	for _, a := range ix.Graph.Artifacts {
-		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 {
+		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && len(ix.leftIn[a.ID]) == 0 {
 			out = append(out, a.ID)
 		}
 	}

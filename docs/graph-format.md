@@ -7,6 +7,7 @@ This page describes `origin-trace/v1`, the lineage document read by `validate`, 
   "version": "origin-trace/v1",
   "artifacts": [ /* Artifact */ ],
   "edges":     [ /* Edge */ ],
+  "left_out_edges": [ /* Edge, optional */ ],
   "policies":  [ /* Policy, optional */ ]
 }
 ```
@@ -17,6 +18,7 @@ This page describes `origin-trace/v1`, the lineage document read by `validate`, 
 
 - artifacts by `id`; in each artifact, `names` by `name`, `basis`, `source`, `uri`, and `series` by `series`, `version`, `basis`, `source`;
 - edges by `from`, then `relation`, then `to`;
+- `left_out_edges` in the same way;
 - the evidence of each edge by `type`, `ref`, `source_digest`, `from_digest`, `to_digest`, `method`;
 - policies by `id`; a policy's own lists stay as written.
 
@@ -68,11 +70,13 @@ An edge states that `to` was derived, at least in part, from `from`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle is an error. |
+| `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle in `edges` is an error. |
 | `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. The relation is a label: `impact` never reads it to decide how an event propagates (that comes from the evidence). Empty or missing → error. |
 | `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 **Edge key.** Output names an edge by its key, `from -[relation]-> to`: the `edge` of each hop in `impact` and `audit`, coverage items, provenance conflicts, `verify` findings and validation messages. When `from`, `relation` or `to` contains ` -[`, `]-> ` or `"`, all three parts are written as Go-quoted strings instead, as in `"x -[r]-> y" -["r"]-> "z"`. A key in the plain form never starts with `"`, so each key stands for exactly one `(from, relation, to)`. Two edges with the same `from`, `relation` and `to` have the same key.
+
+**Edges left out for a cycle.** `left_out_edges` holds the edges that import keeps out of `edges` because they lie on a cycle and every record on them names the input without a digest or is of a run that did not complete ([importing](importing.md#uncertain-edges-on-a-cycle)). They have the same fields. They are recorded lineage: `impact` follows them, needs review at most ([propagation](propagation.md#edges-left-out-for-a-cycle)), `key_revoked` and `verify` read their evidence, and `coverage` lists them. Absent when there is none. *Added in v0.27.1;* earlier releases refuse a graph that has the field.
 
 ## Evidence
 
@@ -95,6 +99,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `stderr` | number in [0,1] | `influence` | Standard error of `score`, if the method reports one. Outside [0,1] is an error; on other types it is ignored, with a warning. An edge is cleared only when score + max(`clear_margin`, 2 × `stderr`) < threshold. |
 | `source` | string | all | File the evidence was imported from (attestation bundle or influence report), relative to the graph file's directory, `/` separators. Written by `import intoto` and `import influence`; read by `verify`. |
 | `source_digest` | string | all | `sha256:<hex>` of the record inside `source`: the signed DSSE payload, or the JSON value of a record without an envelope. Another form is an error; set without `source`, a warning. |
+| `unconfirmed` | bool | `influence` | `true` on a measurement that a re-verification could not confirm from its record ([verification](verification.md#re-verifying-recorded-evidence)). It keeps the other measurements from clearing the edge: always when the evidence is `invalid_signature`, and under `require_verified` when its score plus margin reaches the threshold. Written only by `origin-trace-keyless verify -write`. A later `verify -write` removes it when the record gives the measurement again with a signature that verifies. Importing the report again replaces the evidence, and the mark with it, except that a signed measurement needs a report that verifies (`-trust`). When joined artifacts leave two measurements with one `method` and `ref` on an edge, an import replaces the first of them only, so the mark can stay: import the records again into a new graph. Added in v0.27.1; earlier releases refuse a graph that has it. |
 
 ### Evidence types
 
@@ -123,9 +128,9 @@ The types are independent. Execution (the input was read) does not imply influen
 
 `checks`, `signed_at`, `identity_mismatch` and `valid_at_signing_revoked_now` were added in v0.17.0, and `out_of_scope` in v0.26.0. A release older than one of them refuses a graph that has it, as it refuses any field or status it does not know.
 
-**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
+**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. Such a measurement that is also marked `unconfirmed` keeps the edge from being `cleared`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
 
-**Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
+**Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`. *Since v0.27.1*, a measurement with an invalid signature replaces none without one either.
 
 `verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`; `valid` → `out_of_scope` when the graph shows the record is outside its signer's scope). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
 
@@ -175,7 +180,8 @@ An artifact's status is the best path from the source, where each path is as str
 |---|---|
 | Artifact `id` empty or duplicate | error |
 | Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
-| Cycle anywhere in the graph | error |
+| Cycle in `edges` | error |
+| An edge of `left_out_edges` that is sure, that is also in `edges` or listed twice, or that lies on no cycle of the recorded edges; or that fails a check for edges | error |
 | Unknown evidence `type` or `verification`; `claimed_at` or `signed_at` not RFC 3339 | error |
 | `checks.signature` not one of its values; `checks.identity` missing when the signature is `valid`, or set when it is not; `identity_mismatch` or `valid_at_signing_revoked_now` without `checks`; `valid_at_signing_revoked_now` without `signed_at` | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
@@ -191,6 +197,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `score` or `stderr` on non-influence evidence; `builder` on non-execution evidence | warning |
 | `outcome` not one of its values, or on evidence that is not `execution` | error |
 | `by_name` on evidence that is not `execution` or `integrity`, or with `from_digest` | error |
+| `unconfirmed` on evidence that is not `influence` | error |
 | `from_datasets` or `to_datasets` on evidence that is not an OpenLineage record (`execution`, `unsigned`, no `source` or `source_digest`), not sorted, naming a dataset twice, or naming a dataset that end is not a version of | error |
 
 ## Influence reports
@@ -202,7 +209,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` | yes | `origin-trace/influence-report/v0` |
 | `method` | yes | Measurement method → `evidence.method` |
 | `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
-| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an OpenLineage `namespace/name`, the ID a graph in format v0 gave it) or an ID it had before artifacts were joined, so that a report written against an earlier graph still finds it. A name two artifacts keep is an error. The edge `from → to` must exist. |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an in-toto subject's name, the ID a graph in format v0 gave it) or an ID it was declared with before artifacts were joined. An ID made from a digest is not kept: when a record adds a digest of a preferred algorithm, the ID changes, and a report that uses the old one is refused. A full digest always finds the artifact. A full digest never matches a name or an ID, only a digest. A name two artifacts keep is an error, unless it is the ID of one. The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
 | `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |

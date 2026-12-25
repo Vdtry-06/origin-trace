@@ -405,7 +405,12 @@ func shownGaps(g *impact.GapReport) []impact.Gap {
 func gapsLine(g *impact.GapReport) string {
 	need := fmt.Sprintf("%d %s", g.NeedsReview, plural(g.NeedsReview, "finding needs", "findings need"))
 	s := fmt.Sprintf("%s review; %d %s at least one of them.", need, len(g.Ranked), plural(len(g.Ranked), "gap settles", "gaps settle"))
-	if len(g.Ranked) == 0 {
+	switch {
+	case g.LeftOut:
+		s = need + " review; their gaps are not ranked: the graph has edges left out for a cycle (left_out_edges)."
+	case len(g.Ranked) == 0 && g.Unpredicted:
+		s = need + " review; no ranked gap settles any of them on its own."
+	case len(g.Ranked) == 0:
 		s = need + " review; no single gap settles any of them."
 	}
 	if g.NoLeverage > 0 {
@@ -644,7 +649,11 @@ func graphLine(r *Report) string {
 		}
 		s += "; not evaluated as model or dataset: " + strings.Join(k, ", ")
 	}
-	return s + fmt.Sprintf("), %d edges.", c.Edges)
+	s += fmt.Sprintf("), %d edges", c.Edges)
+	if n := len(c.LeftOutEdges); n > 0 {
+		s += fmt.Sprintf(" and %d left out for a cycle", n)
+	}
+	return s + "."
 }
 
 // codeCell shows a reason code as code. Codes are lowercase letters,

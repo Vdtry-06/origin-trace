@@ -226,6 +226,8 @@ For each evidence, `verify` takes these steps:
 3. Checks the signature again.
 4. Checks that the record produces **this** evidence **on this edge**. For in-toto, the dependency and subject digests must match the two ends of the edge, and `builder`, `claimed_at`, `signer` and the digests must match the record. For influence, `from` and `to` must match the edge, and `method`, `score`, `stderr` and `claimed_at` must match the record.
 
+Later imports can add digests and names to an artifact, so the record is compared with what it names itself: any digest of the artifact, a version, a name the artifact keeps, or the ID it had. When a report names an end by something that is not a full digest and that two artifacts have now, the graph does not say which one the import found, and `verify` accepts both; name ends by full digest to rule that out. A result is matched to evidence with its own `ref`; a result without a `ref`, to evidence whose `ref` no result of the report gives.
+
 | Result | Meaning | Discrepancy |
 |---|---|---|
 | `ok` | the record verifies as stored and produces this evidence | |
@@ -245,7 +247,10 @@ A discrepancy means the graph claims more than its records support. `verify` the
 `impact -trust trust.json -reverify` runs `verify` first and analyses a copy of the graph with the re-verified statuses:
 
 - An edited score or a record that cannot be found counts as `invalid_signature`, so the evidence never counts.
-- Evidence with no source counts as `unverified`.
+- Evidence with no source counts as `unverified`, or stays `invalid_signature` if that is what the graph records. An unsigned measurement stays `unsigned`.
+- **A measurement that is dropped, because its record does not confirm it, does not leave the others to clear the edge** (*since v0.27.1*). This is so when its record gives something else, cannot be found, or has an invalid signature that the graph does not record as such, and when a measurement recorded as `invalid_signature` has no source file to check. What was measured is not known then: `needs_review`, with the note `a measurement on the edge could not be confirmed from its record, so never cleared`. This holds for any `method`, and never blocks `affected`.
+- **A signed measurement whose signature cannot be checked again** (no source file, no key in the trust root that verifies it, or no signature any more) counts as an unverified one, with the score the graph gives. So without `require_verified` it can make the edge `affected`, or clear it when it is low. Under `require_verified` it does not count, and since v0.27.1 it keeps the edge from clearing if its score plus margin reaches the threshold. An unsigned measurement does not: its file missing changes nothing.
+- `origin-trace-keyless verify -write` records both as [`unconfirmed`](graph-format.md#evidence), and running it again keeps the mark until the record verifies. Check the report and import it again.
 - Unlike `-trust` alone, `-reverify` may **upgrade** `unverified` evidence whose signature really verifies.
 
 Discrepancies are printed to stderr.

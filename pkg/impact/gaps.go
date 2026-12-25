@@ -69,6 +69,9 @@ const (
 	// GapInvalidByName: a measurement would clear the edge, but a record
 	// with an invalid signature names the input without a digest.
 	GapInvalidByName GapKind = "invalid_by_name"
+	// GapUnconfirmed: a measurement would clear the edge, but verify could
+	// not confirm another one on it from its record (Evidence.Unconfirmed).
+	GapUnconfirmed GapKind = "unconfirmed_measurement"
 	// GapTwoVersions: run R names two or more versions of a dataset as its
 	// output (or input), so its records of this version are needs_review at
 	// most (#126). The fill is a signed attestation of R that lists the
@@ -77,16 +80,16 @@ const (
 )
 
 // confirms reports whether a fill of this kind can make its part of a path
-// propagate. An invalid_by_name fill lets a measurement clear the edge: it
-// can only refute.
-func (k GapKind) confirms() bool { return k != GapInvalidByName }
+// propagate. An invalid_by_name or unconfirmed_measurement fill lets a
+// measurement clear the edge: it can only refute.
+func (k GapKind) confirms() bool { return k != GapInvalidByName && k != GapUnconfirmed }
 
 // refutes reports whether a record added today can show that a path does not
 // go through the gap: only a measurement below the threshold blocks an edge.
 // Import adds records next to existing ones and never replaces one, so for
 // the other kinds a refuting record changes nothing.
 func (k GapKind) refutes() bool {
-	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName
+	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName || k == GapUnconfirmed
 }
 
 // eitherWay reports whether settles_either_way is given: for the kinds that
@@ -137,6 +140,7 @@ type Gap struct {
 	named          string          // two_versions: the version
 	records        map[string]bool // version_unknown: the records it copies, by run ID or edge
 	virt           []int           // version_unknown, two_versions: indices into gapAnalysis.virt
+	adds           [][2]int        // the ends of the edges its fill adds, those into a source too (which virt has not)
 	edges          []int           // the edges its fill changes, ascending
 	nec            []int           // confirm-only: edges with no record outside the gap
 	group          *nameGroup      // by_name: the two records its fill needs
@@ -176,6 +180,12 @@ type GapReport struct {
 	ExactLimitSource string      `json:"exact_limit_source"`
 	Suggestion       *Suggestion `json:"suggestion,omitempty"`
 	Limits           []string    `json:"limits"`
+
+	// LeftOut: the graph has edges left out for a cycle, so no gap is
+	// ranked (naLeftOut). Unpredicted: a gap's fill would leave edges out
+	// (naLeftOutFill). For the reports' text.
+	LeftOut     bool `json:"-"`
+	Unpredicted bool `json:"-"`
 
 	all      []*Gap // every gap found, ranked or not (tests)
 	repeated []*Gap // the by_name gaps not raised, as repeating a version_unknown gap (tests)
@@ -321,6 +331,7 @@ type gapAnalysis struct {
 	nr         []int  // needs_review findings, by position, in report order
 	verd       []Status
 	edges      []lineage.Edge
+	uncertain  bool // an edge of edges is uncertain (lineage.Uncertain)
 	gaps       []*Gap
 	byKey      map[string]*Gap
 	touch      [][]int32 // per edge: gaps whose fill changes it
@@ -383,7 +394,7 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 	n := len(order)
 	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n), exactLimit: -1,
 		isSrc: make([]bool, n), r0: make([]bool, n), reach: make([]bool, n), rt: make([]bool, n),
-		edges: ix.Graph.Edges, byKey: map[string]*Gap{}}
+		edges: ix.Graph.Edges, uncertain: lineage.HasUncertain(ix.Graph), byKey: map[string]*Gap{}}
 	for i, id := range order {
 		a.pos[id] = i
 	}
@@ -490,6 +501,8 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 			a.versionEdges(g)
 		case GapInvalidByName:
 			g.na = naInvalidByName
+		case GapUnconfirmed:
+			g.na = naUnconfirmed
 		case GapUnverified, GapNotAccepted:
 			a.placeEdges(g)
 		case GapTwoVersions:
@@ -501,6 +514,11 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 	for _, g := range a.gaps {
 		if g.Kind == GapByName {
 			a.nameGroup(g)
+		}
+	}
+	for _, g := range a.gaps {
+		if g.na == "" && a.cycleWith(nil, g) {
+			g.na = naCycle
 		}
 	}
 	return a
@@ -679,6 +697,9 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			}
 		}
 	}
+	if lostMeasurement(e.Evidence) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared {
+		add(a.edgeGap(GapUnconfirmed, j))
+	}
 	// What decide saw.
 	accepted, scored, notVerified, otherMethods := false, false, false, false
 	var best, upper *float64
@@ -700,7 +721,7 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 		if v := effective(ev, a.opt.Trust, a.p); a.p.RequireVerified && v != lineage.SignatureValid {
 			notVerified = true
 			add(a.refGap(GapUnverified, ev.Ref, j, ""))
-			if (v == lineage.RevokedKey || v == lineage.OutOfScope) && ev.Type == lineage.Influence && ev.Score != nil &&
+			if (v == lineage.RevokedKey || v == lineage.OutOfScope || ev.Unconfirmed) && ev.Type == lineage.Influence && ev.Score != nil &&
 				*ev.Score < a.p.Threshold && *ev.Score+clearMargin(ev, a.p) >= a.p.Threshold {
 				closeBlock = true
 			}
@@ -783,8 +804,12 @@ func (a *gapAnalysis) necessary(g *Gap, j int, kept []lineage.Evidence) bool {
 // refuse, or the gap. It reports whether e was added.
 func (a *gapAnalysis) addVirt(g *Gap, e lineage.Edge) bool {
 	u, w := a.pos[e.From], a.pos[e.To]
-	if u == w || a.isSrc[w] || len(e.Evidence) == 0 || a.closesCycle(e) {
+	if u == w || len(e.Evidence) == 0 || a.closesCycle(e) {
 		return false
+	}
+	g.adds = append(g.adds, [2]int{u, w})
+	if a.isSrc[w] {
+		return false // a source keeps its status; the edge can still close a cycle
 	}
 	ve := virtEdge{gap: int32(g.id), from: u, to: w, existing: -1, edge: e}
 	for _, j := range a.ix.InEdgeIndices(e.To) {
@@ -888,6 +913,10 @@ func (a *gapAnalysis) placeEdges(g *Gap) {
 		places[v.To] = e.To
 		add = append(add, v)
 	}
+	if a.leavesOut(add) {
+		g.na = naLeftOutFill
+		return
+	}
 	for _, v := range add {
 		if refused[v.To] { // import refuses a record that closes a cycle
 			why = naCycle
@@ -981,6 +1010,10 @@ func (a *gapAnalysis) versionEdges(g *Gap) {
 			copies(j, e, true)
 		}
 	}
+	if a.leavesOut(es) {
+		g.na = naLeftOutFill
+		return
+	}
 	refused := map[string]bool{}
 	cyclic := make([]bool, len(es))
 	for i, e := range es {
@@ -1065,6 +1098,10 @@ func (a *gapAnalysis) twoVersionEdges(g *Gap) {
 		if !slices.ContainsFunc(es, func(x lineage.Edge) bool { return x.From == att.From && x.To == att.To }) {
 			es = append(es, att)
 		}
+	}
+	if a.leavesOut(es) {
+		g.na = naLeftOutFill
+		return
 	}
 	kept, cyclic := false, false
 	for _, e := range es {
@@ -1166,6 +1203,61 @@ func olRecord(ev lineage.Evidence) bool {
 	return ev.Type == lineage.Execution && ev.Source == "" && ev.Verification == lineage.Unsigned
 }
 
+// leavesOut reports whether importing the edges es, all of them, those into
+// a source too, would close a cycle that an uncertain edge lies on
+// (lineage.Uncertain), before the fill or after it. Import then leaves
+// uncertain edges out rather than refuse the records, so neither the passes
+// nor a copy of the graph say what the fill gives. An end of es that is not
+// in the graph is new content.
+func (a *gapAnalysis) leavesOut(es []lineage.Edge) bool {
+	if !a.uncertain && !slices.ContainsFunc(es, lineage.Uncertain) {
+		return false
+	}
+	// The graph has no cycle, so one takes an edge of es against the
+	// topological order, or one to or from new content. Its other edges are
+	// reachable from that edge's end, and none passes last, the highest
+	// position such an edge starts from: only edges found so are looked at.
+	last := -1
+	var stack []string
+	seen := map[string]bool{}
+	enter := func(id string) {
+		if i, ok := a.pos[id]; !seen[id] && (!ok || i <= last) {
+			seen[id] = true
+			stack = append(stack, id)
+		}
+	}
+	var ends []string
+	out := map[string][]lineage.Edge{}
+	for _, e := range es {
+		out[e.From] = append(out[e.From], e)
+		u, ok1 := a.pos[e.From]
+		w, ok2 := a.pos[e.To]
+		if ok1 && ok2 && u <= w {
+			continue
+		}
+		if ends = append(ends, e.To); ok1 {
+			last = max(last, u)
+		}
+	}
+	for _, id := range ends {
+		enter(id)
+	}
+	var near []lineage.Edge
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, j := range a.ix.OutEdgeIndices(id) {
+			near = append(near, a.edges[j])
+			enter(a.edges[j].To)
+		}
+		for _, e := range out[id] {
+			near = append(near, e)
+			enter(e.To)
+		}
+	}
+	return lineage.UncertainOnCycle(near)
+}
+
 // closesCycle reports whether adding e to the graph would close a cycle.
 func (a *gapAnalysis) closesCycle(e lineage.Edge) bool {
 	u, w := a.pos[e.From], a.pos[e.To]
@@ -1224,6 +1316,7 @@ type nameGroup struct {
 const (
 	naRepeats       = "the version_unknown gap of the same version and run asks the same question" // not reported
 	naInvalidByName = "no import refutes it today: a valid record that binds the input by digest adds an edge from a new version of the input, while the record with the invalid signature stays on the edge from the input and keeps it from clearing"
+	naUnconfirmed   = "what the measurement's record holds is not known: check the report, then import it again"
 	naNotPlace      = "the input is not a place or table without a version, so the fill cannot be named"
 	naNoWriter      = "no run in the graph wrote the input, by name or with a digest, so no import can record where the version that was read came from"
 	naWriterVersion = "no run in the graph wrote the input by name, only versions of it; which of them was read is a version_unknown question, not one a by_name fill answers"
@@ -1231,6 +1324,8 @@ const (
 	naManyWriters   = "several runs wrote the input; which of them wrote the version that was read is not known"
 	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
 	naCycle         = "the records would close a cycle, which import refuses"
+	naLeftOut       = "the graph has edges left out for a cycle (left_out_edges): importing a record can move edges in or out of them, and the ranking cannot predict what the import gives"
+	naLeftOutFill   = "the records would close a cycle through an edge that import is not sure of (recorded by name only, or by a run that did not complete): import would leave such edges out (left_out_edges), and the ranking cannot predict what that gives"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
 	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) would settle the version"
@@ -1339,6 +1434,15 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 			gr.reads, rj = append(gr.reads, e), append(rj, j)
 		}
 	}
+	records := slices.Clone(gr.writes)
+	for _, e := range gr.reads {
+		e.From = gr.id
+		records = append(records, e)
+	}
+	if a.leavesOut(records) {
+		g.na = naLeftOutFill
+		return
+	}
 	for _, w := range wj {
 		for _, r := range rj {
 			if u, v := int(a.tail[w]), int(a.head[r]); u == v || a.isSrc[v] || a.reaches(v, u) {
@@ -1386,6 +1490,7 @@ func (a *gapAnalysis) nameGroup(g *Gap) {
 			ve := virtEdge{gap: int32(g.id), from: int(a.tail[w]), to: int(a.head[r]), existing: -1,
 				chain: []lineage.Edge{gr.writes[wi], gr.reads[ri]}}
 			g.virt = append(g.virt, len(a.virt))
+			g.adds = append(g.adds, [2]int{ve.from, ve.to})
 			a.virt = append(a.virt, ve)
 			a.vin[ve.to] = append(a.vin[ve.to], int32(len(a.virt)-1))
 			if ve.from > ve.to {
@@ -1472,6 +1577,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 				if effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c := ev
 					c.Verification, c.Signer, c.SignedAt, c.Checks = lineage.SignatureValid, "", "", nil
+					c.Unconfirmed = false
 					c.FromDatasets, c.ToDatasets = nil, nil // OpenLineage records only
 					if c.Type != lineage.Influence {
 						c.Outcome = "" // the attestation import adds has none
@@ -1526,8 +1632,9 @@ func (a *gapAnalysis) hasDigest(id string) bool {
 // refuteEdge returns edge j with the record that refutes g: a measurement
 // below the threshold (influence_missing), each accepted measurement
 // measured again below it (influence_close: import replaces a measurement
-// with the same method and ref), or a valid record of the run that binds
-// the input by digest (invalid_by_name).
+// with the same method and ref), a valid record of the run that binds the
+// input by digest (invalid_by_name), or the edge without the measurements
+// that could not be confirmed (unconfirmed_measurement).
 func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 	e := a.edges[j]
 	switch g.Kind {
@@ -1545,6 +1652,8 @@ func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 		e.Evidence = evs
 	case GapInvalidByName:
 		e.Evidence = append(slices.Clip(e.Evidence), lineage.Evidence{Type: lineage.Execution, Ref: g.ref, Verification: lineage.SignatureValid})
+	case GapUnconfirmed:
+		e.Evidence = slices.DeleteFunc(slices.Clone(e.Evidence), func(ev lineage.Evidence) bool { return ev.Unconfirmed })
 	}
 	return e
 }
@@ -2264,7 +2373,7 @@ func (a *gapAnalysis) count() {
 	}
 	var groups [8][]*Gap
 	for _, g := range a.gaps {
-		if g.na == naTooCostly {
+		if g.na == naTooCostly || g.na == naCycle {
 			continue
 		}
 		cf := g.Kind.confirms() && conf.opens(g)
@@ -2470,13 +2579,24 @@ func applyNameGroup(g *lineage.Graph, x *Gap, gr *nameGroup) {
 
 // report counts, ranks and phrases the gaps.
 func (a *gapAnalysis) report(k int) *GapReport {
-	a.count()
+	if len(a.ix.Graph.LeftOutEdges) > 0 {
+		// The passes and the copies know Edges only: no number is given
+		// that an import may not give.
+		k = 0
+		for _, g := range a.gaps {
+			g.na = naLeftOut
+		}
+	} else {
+		a.count()
+	}
 	r := &GapReport{NeedsReview: len(a.nr), Ranked: []Gap{}, Limits: GapLimits, ExactLimit: a.exactLimit, all: slices.DeleteFunc(slices.Clone(a.gaps), func(g *Gap) bool { return g.repeats })}
 	for _, g := range a.gaps {
 		if g.repeats {
 			r.repeated = append(r.repeated, g)
 		}
 	}
+	r.LeftOut = len(a.ix.Graph.LeftOutEdges) > 0
+	r.Unpredicted = slices.ContainsFunc(a.gaps, func(g *Gap) bool { return g.na == naLeftOutFill })
 	var sug []*Gap
 	settles, method := 0, ""
 	if k > 1 {
@@ -2711,7 +2831,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 			if ev.Type == lineage.Influence && a.ix.ValidEvidence(*first, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
 				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
 				ms = append(ms, fmt.Sprintf("method %s, ref %s", ev.Method, ev.Ref))
-				signed = signed || ev.Verification == lineage.SignatureValid
+				signed = signed || ev.Verification == lineage.SignatureValid || ev.Unconfirmed && ev.Signer != ""
 			}
 		}
 		g.Action = fmt.Sprintf("measure the influence of %s on %s again with a smaller error (threshold %.3g)%s, and import it with the same method and ref as the measurement it replaces (%s), so that it replaces it: a report with another ref is added next to the old measurement, which still keeps the edge from clearing",
@@ -2722,6 +2842,9 @@ func (a *gapAnalysis) finish(g *Gap) {
 	case GapInvalidByName:
 		g.At = GapAt{Run: g.ref, Input: g.input}
 		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
+	case GapUnconfirmed:
+		g.At = GapAt{Edge: first.Key()}
+		g.Action = fmt.Sprintf("check the influence reports on %s that verify could not confirm, and import them again", first.Key())
 	}
 }
 
@@ -2808,23 +2931,34 @@ func methodClause(p lineage.Policy) string {
 }
 
 // cycleWith reports whether the edges the fills of S and g add close a cycle
-// together. One fill closes none on its own (versionEdges, placeEdges,
-// nameGroup), but two can: two versions of one table that both derive from it
-// cannot each be the version the other's run read.
+// together, edges into a source among them. No single edge does
+// (versionEdges, placeEdges, nameGroup), but two can: two versions of one
+// table that both derive from it cannot each be the version the other's run
+// read.
 func (a *gapAnalysis) cycleWith(S []*Gap, g *Gap) bool {
-	if len(g.virt) == 0 || !slices.ContainsFunc(S, func(x *Gap) bool { return len(x.virt) > 0 }) {
-		return false
-	}
 	out := map[int][]int{} // the edges the fills add
+	back := false
 	for _, x := range append(slices.Clip(S), g) {
-		for _, vi := range x.virt {
-			if ve := a.virt[vi]; ve.existing < 0 {
-				out[ve.from] = append(out[ve.from], ve.to)
-			}
+		for _, e := range x.adds {
+			out[e[0]] = append(out[e[0]], e[1])
+			back = back || e[0] > e[1]
 		}
 	}
-	for _, vi := range g.virt {
-		if a.virt[vi].existing < 0 && a.reachesWith(a.virt[vi].to, a.virt[vi].from, out) {
+	if !back { // every edge follows the topological order
+		return false
+	}
+	for _, e := range g.adds {
+		if a.reachesWith(e[1], e[0], out) {
+			return true
+		}
+	}
+	return false
+}
+
+// cyclic reports whether the fills of S close a cycle together.
+func (a *gapAnalysis) cyclic(S []*Gap) bool {
+	for i, g := range S {
+		if a.cycleWith(S[:i], g) {
 			return true
 		}
 	}
@@ -2926,9 +3060,10 @@ func (a *gapAnalysis) gapRuns(g *Gap) map[string]bool {
 // fills together (they close a cycle), and in the rare case where one fill
 // lowers what the others settle.
 func (a *gapAnalysis) suggest(k int) ([]*Gap, int, string) {
-	S, n, method := a.choose(k)
-	if m, ok := a.settledOnCopy(S); ok {
-		n = m
+	S, _, method := a.choose(k)
+	n, ok := a.settledOnCopy(S)
+	if !ok {
+		return nil, 0, "" // import may refuse them together: suggest nothing
 	}
 	return S, n, method
 }
@@ -3118,6 +3253,9 @@ func sameGaps(S, T []*Gap) bool {
 // are analysed on a copy of the graph; ok is false when import would refuse
 // them together, or when -gaps-exact allows no copy.
 func (a *gapAnalysis) settledTogether(S []*Gap) (n int, ok bool) {
+	if a.cyclic(S) {
+		return 0, false
+	}
 	if slices.ContainsFunc(S, a.needsCopy) {
 		if a.exactLimit == 0 {
 			return 0, false

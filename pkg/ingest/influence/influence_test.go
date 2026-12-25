@@ -448,3 +448,58 @@ func TestCollidingKeysAreNotDuplicates(t *testing.T) {
 		}
 	}
 }
+
+// TestWeakerCopyKeepsMeasurement: a copy of a measurement with an invalid
+// signature replaces none without one, in either order, and a signed
+// measurement marked unconfirmed is replaced only by a report that verifies.
+func TestWeakerCopyKeepsMeasurement(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(rand.Reader) // in memory only
+	root := rootFor(t, pub)
+	one := func(score string) string {
+		return report(`{"from":"` + digestD + `","to":"` + digestM1 + `","score":` + score + `,"ref":"r"}`)
+	}
+	st := statement(one("0.31"), digestM1)
+	other := strings.Replace(st, "0.31", "0.01", 1)
+	const signed, bare, invalid = "signed", "bare", "invalid"
+	load := func(kind string) []Report {
+		doc := map[string]string{signed: sign(key, "lab", st, st), bare: one("0.02"), invalid: sign(key, "lab", other, st)}[kind]
+		reps, _ := parseString(t, doc, kind+".json")
+		return reps
+	}
+	for _, tc := range []struct {
+		name          string
+		first         string
+		trusted, mark bool // the first import has the trust root; its evidence is then marked
+		second        string
+		score         float64
+		marked        bool
+	}{
+		{"never checked, then invalid", signed, false, false, invalid, 0.31, false},
+		{"unsigned, then invalid", bare, false, false, invalid, 0.02, false},
+		{"invalid, then unsigned", invalid, true, false, bare, 0.02, false},
+		{"invalid, then valid", invalid, true, false, signed, 0.31, false},
+		{"marked, then invalid", signed, false, true, invalid, 0.31, true},
+		{"marked and invalid, then invalid", invalid, true, true, invalid, 0.01, true},
+		{"marked, then unsigned", signed, false, true, bare, 0.31, true},
+		{"marked, then valid", signed, false, true, signed, 0.31, false},
+		{"marked and unsigned, then unsigned", bare, false, true, bare, 0.02, false},
+		{"unsigned, then valid", bare, false, false, signed, 0.31, false},
+	} {
+		r := root
+		if !tc.trusted {
+			r = nil
+		}
+		g, _ := mustImport(t, load(tc.first), r, baseGraph(t))
+		for i := range g.Edges {
+			for j := range g.Edges[i].Evidence {
+				if ev := &g.Edges[i].Evidence[j]; ev.Type == lineage.Influence && ev.Ref == "r" {
+					ev.Unconfirmed = tc.mark
+				}
+			}
+		}
+		g, _ = mustImport(t, load(tc.second), root, g)
+		if ev := influenceOn(g, "D", "M1", ""); len(ev) != 1 || *ev[0].Score != tc.score || ev[0].Unconfirmed != tc.marked {
+			t.Errorf("%s: %+v, want score %g, unconfirmed %t", tc.name, ev, tc.score, tc.marked)
+		}
+	}
+}

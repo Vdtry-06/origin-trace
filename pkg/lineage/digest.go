@@ -35,6 +35,32 @@ func AcceptedDigests(ds map[string]string) ([]string, error) {
 	return out, nil
 }
 
+// FullDigest returns v as "<alg>:<lowercase hex>" when it is a complete
+// digest of an accepted algorithm. A shortened one, such as an artifact ID,
+// is not.
+func FullDigest(v string) (string, bool) {
+	alg, hex, ok := strings.Cut(v, ":")
+	if !ok {
+		return "", false
+	}
+	var full bool
+	switch n := len(hex); alg {
+	case "sha256", "sha3_256", "sha512_256":
+		full = n == 64
+	case "sha384", "sha3_384":
+		full = n == 96
+	case "sha512", "sha3_512":
+		full = n == 128
+	case "gitCommit", "gitTree", "gitBlob", "gitTag":
+		full = n == 40 || n == 64
+	}
+	hex = strings.ToLower(hex)
+	if !full || !isHex(hex) {
+		return "", false
+	}
+	return alg + ":" + hex, true
+}
+
 func isHex(s string) bool {
 	if s == "" {
 		return false

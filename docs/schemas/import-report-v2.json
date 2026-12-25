@@ -163,6 +163,10 @@
         "existing_with_new_evidence": {
           "type": "integer",
           "minimum": 0
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [

@@ -1,6 +1,7 @@
 package influence
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -32,6 +33,8 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
+	// A measurement of an edge left out for a cycle is evidence on it too.
+	lineage.RestoreLeftOut(g)
 	m := &merger{g: g, byID: map[string]int{}, byDigest: map[string]int{}, byName: map[string][]int{},
 		seen: map[measurement]string{}, between: map[pair][]int{}}
 	for i, a := range g.Artifacts {
@@ -57,6 +60,7 @@ func toGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []linea
 	for _, rep := range reports {
 		m.add(rep)
 	}
+	lineage.SplitUncertain(g) // as it was: a measurement makes no edge sure
 	return g, m.issues, m.examined
 }
 
@@ -163,9 +167,9 @@ func (m *merger) add(rep Report) {
 		for j, x := range e.Evidence {
 			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
 				found = true
-				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
-						e.Key(), ev.Method, ev.Ref, ev.Verification)
+				if x.Keeps(ev) {
+					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the %s measurement on %s (method %s, ref %s): this one is %s and does not replace it",
+						cmp.Or(x.Verification, lineage.Unverified), e.Key(), ev.Method, ev.Ref, ev.Verification)
 				} else {
 					e.Evidence[j] = ev
 				}
@@ -178,14 +182,24 @@ func (m *merger) add(rep Report) {
 	}
 }
 
-// resolve finds the artifact v names: by ID or by full digest (any of the
-// artifact's digests), else by a version (series@version) or an ID the
-// artifact had before artifacts were joined, so that a report written
-// against an earlier graph still finds it. digest is the normalised
+// resolve finds the artifact v names. A full digest names content: it finds
+// the artifact that has it (any of its digests), never one that only has it
+// as a name or an ID, which a record can choose freely. Anything else is an
+// ID, else a version (series@version) or an ID the
+// artifact was declared with before artifacts were joined (one made from a
+// digest is not kept). digest is the normalised
 // digest when v matched by digest, "" otherwise.
 func (m *merger) resolve(v string) (idx int, digest string, err error) {
+	byDg, okDg := -1, false
+	if alg, hex, ok := strings.Cut(v, ":"); ok {
+		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
+			digest = dgs[0]
+			byDg, okDg = m.byDigest[digest]
+		}
+	}
+	_, full := lineage.FullDigest(v)
 	byID, okID := m.byID[v]
-	if names := m.byName[v]; !okID && len(names) > 0 {
+	if names := m.byName[v]; !full && !okID && len(names) > 0 {
 		if len(names) > 1 {
 			var ids []string
 			for _, i := range names {
@@ -195,20 +209,16 @@ func (m *merger) resolve(v string) (idx int, digest string, err error) {
 		}
 		byID, okID = names[0], true
 	}
-	byDg, okDg := -1, false
-	if alg, hex, ok := strings.Cut(v, ":"); ok {
-		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
-			digest = dgs[0]
-			byDg, okDg = m.byDigest[digest]
-		}
-	}
 	switch {
 	case okID && okDg && byID != byDg:
 		return 0, "", fmt.Errorf("%q is the ID of %s and the digest of %s", v, m.g.Artifacts[byID].ID, m.g.Artifacts[byDg].ID)
 	case okDg:
 		return byDg, digest, nil
-	case okID:
+	case okID && !full:
 		return byID, "", nil
+	}
+	if full && okID {
+		return 0, "", fmt.Errorf("%q matches no artifact digest; it is only the ID of one, and a full digest names content", v)
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", v)
 }

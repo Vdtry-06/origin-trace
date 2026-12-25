@@ -325,22 +325,25 @@ func describeCluster(c Cluster) string {
 }
 
 // addEvidence adds ev to e: evidence from the same record (type, ref,
-// from_digest, to_digest) is replaced, unless the one there is valid and ev
-// is not; then the valid one stays (with by_name added, which only caps the
-// edge) and a message says so. The datasets an OpenLineage record names
+// from_digest, to_digest, and for influence the method) is replaced, unless the one there is valid and ev
+// is not, or for influence unless it Keeps; then the one there stays (with
+// by_name added, which only caps the edge) and a message says so. The datasets an OpenLineage record names
 // its ends as are those of both copies.
 func addEvidence(e *Edge, ev Evidence) string {
 	for i, x := range e.Evidence {
 		if x.Type != ev.Type || x.Ref != ev.Ref || x.FromDigest != ev.FromDigest || x.ToDigest != ev.ToDigest {
 			continue
 		}
+		if ev.Type == Influence && (x.Method != ev.Method || x.Unconfirmed != ev.Unconfirmed) {
+			continue // another measurement, as in import influence; a mark is never lost
+		}
 		if OpenLineageRecord(x) && OpenLineageRecord(ev) {
 			ev.FromDatasets = UnionDatasets(x.FromDatasets, ev.FromDatasets)
 			ev.ToDatasets = UnionDatasets(x.ToDatasets, ev.ToDatasets)
 		}
-		if x.Verification == SignatureValid && ev.Verification != SignatureValid {
+		if x.Verification == SignatureValid && ev.Verification != SignatureValid || ev.Type == Influence && x.Keeps(ev) {
 			e.Evidence[i].ByName = x.ByName || ev.ByName
-			return fmt.Sprintf("kept the valid %s evidence: a copy of the same record that is %s does not replace it", ev.Type, ev.Verification)
+			return fmt.Sprintf("kept the %s %s evidence: a copy of the same record that is %s does not replace it", cmp.Or(x.Verification, Unverified), ev.Type, ev.Verification)
 		}
 		e.Evidence[i] = ev
 		return ""

@@ -89,6 +89,9 @@ type Edges struct {
 	OtherRelations Other          `json:"other_relations"`
 	// WithoutEvidence counts edges with no evidence at all.
 	WithoutEvidence int `json:"without_evidence"`
+	// LeftOut counts the edges left out for a cycle (left_out_edges); the
+	// other edge and evidence counts do not include them. Absent when 0.
+	LeftOut int `json:"left_out,omitempty"`
 }
 
 // Evidence counts evidence.
@@ -165,7 +168,7 @@ func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report
 	}
 	s.Artifacts.OtherKinds.Distinct = len(otherKinds)
 
-	s.Edges = Edges{Total: len(g.Edges), ByRelation: zeros(relations)}
+	s.Edges = Edges{Total: len(g.Edges), LeftOut: len(g.LeftOutEdges), ByRelation: zeros(relations)}
 	otherRelations := map[string]bool{}
 	types := make([]string, len(evidenceTypes))
 	for i, t := range evidenceTypes {

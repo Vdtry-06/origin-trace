@@ -184,7 +184,7 @@ func runVersions(g *Graph, least int) []RunVersions {
 			}
 		}
 	}
-	for _, e := range g.Edges {
+	for _, e := range g.RecordedEdges() {
 		for _, ev := range e.Evidence {
 			if !OpenLineageRecord(ev) || ev.Ref == "" {
 				continue
