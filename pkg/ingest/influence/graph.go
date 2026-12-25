@@ -185,8 +185,8 @@ func (m *merger) add(rep Report) {
 // the artifact that has it (any of its digests), never one that only has it
 // as a name or an ID, which a record can choose freely. Anything else is an
 // ID, else a version (series@version) or an ID the
-// artifact had before artifacts were joined, so that a report written
-// against an earlier graph still finds it. digest is the normalised
+// artifact was declared with before artifacts were joined (one made from a
+// digest is not kept). digest is the normalised
 // digest when v matched by digest, "" otherwise.
 func (m *merger) resolve(v string) (idx int, digest string, err error) {
 	byDg, okDg := -1, false
@@ -215,6 +215,9 @@ func (m *merger) resolve(v string) (idx int, digest string, err error) {
 		return byDg, digest, nil
 	case okID && !full:
 		return byID, "", nil
+	}
+	if full && okID {
+		return 0, "", fmt.Errorf("%q matches no artifact digest; it is only the ID of one, and a full digest names content", v)
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", v)
 }

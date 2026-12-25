@@ -106,6 +106,13 @@ type Evidence struct {
 	// signed DSSE payload, or of the JSON value for a record without an
 	// envelope.
 	SourceDigest string `json:"source_digest,omitempty"`
+	// Unconfirmed is set on an influence measurement that verify could not
+	// confirm (reverify.Apply): its record is missing or changed, does not
+	// give this measurement, or has a signature that no longer verifies.
+	// impact then does not let other measurements clear the edge in its
+	// place. Importing the report again replaces the evidence, and the
+	// mark with it. Since v0.27.1.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // RecordPath is the file re-verification reads for ev, or "" when there is

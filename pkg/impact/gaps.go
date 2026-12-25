@@ -69,6 +69,9 @@ const (
 	// GapInvalidByName: a measurement would clear the edge, but a record
 	// with an invalid signature names the input without a digest.
 	GapInvalidByName GapKind = "invalid_by_name"
+	// GapUnconfirmed: a measurement would clear the edge, but verify could
+	// not confirm another one on it from its record (Evidence.Unconfirmed).
+	GapUnconfirmed GapKind = "unconfirmed_measurement"
 	// GapTwoVersions: run R names two or more versions of a dataset as its
 	// output (or input), so its records of this version are needs_review at
 	// most (#126). The fill is a signed attestation of R that lists the
@@ -77,16 +80,16 @@ const (
 )
 
 // confirms reports whether a fill of this kind can make its part of a path
-// propagate. An invalid_by_name fill lets a measurement clear the edge: it
-// can only refute.
-func (k GapKind) confirms() bool { return k != GapInvalidByName }
+// propagate. An invalid_by_name or unconfirmed_measurement fill lets a
+// measurement clear the edge: it can only refute.
+func (k GapKind) confirms() bool { return k != GapInvalidByName && k != GapUnconfirmed }
 
 // refutes reports whether a record added today can show that a path does not
 // go through the gap: only a measurement below the threshold blocks an edge.
 // Import adds records next to existing ones and never replaces one, so for
 // the other kinds a refuting record changes nothing.
 func (k GapKind) refutes() bool {
-	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName
+	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName || k == GapUnconfirmed
 }
 
 // eitherWay reports whether settles_either_way is given: for the kinds that
@@ -498,6 +501,8 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 			a.versionEdges(g)
 		case GapInvalidByName:
 			g.na = naInvalidByName
+		case GapUnconfirmed:
+			g.na = naUnconfirmed
 		case GapUnverified, GapNotAccepted:
 			a.placeEdges(g)
 		case GapTwoVersions:
@@ -692,6 +697,9 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			}
 		}
 	}
+	if lostMeasurement(e.Evidence) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared {
+		add(a.edgeGap(GapUnconfirmed, j))
+	}
 	// What decide saw.
 	accepted, scored, notVerified, otherMethods := false, false, false, false
 	var best, upper *float64
@@ -713,7 +721,7 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 		if v := effective(ev, a.opt.Trust, a.p); a.p.RequireVerified && v != lineage.SignatureValid {
 			notVerified = true
 			add(a.refGap(GapUnverified, ev.Ref, j, ""))
-			if (v == lineage.RevokedKey || v == lineage.OutOfScope) && ev.Type == lineage.Influence && ev.Score != nil &&
+			if (v == lineage.RevokedKey || v == lineage.OutOfScope || ev.Unconfirmed) && ev.Type == lineage.Influence && ev.Score != nil &&
 				*ev.Score < a.p.Threshold && *ev.Score+clearMargin(ev, a.p) >= a.p.Threshold {
 				closeBlock = true
 			}
@@ -1308,6 +1316,7 @@ type nameGroup struct {
 const (
 	naRepeats       = "the version_unknown gap of the same version and run asks the same question" // not reported
 	naInvalidByName = "no import refutes it today: a valid record that binds the input by digest adds an edge from a new version of the input, while the record with the invalid signature stays on the edge from the input and keeps it from clearing"
+	naUnconfirmed   = "what the measurement's record holds is not known: check the report, then import it again"
 	naNotPlace      = "the input is not a place or table without a version, so the fill cannot be named"
 	naNoWriter      = "no run in the graph wrote the input, by name or with a digest, so no import can record where the version that was read came from"
 	naWriterVersion = "no run in the graph wrote the input by name, only versions of it; which of them was read is a version_unknown question, not one a by_name fill answers"
@@ -1568,6 +1577,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 				if effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c := ev
 					c.Verification, c.Signer, c.SignedAt, c.Checks = lineage.SignatureValid, "", "", nil
+					c.Unconfirmed = false
 					c.FromDatasets, c.ToDatasets = nil, nil // OpenLineage records only
 					if c.Type != lineage.Influence {
 						c.Outcome = "" // the attestation import adds has none
@@ -1622,8 +1632,9 @@ func (a *gapAnalysis) hasDigest(id string) bool {
 // refuteEdge returns edge j with the record that refutes g: a measurement
 // below the threshold (influence_missing), each accepted measurement
 // measured again below it (influence_close: import replaces a measurement
-// with the same method and ref), or a valid record of the run that binds
-// the input by digest (invalid_by_name).
+// with the same method and ref), a valid record of the run that binds the
+// input by digest (invalid_by_name), or the edge without the measurements
+// that could not be confirmed (unconfirmed_measurement).
 func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 	e := a.edges[j]
 	switch g.Kind {
@@ -1641,6 +1652,8 @@ func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 		e.Evidence = evs
 	case GapInvalidByName:
 		e.Evidence = append(slices.Clip(e.Evidence), lineage.Evidence{Type: lineage.Execution, Ref: g.ref, Verification: lineage.SignatureValid})
+	case GapUnconfirmed:
+		e.Evidence = slices.DeleteFunc(slices.Clone(e.Evidence), func(ev lineage.Evidence) bool { return ev.Unconfirmed })
 	}
 	return e
 }
@@ -2829,6 +2842,9 @@ func (a *gapAnalysis) finish(g *Gap) {
 	case GapInvalidByName:
 		g.At = GapAt{Run: g.ref, Input: g.input}
 		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
+	case GapUnconfirmed:
+		g.At = GapAt{Edge: first.Key()}
+		g.Action = fmt.Sprintf("check the influence reports on %s that verify could not confirm, and import them again", first.Key())
 	}
 }
 

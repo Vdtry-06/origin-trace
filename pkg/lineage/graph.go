@@ -282,6 +282,9 @@ func Build(g *Graph) (*Index, []Issue) {
 			if ev.ByName && ev.Type != Execution && ev.Type != Integrity {
 				errf(where, "by_name set on %s evidence; only execution and integrity evidence have it", ev.Type)
 			}
+			if ev.Unconfirmed && ev.Type != Influence {
+				errf(where, "unconfirmed set on %s evidence; only influence evidence has it", ev.Type)
+			}
 			if ev.ByName && ev.FromDigest != "" {
 				errf(where, "by_name set on evidence that commits to from_digest %s", ev.FromDigest)
 			}

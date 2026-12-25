@@ -692,6 +692,7 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	// record is never stronger than it would be if valid, so an outcome
 	// record, which does not block cleared when valid, adds nothing.
 	invalidByName := onlyByName(all, counted) && !byName
+	lost := lostMeasurement(all)
 	s, note := decide(ix, e, p, opt)
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
@@ -707,6 +708,10 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if invalidByName && s == Cleared {
 		s = NeedsReview
 		note += "; a record with an invalid signature names the input without a digest, so never cleared"
+	}
+	if lost && s == Cleared {
+		s = NeedsReview
+		note += "; " + unconfirmedNote
 	}
 	if len(outcomes) > 0 && s != Cleared {
 		// Only runs that did not complete record the edge: the input was
@@ -844,6 +849,21 @@ func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []str
 	return kept, invalid
 }
 
+// unconfirmedNote ends the note of an edge lostMeasurement keeps from
+// clearing.
+const unconfirmedNote = "a measurement on the edge could not be confirmed from its record, so never cleared"
+
+// lostMeasurement reports whether evs hold an influence measurement that
+// verify marked unconfirmed and that does not count: what it measured is
+// not known, whatever score and method the graph gives, so the others do
+// not clear the edge. Like an invalid record that names its input without a
+// digest, it blocks neither affected nor needs_review.
+func lostMeasurement(evs []lineage.Evidence) bool {
+	return slices.ContainsFunc(evs, func(ev lineage.Evidence) bool {
+		return ev.Type == lineage.Influence && ev.Unconfirmed && ev.Verification == lineage.InvalidSignature
+	})
+}
+
 // decide is verdict for evidence that may count.
 func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	var have, accepted, notVerified, otherMethods []string
@@ -860,8 +880,9 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// blocker is a signed measurement that does not count (revoked_key or
 	// out_of_scope) and that, counted, would keep the edge from clearing:
 	// under require_verified it never decides, but it stops a clear (RFC
-	// 0004 §2). An unsigned measurement does not (#119), and one with an
-	// invalid signature changes nothing.
+	// 0004 §2), and so does one that counted until its record could not be
+	// checked again (Unconfirmed). An unsigned measurement does not (#119),
+	// and one with an invalid signature changes nothing here (verdict).
 	var blocker *lineage.Evidence
 	var blockerWhy string
 	for _, ev := range e.Evidence {
@@ -897,6 +918,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 					why = "signed by a revoked key or identity"
 					if ev.Signer != "" {
 						why = "signed by " + ev.Signer + ", revoked"
+					}
+				default:
+					if ev.Unconfirmed {
+						why = "that could not be confirmed from its record"
 					}
 				}
 				if why != "" && ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&

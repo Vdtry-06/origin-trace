@@ -334,8 +334,8 @@ func addEvidence(e *Edge, ev Evidence) string {
 		if x.Type != ev.Type || x.Ref != ev.Ref || x.FromDigest != ev.FromDigest || x.ToDigest != ev.ToDigest {
 			continue
 		}
-		if ev.Type == Influence && x.Method != ev.Method {
-			continue // another measurement, as in import influence
+		if ev.Type == Influence && (x.Method != ev.Method || x.Unconfirmed != ev.Unconfirmed) {
+			continue // another measurement, as in import influence; a mark is never lost
 		}
 		if OpenLineageRecord(x) && OpenLineageRecord(ev) {
 			ev.FromDatasets = UnionDatasets(x.FromDatasets, ev.FromDatasets)
