@@ -208,13 +208,12 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	defer root.Close()
 
 	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
-		byID: map[string]lineage.Artifact{}, byDigest: map[string]string{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
+		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
 		digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
-		dgs, _ := lineage.AcceptedDigests(a.Digests)
-		for _, d := range dgs {
-			v.byDigest[d] = a.ID
+		if a.Digest() != "" {
+			v.byDigest[normDigest(a.Digest())] = a
 		}
 	}
 	for id, a := range v.byID {
@@ -289,13 +288,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 // invalid_signature when the record does not produce the evidence or cannot
 // be found; unverified when there is no source to check. Skipped evidence
 // keeps its status; a skipped revoked_key (no source record) loses signed_at
-// and checks. A record recorded as invalid_signature stays so when there is
-// no source to check: not finding it does not make it count. Neither does an
-// unsigned measurement become unverified, which means signed.
-//
-// An influence measurement that is not confirmed is marked Unconfirmed
-// (unconfirmed). Applying the findings of a second Verify to the result
-// never loses a mark that the records do not lift.
+// and checks.
 func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	out, err := g.Clone()
 	if err != nil {
@@ -304,9 +297,6 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	for _, f := range rep.Findings {
 		e, _ := out.RecordedEdge(f.EdgeNumber(out))
 		ev := &e.Evidence[f.EvidenceIndex]
-		if ev.Type == lineage.Influence && f.Result != Skipped {
-			ev.Unconfirmed = unconfirmed(f, stored(*ev), ev.Unconfirmed)
-		}
 		switch f.Result {
 		case OK, Upgraded, StatusChanged, Downgraded:
 			ev.Verification = f.Actual
@@ -317,10 +307,7 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		case ContentMismatch, RecordNotFound:
 			ev.Verification, ev.Checks, ev.SignedAt = lineage.InvalidSignature, nil, ""
 		case SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless:
-			if st := stored(*ev); st != lineage.InvalidSignature && !(st == lineage.Unsigned && ev.Type == lineage.Influence) {
-				ev.Verification = lineage.Unverified
-			}
-			ev.Checks, ev.SignedAt = nil, ""
+			ev.Verification, ev.Checks, ev.SignedAt = lineage.Unverified, nil, ""
 		case Skipped:
 			if stored(*ev) == lineage.RevokedKey {
 				ev.Checks, ev.SignedAt = nil, ""
@@ -328,24 +315,6 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		}
 	}
 	return out, nil
-}
-
-// unconfirmed reports whether finding f leaves a measurement, recorded with
-// status st, unconfirmed; marked says that it was before. A record that
-// gives the measurement confirms it when its signature verifies, or, for a
-// measurement not marked, when its status is still the one recorded. Any
-// other status says that the record is not as it was: unverified means that
-// it was signed. A record that cannot be read confirms nothing, except that
-// an unsigned measurement claims no signature that could be checked: it
-// counts, or not, as it did.
-func unconfirmed(f Finding, st lineage.Verification, marked bool) bool {
-	switch f.Result {
-	case ContentMismatch, RecordNotFound:
-		return true
-	case OK, Upgraded, StatusChanged, Downgraded:
-		return !verifiedBy(f.Actual) && (marked || f.Actual != st)
-	}
-	return marked || st != lineage.Unsigned
 }
 
 // parsed is one source file, read once (once) by whichever check needs it
@@ -379,7 +348,7 @@ type recordProv struct {
 	once       sync.Once
 	prov       intoto.Provenance
 	err        error
-	deps, subj digestsOf
+	deps, subj map[string]bool
 }
 
 // bundleKey names a Sigstore verification: a record, and the digest of the
@@ -410,17 +379,13 @@ type verifier struct {
 	graphDir, base string
 	// shownBase is the base as the caller gave it, for messages: reports
 	// never print an absolute path the user did not type.
-	shownBase string
-	root      *os.Root
-	trust     *trust.Root
-	sigstore  SigstoreVerifier
-	byID      map[string]lineage.Artifact
-	byDigest  map[string]string // each accepted digest -> artifact ID
+	shownBase      string
+	root           *os.Root
+	trust          *trust.Root
+	sigstore       SigstoreVerifier
+	byID, byDigest map[string]lineage.Artifact
 	// digests holds each artifact's digests as "<alg>:<hex>", normalized.
 	digests map[string][]string
-	// nameOf counts the artifacts that have each name (nameCount).
-	nameOnce sync.Once
-	nameOf   map[string]int
 	// paths holds within's answer for each source path seen (a pathResult).
 	paths   sync.Map
 	filesMu sync.Mutex
@@ -528,7 +493,7 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 			var a lineage.Verification
 			var signer, why string
 			if v.sigstore != nil && s.Bundle != nil {
-				out := v.verifyBundle(p, i, *ev, v.subjectDigest(p, i, e.To))
+				out := v.verifyBundle(p, i, *ev, v.byID[e.To].Digest())
 				o, a, signer = &out, out.Status, out.Signer
 			} else {
 				a, signer, why = v.statementSig(p, i)
@@ -779,54 +744,25 @@ func signerMismatch(ev *lineage.Evidence, actual lineage.Verification, signer st
 	return ""
 }
 
-// digestsOf holds the digests a record names artifacts by: true for those
-// that are the first, in order of preference, of a descriptor. Import
-// records that one in integrity evidence.
-type digestsOf map[string]bool
-
-func digestSet(rds []intoto.ResourceDescriptor) digestsOf {
-	out := digestsOf{}
+func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
+	out := map[string]bool{}
 	for _, d := range rds {
 		dgs, _ := lineage.AcceptedDigests(d.Digest)
-		for i, x := range dgs {
-			out[x] = out[x] || i == 0
+		for _, x := range dgs {
+			out[x] = true
 		}
 	}
 	return out
 }
 
-// anyDigest reports whether set names one of artifact id's digests.
-func (v *verifier) anyDigest(id string, set digestsOf) bool {
+// anyDigest reports whether one of artifact id's digests is in set.
+func (v *verifier) anyDigest(id string, set map[string]bool) bool {
 	for _, d := range v.digests[id] {
-		if _, ok := set[d]; ok {
+		if set[d] {
 			return true
 		}
 	}
 	return false
-}
-
-// recorded returns, sorted, the digests of artifact id that import records
-// from set. The artifact may have others by now, from other records.
-func (v *verifier) recorded(id string, set digestsOf) []string {
-	var out []string
-	for _, d := range v.digests[id] {
-		if set[d] {
-			out = append(out, d)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// subjectDigest is the digest statement i of p names artifact id by, which
-// a Sigstore bundle is verified for; the artifact's own when it names none.
-func (v *verifier) subjectDigest(p *parsed, i int, id string) string {
-	if rp := v.provenance(p, i); rp.err == nil {
-		if ds := v.recorded(id, rp.subj); len(ds) > 0 {
-			return ds[0]
-		}
-	}
-	return v.byID[id].Digest()
 }
 
 // namesTable reports whether a dependency without a digest names the
@@ -884,7 +820,7 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 	}
 	prov := &rp.prov
 	var m []string
-	from := v.byID[e.From]
+	from, to := v.byID[e.From], v.byID[e.To]
 	deps, subj := rp.deps, rp.subj
 	// How the record names the input: by digest, or without one (a
 	// warehouse table, or a file or object by its uri). The evidence's
@@ -925,14 +861,12 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
 		}
 	case lineage.Integrity:
-		// The digests the record names, not the ones the artifacts have
-		// now: a later record may have added one.
-		wantFrom, wantTo := v.recorded(e.From, deps), v.recorded(e.To, subj)
+		wantFrom := from.Digest()
 		if ev.ByName {
-			wantFrom = []string{""} // the record binds no digest for this input
+			wantFrom = "" // the record binds no digest for this input
 		}
-		if !slices.Contains(wantFrom, normDigest(ev.FromDigest)) || !slices.Contains(wantTo, normDigest(ev.ToDigest)) {
-			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, strings.Join(wantFrom, ", "), strings.Join(wantTo, ", ")))
+		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest() {
+			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest()))
 		}
 	}
 	if s := signerMismatch(ev, actual, signer); s != "" {
@@ -941,118 +875,39 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 	return m
 }
 
-// names reports whether val, an end of a result, names artifact id, and
-// whether it does so for certain: as import finds it in the graph as it is
-// now. Import may have run on an earlier graph, where val was the ID the
-// artifact had, or a name only it had; then it names id, but not for
-// certain. A full digest names content, so it is always certain.
-func (v *verifier) names(val, id string) (names, certain bool) {
-	if d, ok := lineage.FullDigest(val); ok {
-		return v.byDigest[d] == id, true
+// resolve maps a report's from/to value to an artifact ID (by ID or digest).
+func (v *verifier) resolve(val string) string {
+	if a, ok := v.byID[val]; ok {
+		return a.ID
 	}
-	if val == id || v.byDigest[normDigest(val)] == id {
-		return true, true
-	}
-	a := v.byID[id]
-	n := slices.ContainsFunc(a.Series, func(m lineage.Membership) bool { return m.Version != "" && m.Ref() == val }) ||
-		slices.ContainsFunc(a.Names, func(n lineage.Name) bool { return n.Name == val })
-	if n {
-		_, isID := v.byID[val]
-		return true, !isID && v.nameCount(val) == 1
-	}
-	// The ID content gets from a digest: it changes when a record adds a
-	// digest of a preferred algorithm.
-	return slices.ContainsFunc(v.digests[id], func(d string) bool { return lineage.DigestID(d) == val }), false
-}
-
-// nameCount returns how many artifacts have n as a version or a name.
-func (v *verifier) nameCount(n string) int {
-	v.nameOnce.Do(func() {
-		v.nameOf = map[string]int{}
-		for _, a := range v.byID {
-			seen := map[string]bool{}
-			for _, m := range a.Series {
-				if m.Version != "" {
-					seen[m.Ref()] = true
-				}
-			}
-			for _, x := range a.Names {
-				seen[x.Name] = true
-			}
-			for x := range seen {
-				v.nameOf[x]++
+	if alg, hex, ok := strings.Cut(val, ":"); ok {
+		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
+			if a, ok := v.byDigest[dgs[0]]; ok {
+				return a.ID
 			}
 		}
-	})
-	return v.nameOf[n]
-}
-
-// candidates returns the results of r that evidence ev on edge e can come
-// from. A result with ev's ref comes before one without a ref, whose
-// evidence has the report file as ref; one that names both ends for certain
-// (names) before one that does not. Several are left when one report
-// measured what were two edges then.
-func (v *verifier) candidates(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report) []*influence.Result {
-	var best []*influence.Result
-	top := -1
-	for i := range r.Results {
-		x := &r.Results[i]
-		if x.Relation != "" && x.Relation != e.Relation || x.Ref != "" && x.Ref != ev.Ref {
-			continue
-		}
-		from, sureFrom := v.names(x.From, e.From)
-		to, sureTo := v.names(x.To, e.To)
-		if !from || !to {
-			continue
-		}
-		rank := 0
-		if x.Ref != "" {
-			rank += 2
-		}
-		if sureFrom && sureTo {
-			rank++
-		}
-		if rank > top {
-			top, best = rank, nil
-		}
-		if rank == top {
-			best = append(best, x)
-		}
 	}
-	return best
+	return ""
 }
 
 // checkInfluence lists how report r fails to produce evidence ev on edge e.
 func (v *verifier) checkInfluence(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report, actual lineage.Verification, signer string) []string {
-	results := v.candidates(e, ev, r)
-	if len(results) == 0 {
-		return []string{fmt.Sprintf("wrong edge: the report has no result for %s -> %s", e.From, e.To)}
-	}
-	var m []string
-	for i, res := range results {
-		x := checkResult(ev, res)
-		if i == 0 || len(x) == 0 {
-			m = x
-		}
-		if len(x) == 0 {
+	var res *influence.Result
+	for i := range r.Results {
+		x := &r.Results[i]
+		if v.resolve(x.From) == e.From && v.resolve(x.To) == e.To &&
+			(x.Relation == "" || x.Relation == e.Relation) && (x.Ref == "" || x.Ref == ev.Ref) {
+			res = x
 			break
 		}
 	}
+	if res == nil {
+		return []string{fmt.Sprintf("wrong edge: the report has no result for %s -> %s", e.From, e.To)}
+	}
+	var m []string
 	if ev.Method != r.Method {
 		m = append(m, fmt.Sprintf("method %q, record %q", ev.Method, r.Method))
 	}
-	if ev.ClaimedAt != r.MeasuredAt {
-		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, r.MeasuredAt))
-	}
-	if s := signerMismatch(ev, actual, signer); s != "" {
-		m = append(m, s)
-	}
-	return m
-}
-
-// checkResult lists how the numbers of ev differ from those of res.
-func checkResult(ev *lineage.Evidence, res *influence.Result) []string {
-	var m []string
 	if ev.Score == nil || *ev.Score != *res.Score {
 		got := "none"
 		if ev.Score != nil {
@@ -1062,6 +917,12 @@ func checkResult(ev *lineage.Evidence, res *influence.Result) []string {
 	}
 	if (ev.StdErr == nil) != (res.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *res.StdErr) {
 		m = append(m, "stderr differs from the record")
+	}
+	if ev.ClaimedAt != r.MeasuredAt {
+		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, r.MeasuredAt))
+	}
+	if s := signerMismatch(ev, actual, signer); s != "" {
+		m = append(m, s)
 	}
 	return m
 }

@@ -60,13 +60,3 @@ func TestLoadIndexesRecords(t *testing.T) {
 		}
 	}
 }
-
-func mustRoot(t *testing.T, dir string) *os.Root {
-	t.Helper()
-	r, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close() })
-	return r
-}
