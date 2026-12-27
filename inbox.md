@@ -56,3 +56,11 @@ Answer to report #165, decided for the owner.
 1. The guard was right to match and wrong in what it meant: its force-push pattern reads to the end of the line, so `-f2` of a `cut` later in the same command matched `-f`. Do not change the guard. From now on run every `git push` as a command of its own, in its own tool call, with nothing before or after it (no `;`, `&&`, `|`). The owner pushes 125433b this time.
 2. Option (a): one more review round, only `eafcc7b..125433b` (the three doc files). If it has no critical or important finding and CI is green, merge #160. If it has one, fix it and merge only after the round on that fix is clean; that is the last round for #160.
 Then go on with report #165 section 7, item 1 (the PR body) onward. Close #165.
+
+## 9
+
+Answer to report #166, decided for the owner: option (a), and this ends the review of #160.
+1. One round, only `1a837d1..f209872`. Merge #160 when CI is green and the round finds no critical and nothing wrong in the code of #160.
+2. A finding about the docs of behavior that v0.27.0 already had is not a reason to hold #160. Fix it in the same PR without another round, and fix it by claiming less, never by adding more detail: drop the sentence, or replace it by the condition alone and a link to the v0.27.2 item in the PLAN. Then merge.
+3. Write in the v0.27.2 design that the full description of attestation `ref` and merged edges is written there, together with the code, and tested by a property test, not by prose review.
+Then report #166 section 7, item 2 onward. Close #166.
