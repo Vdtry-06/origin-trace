@@ -116,7 +116,10 @@ type SigstoreVerifier interface {
 
 // Finding is the outcome for one evidence.
 type Finding struct {
-	Edge          string               `json:"edge"`
+	Edge string `json:"edge"`
+	// List names the graph's list the edge is in when that is not "edges":
+	// ListLeftOut. EdgeIndex is the index in that list.
+	List          string               `json:"list,omitempty"`
 	EdgeIndex     int                  `json:"edge_index"`
 	EvidenceIndex int                  `json:"evidence_index"`
 	Type          lineage.EvidenceType `json:"type"`
@@ -135,6 +138,18 @@ type Finding struct {
 	// revoked_key: Apply records it, since the evidence's own signer may be
 	// a key ID the record only claimed (#33).
 	signer string
+}
+
+// ListLeftOut is Finding.List for an edge left out for a cycle.
+const ListLeftOut = "left_out_edges"
+
+// EdgeNumber returns the number of f's edge in g, the graph verified
+// (lineage.Graph.RecordedEdge).
+func (f Finding) EdgeNumber(g *lineage.Graph) int {
+	if f.List == ListLeftOut {
+		return len(g.Edges) + f.EdgeIndex
+	}
+	return f.EdgeIndex
 }
 
 // Count is the number of findings with one result.
@@ -211,7 +226,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	rep := &Report{Schema: Schema, Base: filepath.ToSlash(opt.Base)}
 	type at struct{ ei, vi int }
 	var all []at
-	for ei, e := range g.Edges {
+	for ei, e := range g.RecordedEdges() {
 		for vi := range e.Evidence {
 			all = append(all, at{ei, vi})
 		}
@@ -233,10 +248,13 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 				}
 				for j := lo; j < min(lo+chunk, len(all)); j++ {
 					x := all[j]
-					e := &g.Edges[x.ei]
+					e, leftOut := g.RecordedEdge(x.ei)
 					ev := &e.Evidence[x.vi]
 					f := v.check(e, ev)
 					f.Edge, f.EdgeIndex, f.EvidenceIndex, f.Type = e.Key(), x.ei, x.vi, ev.Type
+					if leftOut {
+						f.List, f.EdgeIndex = ListLeftOut, x.ei-len(g.Edges)
+					}
 					f.Stored = ev.Verification
 					rep.Findings[j] = f
 				}
@@ -277,7 +295,8 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 		return nil, err
 	}
 	for _, f := range rep.Findings {
-		ev := &out.Edges[f.EdgeIndex].Evidence[f.EvidenceIndex]
+		e, _ := out.RecordedEdge(f.EdgeNumber(out))
+		ev := &e.Evidence[f.EvidenceIndex]
 		switch f.Result {
 		case OK, Upgraded, StatusChanged, Downgraded:
 			ev.Verification = f.Actual

@@ -94,6 +94,18 @@ A place that is not a table works the same way: content that an attestation name
 
 *Changed in v0.20.0.* Before, only an event on a version did this. A path that reached a version, or the table, stopped there, and what derived from the other side was not reported. For example, an event on a raw export in the `examples/openlineage-versions` graph of v0.11.0 or v0.12.0, which holds `sales.orders` both ways, now also marks the weekly report needs review.
 
+## Edges left out for a cycle
+
+Import keeps an edge apart, in `left_out_edges`, when it lies on a cycle and no record on it is sure ([importing](importing.md#uncertain-edges-on-a-cycle)). Such an edge is recorded lineage, so an event follows it:
+
+- in evidence mode it gives **needs review at most**, whatever its evidence. A measurement below the threshold can still clear it where the usual rules allow (never on an input named without a digest). In ancestry mode it counts as any other edge;
+- table scope crosses it as it crosses any edge;
+- the hop's note says that the edge is left out for a cycle;
+- a cleared artifact that such an edge leads to from the event has a caveat that says so;
+- a run that names two versions of a dataset is found also when one of the versions is only on such an edge.
+
+With these edges the graph has cycles, and a status is still the best path over all recorded edges, each as strong as its weakest edge. A path names no artifact twice, except that one that starts at a table or a version whose use is not known can end there. *Added in v0.27.1.*
+
 ## Worked example
 
 [`examples/model-lineage/graph.json`](../examples/model-lineage/graph.json):

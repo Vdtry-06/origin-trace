@@ -27,13 +27,14 @@ type Metric struct {
 	N           int      `json:"n"`
 	Total       int      `json:"total"`
 	Items       []string `json:"items"`
-	// edges holds, for a metric whose items are edges, the index in
-	// Graph.Edges of each item. Not in the JSON: an index is not stable
+	// edges holds, for a metric whose items are edges, the number of each
+	// item (Graph.RecordedEdge). Not in the JSON: an index is not stable
 	// across imports (#43).
 	edges []int
 }
 
-// ItemEdge returns the index in the graph's Edges of item i, for metrics
+// ItemEdge returns the number of item i (lineage.Graph.RecordedEdge: its
+// index in Edges, then LeftOutEdges), for metrics
 // whose items are edges. Items are edge keys, text for people; two edges
 // with the same from, relation and to share one.
 func (m Metric) ItemEdge(i int) (int, bool) {
@@ -77,6 +78,11 @@ type Report struct {
 	// RunsWithTwoVersions details the runs_with_two_versions metric: each
 	// run, side and dataset with its versions. Absent when there is none.
 	RunsWithTwoVersions []lineage.RunVersions `json:"runs_with_two_versions,omitempty"`
+	// LeftOutEdges lists the edges left out of edges for a cycle, which
+	// Edges and the declared_only_edges and
+	// edges_without_valid_signed_evidence metrics do not count. Absent when
+	// there is none.
+	LeftOutEdges []string `json:"left_out_edges,omitempty"`
 }
 
 // ProvenanceConflict is an input of an artifact that some source records and
@@ -107,7 +113,7 @@ type ProvenanceConflict struct {
 	Output         string           `json:"output"`
 	SupportedBy    []EvidenceSource `json:"supported_by"`
 	NotMentionedBy []SignedRecord   `json:"not_mentioned_by"`
-	edge           int              // index in Graph.Edges; not in the JSON (#43)
+	edge           int              // its number (Graph.RecordedEdge); not in the JSON (#43)
 }
 
 // EvidenceSource is one piece of evidence that records an input.
@@ -223,6 +229,9 @@ type Options struct {
 func Compute(ix *lineage.Index, opt Options) Report {
 	g := ix.Graph
 	r := Report{Schema: Schema, Artifacts: len(g.Artifacts), Edges: len(g.Edges), Verification: verificationStored}
+	for _, e := range g.LeftOutEdges {
+		r.LeftOutEdges = append(r.LeftOutEdges, e.Key())
+	}
 	switch {
 	case opt.Reverified:
 		r.Verification = verificationReverified
@@ -289,7 +298,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 			}
 		case lineage.KindModel:
 			r.Models++
-			in := ix.In(a.ID)
+			in, _ := recordedIn(ix, a.ID)
 			if len(in) == 0 {
 				continue // counted in models_without_inputs
 			}
@@ -355,7 +364,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		}
 	}
 	runs := map[string]bool{}
-	for _, e := range g.Edges {
+	for _, e := range g.RecordedEdges() {
 		for _, ev := range e.Evidence {
 			if lineage.OpenLineageRecord(ev) && ev.Ref != "" {
 				runs[ev.Ref] = true
@@ -432,13 +441,24 @@ func recordKey(ev lineage.Evidence) string {
 	return "ref:" + ev.Ref
 }
 
+// recordedIn returns the recorded edges into id, those left out for a cycle
+// last, and their numbers (lineage.Graph.RecordedEdge).
+func recordedIn(ix *lineage.Index, id string) ([]lineage.Edge, []int) {
+	in, idx := ix.In(id), ix.InEdgeIndices(id) // same order
+	for _, j := range ix.LeftOutInEdges(id) {
+		e, _ := ix.Graph.RecordedEdge(j)
+		in, idx = append(in, *e), append(slices.Clip(idx), j)
+	}
+	return in, idx
+}
+
 // provenanceConflicts lists the conflicts of ix and the unchecked edges (see
 // ProvenanceConflict), and the number of edges into artifacts that have
 // signed provenance.
 func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (conflicts, unchecked []ProvenanceConflict, total int) {
 	conflicts, unchecked = []ProvenanceConflict{}, []ProvenanceConflict{}
 	for _, a := range ix.Graph.Artifacts {
-		in, idx := ix.In(a.ID), ix.InEdgeIndices(a.ID) // same order
+		in, idx := recordedIn(ix, a.ID)
 		var signed []SignedRecord
 		var keys []string
 		seen := map[string]bool{}

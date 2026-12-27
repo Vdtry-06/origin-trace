@@ -79,6 +79,9 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 	if err != nil {
 		return nil, []lineage.Issue{{Severity: "error", Where: "graph", Message: err.Error(), Code: lineage.CodeExistingGraphInvalid}}, 0
 	}
+	// The edges an earlier import left out for a cycle take part again; they
+	// are split off again below, from every recorded edge.
+	lineage.RestoreLeftOut(g)
 	m := &merger{g: g, edges: map[edgeKey]int{}, fragments: map[string]int{},
 		subjectKind: kindOr(opt.SubjectKind), dependencyKind: kindOr(opt.DependencyKind), joinByURI: opt.JoinByURI}
 	for i, e := range g.Edges {
@@ -96,18 +99,19 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 		return g, m.issues, m.examined
 	}
 	// Every record has added what it names; join what is one thing.
-	_, issues := lineage.Reassemble(g, fresh)
+	rename, issues := lineage.Reassemble(g, fresh)
 	m.issues = append(m.issues, issues...)
 	m.examined += len(g.Artifacts) + len(g.Edges)
 	if lineage.HasErrors(issues) {
 		return g, m.issues, m.examined
 	}
 	// An edge recorded only by name (or by a run that did not complete)
-	// that closes a cycle yields, so that the import does not fail where
-	// v0.19.1, which did not record it, succeeded (final review of #78).
-	lineage.YieldUncertain(m.g, func(e lineage.Edge) {
-		m.issue(lineage.CodeCycle, "warning", Statement{}, "%s", lineage.YieldMessage(e))
-	})
+	// that lies on a cycle is left out of edges and kept in left_out_edges,
+	// so that the import does not fail where v0.19.1, which did not record
+	// it, succeeded.
+	for _, e := range lineage.NewlyLeftOut(lineage.SplitUncertain(g), existing, rename) {
+		m.issue(lineage.CodeCycle, "warning", Statement{}, "%s", lineage.LeftOutMessage(e))
+	}
 	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
 	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)
 	return g, m.issues, m.examined

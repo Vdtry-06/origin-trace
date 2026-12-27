@@ -141,6 +141,11 @@ type Edges struct {
 	// ExistingWithNewEvidence counts edges that were already there and
 	// gained evidence.
 	ExistingWithNewEvidence int `json:"existing_with_new_evidence"`
+	// LeftOut counts the edges left out for a cycle after the import, which
+	// Before and After do not count. Created and ExistingWithNewEvidence do:
+	// an edge that moves in or out of left_out_edges is not a new one.
+	// Absent when 0.
+	LeftOut int `json:"left_out,omitempty"`
 }
 
 // New returns an empty report for format, by tool version.
@@ -195,7 +200,7 @@ func (r *Report) Compare(before, after *lineage.Graph) {
 		for _, a := range before.Artifacts {
 			ids[a.ID] = true
 		}
-		for _, e := range before.Edges {
+		for _, e := range before.RecordedEdges() {
 			evidence[edgeKey{e.From, e.Relation, e.To}] += len(e.Evidence)
 		}
 	}
@@ -203,14 +208,14 @@ func (r *Report) Compare(before, after *lineage.Graph) {
 		return
 	}
 	r.Artifacts.After = len(after.Artifacts)
-	r.Edges.After = len(after.Edges)
+	r.Edges.After, r.Edges.LeftOut = len(after.Edges), len(after.LeftOutEdges)
 	for _, a := range after.Artifacts {
 		if !ids[a.ID] {
 			r.Artifacts.Created++
 		}
 	}
 	afterEvidence := map[edgeKey]int{}
-	for _, e := range after.Edges {
+	for _, e := range after.RecordedEdges() {
 		afterEvidence[edgeKey{e.From, e.Relation, e.To}] += len(e.Evidence)
 	}
 	for k, n := range afterEvidence {
@@ -292,7 +297,7 @@ func (r *Report) check() error {
 		return fmt.Errorf("import report: missing counts")
 	}
 	ints := []int{r.Files, r.RecordsRead, r.Artifacts.Before, r.Artifacts.After, r.Artifacts.Created,
-		r.Edges.Before, r.Edges.After, r.Edges.Created, r.Edges.ExistingWithNewEvidence, r.EvidenceAdded}
+		r.Edges.Before, r.Edges.After, r.Edges.Created, r.Edges.ExistingWithNewEvidence, r.Edges.LeftOut, r.EvidenceAdded}
 	if r.Results != nil {
 		ints = append(ints, *r.Results)
 	}

@@ -123,6 +123,82 @@ func TestImportOrderGivesSameGraph(t *testing.T) {
 	}
 }
 
+// TestInfluenceOrderConditions: under the conditions of docs/properties.md,
+// property 3 (each measurement its own ref, both ends by full digest, a
+// relation where two edges join them), every order of two OpenLineage runs
+// and two influence reports either is refused or writes the same bytes.
+func TestInfluenceOrderConditions(t *testing.T) {
+	dir := t.TempDir()
+	x, y := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	dataset := func(name, digest string) string {
+		return `{"namespace":"ns","name":"` + name + `","facets":{"originTrace_digest":{"_producer":"https://example.com","_schemaURL":"https://example.com/s.json","sha256":"` + digest + `"}}}`
+	}
+	event := func(file, job, run string) string {
+		p := filepath.Join(dir, file)
+		write(t, p, []byte(`{"eventType":"COMPLETE","eventTime":"2026-01-01T00:00:00Z","producer":"https://example.com",`+
+			`"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","run":{"runId":"`+run+`"},`+
+			`"job":{"namespace":"j","name":"`+job+`"},"inputs":[`+dataset("x", x)+`],"outputs":[`+dataset("y", y)+`]}`))
+		return p
+	}
+	report := func(file, ref, score string) string {
+		p := filepath.Join(dir, file)
+		write(t, p, []byte(`{"version":"origin-trace/influence-report/v0","method":"loo","measured_at":"2026-01-01T00:00:00Z",`+
+			`"results":[{"from":"sha256:`+x+`","to":"sha256:`+y+`","relation":"j/one","ref":"`+ref+`","score":`+score+`}]}`))
+		return p
+	}
+	steps := [][2]string{
+		{"openlineage", event("one.json", "one", "00000000-0000-0000-0000-000000000001")},
+		{"openlineage", event("two.json", "two", "00000000-0000-0000-0000-000000000002")},
+		{"influence", report("low.json", "low", "0.01")},
+		{"influence", report("high.json", "high", "0.9")},
+	}
+	var want []byte
+	imported := 0
+	var try func(order, rest []int)
+	try = func(order, rest []int) {
+		if len(rest) > 0 {
+			for i, r := range rest {
+				next := append(append([]int{}, rest[:i]...), rest[i+1:]...)
+				try(append(append([]int{}, order...), r), next)
+			}
+			return
+		}
+		g := filepath.Join(t.TempDir(), "graph.json")
+		// A report before the run whose edge it measures is refused.
+		seenOne := false
+		for _, k := range order {
+			code := 0
+			if steps[k][0] == "influence" && !seenOne {
+				code = 1
+			}
+			runOK(t, code, "import", steps[k][0], steps[k][1], "-into", g)
+			if code != 0 {
+				return
+			}
+			seenOne = seenOne || k == 0
+		}
+		imported++
+		b, err := os.ReadFile(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == nil {
+			want = b
+		}
+		if !bytes.Equal(b, want) {
+			t.Errorf("order %v writes another graph:\n%s\n---\n%s", order, b, want)
+		}
+	}
+	try(nil, []int{0, 1, 2, 3})
+	// The first run before both reports: 4!/3 orders.
+	if imported != 8 {
+		t.Errorf("%d orders imported, want 8", imported)
+	}
+	if n := bytes.Count(want, []byte(`"score"`)); n != 2 {
+		t.Errorf("%d measurements in the graph, want 2:\n%s", n, want)
+	}
+}
+
 // canonical renders a graph with artifacts, edges, evidence, policies,
 // aliases and name joins sorted.
 func canonical(t *testing.T, b []byte) string {

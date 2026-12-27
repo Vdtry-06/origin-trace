@@ -68,7 +68,7 @@ func importAll(t *testing.T, g, root string, steps [][]string) string {
 // table T (edge x -> T); a build of d1 from T, named by table without a
 // digest, gives the by_name edge T -> d1. (a) x carries the digest facet
 // d1, and the build's subject is d1 without a uri: x is d1, so the by_name
-// edge yields with a cycle warning. (b) x has no facet, and the subject is
+// edge is left out with a cycle warning. (b) x has no facet, and the subject is
 // d1 at s3://b/x: since format v1, d1 is a version of the place s3://b/x,
 // not the place itself, so there is no cycle (before, the two were joined
 // by URI). Each in both importer orders, and the import exits 0.
@@ -88,7 +88,7 @@ func TestCycleF2(t *testing.T) {
 		b := []string{"import", "intoto", atts["b"]}
 		for name, steps := range map[string][][]string{"OB": {o, b}, "BO": {b, o}} {
 			out := importAll(t, filepath.Join(dir, name+".json"), root, steps)
-			if got := strings.Contains(out, "removed: recorded only by records that name the input without a digest"); got != c.cycle {
+			if got := strings.Contains(out, "left out of edges: recorded only by records that name the input without a digest"); got != c.cycle {
 				t.Errorf("F2%s %s: cycle warning %v, want %v:\n%s", c.name, name, got, c.cycle, out)
 			}
 		}

@@ -191,13 +191,21 @@ func TestSkippedRuns(t *testing.T) {
 	}
 	// Only run-self, which completed, gives an edge: B -> A (A -> A is
 	// dropped). run-open (no end), run-stream and run-both (conflicting
-	// ends) would give A -> B, which closes a cycle with B -> A: left out,
-	// with a warning, since before v0.20.0 they gave no edge.
+	// ends) give A -> B, on a cycle with B -> A: left out of edges, with a
+	// warning each, and recorded in left_out_edges.
 	if len(g.Edges) != 1 || g.Edges[0].From != idB || g.Edges[0].To != idA {
 		t.Fatalf("edges %+v", g.Edges)
 	}
+	if len(g.LeftOutEdges) != 3 {
+		t.Fatalf("left out edges %+v", g.LeftOutEdges)
+	}
+	for _, e := range g.LeftOutEdges {
+		if e.From != idA || e.To != idB || len(e.Evidence) != 1 {
+			t.Errorf("left out edge %+v", e)
+		}
+	}
 	for _, o := range []string{"no_end", "streaming", "conflicting_end"} {
-		if !strings.Contains(msgs, "edge "+idA+" -> "+idB+" (outcome "+o+") not recorded: it would close a cycle") {
+		if !strings.Contains(msgs, "(outcome "+o+") left out of edges") {
 			t.Errorf("no cycle warning for outcome %s:\n%s", o, msgs)
 		}
 	}

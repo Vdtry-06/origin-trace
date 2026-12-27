@@ -14,6 +14,7 @@ import (
 //   - artifacts by id, and in each artifact its names and series;
 //   - edges by (from, relation, to), and the evidence on each edge by
 //     (type, ref, source_digest, from_digest, to_digest, method);
+//   - the edges left out for a cycle in the same way;
 //   - policies by id.
 //
 // Artifact and policy IDs are unique in a graph that validates (Build), so
@@ -29,8 +30,15 @@ func Canonicalize(g *Graph) {
 		sortFunc(a.Series, compareMembership)
 	}
 	sortFunc(g.Artifacts, func(x, y Artifact) int { return cmp.Compare(x.ID, y.ID) })
-	for i := range g.Edges {
-		sortFunc(g.Edges[i].Evidence, func(x, y Evidence) int {
+	canonicalizeEdges(g.Edges)
+	canonicalizeEdges(g.LeftOutEdges)
+	sortFunc(g.Policies, func(x, y Policy) int { return cmp.Compare(x.ID, y.ID) })
+}
+
+// canonicalizeEdges puts es, and the evidence on each, in canonical order.
+func canonicalizeEdges(es []Edge) {
+	for i := range es {
+		sortFunc(es[i].Evidence, func(x, y Evidence) int {
 			// cmp.Or evaluates every argument: the JSON tie-break, which
 			// encodes both values, must not be one of them.
 			if c := cmp.Or(cmp.Compare(x.Type, y.Type), cmp.Compare(x.Ref, y.Ref), cmp.Compare(x.SourceDigest, y.SourceDigest),
@@ -40,13 +48,12 @@ func Canonicalize(g *Graph) {
 			return compareJSON(x, y)
 		})
 	}
-	sortFunc(g.Edges, func(x, y Edge) int {
+	sortFunc(es, func(x, y Edge) int {
 		if c := cmp.Or(cmp.Compare(x.From, y.From), cmp.Compare(x.Relation, y.Relation), cmp.Compare(x.To, y.To)); c != 0 {
 			return c
 		}
 		return compareJSON(x, y)
 	})
-	sortFunc(g.Policies, func(x, y Policy) int { return cmp.Compare(x.ID, y.ID) })
 }
 
 // sortFunc sorts s by c, unless it is already sorted: a graph read from a
