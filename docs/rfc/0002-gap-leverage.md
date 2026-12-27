@@ -236,6 +236,8 @@ Written with the implementation (`pkg/impact/gaps.go`, the audit section *Gaps t
 
 > **Measured again, 2026-12-24,** at `dc8baf1` (for v0.27.0). The generated pipelines now also have runs that name two versions of a dataset, and the ranking has the `two_versions` kind, so the counts differ from those above. On 1,000 pipelines, 5,795 gaps were filled by import, and all agreed: 2,178 ranked (unverified 463, not_accepted 459, incomplete_run 230, influence_missing 480, influence_close 107, version_unknown 240, by_name 9, two_versions 190) and 3,617 predicted to settle nothing (unverified 532, not_accepted 586, incomplete_run 755, influence_missing 586, influence_close 57, version_unknown 857, by_name 65, two_versions 179). Not ranked: 308 by_name (158 whose input no run wrote, 132 whose input runs wrote only as versions, 18 whose input has several versions), 190 unverified, 210 not_accepted, 27 two_versions. All 566 suggestions of more than one gap settled what they reported. The exhaustive test agrees on the same three seed ranges, and `TestPropertyGapLeverageScoped` on seeds 1–20,000.
 
+> **Measured again, 2026-12-27,** at `fa29e21` (for v0.27.1). All these counts are the same: 5,795 gaps, 2,178 ranked, 566 suggestions, and the same per kind. Since v0.27.1 no gap is ranked when the graph has edges left out for a cycle, and a gap whose own fill would make import leave one out is not ranked either ([edges left out](../graph-format.md)); the generated pipelines have no cycles. The exhaustive and the scoped tests agree on the same seeds.
+
 **Must-sets instead of the dominator tree (§3.2).** One gap, a run, can label many edges, and a negative answer removes all of them at once. The dominator tree of §3.2 is exact only when each gap is one node. The implementation computes, for every node of the support graph, the set of gaps that every support path to it passes (must(v) = ∩ over support in-edges of (must(u) ∪ the edge's labels), the greatest fixed point), 64 gaps per pass. L± is then the findings both settled if confirmed and in must. The lemma of §3.2 also fails when two gaps ask about the same records: `by_name` and `unverified` of one run, `by_name` on a version in the graph and that version's `version_unknown` (the first is no longer raised), or a `two_versions` gap and another gap necessary on an edge where the run's records of that version are the only records (one of the whole run, or `not_accepted` of the edge). Each is on every path. The test groups such gaps.
 
 **What settles if confirmed.** Besides *affected*: under an influence trigger, the record a gap asks for can let an existing measurement below the threshold count, which clears the edge. Such findings are counted in *if confirmed*.
@@ -258,7 +260,7 @@ Measured again on 2026-12-22, after the correction for gaps of one run, and on t
 
 > **Correction, 2026-12-22.** These numbers were out of date when v0.25.0 was released. They were measured at `74a44ce`. The ranking then changed at `86e53d6`, before #103 was merged, so that its fills match what import does; no release has the earlier behavior. On the same seeds, v0.25.0 gives 73 of 3,774 cases (93 findings in all). The change of behavior accounts for 106 → 68, and a change of the test's generator at `3dccbb5` for 68 → 73. With the fills corrected as below, it is 56 of 3,774 cases (73 findings). With the correction for gaps of one run, 51 of 3,772 cases (67 findings).
 
-> **Measured again, 2026-12-24,** at `dc8baf1` (for v0.27.0), seeds 1–6,000: 79 of 3,869 cases (110 findings). v0.26.1 on the same seeds gives 51 of 3,772 (67 findings), as above. Between the two, the test's generator gained runs that name two versions of a dataset, and the ranking the `two_versions` kind; their shares were not measured apart.
+> **Measured again, 2026-12-24,** at `dc8baf1` (for v0.27.0), seeds 1–6,000: 79 of 3,869 cases (110 findings). v0.26.1 on the same seeds gives 51 of 3,772 (67 findings), as above. Between the two, the test's generator gained runs that name two versions of a dataset, and the ranking the `two_versions` kind; their shares were not measured apart. At `fa29e21` (for v0.27.1, 2026-12-27) the same: 79 of 3,869 cases (110 findings).
 
 > **Correction, 2026-12-22: the fills were not all what import does ([#113](https://github.com/Vdtry-06/origin-trace/issues/113)).** The import test filled only the gaps the report ranks, so it could not see a gap wrongly predicted to settle nothing. With every gap filled, v0.25.0 was wrong in four ways. All are fixed after v0.25.0:
 >
@@ -312,6 +314,14 @@ Measured on 2026-12-22, after the corrections above; measured again after the co
 | 2 | 2,800 | 98.2% | 0.988 | 1.00 | 0 of 2 | 63 of 7,322 | 99.8% |
 | 3 | 2,340 | 97.4% | 0.985 | 1.00 | 0 of 2 | 87 of 7,623 | 99.8% |
 | 4 | 1,956 | 96.2% | 0.980 | 1.00 | 0 of 2 | 118 of 7,340 | 99.8% |
+
+*Measured again on 2026-12-27*, at `fa29e21` (for v0.27.1). The rows of the pipelines are the same. The random graphs can have cycles once a gap is filled, and a gap whose fill would make import leave an edge out is no longer ranked, so a few cases drop out:
+
+| Random, 2 to 13 artifacts, k | Cases | Greedy is best | Mean ratio | 5th percentile | Worst | Findings missed | Pairs are best |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 2,798 | 98.2% | 0.988 | 1.00 | 0 of 2 | 63 of 7,318 | 99.7% |
+| 3 | 2,336 | 97.5% | 0.985 | 1.00 | 0 of 2 | 86 of 7,614 | 99.8% |
+| 4 | 1,953 | 96.2% | 0.980 | 1.00 | 0 of 2 | 116 of 7,327 | 99.8% |
 
 The counts on the 3,274 random graphs above (*Filling more can settle less*, *Fills that import refuses together*) are those of v0.26.0's generator, and were not counted again.
 

@@ -100,7 +100,7 @@ Import keeps an edge apart, in `left_out_edges`, when it lies on a cycle and no 
 
 - in evidence mode it gives **needs review at most**, whatever its evidence. A measurement below the threshold can still clear it where the usual rules allow (never on an input named without a digest). In ancestry mode it counts as any other edge;
 - table scope crosses it as it crosses any edge;
-- the hop's note says that the edge is left out for a cycle;
+- in evidence mode, the hop's note says that the edge is left out for a cycle;
 - a cleared artifact that such an edge leads to from the event has a caveat that says so;
 - a run that names two versions of a dataset is found also when one of the versions is only on such an edge.
 

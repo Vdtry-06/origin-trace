@@ -353,3 +353,30 @@ At 1,000,000 nodes the same comparison ran in run [51559646222](https://github.c
 | Verify | 42.86 s | 41.89 s | 0.977 | 14.5 GB → 13.8 GB |
 
 Every round of B was faster than every round of A for Verify (41.04–42.08 s against 42.72–43.22 s), and slower for RankGaps with both policies (35.27–35.59 s against 33.47–34.57 s) and, by 4 ms at the closest, for Coverage (1.505–1.677 s against 1.450–1.501 s); in the other two rows the rounds overlap. On B the ranking takes 3.0 times `impact` with trigger `use` and 6.8 times with both policies.
+
+## v0.27.0 against main before v0.27.1
+
+Measured with the perf-compare workflow, v0.27.0 (A) and `fa29e21` (B) in turn, 3 rounds each, 4 CPUs, 15.6 GiB, go1.27.5; medians. The graphs have no uncertain edge on a cycle, so nothing is left out: this is the cost of the change for graphs it does not concern. At 1,000,000 nodes, run [52110858391](https://github.com/Vdtry-06/origin-trace/actions/runs/52110858391) (AMD EPYC 9V45):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Coverage | 1.057 s | 1.064 s | 1.007 | 1.20 GB → 1.20 GB |
+| Impact | 3.999 s | 4.137 s | 1.035 | 807 MB → 807 MB |
+| RankGaps, trigger=use | 12.62 s | 12.83 s | 1.017 | 5.77 GB → 5.86 GB |
+| RankGaps, trigger=influence (both policies) | 29.89 s | 29.96 s | 1.002 | 16.6 GB → 16.9 GB |
+| Verify | 27.97 s | 27.86 s | 0.996 | 13.8 GB → 13.8 GB |
+
+Every round of B was slower than every round of A for Impact (4.06–4.25 s against 3.95–4.01 s) and for RankGaps with trigger `use` (12.74–13.00 s against 12.43–12.67 s); in the other rows the rounds overlap.
+
+At 100,000 nodes, run [52110854695](https://github.com/Vdtry-06/origin-trace/actions/runs/52110854695) (AMD EPYC 7763), and the import of 1,000 failed OpenLineage runs into 100,000 edges, run [52110861974](https://github.com/Vdtry-06/origin-trace/actions/runs/52110861974) (AMD EPYC 9V74):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Coverage | 114 ms | 117 ms | 1.026 | 116 MB → 116 MB |
+| Impact | 320 ms | 320 ms | 0.999 | 73.7 MB → 73.7 MB |
+| RankGaps, trigger=use | 1.009 s | 1.040 s | 1.032 | 528 MB → 537 MB |
+| RankGaps, trigger=influence (both policies) | 2.747 s | 2.662 s | 0.969 | 1.57 GB → 1.59 GB |
+| Verify | 4.403 s | 4.415 s | 1.003 | 1.28 GB → 1.29 GB |
+| ImportNotComplete | 701 ms | 669 ms | 0.954 | 527 MB → 548 MB |
+
+Every round of B was slower than every round of A for Coverage, by 0.5 ms at the closest; in the other rows the rounds overlap. Times are not comparable between the runs, which are from different CPUs. Import and analysis of graphs that do have edges left out were not measured here.
