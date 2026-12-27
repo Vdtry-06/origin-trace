@@ -371,3 +371,17 @@ Measured on one machine (Intel Xeon @ 2.10 GHz, 2 CPUs, 7.8 GiB, Linux; go1.27.5
 | round 3 | 44.87 s, 3.49 GiB | 27.00 s, 3.45 GiB |
 
 These are three runs each on a shared machine; compare the two with `perf-compare` before quoting a ratio. Peak memory does not change: it is set by loading the graph (the file, the decoder's copy of it and the decoded graph at once) and by the index, which together hold about twice the decoded graph.
+
+### The index: maps sized up front, topo by position
+
+`lineage.Build` took 7-8 s of that run. Its maps keyed by artifact (the artifacts, the edges out and in, the digests) grew one split at a time and rehashed their entries several times; they are now sized for every artifact. `Index.topo` kept the in-degree of each artifact in a map and read the edges through `Index.Out`, which copies every edge; it now keeps the in-degrees in a slice by position in the sorted IDs, reads each edge's target by index, and sorts positions, which orders as sorting the IDs does. The order is the same.
+
+With both changes and those above, the same graph, alternating on the same machine (slower that hour than in the table above):
+
+| impact -format json, 1M nodes | main (0c873cc) | this branch |
+|---|---:|---:|
+| round 1 | 49.69 s, 3.48 GiB | 24.13 s, 3.02 GiB |
+| round 2 | 48.44 s, 3.48 GiB | 25.89 s, 3.03 GiB |
+| round 3 | 49.61 s, 3.48 GiB | 25.70 s, 3.03 GiB |
+
+The output was compared with main: the same bytes for `impact` at 1M, and for `validate`, `coverage`, `stats`, `impact` and `audit` on the example and testdata graphs (407 commands) and on the 100K graph, except `generated_at` in `audit`, which differs between two runs of the same binary.

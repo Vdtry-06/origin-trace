@@ -150,8 +150,11 @@ func Build(g *Graph) (*Index, []Issue) {
 		errf("graph", "format %q is not read by this origin-trace, which reads %s and %s; use a release that reads it", g.Version, Version, VersionV0)
 	}
 
-	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}}
+	// The maps keyed by artifact are sized for every artifact: grown one
+	// split at a time, they rehash each entry several times.
+	n := len(g.Artifacts)
+	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: make(map[string]Artifact, n), out: make(map[string][]int, n), in: make(map[string][]int, n),
+		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: make(map[string][]string, n)}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -555,37 +558,44 @@ func (ix *Index) integrityMismatch(e Edge, ev Evidence) string {
 // topo computes a deterministic topological order (Kahn). It returns the ID
 // of a node on a cycle, or "" if the graph is acyclic.
 func (ix *Index) topo() string {
-	indeg := map[string]int{}
+	// Kahn's algorithm over positions in the sorted IDs: sorting positions
+	// orders as sorting the IDs does, and each edge is read by index, without
+	// copying it (Index.Out copies edges).
 	ids := make([]string, 0, len(ix.artifacts))
 	for id := range ix.artifacts {
 		ids = append(ids, id)
-		indeg[id] = len(ix.in[id])
 	}
-	sort.Strings(ids)
-	var queue []string
-	for _, id := range ids {
-		if indeg[id] == 0 {
-			queue = append(queue, id)
+	slices.Sort(ids)
+	pos := make(map[string]int32, len(ids))
+	indeg := make([]int32, len(ids))
+	var queue []int32
+	for i, id := range ids {
+		pos[id] = int32(i)
+		indeg[i] = int32(len(ix.in[id]))
+		if indeg[i] == 0 {
+			queue = append(queue, int32(i))
 		}
 	}
 	ix.order = ix.order[:0]
+	var next []int32
 	for len(queue) > 0 {
-		id := queue[0]
+		i := queue[0]
 		queue = queue[1:]
-		ix.order = append(ix.order, id)
-		var next []string
-		for _, e := range ix.Out(id) {
-			indeg[e.To]--
-			if indeg[e.To] == 0 {
-				next = append(next, e.To)
+		ix.order = append(ix.order, ids[i])
+		next = next[:0]
+		for _, k := range ix.out[ids[i]] {
+			j := pos[ix.Graph.Edges[k].To]
+			indeg[j]--
+			if indeg[j] == 0 {
+				next = append(next, j)
 			}
 		}
-		sort.Strings(next)
+		slices.Sort(next)
 		queue = append(queue, next...)
 	}
 	if len(ix.order) != len(ids) {
-		for _, id := range ids {
-			if indeg[id] > 0 {
+		for i, id := range ids {
+			if indeg[i] > 0 {
 				return id
 			}
 		}
