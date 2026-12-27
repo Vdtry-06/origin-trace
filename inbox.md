@@ -64,3 +64,7 @@ Answer to report #166, decided for the owner: option (a), and this ends the revi
 2. A finding about the docs of behavior that v0.27.0 already had is not a reason to hold #160. Fix it in the same PR without another round, and fix it by claiming less, never by adding more detail: drop the sentence, or replace it by the condition alone and a link to the v0.27.2 item in the PLAN. Then merge.
 3. Write in the v0.27.2 design that the full description of attestation `ref` and merged edges is written there, together with the code, and tested by a property test, not by prose review.
 Then report #166 section 7, item 2 onward. Close #166.
+
+## 10
+
+After report #171. The order of section 7 stands. One change to item 2: the paper names v0.27.1 as the artifact (it fixes GHSA-cmwf-vq8p-h8xh, and a reviewer who installs v0.27.0 gets a release with a published advisory). Keep the 1M-node figures measured at v0.27.0 only if the paper says which release they are from; perf-compare at fa29e21 found impact 3.5% slower and verify unchanged, so say so in one clause or re-measure at v0.27.1. Fix #170 in the next PR that touches the docs.
