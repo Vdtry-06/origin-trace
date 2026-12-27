@@ -97,7 +97,7 @@ A scope is as trustworthy as the trust root file: origin-trace does not sign or 
 
 GitHub artifact attestations (`actions/attest`, `gh attestation`) are signed **keyless**: the workflow obtains a certificate valid for ten minutes from Sigstore's certificate authority (Fulcio), binding a fresh key to its OIDC identity (which workflow, repository and ref), and the signature is logged in a transparency log (Rekor) or timestamped by a timestamp authority. There is no long-lived key to put in `keys`. `origin-trace` imports such bundles but records them as `unverified`; `origin-trace-keyless` checks them.
 
-`origin-trace-keyless` is a separate binary, released next to `origin-trace` with its own checksums, SBOMs and provenance. It uses [sigstore-go](https://github.com/sigstore/sigstore-go) (v1.4.1), and lives in its own Go module, `cmd/origin-trace-keyless`, so that `origin-trace` keeps using the Go standard library only. It is distributed as release binaries only: `go install` of that module is not supported. From a checkout, `make keyless` builds it into `bin/`.
+`origin-trace-keyless` is a separate binary, released next to `origin-trace` with its own checksums, SBOMs and provenance. It uses [sigstore-go](https://github.com/sigstore/sigstore-go) (v1.4.2), and lives in its own Go module, `cmd/origin-trace-keyless`, so that `origin-trace` keeps using the Go standard library only. It is distributed as release binaries only: `go install` of that module is not supported. From a checkout, `make keyless` builds it into `bin/`.
 
 ```sh
 origin-trace import intoto release.intoto.jsonl -into graph.json
