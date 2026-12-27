@@ -2,8 +2,8 @@ package main
 
 // Verifying Sigstore bundles with sigstore-go.
 //
-// Sources, read 2026-12-03:
-//   - sigstore-go v1.4.1 (https://github.com/sigstore/sigstore-go/tree/v1.4.1):
+// Sources, read 2026-12-03 (sigstore-go: 2026-12-27):
+//   - sigstore-go v1.4.2 (https://github.com/sigstore/sigstore-go/tree/v1.4.2):
 //     pkg/verify/signed_entity.go (Verifier, policies, VerificationResult),
 //     pkg/verify/certificate.go (the chain is checked at each verified
 //     timestamp, not at the current time), pkg/verify/tlog.go (a Rekor v1
