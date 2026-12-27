@@ -32,3 +32,16 @@ Answer to report #164, decided for the owner: option (a).
 2. v0.27.1 holds `left_out_edges` and the import order fix only. Publish the advisory on import order with v0.27.1. The two advisories on influence wait for v0.27.2; their drafts say which release fixes them.
 3. v0.27.2: one design for influence and `verify` together, before any code. It must block every private reproduction of rounds 4 to 7, each as a test written first. At most 2 review rounds on the design; if the second is not clean, stop and report.
 Then continue with report #164 section 7, items 2 onward (#107 before the v0.27.1 release gate). Close #164.
+
+## 6
+
+Performance work, after v0.27.1 is out (do not mix it into #160). Planned for v0.28.0, before RFC 0008.
+
+1. **Branch `perf/impact-json` (3193967), written by the advisor, unsigned.** It makes `impact -format json` encode each hop once (paths share their prefixes) and sorts findings without `sort.SliceStable`. Output is byte for byte the same; on 1M nodes it went from about 45 s to 26-29 s on a 2-CPU machine, peak memory unchanged. Take it as is: a new branch `perf/impact-output` from main, `git cherry-pick -S 3193967`, open a PR, the usual review rounds (at most 4), then `perf-compare` against main at 1M and 100K for impact and audit. Update `docs/performance.md` only through `origin-perf` at the release commit (rule 14).
+2. **Then a design (at most one page, one review round before code) for memory and the remaining time.** Measured on that machine at 1M nodes: live heap 0.66 GiB after load and 1.32 GiB after the index, but 1.9 GiB taken during load: the file, the decoder's copy of it and the decoded graph at once. Candidates, each with a test that the output does not change:
+   - load: decode the bytes without the decoder's copy (encoding/json/v2 `Unmarshal` with the v1 options and `RejectUnknownMembers`), the same errors and the same graph;
+   - index: artifacts and adjacency by number (slices, CSR) in place of maps keyed by ID, `topo` without the `indeg` map;
+   - `verify` at 1M (14.5 GB allocated per op in notes.md) and the gap ranking (15-35 s);
+   - optional, a separate decision for the owner: an opt-in impact JSON layout that writes each hop once (a new schema name), so the output is linear in the number of artifacts instead of artifacts times path length (2.52 GB at 1M today).
+   Measure each with `perf-compare`; keep a change only if it is faster or smaller in every round and the outputs are identical.
+3. After the release with these changes, the website (Vdtry-06/origin-trace-site, index.html, section "Scale, measured") quotes 41.55 s and 2.53 GiB from performance.md at v0.27.0: replace them with the numbers of the new performance.md, and say which release they are from.
