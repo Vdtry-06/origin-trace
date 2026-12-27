@@ -353,3 +353,21 @@ At 1,000,000 nodes the same comparison ran in run [51559646222](https://github.c
 | Verify | 42.86 s | 41.89 s | 0.977 | 14.5 GB → 13.8 GB |
 
 Every round of B was faster than every round of A for Verify (41.04–42.08 s against 42.72–43.22 s), and slower for RankGaps with both policies (35.27–35.59 s against 33.47–34.57 s) and, by 4 ms at the closest, for Coverage (1.505–1.677 s against 1.450–1.501 s); in the other two rows the rounds overlap. On B the ranking takes 3.0 times `impact` with trigger `use` and 6.8 times with both policies.
+
+## impact -format json: each hop encoded once
+
+`impact -format json` at 1,000,000 nodes (density 1.5, no evidence, the graph of [performance.md](../performance.md)) writes 2.52 GB, and its profile showed where the time went: `Report.WriteJSON` took 47% of the CPU and loading the graph 24%, while the analysis itself took 13%. Each finding repeats its whole path in the JSON, and each path was marshalled again for every finding, then indented a second time (`json.MarshalIndent`): the work grew with the size of the output times the cost of encoding.
+
+Paths share their prefixes: the report already holds one node per reached artifact, each pointing to the one it was reached from (#35). The writer now encodes each node's hop once, the first time a path holds it, and copies those bytes for every later finding whose path goes through it; the rest of a finding is written field by field. The output is the same byte for byte: `TestFindingWriterMatchesMarshal` compares it with `json.MarshalIndent` on 3,000 generated findings at two indents, with escaped and invalid UTF-8 text, and the output of `impact` was compared with main on the 1M and 100K graphs and on 108 runs over the repository's example graphs, in both modes.
+
+Sorting the findings used `sort.SliceStable`, which merges in O(n log² n) moves; it now sorts positions with a tie-break on the original position, the same order, and moves each finding once.
+
+Measured on one machine (Intel Xeon @ 2.10 GHz, 2 CPUs, 7.8 GiB, Linux; go1.27.5), alternating, wall-clock time and peak RSS of the process:
+
+| impact -format json, 1M nodes | main (0c873cc) | this change |
+|---|---:|---:|
+| round 1 | 44.73 s, 3.49 GiB | 25.82 s, 3.43 GiB |
+| round 2 | 44.99 s, 3.30 GiB | 29.06 s, 3.41 GiB |
+| round 3 | 44.87 s, 3.49 GiB | 27.00 s, 3.45 GiB |
+
+These are three runs each on a shared machine; compare the two with `perf-compare` before quoting a ratio. Peak memory does not change: it is set by loading the graph (the file, the decoder's copy of it and the decoded graph at once) and by the index, which together hold about twice the decoded graph.
