@@ -24,3 +24,11 @@ Answer to report #163, approved by the owner.
 1. Option (a): fix the 3 critical and 2 important findings of round 4 in #160, tests first (one failing test per finding, from the private reproductions), and allow up to 2 more review rounds on the delta (rounds 5 and 6). If round 6 is still not clean: revert only the round 3 change that caused the new critical, run one review round on that, release v0.27.1 with the two pre-existing criticals left for v0.27.2, and say so in the advisories, not in public notes. Minor findings and the nit: fix if small, otherwise open issues for v0.28.0.
 2. Yes, create a third draft security advisory, private, for the two pre-existing criticals (affected v0.19.1 to v0.27.0). Publish all three advisories together after the release that fixes them. Keep reproductions private until then.
 Then continue with report #163 section 7, items 2 to 5. Close #163.
+
+## 5
+
+Answer to report #164, decided for the owner: option (a).
+1. Take every influence change out of #160, so that the code is exactly that of 2e5874a. Fix only the docs that are wrong (the important and minor findings of round 7 are wording). The review round on this must check, with `git diff 2e5874a -- ':!docs' ':!README.md'` (or the equivalent), that no file outside the docs differs; if the round is clean, merge #160.
+2. v0.27.1 holds `left_out_edges` and the import order fix only. Publish the advisory on import order with v0.27.1. The two advisories on influence wait for v0.27.2; their drafts say which release fixes them.
+3. v0.27.2: one design for influence and `verify` together, before any code. It must block every private reproduction of rounds 4 to 7, each as a test written first. At most 2 review rounds on the design; if the second is not clean, stop and report.
+Then continue with report #164 section 7, items 2 onward (#107 before the v0.27.1 release gate). Close #164.
