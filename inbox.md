@@ -49,3 +49,10 @@ Performance work, after v0.27.1 is out (do not mix it into #160). Planned for v0
 ## 7
 
 Update to entry 6, item 1: branch `perf/impact-json` now has two commits, 3193967 and adfdfac (the index maps sized up front, `topo` by position). Cherry-pick both with `-S`, in that order. Together, on the same 2-CPU machine, alternating: `impact -format json` at 1M from 48.4-49.7 s to 24.1-25.9 s, peak RSS from 3.48 to 3.03 GiB; outputs unchanged on 407 commands over the example and testdata graphs and on the 100K graph (`docs/perf/notes.md`). The review must also check `topo`'s order on graphs with cycles and with duplicate edges.
+
+## 8
+
+Answer to report #165, decided for the owner.
+1. The guard was right to match and wrong in what it meant: its force-push pattern reads to the end of the line, so `-f2` of a `cut` later in the same command matched `-f`. Do not change the guard. From now on run every `git push` as a command of its own, in its own tool call, with nothing before or after it (no `;`, `&&`, `|`). The owner pushes 125433b this time.
+2. Option (a): one more review round, only `eafcc7b..125433b` (the three doc files). If it has no critical or important finding and CI is green, merge #160. If it has one, fix it and merge only after the round on that fix is clean; that is the last round for #160.
+Then go on with report #165 section 7, item 1 (the PR body) onward. Close #165.
