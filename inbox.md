@@ -44,4 +44,4 @@ Performance work, after v0.27.1 is out (do not mix it into #160). Planned for v0
    - `verify` at 1M (14.5 GB allocated per op in notes.md) and the gap ranking (15-35 s);
    - optional, a separate decision for the owner: an opt-in impact JSON layout that writes each hop once (a new schema name), so the output is linear in the number of artifacts instead of artifacts times path length (2.52 GB at 1M today).
    Measure each with `perf-compare`; keep a change only if it is faster or smaller in every round and the outputs are identical.
-3. After the release with these changes, the website (Vdtry-06/origin-trace-site, index.html, section "Scale, measured") quotes 41.55 s and 2.53 GiB from performance.md at v0.27.0: replace them with the numbers of the new performance.md, and say which release they are from.
+3. After the release with these changes, say in the status comment which figures of the new performance.md replace the ones the website quotes (41.55 s and 2.53 GiB for impact at 1M, from v0.27.0). Do not change the website repository: the advisor updates it.
