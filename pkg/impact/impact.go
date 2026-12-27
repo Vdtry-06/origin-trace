@@ -128,6 +128,11 @@ type pathNode struct {
 	src      string // where the path starts: from of the first hop
 	parent   *pathNode
 	depth    int // hops up to and including this one
+	// enc is the hop as WriteJSON writes it in a path at indent encIn, once
+	// written: every finding whose path goes through this node, at that
+	// indent, writes the same bytes.
+	enc   []byte
+	encIn string
 	// first[s] is the first hop of the path whose verdict is s, nil if none.
 	first [Affected + 1]*pathNode
 }
@@ -328,13 +333,99 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	fw := findingWriter{}
 	return sp.Write(w, append(b, '\n'), len(all), func(w io.Writer, i int, indent string) error {
-		b, err := json.MarshalIndent(all[i], indent, "  ")
-		if err == nil {
-			_, err = w.Write(b)
-		}
-		return err
+		return fw.write(w, all[i], indent)
 	})
+}
+
+// findingWriter writes a finding as json.MarshalIndent(f, indent, "  ")
+// does, byte for byte, without marshalling its path again for every
+// finding. Paths share their prefixes (one node per reached artifact,
+// #35), but in the JSON each finding repeats its whole path: marshalling
+// it per finding costs time in the length of the output times the cost of
+// encoding. Each node's hop is encoded once, at the first finding whose
+// path holds it, and copied after that.
+type findingWriter struct {
+	buf []byte
+}
+
+func (fw *findingWriter) write(w io.Writer, f *Finding, indent string) error {
+	in1, in2 := indent+"  ", indent+"    "
+	b := append(fw.buf[:0], '{', '\n')
+	field := func(name string) {
+		b = append(b, in1...)
+		b = append(b, '"')
+		b = append(b, name...)
+		b = append(b, '"', ':', ' ')
+	}
+	str := func(s string) error {
+		e, err := json.Marshal(s)
+		b = append(b, e...)
+		return err
+	}
+	field("artifact")
+	if err := str(f.Artifact); err != nil {
+		return err
+	}
+	b = append(b, ',', '\n')
+	field("status")
+	st, err := json.Marshal(f.Status)
+	if err != nil {
+		return err
+	}
+	b = append(b, st...)
+	if basis := f.Basis(); basis != "" {
+		b = append(b, ',', '\n')
+		field("basis")
+		if err := str(basis); err != nil {
+			return err
+		}
+	}
+	if n := f.Len(); n > 0 {
+		b = append(b, ',', '\n')
+		field("path")
+		b = append(b, '[', '\n')
+		nodes := make([]*pathNode, n)
+		for x := f.last; x != nil; x = x.parent {
+			nodes[x.depth-1] = x
+		}
+		for k, x := range nodes {
+			if x.enc == nil || x.encIn != in2 {
+				e, err := json.MarshalIndent(x.hop, in2, "  ")
+				if err != nil {
+					return err
+				}
+				x.enc, x.encIn = e, in2
+			}
+			if k > 0 {
+				b = append(b, ',', '\n')
+			}
+			b = append(b, in2...)
+			b = append(b, x.enc...)
+		}
+		b = append(b, '\n')
+		b = append(b, in1...)
+		b = append(b, ']')
+	}
+	if f.Caveat != "" {
+		b = append(b, ',', '\n')
+		field("caveat")
+		if err := str(f.Caveat); err != nil {
+			return err
+		}
+	}
+	if f.NoMargin {
+		b = append(b, ',', '\n')
+		field("no_clear_margin")
+		b = append(b, "true"...)
+	}
+	b = append(b, '\n')
+	b = append(b, indent...)
+	b = append(b, '}')
+	fw.buf = b
+	_, err = w.Write(b)
+	return err
 }
 
 // Options tune Analyze.
@@ -2055,13 +2146,29 @@ func shortList(items []string, limit int) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(items[:limit], ", "), len(items)-limit)
 }
 
+// sortFindings sorts by status, the most severe first, then by artifact,
+// keeping the order of findings that tie. It sorts positions and moves each
+// finding once: a stable sort of the findings themselves merges in
+// O(n log² n) moves, which at a million findings took seconds.
 func sortFindings(fs []Finding) {
-	sort.SliceStable(fs, func(i, j int) bool {
+	ord := make([]int, len(fs))
+	for i := range ord {
+		ord[i] = i
+	}
+	slices.SortFunc(ord, func(i, j int) int {
 		if fs[i].Status != fs[j].Status {
-			return fs[i].Status > fs[j].Status
+			return cmp.Compare(fs[j].Status, fs[i].Status)
 		}
-		return fs[i].Artifact < fs[j].Artifact
+		if c := strings.Compare(fs[i].Artifact, fs[j].Artifact); c != 0 {
+			return c
+		}
+		return cmp.Compare(i, j)
 	})
+	sorted := make([]Finding, len(fs))
+	for k, i := range ord {
+		sorted[k] = fs[i]
+	}
+	copy(fs, sorted)
 }
 
 func uniq(xs []string) []string {

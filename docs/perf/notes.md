@@ -465,3 +465,21 @@ After these runs, [#192](https://github.com/Vdtry-06/origin-trace/pull/192) chan
 | Import, influence reports, n=5,000 | 29.9 ms | 29.1 ms | 0.974 | 22.2 MB → 22.2 MB |
 
 For `verify` the rounds overlap at both sizes, so the faster `verify` of the first run at 1,000,000 nodes did not repeat. At n=50,000 every round of the import was slower in B (307–327 ms against 293–305 ms); at n=5,000 the rounds overlap. That difference does not show a cost of the change: in the same run the import as it was before #34, which the benchmark keeps as a copy, was also slower in every round of B (62.72–62.85 s against 60.67–61.00 s, 1.032). The reports name both ends by ID, so a search by version, earlier ID or short digest was not measured. The graphs of `verify` have no influence measurement, so the search for an artifact is not part of its time. The other rows above do not run the changed code and were not measured again.
+
+## impact -format json: each hop encoded once
+
+`impact -format json` at 1,000,000 nodes (density 1.5, no evidence, the graph of [performance.md](../performance.md)) writes 2.52 GB, and its profile showed where the time went: `Report.WriteJSON` took 47% of the CPU and loading the graph 24%, while the analysis itself took 13%. Each finding repeats its whole path in the JSON, and each path was marshalled again for every finding, then indented a second time (`json.MarshalIndent`): the work grew with the size of the output times the cost of encoding.
+
+Paths share their prefixes: the report already holds one node per reached artifact, each pointing to the one it was reached from (#35). The writer now encodes each node's hop once, the first time a path holds it, and copies those bytes for every later finding whose path goes through it; the rest of a finding is written field by field. The output is the same byte for byte: `TestFindingWriterMatchesMarshal` compares it with `json.MarshalIndent` on 3,000 generated findings at two indents, with escaped and invalid UTF-8 text, and the output of `impact` was compared with main on the 1M and 100K graphs and on 108 runs over the repository's example graphs, in both modes.
+
+Sorting the findings used `sort.SliceStable`, which merges in O(n log² n) moves; it now sorts positions with a tie-break on the original position, the same order, and moves each finding once.
+
+Measured on one machine (Intel Xeon @ 2.10 GHz, 2 CPUs, 7.8 GiB, Linux; go1.27.5), alternating, wall-clock time and peak RSS of the process:
+
+| impact -format json, 1M nodes | main (0c873cc) | this change |
+|---|---:|---:|
+| round 1 | 44.73 s, 3.49 GiB | 25.82 s, 3.43 GiB |
+| round 2 | 44.99 s, 3.30 GiB | 29.06 s, 3.41 GiB |
+| round 3 | 44.87 s, 3.49 GiB | 27.00 s, 3.45 GiB |
+
+These are three runs each on a shared machine; compare the two with `perf-compare` before quoting a ratio. Peak memory does not change: it is set by loading the graph (the file, the decoder's copy of it and the decoded graph at once) and by the index, which together hold about twice the decoded graph.
