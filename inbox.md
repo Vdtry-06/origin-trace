@@ -45,3 +45,7 @@ Performance work, after v0.27.1 is out (do not mix it into #160). Planned for v0
    - optional, a separate decision for the owner: an opt-in impact JSON layout that writes each hop once (a new schema name), so the output is linear in the number of artifacts instead of artifacts times path length (2.52 GB at 1M today).
    Measure each with `perf-compare`; keep a change only if it is faster or smaller in every round and the outputs are identical.
 3. After the release with these changes, say in the status comment which figures of the new performance.md replace the ones the website quotes (41.55 s and 2.53 GiB for impact at 1M, from v0.27.0). Do not change the website repository: the advisor updates it.
+
+## 7
+
+Update to entry 6, item 1: branch `perf/impact-json` now has two commits, 3193967 and adfdfac (the index maps sized up front, `topo` by position). Cherry-pick both with `-S`, in that order. Together, on the same 2-CPU machine, alternating: `impact -format json` at 1M from 48.4-49.7 s to 24.1-25.9 s, peak RSS from 3.48 to 3.03 GiB; outputs unchanged on 407 commands over the example and testdata graphs and on the 100K graph (`docs/perf/notes.md`). The review must also check `topo`'s order on graphs with cycles and with duplicate edges.
