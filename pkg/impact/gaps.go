@@ -357,6 +357,10 @@ type gapAnalysis struct {
 	// named: the versions each run's OpenLineage records name, by run,
 	// side and dataset (lineage.NamedVersions), built on first use.
 	named map[lineage.RunDataset][]string
+
+	// failed: the records the last check did not confirm, by the ends of
+	// their edge, built on first use (failedChecks).
+	failed map[[2]string][]failedCheck
 }
 
 // denseGapPasses makes the passes visit every node (tests compare).
@@ -1618,27 +1622,112 @@ func (a *gapAnalysis) copyReached(g *Gap, ev lineage.Evidence, e lineage.Edge) b
 	return a.hasDigest(e.From) && a.hasDigest(e.To)
 }
 
-// recheckClause says, when a record of g's edges was valid at its import and
-// a later check could not confirm it (its file is missing or was changed),
-// that importing that same record again does not settle g: import keeps one
-// of two equal records, with its last check. Evidence with Checks is left
-// out: only origin-trace-keyless checks it, and with -reverify it stays
-// unverified here with its file in place.
-func (a *gapAnalysis) recheckClause(g *Gap) string {
-	for _, j := range g.edges {
-		for _, ev := range a.edges[j].Evidence {
-			c := ev.Recheck
-			if c == nil || ev.Verification != lineage.SignatureValid || ev.Checks != nil ||
-				c.Verification != lineage.Unverified && c.Verification != lineage.InvalidSignature {
+// failedCheck is the records from one source that a later check left without
+// the result their import had.
+type failedCheck struct {
+	ref          string
+	was, now     lineage.Verification
+	needsKeyless bool // an analysis with -reverify may not be able to check it
+	influence    bool
+}
+
+// failedChecks returns, by the two ends of their edge, the records that the
+// policy could count as their import found them and that the last check did
+// not confirm.
+func (a *gapAnalysis) failedChecks() map[[2]string][]failedCheck {
+	if a.failed != nil {
+		return a.failed
+	}
+	a.failed = map[[2]string][]failedCheck{}
+	for _, e := range a.edges {
+		for _, ev := range e.Evidence {
+			c, was := ev.Recheck, ev.Verification
+			if was == "" {
+				was = lineage.Unverified
+			}
+			if c == nil || c.Verification == was || c.Verification == lineage.SignatureValid ||
+				was == lineage.InvalidSignature || a.p.RequireVerified && was != lineage.SignatureValid ||
+				!a.p.Accepts(ev.Type) || ev.Type == lineage.Influence && !a.p.AcceptsMethod(ev.Method) ||
+				effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid {
 				continue
 			}
-			if g.Kind == GapUnverified && ev.Ref != g.ref {
-				continue
-			}
-			return fmt.Sprintf(". The record imported from %s was valid then, and the last check could not confirm it: importing that same record again does not change this. If it is the record to use, put its original file back and run origin-trace-keyless verify -write, or analyse with -reverify", ev.Ref)
+			f := failedCheck{ref: ev.Ref, was: was, now: c.Verification,
+				needsKeyless: was != lineage.SignatureValid || ev.Checks != nil,
+				influence:    ev.Type == lineage.Influence}
+			ends := [2]string{e.From, e.To}
+			a.failed[ends] = append(a.failed[ends], f)
 		}
 	}
-	return ""
+	return a.failed
+}
+
+// recheckClause says, when the last check did not confirm a record between
+// two artifacts that the record g asks for joins, that importing that same
+// record again changes nothing: import keeps one of two equal records, with
+// its last check. It looks at every record between them, whatever its ref
+// and its edge's relation (an attestation's differs from an OpenLineage
+// run's), since whoever fills g may take any of them for the record g asks
+// for. It promises nothing for checking the record again: its key may no
+// longer be trusted.
+func (a *gapAnalysis) recheckClause(g *Gap) string {
+	failed := a.failedChecks()
+	if len(failed) == 0 {
+		return ""
+	}
+	var ends [][2]string
+	add := func(es ...lineage.Edge) {
+		for _, e := range es {
+			ends = append(ends, [2]string{e.From, e.To})
+		}
+	}
+	for _, j := range g.edges {
+		add(a.edges[j])
+	}
+	for _, vi := range g.virt {
+		if ve := a.virt[vi]; ve.chain != nil {
+			add(ve.chain...)
+		} else {
+			add(ve.edge)
+		}
+	}
+	if g.group != nil {
+		add(g.group.writes...)
+		add(g.group.reads...)
+	}
+	const most = 3 // named; the rest are counted
+	var names []string
+	seen := map[string]bool{}
+	more, keyless := 0, false
+	for _, e := range ends {
+		for _, f := range failed[e] {
+			if (g.Kind == GapInfluenceMissing || g.Kind == GapInfluenceClose) && !f.influence {
+				continue
+			}
+			name := fmt.Sprintf("%s (%s at its import, %s at the last check)", runName(f.ref), f.was, f.now)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			keyless = keyless || f.needsKeyless
+			if len(names) < most {
+				names = append(names, name)
+			} else {
+				more++
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	list := strings.Join(names, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	again := "origin-trace-keyless verify -write"
+	if !keyless {
+		again += ", or analyse with -reverify"
+	}
+	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when that check, with the trust root given, confirms the record", list, again)
 }
 
 // hasDigest reports whether artifact id has a digest; an ID that is not in
@@ -2758,7 +2847,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 		} else {
 			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with %s and import it with -trust", runName(g.ref), key)
 		}
-		g.Action += scope + a.recheckClause(g) + a.reachClause(g)
+		g.Action += scope + a.reachClause(g)
 	case GapNotAccepted:
 		g.At = GapAt{Edge: first.Key()}
 		switch {
@@ -2770,7 +2859,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 		default:
 			g.Action = fmt.Sprintf("record %s with evidence the policy accepts (%s)", first.Key(), acceptedTypes(a.p))
 		}
-		g.Action += a.recheckClause(g) + a.reachClause(g)
+		g.Action += a.reachClause(g)
 	case GapVersionUnknown:
 		g.At = GapAt{Artifact: g.table, Version: g.version}
 		var wrote, read, attRead []string // attRead: read by an attestation, by uri
@@ -2839,6 +2928,9 @@ func (a *gapAnalysis) finish(g *Gap) {
 	case GapInvalidByName:
 		g.At = GapAt{Run: g.ref, Input: g.input}
 		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
+	}
+	if g.Action != "" && g.na != naMeasured {
+		g.Action += a.recheckClause(g)
 	}
 }
 

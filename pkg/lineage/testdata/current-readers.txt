@@ -17,7 +17,7 @@ pkg/impact/gaps.go findGaps 2
 pkg/impact/gaps.go nameGroup 1
 pkg/impact/gaps.go olRecord 1
 pkg/impact/gaps.go placeEdges 4
-pkg/impact/gaps.go recheckClause 4
+pkg/impact/gaps.go failedChecks 5
 pkg/impact/impact.go compromisedNote 3
 pkg/impact/impact.go dropInvalid 1
 pkg/impact/impact.go effective 1

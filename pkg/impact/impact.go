@@ -336,7 +336,7 @@ type Options struct {
 	PolicyID string
 	// Trust, if set, is the current trust root. It can only downgrade the
 	// verification stored in the graph: valid evidence whose signer is now
-	// revoked counts as revoked_key. It never upgrades; re-import to do that.
+	// revoked counts as revoked_key. It never upgrades; Reverified does that.
 	// It also supplies revoked_at for key_revoked events.
 	Trust *trust.Root
 	// Reverified: the graph is the result of reverify.Apply with Trust.

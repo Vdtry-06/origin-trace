@@ -100,7 +100,7 @@ The numbers are what the model of a fill gives, exactly, with three known except
 
 After filling a `version_unknown` gap the table itself stays a finding: the run's earlier record still names it, so it keeps its edges, and what derives from the version now does too. That is expected, not an error. In [`examples/uri-join`](../examples/uri-join/README.md) the export run's event without a digest leaves both models `needs_review`; the report names that run and the facet to add ([audit.md](../examples/uri-join/audit.md)). Importing the event again with the facet makes both models affected.
 
-When a record was `valid` at its import and the [last check](graph-format.md#the-last-check) could not confirm it, the action also says that importing that same record again changes nothing, and that putting its original file back and running `origin-trace-keyless verify -write` does.
+When the graph has a record between the same two artifacts as the asked-for one, the policy could count it as its import found it, and the [last check](graph-format.md#the-last-check) did not confirm it, the action also names that record (up to three, and the number of others) and says that importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run `origin-trace-keyless verify -write`; this helps only when that check, with the trust root given, confirms the record, and not, for example, when its key has been taken out of the trust root since or its scope no longer covers the record. The actions that ask to build a new graph do not say this.
 
 Markdown and HTML list up to 20 gaps per policy and name the rest; JSON lists every ranked gap.
 

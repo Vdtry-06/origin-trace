@@ -42,54 +42,144 @@ func TestGapsSignReportToNewFile(t *testing.T) {
 	}
 }
 
-// TestGapsFailedRecheck: when a record was valid at its import and the last
-// check could not confirm it, the action says that importing the same
-// record again changes nothing, and what does.
-func TestGapsFailedRecheck(t *testing.T) {
-	const clause = "importing that same record again does not change this"
-	for _, tc := range []struct {
-		status lineage.Verification
-		gap    string
-	}{{lineage.Unverified, "unverified"}, {lineage.InvalidSignature, "not_accepted"}} {
-		c := newE2E(t)
-		file := c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false)
-		c.intoto(file)
-		x, y := "sha256:"+e2eX, "sha256:"+e2eY
-		c.policy(lineage.Policy{ID: "p", Source: x, Trigger: lineage.TriggerUse, RequireVerified: true})
-		event := "dataset_right_revoked:" + x
-		if got := c.statuses(event, "p")[y[:len("sha256:")+12]]; got != "affected" {
-			t.Fatalf("before the check: %s", got)
-		}
-		// What origin-trace-keyless verify -write stores when the file is
-		// missing or was changed.
-		g, err := lineage.Load(c.graph)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i := range g.Edges {
-			for j := range g.Edges[i].Evidence {
-				g.Edges[i].Evidence[j].Recheck = &lineage.Recheck{Verification: tc.status, Signers: []string{"ci"}}
+// failedClause is what an action says about a record between the same
+// artifacts that the last check did not confirm.
+const failedClause = "importing the same record again with the same result changes nothing"
+
+// recheck stores check on the evidence whose ref is ref, as
+// origin-trace-keyless verify -write does.
+func (c *e2e) recheck(ref string, check lineage.Recheck) *lineage.Graph {
+	c.t.Helper()
+	g, err := lineage.Load(c.graph)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	n := 0
+	for i := range g.Edges {
+		for j := range g.Edges[i].Evidence {
+			if g.Edges[i].Evidence[j].Ref == ref {
+				g.Edges[i].Evidence[j].Recheck = &check
+				n++
 			}
 		}
-		b, err := json.Marshal(g)
-		if err != nil {
-			t.Fatal(err)
+	}
+	if n == 0 {
+		c.t.Fatalf("no evidence with ref %s", ref)
+	}
+	b, err := json.Marshal(g)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	write(c.t, c.graph, b)
+	return g
+}
+
+// attestationRef returns the ref of the graph's attestation evidence.
+func (c *e2e) attestationRef() string {
+	c.t.Helper()
+	g, err := lineage.Load(c.graph)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			if ev.Type == lineage.Integrity {
+				return ev.Ref
+			}
 		}
-		write(t, c.graph, b)
-		gaps := c.gaps(event, "p")
-		if len(gaps) != 1 || gaps[0].Gap != tc.gap || !strings.Contains(gaps[0].Action, clause) {
-			t.Fatalf("%s: gaps %+v", tc.status, gaps)
-		}
-		c.intoto(file)
-		if after, err := lineage.Load(c.graph); err != nil || !reflect.DeepEqual(after.Edges, g.Edges) {
-			t.Errorf("%s: importing the same record again changed the graph", tc.status)
-		}
-		if got := c.statuses(event, "p")[y[:len("sha256:")+12]]; got != "needs_review" {
-			t.Errorf("%s: after importing again: %s", tc.status, got)
-		}
-		// The file is in place, so checking it settles the finding.
-		if got := c.statuses(event, "p", "-trust", c.root, "-reverify")[y[:len("sha256:")+12]]; got != "affected" {
-			t.Errorf("%s: with -reverify: %s", tc.status, got)
-		}
+	}
+	c.t.Fatal("no attestation in the graph")
+	return ""
+}
+
+// TestGapsFailedRecheck: when a record was valid at its import and the last
+// check did not confirm it, whatever that check found, the action says that
+// importing the same record again changes nothing.
+func TestGapsFailedRecheck(t *testing.T) {
+	for _, tc := range []struct {
+		check lineage.Recheck
+		gap   string
+	}{
+		{lineage.Recheck{Verification: lineage.Unverified, Signers: []string{"ci"}}, "unverified"},
+		{lineage.Recheck{Verification: lineage.InvalidSignature}, "not_accepted"},
+		{lineage.Recheck{Verification: lineage.RevokedKey, Signer: "ci", Signers: []string{"ci"}}, "unverified"},
+		{lineage.Recheck{Verification: lineage.OutOfScope, Signer: "ci", Signers: []string{"ci"}}, "unverified"},
+		{lineage.Recheck{Verification: lineage.UnknownKey}, "unverified"},
+	} {
+		t.Run(string(tc.check.Verification), func(t *testing.T) {
+			c := newE2E(t)
+			file := c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false)
+			c.intoto(file)
+			x, y := "sha256:"+e2eX, "sha256:"+e2eY
+			c.policy(lineage.Policy{ID: "p", Source: x, Trigger: lineage.TriggerUse, RequireVerified: true})
+			c.policy(lineage.Policy{ID: "inf", Source: x, Trigger: lineage.TriggerUse, AcceptEvidence: []lineage.EvidenceType{lineage.Influence}})
+			event := "dataset_right_revoked:" + x
+			status := func(extra ...string) string { return c.statuses(event, "p", extra...)[y[:len("sha256:")+12]] }
+			if got := status(); got != "affected" {
+				t.Fatalf("before the check: %s", got)
+			}
+			g := c.recheck(c.attestationRef(), tc.check)
+			gaps := c.gaps(event, "p")
+			if len(gaps) != 1 || gaps[0].Gap != tc.gap || !strings.Contains(gaps[0].Action, failedClause) {
+				t.Fatalf("gaps %+v", gaps)
+			}
+			// The policy does not accept an attestation, so checking one
+			// again helps nothing and the action does not offer it.
+			for _, g := range c.gaps(event, "inf") {
+				if strings.Contains(g.Action, failedClause) {
+					t.Errorf("offers a record the policy does not accept: %s", g.Action)
+				}
+			}
+			c.intoto(file)
+			if after, err := lineage.Load(c.graph); err != nil || !reflect.DeepEqual(after.Edges, g.Edges) {
+				t.Error("importing the same record again changed the graph")
+			}
+			if got := status(); got != "needs_review" {
+				t.Errorf("after importing again: %s", got)
+			}
+			// The file is in place and its key trusted: a check confirms it.
+			if got := status("-trust", c.root, "-reverify"); got != "affected" {
+				t.Errorf("with -reverify: %s", got)
+			}
+		})
+	}
+}
+
+// TestGapsFailedRecheckOtherRecord: a run's gaps ask for an attestation or
+// a new event. The graph may have that attestation already, on an edge of
+// its own between the same artifacts, with a check that did not confirm
+// it: the actions of the run's gaps say so too.
+func TestGapsFailedRecheckOtherRecord(t *testing.T) {
+	other := e2eDataset{"s3://lake", "y", strings.Repeat("5", 64)}
+	for _, tc := range []struct {
+		gap, event string
+		verified   bool
+	}{
+		{"incomplete_run", e2eOLEvent("FAIL", e2eRun(1), "etl", []e2eDataset{e2eDX}, []e2eDataset{e2eDY}), false},
+		{"unverified", e2eOLEvent("COMPLETE", e2eRun(1), "etl", []e2eDataset{e2eDX}, []e2eDataset{e2eDY}), true},
+		{"two_versions", e2eOLEvent("COMPLETE", e2eRun(1), "etl", []e2eDataset{e2eDX}, []e2eDataset{e2eDY, other}), false},
+	} {
+		t.Run(tc.gap, func(t *testing.T) {
+			c := newE2E(t)
+			c.events(tc.event)
+			c.intoto(c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false))
+			x := "sha256:" + e2eX
+			c.policy(lineage.Policy{ID: "p", Source: x, Trigger: lineage.TriggerUse, RequireVerified: tc.verified})
+			c.recheck(c.attestationRef(), lineage.Recheck{Verification: lineage.InvalidSignature})
+			found := false
+			for _, g := range c.gaps("dataset_right_revoked:"+x, "p") {
+				// The other version of the table has no such record.
+				if g.Gap != tc.gap || strings.Contains(g.Action, "if it wrote sha256:5555") {
+					continue
+				}
+				found = true
+				if !strings.Contains(g.Action, failedClause) {
+					t.Errorf("action does not name the record: %s", g.Action)
+				}
+			}
+			if !found {
+				t.Error("no such gap")
+			}
+		})
 	}
 }
