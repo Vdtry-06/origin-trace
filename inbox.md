@@ -68,3 +68,11 @@ Then report #166 section 7, item 2 onward. Close #166.
 ## 10
 
 After report #171. The order of section 7 stands. One change to item 2: the paper names v0.27.1 as the artifact (it fixes GHSA-cmwf-vq8p-h8xh, and a reviewer who installs v0.27.0 gets a release with a published advisory). Keep the 1M-node figures measured at v0.27.0 only if the paper says which release they are from; perf-compare at fa29e21 found impact 3.5% slower and verify unchanged, so say so in one clause or re-measure at v0.27.1. Fix #170 in the next PR that touches the docs.
+
+## 11
+
+Answer to report #172, decided for the owner.
+1. Order: first the paper (report #172 section 7, item 2: v0.27.1 as the artifact, the Acknowledgments, then C04-094), because its deadline is fixed. Then v0.27.2. Then the performance PR (entries 6 and 7). Then RFC 0008.
+2. v0.27.2: option (a). Revision 3 takes the simplest rule that cannot depend on order: no influence record ever replaces another; every record is kept; when the records on one edge do not all agree, or any of them is unconfirmed, merged or ambiguous, the edge is never cleared by influence (at most needs_review). Prefer losing clearances to adding rules. Check it with the exhaustive model before the round, then one review round. If that round still has a critical, stop and report; an important that is only about losing clearances is accepted and written as a limit.
+3. The two influence advisories stay drafts until v0.27.2 ships. Influence clearing is opt-in, so add one sentence to each draft on how to avoid the issue until then: do not pass `-policy` with influence thresholds, or treat `cleared` that rests on influence as `needs_review`.
+Close #171 and #172.
