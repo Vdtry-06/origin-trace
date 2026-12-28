@@ -216,13 +216,14 @@ func TestGraphErrors(t *testing.T) {
 		}
 	}
 
-	// A value that is one artifact's ID and another's digest is ambiguous.
+	// A full digest that is one artifact's ID and another's digest is the
+	// one that has the digest: here there is no edge to the other.
 	g := baseGraph(t)
 	g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: digestM1, Kind: "model"})
 	g.Edges = append(g.Edges, lineage.Edge{From: "D", To: digestM1, Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Declared}}})
 	reps, _ := parseString(t, report(`{"from":"D","to":"`+digestM1+`","score":0.1}`), "r.json")
-	if _, issues := ToGraph(reps, g); !strings.Contains(messages(issues), "is the ID of") {
-		t.Errorf("ambiguous ID/digest: %v", issues)
+	if _, issues := ToGraph(reps, g); lineage.HasErrors(issues) {
+		t.Errorf("full digest that is also an ID: %v", issues)
 	}
 }
 

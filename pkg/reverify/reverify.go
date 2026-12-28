@@ -214,14 +214,12 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	defer root.Close()
 
 	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
-		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
+		byID: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
 		digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
-		if a.Digest() != "" {
-			v.byDigest[normDigest(a.Digest())] = a
-		}
 	}
+	v.names = sync.OnceValue(func() *lineage.Resolver { return lineage.NewResolver(g.Artifacts) })
 	for id, a := range v.byID {
 		for alg, hex := range a.Digests {
 			if alg != "" {
@@ -445,11 +443,14 @@ type verifier struct {
 	graphDir, base string
 	// shownBase is the base as the caller gave it, for messages: reports
 	// never print an absolute path the user did not type.
-	shownBase      string
-	root           *os.Root
-	trust          *trust.Root
-	sigstore       SigstoreVerifier
-	byID, byDigest map[string]lineage.Artifact
+	shownBase string
+	root      *os.Root
+	trust     *trust.Root
+	sigstore  SigstoreVerifier
+	byID      map[string]lineage.Artifact
+	// names finds the artifacts influence reports name, as their import
+	// does. Made when the first report is checked.
+	names func() *lineage.Resolver
 	// digests holds each artifact's digests as "<alg>:<hex>", normalized.
 	digests map[string][]string
 	// paths holds within's answer for each source path seen (a pathResult).
@@ -950,6 +951,13 @@ func (v *verifier) anyDigest(id string, set map[string]bool) bool {
 	return false
 }
 
+// namedDigest reports whether d is in set, the digests a record names, and is
+// one of artifact id's digests.
+func (v *verifier) namedDigest(id, d string, set map[string]bool) bool {
+	d = normDigest(d)
+	return set[d] && slices.Contains(v.digests[id], d)
+}
+
 // namesTable reports whether a dependency without a digest names the
 // warehouse table artifact a stands for, as import intoto records it: its
 // uri is the table and its originTrace_datasetVersion annotation a version
@@ -1005,7 +1013,7 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 	}
 	prov := &rp.prov
 	var m []string
-	from, to := v.byID[e.From], v.byID[e.To]
+	from := v.byID[e.From]
 	deps, subj := rp.deps, rp.subj
 	// How the record names the input: by digest, or without one (a
 	// warehouse table, or a file or object by its uri). The evidence's
@@ -1046,58 +1054,67 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
 		}
 	case lineage.Integrity:
-		wantFrom := from.Digest()
+		// Any digest the record names and the artifact has: a later record
+		// can give the artifact a digest of a preferred algorithm.
 		if ev.ByName {
-			wantFrom = "" // the record binds no digest for this input
+			if ev.FromDigest != "" {
+				m = append(m, fmt.Sprintf("from_digest %s, but the record binds no digest for this input", ev.FromDigest))
+			}
+		} else if !v.namedDigest(e.From, ev.FromDigest, deps) {
+			m = append(m, fmt.Sprintf("from_digest %q is not a digest of %s that the record names", ev.FromDigest, e.From))
 		}
-		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest() {
-			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest()))
+		if !v.namedDigest(e.To, ev.ToDigest, subj) {
+			m = append(m, fmt.Sprintf("to_digest %q is not a digest of %s that the record names", ev.ToDigest, e.To))
 		}
 	}
 	return m
 }
 
-// resolve maps a report's from/to value to an artifact ID (by ID or digest).
-func (v *verifier) resolve(val string) string {
-	if a, ok := v.byID[val]; ok {
-		return a.ID
-	}
-	if alg, hex, ok := strings.Cut(val, ":"); ok {
-		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
-			if a, ok := v.byDigest[dgs[0]]; ok {
-				return a.ID
-			}
-		}
-	}
-	return ""
-}
-
-// checkInfluence lists how report r fails to produce evidence ev on edge e.
+// checkInfluence lists how report r fails to produce evidence ev on edge e:
+// nil when one of its results gives this measurement of this edge. A report
+// can have several results for one edge, so all are looked at. A result
+// without a ref got its ref from the path given to import, which is not known
+// here, so it matches any.
 func (v *verifier) checkInfluence(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report) []string {
-	var res *influence.Result
+	means := func(text, id string) bool {
+		i, _, err := v.names().Find(text)
+		return err == nil && v.g.Artifacts[i].ID == id
+	}
+	var first []string
 	for i := range r.Results {
 		x := &r.Results[i]
-		if v.resolve(x.From) == e.From && v.resolve(x.To) == e.To &&
-			(x.Relation == "" || x.Relation == e.Relation) && (x.Ref == "" || x.Ref == ev.Ref) {
-			res = x
-			break
+		if x.Relation != "" && x.Relation != e.Relation || x.Ref != "" && x.Ref != ev.Ref || !means(x.From, e.From) || !means(x.To, e.To) {
+			continue
+		}
+		m := measurementDiffers(ev, r, x)
+		if len(m) == 0 {
+			return nil
+		}
+		if first == nil {
+			first = m
 		}
 	}
-	if res == nil {
+	if first == nil {
 		return []string{fmt.Sprintf("wrong edge: the report has no result for %s -> %s", e.From, e.To)}
 	}
+	return first
+}
+
+// measurementDiffers lists the fields of ev that are not those of result x
+// of r.
+func measurementDiffers(ev *lineage.Evidence, r *influence.Report, x *influence.Result) []string {
 	var m []string
 	if ev.Method != r.Method {
 		m = append(m, fmt.Sprintf("method %q, record %q", ev.Method, r.Method))
 	}
-	if ev.Score == nil || *ev.Score != *res.Score {
+	if ev.Score == nil || *ev.Score != *x.Score {
 		got := "none"
 		if ev.Score != nil {
 			got = fmt.Sprint(*ev.Score)
 		}
-		m = append(m, fmt.Sprintf("score %s, record %v", got, *res.Score))
+		m = append(m, fmt.Sprintf("score %s, record %v", got, *x.Score))
 	}
-	if (ev.StdErr == nil) != (res.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *res.StdErr) {
+	if (ev.StdErr == nil) != (x.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *x.StdErr) {
 		m = append(m, "stderr differs from the record")
 	}
 	if ev.ClaimedAt != r.MeasuredAt {

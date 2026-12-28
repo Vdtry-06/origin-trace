@@ -3,7 +3,8 @@ package influence
 // The importer as it was at 38120b6, before issue #34: copied from graph.go
 // with merger renamed refMerger. It is the reference the new code must match
 // exactly (the same graph, byte for byte, and the same issues). Changed since:
-// a measurement never replaces another (v0.27.2), written here on its own.
+// a measurement never replaces another, and a full digest means the artifact
+// that has it and nothing else (v0.27.2), written here on their own.
 // The only addition is m.examined: each lookup counts the edges and artifacts it looks
 // at, as the new code does, so a test can show that the old lookups grow
 // with the square of the input.
@@ -141,24 +142,18 @@ func refJSON(v any) string {
 	return string(b)
 }
 
-// resolve finds the artifact v names, by ID or by full digest. digest is the
-// normalised digest when v matched by digest, "" otherwise.
+// resolve finds the artifact v names: the one with the full digest v (sha256
+// is all the test uses), else, for a text that is no full digest, by ID.
+// digest is v when it matched by digest, "" otherwise.
 func (m *refMerger) resolve(v string) (idx int, digest string, err error) {
-	byID, okID := m.byID[v]
-	byDg, okDg := -1, false
-	if alg, hex, ok := strings.Cut(v, ":"); ok {
-		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
-			digest = dgs[0]
-			byDg, okDg = m.byDigest[digest]
+	if hex, ok := strings.CutPrefix(v, "sha256:"); ok && len(hex) == 64 {
+		if i, ok := m.byDigest[v]; ok {
+			return i, v, nil
 		}
+		return 0, "", fmt.Errorf("%q matches no artifact digest", v)
 	}
-	switch {
-	case okID && okDg && byID != byDg:
-		return 0, "", fmt.Errorf("%q is the ID of %s and the digest of %s", v, m.g.Artifacts[byID].ID, m.g.Artifacts[byDg].ID)
-	case okDg:
-		return byDg, digest, nil
-	case okID:
-		return byID, "", nil
+	if i, ok := m.byID[v]; ok {
+		return i, "", nil
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", v)
 }

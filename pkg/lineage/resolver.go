@@ -1,0 +1,104 @@
+package lineage
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Resolver finds the artifact an influence report names. import influence
+// and verify both use it, so a measurement is checked against the edge it
+// was imported onto. The first step that finds something decides:
+//
+//   - a full digest (FullDigest) is the artifact that has it among its
+//     digests. When none has it, it is the artifact whose ID is that text,
+//     if that artifact has no digests; it is never one known by other
+//     digests, nor a name;
+//   - any other text is an ID;
+//   - else a version (series@version) or a name the artifact keeps;
+//   - else a digest of another length than its algorithm's, as an artifact
+//     has it. When an ID or a name found another artifact, that is an error.
+//
+// Two artifacts in one step are an error: nothing is chosen.
+type Resolver struct {
+	artifacts []Artifact
+	byID      map[string]int
+	byDigest  map[string][]int
+	byName    map[string][]int
+}
+
+// NewResolver returns a Resolver for artifacts. It reads them once and keeps
+// the slice; a change to their IDs, digests or names is not seen.
+func NewResolver(artifacts []Artifact) *Resolver {
+	r := &Resolver{artifacts: artifacts, byID: make(map[string]int, len(artifacts)), byDigest: map[string][]int{}, byName: map[string][]int{}}
+	add := func(m map[string][]int, k string, i int) {
+		if l := m[k]; len(l) == 0 || l[len(l)-1] != i { // i only grows
+			m[k] = append(l, i)
+		}
+	}
+	for i, a := range artifacts {
+		r.byID[a.ID] = i
+		for alg, hex := range a.Digests {
+			if d, ok := hexDigest(alg + ":" + hex); ok {
+				add(r.byDigest, d, i)
+			}
+		}
+		for _, ms := range a.Series {
+			if ms.Version != "" {
+				add(r.byName, ms.Ref(), i)
+			}
+		}
+		for _, n := range a.Names {
+			add(r.byName, n.Name, i)
+		}
+	}
+	return r
+}
+
+// Find returns the index of the artifact text names. digest is the
+// normalized digest when that is how it was found, else "".
+func (r *Resolver) Find(text string) (i int, digest string, err error) {
+	byID, isID := r.byID[text]
+	if d, ok := FullDigest(text); ok {
+		switch l := r.byDigest[d]; {
+		case len(l) == 1:
+			return l[0], d, nil
+		case len(l) > 1:
+			return 0, "", fmt.Errorf("%q is the digest of several artifacts (%s)", text, r.ids(l))
+		case isID && len(r.artifacts[byID].Digests) == 0:
+			return byID, "", nil
+		case isID:
+			return 0, "", fmt.Errorf("%q matches no artifact digest: it is the ID of an artifact with other digests", text)
+		}
+		return 0, "", fmt.Errorf("%q matches no artifact digest", text)
+	}
+	var other []int
+	d, ok := hexDigest(text)
+	if ok {
+		other = r.byDigest[d]
+	}
+	named := r.byName[text]
+	if isID {
+		named = []int{byID}
+	}
+	switch {
+	case len(named) > 1:
+		return 0, "", fmt.Errorf("%q names several artifacts (%s)", text, r.ids(named))
+	case len(other) > 1:
+		return 0, "", fmt.Errorf("%q is the digest of several artifacts (%s)", text, r.ids(other))
+	case len(named) == 1 && len(other) == 1 && named[0] != other[0]:
+		return 0, "", fmt.Errorf("%q is the ID or a name of %s and the digest of %s", text, r.ids(named), r.ids(other))
+	case len(other) == 1:
+		return other[0], d, nil
+	case len(named) == 1:
+		return named[0], "", nil
+	}
+	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", text)
+}
+
+func (r *Resolver) ids(l []int) string {
+	ids := make([]string, len(l))
+	for k, i := range l {
+		ids[k] = r.artifacts[i].ID
+	}
+	return strings.Join(ids, ", ")
+}

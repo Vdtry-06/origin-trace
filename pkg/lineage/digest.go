@@ -3,6 +3,7 @@ package lineage
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,41 @@ import (
 var AcceptedDigestAlgorithms = []string{
 	"sha256", "sha512", "sha384", "sha3_256", "sha3_384", "sha3_512", "sha512_256",
 	"gitCommit", "gitTree", "gitBlob", "gitTag",
+}
+
+// digestHexLen is the length in hex digits of each accepted algorithm (git:
+// SHA-1 or SHA-256 object IDs).
+var digestHexLen = map[string][]int{
+	"sha256": {64}, "sha512": {128}, "sha384": {96},
+	"sha3_256": {64}, "sha3_384": {96}, "sha3_512": {128}, "sha512_256": {64},
+	"gitCommit": {40, 64}, "gitTree": {40, 64}, "gitBlob": {40, 64}, "gitTag": {40, 64},
+}
+
+// DigestHexLengths returns the lengths in hex digits a digest of algorithm
+// alg can have, nil when alg is not accepted.
+func DigestHexLengths(alg string) []int { return slices.Clone(digestHexLen[alg]) }
+
+// FullDigest reports whether s is a full digest, "<alg>:<hex>" with an
+// accepted algorithm and exactly its length, and returns it with the hex in
+// lower case. Algorithm names are case-sensitive, as in in-toto.
+func FullDigest(s string) (string, bool) {
+	d, ok := hexDigest(s)
+	alg, hex, _ := strings.Cut(d, ":")
+	if !ok || !slices.Contains(digestHexLen[alg], len(hex)) {
+		return "", false
+	}
+	return d, true
+}
+
+// hexDigest is FullDigest for hex of any length: a graph may hold digests
+// that are not of their algorithm's length.
+func hexDigest(s string) (string, bool) {
+	alg, hex, _ := strings.Cut(s, ":")
+	hex = strings.ToLower(hex)
+	if digestHexLen[alg] == nil || !isHex(hex) {
+		return "", false
+	}
+	return alg + ":" + hex, true
 }
 
 // AcceptedDigests returns the entries of a DigestSet whose algorithm is
