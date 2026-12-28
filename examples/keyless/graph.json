@@ -206,31 +206,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:129e0c3d42686d64b44ebd6328ba2065b5939a9b6f2f1294783c97fce1436cf9",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -242,31 +254,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:164109c2d660191677300bacc4e9b2188adfe3132d8107480f9d469e41aac17e",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -278,31 +302,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:32c487ded33f218a91fd0286871e3f9419f2fb43b9cdb86fa949d5f119c572c1",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -314,31 +350,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:54bd8521ca48fda73d23a0a57911df6684e14904c8d27511d925a04b7390e58e",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -350,31 +398,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:6e544e40f9e6bc81b3c73734e9821829147b91c75d2b060c65d80665238bba55",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -386,31 +446,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:809b8c3a018d7a557c7772c300a29b103a93a7502efca2e90c7462b764a5fd04",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -422,31 +494,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:96b65d73ba3ff6508ae6de04b46f452780bb5ffd97e2bbb7332a9c31f0721926",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -458,31 +542,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:a1e396133f3bfc660a1afadad286e50a02e96f96aa10764c0f8c4738ea25b88e",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -494,31 +590,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:c36d2d946834b006072bf052214bda595ec5e782061b441af80574ba4d12f395",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -530,31 +638,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:c42e998719c01c4c99c6f3c728ed53612f180419b7927e1e65c5a0f46a7f3f46",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -566,31 +686,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:e042459e9565777b568e1b1ba25b44724be0e7a7dddfabb6101d43b4d5c832b7",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     },
@@ -602,31 +734,43 @@
         {
           "type": "execution",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
           "builder": "https://github.com/Vdtry-06/origin-trace/.github/workflows/release.yml@refs/tags/v0.12.0",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         },
         {
           "type": "integrity",
           "ref": "origin-trace_v0.12.0.intoto.jsonl",
-          "signer": "origin-trace-release",
-          "verification": "valid",
-          "checks": {
-            "signature": "valid",
-            "identity": "trusted"
-          },
-          "signed_at": "2026-12-02T03:16:30Z",
+          "verification": "unverified",
           "from_digest": "gitCommit:ca285b20e61c74ec31a4dcc35775cf1fa412489c",
           "to_digest": "sha256:e423fb8df75ce79fe2630f9dc6108d4f9bd1bc966729e6f2b14d71129026ca55",
           "source": "origin-trace_v0.12.0.intoto.jsonl",
-          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1"
+          "source_digest": "sha256:e6a188dfcfbb990c3e1c0d5f1ecd720791906b1a3f30f151e6b9bbc722e470f1",
+          "recheck": {
+            "verification": "valid",
+            "signer": "origin-trace-release",
+            "checks": {
+              "signature": "valid",
+              "identity": "trusted"
+            },
+            "signed_at": "2026-12-02T03:16:30Z",
+            "signers": [
+              "origin-trace-release"
+            ]
+          }
         }
       ]
     }

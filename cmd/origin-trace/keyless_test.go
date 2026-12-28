@@ -113,18 +113,28 @@ func TestCoreOnKeylessEvidence(t *testing.T) {
 // invalid_signature with checks.signature unverifiable_no_timestamp, and the
 // audit report gives that reason.
 func TestAuditNoTimestampReason(t *testing.T) {
-	dir, src := keylessGraph(t, func(g *lineage.Graph) {
-		ev := &g.Edges[0].Evidence[0]
-		ev.Verification, ev.SignedAt = lineage.InvalidSignature, ""
-		ev.Checks = &lineage.Checks{Signature: lineage.CheckNoTimestamp}
-	})
-	code, out, errs := runIn(t, dir, "audit", "-g", "graph.json", "-e", "dataset_right_revoked:"+src, "-o", "md")
-	if code != 3 {
-		t.Fatalf("audit: exit %d\n%s\n%s", code, out, errs)
-	}
-	want := `recorded verification: invalid\_signature (signature unverifiable: keyless signature without a verified timestamp, so its short-lived certificate cannot be checked)`
-	if !strings.Contains(out, want) {
-		t.Fatalf("audit lacks %q\n%s", want, out)
+	// The failed check in recheck, as verify -write stores it, and in the
+	// evidence's own fields, as graphs written before v0.27.2 have it.
+	for name, edit := range map[string]func(ev *lineage.Evidence){
+		"recheck": func(ev *lineage.Evidence) {
+			ev.Recheck = &lineage.Recheck{Verification: lineage.InvalidSignature, Checks: &lineage.Checks{Signature: lineage.CheckNoTimestamp}}
+		},
+		"stored": func(ev *lineage.Evidence) {
+			ev.Recheck, ev.Verification = nil, lineage.InvalidSignature
+			ev.Checks = &lineage.Checks{Signature: lineage.CheckNoTimestamp}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, src := keylessGraph(t, func(g *lineage.Graph) { edit(&g.Edges[0].Evidence[0]) })
+			code, out, errs := runIn(t, dir, "audit", "-g", "graph.json", "-e", "dataset_right_revoked:"+src, "-o", "md")
+			if code != 3 {
+				t.Fatalf("audit: exit %d\n%s\n%s", code, out, errs)
+			}
+			want := `recorded verification: invalid\_signature (signature unverifiable: keyless signature without a verified timestamp, so its short-lived certificate cannot be checked)`
+			if !strings.Contains(out, want) {
+				t.Fatalf("audit lacks %q\n%s", want, out)
+			}
+		})
 	}
 }
 

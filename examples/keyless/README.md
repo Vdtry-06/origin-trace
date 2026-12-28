@@ -25,13 +25,18 @@ verified 24 evidence: upgraded=24
 wrote graph.json
 ```
 
-Each evidence now records the three answers separately:
+Each evidence keeps the `unverified` its import stored, and now has a
+[`recheck`](../../docs/graph-format.md#the-last-check) that records the three
+answers separately:
 
 ```json
-"verification": "valid",
-"signer": "origin-trace-release",
-"checks": { "signature": "valid", "identity": "trusted" },
-"signed_at": "2026-12-02T03:16:30Z"
+"recheck": {
+  "verification": "valid",
+  "signer": "origin-trace-release",
+  "checks": { "signature": "valid", "identity": "trusted" },
+  "signed_at": "2026-12-02T03:16:30Z",
+  "signers": ["origin-trace-release"]
+}
 ```
 
 - `checks.signature`: the signature, the certificate chain at the time Rekor
