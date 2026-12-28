@@ -685,11 +685,11 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 		}
 	}
 	invalidByName := slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool {
-		return ev.Verification == lineage.InvalidSignature && ev.ByName
+		return ev.Current().Verification == lineage.InvalidSignature && ev.ByName
 	})
 	if invalidByName && onlyByName(e.Evidence, counted) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared && !a.doubted(e.Evidence) {
 		for _, ev := range e.Evidence {
-			if ev.Verification == lineage.InvalidSignature && ev.ByName {
+			if ev.Current().Verification == lineage.InvalidSignature && ev.ByName {
 				add(a.refGap(GapInvalidByName, ev.Ref, j, e.From))
 			}
 		}
@@ -895,7 +895,7 @@ func (a *gapAnalysis) placeEdges(g *Gap) {
 			for _, ev := range e.Evidence {
 				if g.matches(ev, j) && ev.Type != lineage.Integrity && ev.Type != lineage.Influence {
 					ev.FromDigest, ev.ToDigest = "", ""
-					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks = lineage.SignatureValid, "", "", nil
+					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks, ev.Recheck = lineage.SignatureValid, "", "", nil, nil
 					ev.FromDatasets, ev.ToDatasets = nil, nil // OpenLineage records only
 					ev.Outcome = ""                           // the attestation import adds has none
 					v.Evidence = append(v.Evidence, ev)
@@ -1549,7 +1549,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 	}
 	var add []lineage.Evidence
 	for i, ev := range e.Evidence {
-		if ev.Verification == lineage.InvalidSignature {
+		if ev.Current().Verification == lineage.InvalidSignature {
 			continue
 		}
 		copied := i >= orig
@@ -1575,7 +1575,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 				}
 				if effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c := ev
-					c.Verification, c.Signer, c.SignedAt, c.Checks = lineage.SignatureValid, "", "", nil
+					c.Verification, c.Signer, c.SignedAt, c.Checks, c.Recheck = lineage.SignatureValid, "", "", nil, nil
 					c.FromDatasets, c.ToDatasets = nil, nil // OpenLineage records only
 					if c.Type != lineage.Influence {
 						c.Outcome = "" // the attestation import adds has none

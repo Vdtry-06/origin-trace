@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,7 +179,10 @@ func TestReleaseAttestationValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev := g.Edges[0].Evidence[0]
+	if ev := g.Edges[0].Evidence[0]; ev.Verification != lineage.Unverified || ev.Signer != "" || ev.Recheck == nil || !slices.Equal(ev.Recheck.Signers, []string{"origin-trace-release"}) {
+		t.Fatalf("-write should leave what the import stored and add a recheck: %+v", ev)
+	}
+	ev := g.Edges[0].Evidence[0].Current()
 	if ev.Verification != lineage.SignatureValid || ev.Signer != "origin-trace-release" || ev.SignedAt != signedAt || ev.Checks == nil {
 		t.Fatalf("written evidence %+v", ev)
 	}
@@ -380,7 +384,7 @@ func TestWriteDropsUnbackedSigningClaims(t *testing.T) {
 	for _, e := range g.Edges {
 		for _, x := range e.Evidence {
 			if x.Ref == "hand-written" {
-				ev = x
+				ev = x.Current()
 			}
 		}
 	}

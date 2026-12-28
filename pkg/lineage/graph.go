@@ -276,6 +276,17 @@ func Build(g *Graph) (*Index, []Issue) {
 			if msg := checkSigstore(ev); msg != "" {
 				errf(where, "%s", msg)
 			}
+			if c := ev.Recheck; c != nil {
+				if !c.Verification.Known() {
+					errf(where, "recheck: %s", unknownValue("verification", c.Verification))
+				}
+				if msg := checkSigstore(ev.Current()); msg != "" {
+					errf(where, "recheck: %s", msg)
+				}
+				if slices.Contains(c.Signers, "") {
+					errf(where, "recheck: an empty name in signers")
+				}
+			}
 			if ev.Builder != "" && ev.Type != Execution {
 				warnf(where, "builder set on %s evidence is ignored", ev.Type)
 			}

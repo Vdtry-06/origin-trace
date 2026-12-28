@@ -51,7 +51,7 @@ func TestScopeDowngradesValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	ei, vi := evidence(g, "D", "M1", lineage.Execution)
-	if ev := g.Edges[ei].Evidence[vi]; ev.Verification != lineage.OutOfScope || ev.Signer != "lab" {
+	if ev := g.Edges[ei].Evidence[vi].Current(); ev.Verification != lineage.OutOfScope || ev.Signer != "lab" {
 		t.Errorf("applied: %s by %q", ev.Verification, ev.Signer)
 	}
 	if _, issues := lineage.Build(g); lineage.HasErrors(issues) {

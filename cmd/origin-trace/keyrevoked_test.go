@@ -19,8 +19,10 @@ import (
 // key ci, the revoked key, as their signer: (a) signed by ci, (b) with a
 // signature that does not verify, (c) signed by another trusted key j.
 // Imported without -trust, all three are unverified claims and key_revoked:ci
-// marks them as such, with how to check them. With -trust -reverify, only (a)
-// counts for ci; (b) is left out and counted in the notes; (c) counts for j.
+// marks them as such, with how to check them. With -trust -reverify, (a)
+// counts as signed by ci; (b) and (c) still count, with what the check found
+// (since v0.27.2: a check takes no evidence out of a revocation); (c) also
+// counts for j.
 func TestKeyRevokedCountsOnlyVerifiedSigners(t *testing.T) {
 	dir := t.TempDir()
 	pubK, privK, _ := ed25519.GenerateKey(rand.Reader)
@@ -69,16 +71,19 @@ func TestKeyRevokedCountsOnlyVerifiedSigners(t *testing.T) {
 		t.Errorf("%d hints, want 3:\n%s", n, out)
 	}
 
-	// -trust -reverify: only (a) was signed by ci.
+	// -trust -reverify: only (a) was signed by ci, and the notes say so.
 	out = runOK(t, 3, "impact", "-g", graph, "-e", "key_revoked:ci", "-trust", root, "-reverify")
-	if !strings.Contains(out, "sha256:cccc") || strings.Contains(out, "sha256:dddd") || strings.Contains(out, "sha256:eeee") {
-		t.Errorf("key_revoked:ci after -reverify should reach only sha256:cccc:\n%s", out)
+	for _, want := range []string{
+		"sha256:cccc  evidence [execution,integrity] signed by revoked key ci",
+		"sha256:dddd  evidence [execution,integrity] names revoked key ci, which the last check did not confirm (invalid_signature)",
+		"sha256:eeee  evidence [execution,integrity] names revoked key ci, which the last check did not confirm (valid, signed by j)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("key_revoked:ci after -reverify: no %q:\n%s", want, out)
+		}
 	}
-	if !strings.Contains(out, "signed by revoked key ci") || strings.Contains(out, "not checked") {
-		t.Errorf("(a) should count as signed by ci:\n%s", out)
-	}
-	if !strings.Contains(out, "2 evidence on 1 edge name ci as signer but failed signature verification (invalid_signature 2); not counted") {
-		t.Errorf("(b) should be counted in the notes:\n%s", out)
+	if strings.Contains(out, "not checked") || strings.Contains(out, "not counted") {
+		t.Errorf("every signature was checked, and every one counts:\n%s", out)
 	}
 	out = runOK(t, 3, "impact", "-g", graph, "-e", "key_revoked:j", "-trust", root, "-reverify")
 	if !strings.Contains(out, "sha256:eeee") || strings.Contains(out, "sha256:cccc") || strings.Contains(out, "sha256:dddd") {

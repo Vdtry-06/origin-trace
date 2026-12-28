@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"testing"
 )
 
@@ -109,5 +110,86 @@ func TestAddEvidenceOpenLineage(t *testing.T) {
 	AddEvidence(&e, execEv("run", SignatureValid))
 	if len(e.Evidence) != 2 {
 		t.Fatalf("a signed record with the run's ref: %+v", e.Evidence)
+	}
+}
+
+// TestPropertyJoinRechecks: a recheck is not part of what makes two copies
+// of a record the same. A copy without one changes nothing, two that agree
+// stay, two that differ are unverified until the next check, every signer
+// found is kept, and the order does not matter.
+func TestPropertyJoinRechecks(t *testing.T) {
+	checks := &Checks{Signature: CheckValid, Identity: CheckTrusted}
+	kinds := []*Recheck{nil}
+	for _, signers := range [][]string{nil, {"k1"}, {"k1", "k2"}} {
+		for _, c := range []Recheck{
+			{Verification: SignatureValid, Signer: "k1"}, {Verification: SignatureValid, Signer: "k2"},
+			{Verification: SignatureValid, Signer: "k1", Checks: checks, SignedAt: "2026-11-20T09:00:00Z"},
+			{Verification: Unsigned}, {Verification: Unverified}, {Verification: InvalidSignature},
+		} {
+			c.Signers = signers
+			kinds = append(kinds, &c)
+		}
+	}
+	base := evidenceKinds()[0]
+	base.Verification, base.Signer = Unverified, "k1"
+	join := func(cs ...*Recheck) *Recheck {
+		e := Edge{}
+		for _, c := range cs {
+			ev := base
+			ev.Recheck = c
+			AddEvidence(&e, ev)
+		}
+		if len(e.Evidence) != 1 {
+			t.Fatalf("%d records, want 1", len(e.Evidence))
+		}
+		return e.Evidence[0].Recheck
+	}
+	same := func(a, b *Recheck) bool {
+		return (a == nil) == (b == nil) && (a == nil || a.Verification == b.Verification && a.Signer == b.Signer && a.SignedAt == b.SignedAt &&
+			(a.Checks == nil) == (b.Checks == nil))
+	}
+	for _, x := range kinds {
+		if got := join(x, nil); !reflect.DeepEqual(got, x) || !reflect.DeepEqual(join(nil, x), x) {
+			t.Errorf("a copy without a recheck changes %+v to %+v", x, got)
+		}
+		for _, y := range kinds {
+			got := join(x, y)
+			switch {
+			case x == nil || y == nil:
+			case same(x, y) && !same(got, x):
+				t.Errorf("%+v and %+v agree, joined %+v", x, y, got)
+			case !same(x, y) && (got.Verification != Unverified || got.Signer != "" || got.Checks != nil || got.SignedAt != ""):
+				t.Errorf("%+v and %+v differ, joined %+v", x, y, got)
+			case !reflect.DeepEqual(got.Signers, SortedSigners(x.Signers, y.Signers)):
+				t.Errorf("%+v and %+v: signers %v", x, y, got.Signers)
+			}
+			for _, z := range kinds {
+				if a, b := join(x, y, z), join(z, y, x); !reflect.DeepEqual(a, b) || !reflect.DeepEqual(a, join(y, x, z)) {
+					t.Errorf("the order matters for %+v, %+v, %+v", x, y, z)
+				}
+			}
+		}
+	}
+}
+
+// TestRecheckValidated: Build checks a recheck as it checks the fields of
+// the evidence.
+func TestRecheckValidated(t *testing.T) {
+	for _, tc := range []struct {
+		c  Recheck
+		ok bool
+	}{
+		{Recheck{Verification: SignatureValid, Signer: "k", Signers: []string{"k"}}, true},
+		{Recheck{}, false},
+		{Recheck{Verification: "certified"}, false},
+		{Recheck{Verification: SignatureValid, SignedAt: "yesterday"}, false},
+		{Recheck{Verification: ValidAtSigningRevokedNow}, false},
+		{Recheck{Verification: Unsigned, Signers: []string{""}}, false},
+	} {
+		g := &Graph{Version: Version, Artifacts: []Artifact{{ID: "a"}, {ID: "b"}},
+			Edges: []Edge{{From: "a", To: "b", Relation: "r", Evidence: []Evidence{{Type: Execution, Ref: "x", Verification: Unverified, Recheck: &tc.c}}}}}
+		if _, issues := Build(g); HasErrors(issues) == tc.ok {
+			t.Errorf("%+v: %v", tc.c, issues)
+		}
 	}
 }

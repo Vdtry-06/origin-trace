@@ -219,6 +219,7 @@ func (r *evidenceRows) hop(h impact.Hop) Hop {
 			return hop
 		}
 		for vi, ev := range e.Evidence {
+			ev = ev.Current()
 			row := EvidenceRow{Type: ev.Type, Recorded: ev.Verification, Checks: ev.Checks, SignedAt: ev.SignedAt, Signer: ev.Signer,
 				Ref: ev.Ref, Source: ev.Source, Score: ev.Score, Method: ev.Method}
 			if vf, ok := r.verified[[2]int{ei, vi}]; ok {

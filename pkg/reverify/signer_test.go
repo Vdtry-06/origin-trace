@@ -66,7 +66,7 @@ func TestClaimedSignerSignedByAnother(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev := applied.Edges[ei].Evidence[vi]; ev.Verification != lineage.SignatureValid || ev.Signer != "lab" {
+		if ev := applied.Edges[ei].Evidence[vi].Current(); ev.Verification != lineage.SignatureValid || ev.Signer != "lab" {
 			t.Errorf("%s: applied %s signer %q, want valid signer lab", tc.file, ev.Verification, ev.Signer)
 		}
 	}

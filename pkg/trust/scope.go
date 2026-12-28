@@ -299,6 +299,7 @@ func (r *Root) HasScopes() bool {
 // the builder behind integrity evidence, are not in the graph: verify and
 // -reverify check them against the signed record.
 func (r *Root) EvidenceScope(ev lineage.Evidence) string {
+	ev = ev.Current()
 	s := r.ScopeOf(ev.Signer)
 	if s == nil {
 		return ""

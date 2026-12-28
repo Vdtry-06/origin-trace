@@ -217,13 +217,13 @@ func refKeyRevocation(ix *lineage.Index, key string, root *trust.Root, reverifie
 		var dropped, claimedOnly, kept, before, after, assumed []string
 		var claimedEvs []lineage.Evidence
 		for _, ev := range e.Evidence {
-			if ev.Signer != key || keyClass(ev, root, reverified) == keyFailed {
+			if class := keyClass(ev, key, root, reverified); class == keyNone || class == keyFailed {
 				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue
 			}
-			if keyClass(ev, root, reverified) == keyClaimed {
+			if keyClass(ev, key, root, reverified) == keyClaimed {
 				claimedOnly = append(claimedOnly, string(ev.Type))
 				claimedEvs = append(claimedEvs, ev)
 			} else {

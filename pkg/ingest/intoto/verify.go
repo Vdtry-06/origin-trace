@@ -40,6 +40,17 @@ func VerifyAs(st *Statement, root *trust.Root, claim *trust.Claim) {
 	}
 }
 
+// VerifyEach returns the outcome of every signature of st with every key of
+// root (trust.Root.VerifyEach); for a statement whose signatures VerifyAs
+// does not check, the one outcome VerifyAs gives.
+func VerifyEach(st Statement, root *trust.Root, claim *trust.Claim) []trust.Result {
+	if st.Keyless || root == nil || st.Envelope == nil {
+		VerifyAs(&st, root, claim)
+		return []trust.Result{{Status: st.Verification, KeyID: st.Signer}}
+	}
+	return root.VerifyEach(st.Envelope.PayloadType, st.Envelope.Payload, st.Envelope.Signatures, claim)
+}
+
 // Claim is what statement st says about itself, for a trust-root scope
 // (RFC 0004): SLSA provenance gives execution and integrity evidence, by
 // its runDetails.builder.id, about each subject (its name, or its uri when

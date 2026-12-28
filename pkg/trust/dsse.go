@@ -67,23 +67,31 @@ type Result struct {
 	Reason string
 }
 
-// rank orders outcomes for envelopes with several signatures:
-// valid > revoked_key > out_of_scope > invalid_signature > unknown_key.
+// Rank orders outcomes for envelopes with several signatures: valid >
+// valid_at_signing_revoked_now > revoked_key > out_of_scope >
+// invalid_signature > identity_mismatch > unknown_key > unsigned > any other.
+// Only origin-trace-keyless gives the second and the sixth.
 // The two results that keep an influence measurement from clearing under
 // require_verified rank above those that do not (RFC 0004 §2), and a
 // revoked key that also signed is the one recorded, so that key_revoked
 // finds the evidence.
-func rank(v lineage.Verification) int {
+func Rank(v lineage.Verification) int {
 	switch v {
 	case lineage.SignatureValid:
-		return 5
+		return 8
+	case lineage.ValidAtSigningRevokedNow:
+		return 7
 	case lineage.RevokedKey:
-		return 4
+		return 6
 	case lineage.OutOfScope:
-		return 3
+		return 5
 	case lineage.InvalidSignature:
-		return 2
+		return 4
+	case lineage.IdentityMismatch:
+		return 3
 	case lineage.UnknownKey:
+		return 2
+	case lineage.Unsigned:
 		return 1
 	}
 	return 0
@@ -111,11 +119,58 @@ func (r *Root) VerifyClaim(payloadType string, payload []byte, sigs []Signature,
 	best := Result{}
 	for _, s := range sigs {
 		res := r.verifyOne(msg, s, claim)
-		if rank(res.Status) > rank(best.Status) {
+		if Rank(res.Status) > Rank(best.Status) {
 			best = res
 		}
 	}
 	return best
+}
+
+// VerifyEach checks every signature of an envelope with every key of the
+// root and returns every outcome: for each signature, one for each key that
+// verifies it, with that key's own status, or, when none does,
+// invalid_signature or unknown_key with the key ID the signature claims.
+// VerifyClaim names one key only; a record that several keys signed has to
+// be found by a revocation of any of them.
+func (r *Root) VerifyEach(payloadType string, payload []byte, sigs []Signature, claim *Claim) []Result {
+	if r == nil {
+		return []Result{{Status: lineage.Unverified, KeyID: firstHint(sigs)}}
+	}
+	if len(sigs) == 0 {
+		return []Result{{Status: lineage.Unsigned}}
+	}
+	msg := PAE(payloadType, payload)
+	var out []Result
+	for _, s := range sigs {
+		n := len(out)
+		if raw, err := decodeBase64(s.Sig); err == nil {
+			for i := range r.Keys {
+				k := &r.Keys[i]
+				if !k.verify(msg, raw) {
+					continue
+				}
+				res := Result{Status: lineage.SignatureValid, KeyID: k.KeyID}
+				if k.Status != Trusted {
+					res.Status = lineage.RevokedKey
+				}
+				if claim != nil {
+					if why := r.OutOfScope(k.KeyID, *claim); why != "" {
+						res.Status, res.Reason = lineage.OutOfScope, why
+					}
+				}
+				out = append(out, res)
+			}
+		}
+		if len(out) > n {
+			continue
+		}
+		res := Result{Status: lineage.UnknownKey, KeyID: s.KeyID}
+		if _, known := r.Key(s.KeyID); known {
+			res.Status = lineage.InvalidSignature
+		}
+		out = append(out, res)
+	}
+	return out
 }
 
 func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
@@ -155,7 +210,7 @@ func (r *Root) verifyOne(msg []byte, s Signature, claim *Claim) Result {
 		}
 		// One signature that several keys of the root verify (one public
 		// key under two key IDs): the best status, as for an envelope's
-		// signatures (rank).
+		// signatures (Rank).
 		if revoked != "" {
 			return Result{Status: lineage.RevokedKey, KeyID: revoked}
 		}

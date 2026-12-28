@@ -201,3 +201,13 @@ func Verify(reports []Report, root *trust.Root) {
 		r.Signer, r.Verification, r.ScopeReason = st.Signer, st.Verification, st.ScopeReason
 	}
 }
+
+// VerifyEach returns the outcome of every signature of r with every key of
+// root, as intoto.VerifyEach does.
+func VerifyEach(r Report, root *trust.Root) []trust.Result {
+	if !r.Signed() {
+		return []trust.Result{{Status: lineage.Unsigned}}
+	}
+	c := r.Claim()
+	return intoto.VerifyEach(*r.Statement, root, &c)
+}
