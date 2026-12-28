@@ -85,9 +85,10 @@ jobs:
           # 12 binaries and SBOMs, two evidence each, all valid.
           counts=$(grep -o '"verification": *"[a-z_]*"' "$DIR/graph.keyless.json" | sort | uniq -c)
           echo "$counts"
-          # grep -c: macOS's wc -l pads its count with spaces.
-          test "$(echo "$counts" | grep -c .)" = 1
+          # Since v0.27.2 each evidence also keeps the unverified its import
+          # stored, next to the valid of its recheck.
           echo "$counts" | grep -Eq '^ *24 "verification": *"valid"$'
+          if echo "$counts" | grep -Ev '"verification": *"valid"$|^ *24 "verification": *"unverified"$'; then exit 1; fi
       - id: no_such_version
         uses: ./
         continue-on-error: true

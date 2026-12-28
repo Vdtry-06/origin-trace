@@ -175,7 +175,8 @@ jobs:
           import collections, json, sys
           def statuses(f):
               g = json.load(open(f))
-              return collections.Counter(ev["verification"] for e in g["edges"] for ev in e["evidence"])
+              # What the last check found, or else what the import stored.
+              return collections.Counter(ev.get("recheck", ev)["verification"] for e in g["edges"] for ev in e["evidence"])
           written, original = statuses(sys.argv[1]), statuses(sys.argv[2])
           print("written:", dict(written), "original:", dict(original))
           assert written == {"valid": 24}, written
