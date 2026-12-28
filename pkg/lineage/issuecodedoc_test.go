@@ -56,7 +56,7 @@ var issueCodeDocs = map[IssueCode]issueCodeDoc{
 	CodeSignerOutOfScope:     {"intoto, influence", "A record signed by a trusted key or identity whose `scope` in the trust root does not cover it. Its evidence is recorded as `out_of_scope` and counted as unverified. The message names the signer and the scope."},
 	CodeSignedNamesByID:      {"influence", "A signed report names an artifact by ID. The signature binds that name, not the artifact's content."},
 	CodeNotInSubject:         {"influence", "A measurement's `to` digest is not in the signed statement's subject."},
-	CodeDuplicateMeasurement: {"influence", "Error: the same measurement (edge, method and `ref`) is given twice."},
+	CodeDuplicateMeasurement: {"influence", "The same measurement (edge, method and `ref`) is given twice in one import, or with another value than the graph has. Both are kept. An error before v0.27.2."},
 	CodeParseWarning:         {"influence", "A value in a report file that is not a report, for example a DSSE payload of another predicate type."},
 
 	CodeExistingGraphInvalid:       {"all", "Error: the graph to merge into is not valid."},
@@ -75,7 +75,7 @@ var issueCodeDocs = map[IssueCode]issueCodeDoc{
 	CodeDigestNotRecorded:          {"openlineage", "Not emitted since v0.22.0 (graph format v1), kept for reports of earlier releases: a digest facet on a dataset whose artifact had no digest. The dataset is now that content, a version of its place."},
 	CodeDigestOtherVersion:         {"openlineage", "Not emitted since v0.22.0 (graph format v1), kept for reports of earlier releases: a dataset version whose digest matched a version of another dataset. That content is now a version of both."},
 	CodeVersionInTwoArtifacts:      {"openlineage", "Not emitted since v0.22.0 (graph format v1), kept for reports of earlier releases: one version of a dataset in two artifacts. A version is now one artifact; two contents for one version are an error."},
-	CodeValidEvidenceKept:          {"intoto, influence", "Evidence that verified is kept. The same record imported now does not verify and does not replace it."},
+	CodeValidEvidenceKept:          {"intoto, influence", "Not emitted since v0.27.2, kept for reports of earlier releases: evidence that verified was kept, and the same record, imported again, did not verify. Both are now kept."},
 	CodeCycle:                      {"intoto, openlineage", "Warning: an edge that only records naming an input without a digest, or only runs that did not complete, lies on a cycle; it is kept in `left_out_edges`, not in `edges`, and impact counts it needs review at most. Error: a cycle of other edges."},
 	CodeTableWithAndWithoutVersion: {"intoto, openlineage", "After the import, a table is in the graph both without a version and with versions."},
 	CodeDigestAlgorithmUnmatched:   {"intoto, openlineage", "After the import, an artifact is known by a digest in another algorithm than the graph's main one, or a digest facet has only another algorithm. Such digests are not compared."},

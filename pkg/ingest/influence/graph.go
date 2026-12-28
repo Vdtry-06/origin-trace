@@ -2,6 +2,7 @@ package influence
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
@@ -18,8 +19,9 @@ import (
 // score, method, claimed_at = measured_at (self-reported), ref = the result's
 // ref or the report file, signer and verification from Verify. A missing edge
 // is an error: influence is evidence for an existing derivation, not a new
-// one. Evidence with the same method and ref on the same edge is replaced, so
-// importing again is idempotent; other measurements are kept.
+// one. A measurement never replaces another: importing the same report again
+// changes nothing, and a report that gives another value for the same method
+// and ref adds it next to the first, with a warning.
 func ToGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
 	g, issues, _ := toGraph(reports, existing)
 	return g, issues
@@ -149,11 +151,12 @@ func (m *merger) add(rep Report) {
 			ref = rep.Source
 		}
 		key := measurement{e.From, e.Relation, e.To, rep.Method, ref}
-		if prev, dup := m.seen[key]; dup {
-			m.issue(lineage.CodeDuplicateMeasurement, "error", where, "same measurement (edge %s, method %s, ref %s) already given at %s", e.Key(), rep.Method, ref, prev)
-			continue
+		prev, dup := m.seen[key]
+		if dup {
+			m.issue(lineage.CodeDuplicateMeasurement, "warning", where, "same measurement (edge %s, method %s, ref %s) already given at %s; both are kept, unless they are equal", e.Key(), rep.Method, ref, prev)
+		} else {
+			m.seen[key] = where
 		}
-		m.seen[key] = where
 		score := *r.Score
 		ev := lineage.Evidence{Type: lineage.Influence, Score: &score, Method: rep.Method, Ref: ref,
 			Source: rep.SourceFile, SourceDigest: rep.Digest,
@@ -162,23 +165,28 @@ func (m *merger) add(rep Report) {
 			se := *r.StdErr
 			ev.StdErr = &se
 		}
-		found := false
-		for j, x := range e.Evidence {
-			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
-				found = true
-				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue(lineage.CodeValidEvidenceKept, "warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
-						e.Key(), ev.Method, ev.Ref, ev.Verification)
-				} else {
-					e.Evidence[j] = ev
-				}
-				break
-			}
+		if !dup && otherValue(e, ev) {
+			m.issue(lineage.CodeDuplicateMeasurement, "warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and the higher one decides: build a new graph to correct a measurement",
+				e.Key(), rep.Method, ref)
 		}
-		if !found {
-			e.Evidence = append(e.Evidence, ev)
-		}
+		lineage.AddEvidence(e, ev)
 	}
+}
+
+// otherValue reports whether e has a measurement with ev's method and ref
+// and another score or stderr.
+func otherValue(e *lineage.Edge, ev lineage.Evidence) bool {
+	return slices.ContainsFunc(e.Evidence, func(x lineage.Evidence) bool {
+		return x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref &&
+			!(equalValue(x.Score, ev.Score) && equalValue(x.StdErr, ev.StdErr))
+	})
+}
+
+func equalValue(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // resolve finds the artifact v names: by ID or by full digest (any of the

@@ -36,9 +36,10 @@ func TestAdversarialUnverifiedLowScoreNotCleared(t *testing.T) {
 		}
 		f := rep.Results[0].Findings[0]
 		switch {
-		case v == lineage.InvalidSignature:
+		case v == lineage.InvalidSignature || v == lineage.UnknownKey || v == lineage.RevokedKey:
+			// Checked, and not valid: in doubt (doubt).
 			if f.Status != NeedsReview {
-				t.Errorf("invalid_signature influence cleared M without require_verified: %s", f.Status)
+				t.Errorf("%s influence cleared M without require_verified: %s", v, f.Status)
 			}
 		case f.Status != Cleared || !strings.Contains(f.Reason(), "(unverified)"):
 			t.Errorf("no require_verified, influence %q: %s %q, want cleared marked (unverified)", v, f.Status, f.Reason())

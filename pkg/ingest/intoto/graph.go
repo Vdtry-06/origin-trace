@@ -59,9 +59,9 @@ type Options struct {
 // lineage.AcceptedDigestAlgorithms. lineage.Reassemble joins what is one
 // thing, so the graph does not depend on the order of the imports. Merging
 // is idempotent: the same statements merged twice give the same graph.
-// Evidence from the same attestation (same type, ref and digests) is
-// updated in place, so importing again with a trust root replaces an
-// earlier verification result.
+// Evidence never replaces other evidence (lineage.AddEvidence): importing
+// again with a trust root adds what that check found next to the earlier
+// result.
 func ToGraph(stmts []Statement, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue) {
 	return ToGraphWith(stmts, existing, Options{})
 }
@@ -346,9 +346,8 @@ func (m *merger) addFragment(a lineage.Artifact) {
 }
 
 // attach adds execution and integrity evidence to the built_from edge
-// from -> to, creating the edge if needed. Evidence from the same
-// attestation is updated in place rather than repeated. A dependency named
-// without a digest gives integrity evidence that binds to_digest only.
+// from -> to, creating the edge if needed. A dependency named without a
+// digest gives integrity evidence that binds to_digest only.
 func (m *merger) attach(from, to node, st Statement, builder, claimedAt string) {
 	byName := from.byName
 	evs := []lineage.Evidence{
@@ -367,34 +366,8 @@ func (m *merger) attach(from, to node, st Statement, builder, claimedAt string) 
 	}
 	e := &m.g.Edges[idx]
 	for _, ev := range evs {
-		i := sameRecord(e.Evidence, ev)
-		switch {
-		case i < 0:
-			e.Evidence = append(e.Evidence, ev)
-		case e.Evidence[i].Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid:
-			// A record that no longer verifies (altered, unknown key, or simply
-			// imported without -trust) never replaces a verified one. by_name
-			// is added to it all the same: it only caps the edge, so it is
-			// safe from any record, and a graph imported before v0.20.0 gets
-			// it without -trust (review of #78, F6).
-			e.Evidence[i].ByName = e.Evidence[i].ByName || ev.ByName
-			m.issue(lineage.CodeValidEvidenceKept, "warning", st, "kept the valid %s evidence on %s: this import is %s and does not replace it",
-				ev.Type, e.Key(), ev.Verification)
-		default:
-			e.Evidence[i] = ev
-		}
+		lineage.AddEvidence(e, ev)
 	}
-}
-
-// sameRecord returns the index of the evidence that comes from the same
-// attestation as ev (same type, ref and digests), or -1.
-func sameRecord(evs []lineage.Evidence, ev lineage.Evidence) int {
-	for i, x := range evs {
-		if x.Type == ev.Type && x.Ref == ev.Ref && x.FromDigest == ev.FromDigest && x.ToDigest == ev.ToDigest {
-			return i
-		}
-	}
-	return -1
 }
 
 func label(d ResourceDescriptor) string {

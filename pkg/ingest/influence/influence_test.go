@@ -126,12 +126,17 @@ func TestReimportAndMultipleMeasurements(t *testing.T) {
 		t.Fatalf("want ablation + tracin on D -> M3, got %+v", ev)
 	}
 
-	// Same method and ref with a new score replaces the old one.
+	// Same method and ref with a new score: kept next to the old one, with a
+	// warning.
+	was := *reps[0].Results[2].Score
 	reps[0].Results[2].Score = ptr(0.09)
-	updated, _ := mustImport(t, reps, nil, both)
+	updated, issues := mustImport(t, reps, nil, both)
 	ev := influenceOn(updated, "D", "M3", "")
-	if len(ev) != 2 || *ev[0].Score != 0.09 || ev[1].Method != "tracin" {
+	if len(ev) != 3 || *ev[0].Score != was || ev[1].Method != "tracin" || *ev[2].Score != 0.09 {
 		t.Fatalf("D -> M3 after update: %+v", ev)
+	}
+	if n := strings.Count(messages(issues), "another value for this measurement"); n != 1 {
+		t.Errorf("%d warnings of another value:\n%s", n, messages(issues))
 	}
 
 	// impact: influence_methods decides which score counts.
@@ -199,7 +204,6 @@ func TestGraphErrors(t *testing.T) {
 		"ambiguous-edge.json":   "set relation",
 		"wrong-relation.json":   "have distilled_from, merged_from",
 		"unknown-artifact.json": `"M9" matches no artifact`,
-		"duplicate.json":        "same measurement",
 	} {
 		reps, err := parseFile(t, file)
 		if err != nil {
@@ -219,6 +223,27 @@ func TestGraphErrors(t *testing.T) {
 	reps, _ := parseString(t, report(`{"from":"D","to":"`+digestM1+`","score":0.1}`), "r.json")
 	if _, issues := ToGraph(reps, g); !strings.Contains(messages(issues), "is the ID of") {
 		t.Errorf("ambiguous ID/digest: %v", issues)
+	}
+}
+
+// TestDuplicateMeasurement: one report that gives a measurement twice: both
+// are kept, with a warning; equal ones are one record.
+func TestDuplicateMeasurement(t *testing.T) {
+	reps, err := parseFile(t, "duplicate.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, issues := mustImport(t, reps, nil, baseGraph(t))
+	if ev := influenceOn(g, "D", "M3", ""); len(ev) != 2 || *ev[0].Score != 0.1 || *ev[1].Score != 0.2 {
+		t.Errorf("evidence %+v", ev)
+	}
+	if len(issues) != 1 || issues[0].Severity != "warning" || issues[0].Code != lineage.CodeDuplicateMeasurement {
+		t.Errorf("issues %v", issues)
+	}
+	reps[0].Results[1].Score = ptr(0.1)
+	g, _ = mustImport(t, reps, nil, baseGraph(t))
+	if ev := influenceOn(g, "D", "M3", ""); len(ev) != 1 {
+		t.Errorf("equal results: %+v", ev)
 	}
 }
 
@@ -347,11 +372,11 @@ func TestTamperedScoreIsNeverUsed(t *testing.T) {
 	}
 	g, issues := mustImport(t, reps, root, g)
 	ev := influenceOn(g, "D", "M1", "")
-	if len(ev) != 1 || *ev[0].Score != 0.31 || ev[0].Verification != lineage.SignatureValid {
-		t.Fatalf("valid measurement replaced: %+v", ev)
+	if len(ev) != 2 || *ev[0].Score != 0.31 || ev[0].Verification != lineage.SignatureValid || ev[1].Verification != lineage.InvalidSignature {
+		t.Fatalf("both records must stay: %+v", ev)
 	}
 	msgs := messages(issues)
-	if !strings.Contains(msgs, "INVALID SIGNATURE") || !strings.Contains(msgs, "kept the valid measurement") {
+	if !strings.Contains(msgs, "INVALID SIGNATURE") || !strings.Contains(msgs, "another value for this measurement") {
 		t.Errorf("warnings:\n%s", msgs)
 	}
 

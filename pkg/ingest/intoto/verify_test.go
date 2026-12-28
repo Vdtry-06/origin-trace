@@ -122,19 +122,24 @@ func TestVerifyAllSixStatuses(t *testing.T) {
 	}
 }
 
-func TestReimportUpdatesVerification(t *testing.T) {
+// TestReimportAddsVerification: importing again with a trust root adds what
+// that check found next to the earlier result, in either order.
+func TestReimportAddsVerification(t *testing.T) {
 	ci := newSigner(t, "ci")
 	root := rootOf(t, ci.entry(t, "trusted", ""))
 	doc := signedEnv(provStmt, provStmt, ci)
 
 	first := importWith(t, doc, nil, nil)
 	second := importWith(t, doc, root, first)
-	if n := len(second.Edges[0].Evidence); n != 2 {
-		t.Fatalf("re-import duplicated evidence: %d", n)
-	}
-	for _, ev := range second.Edges[0].Evidence {
-		if ev.Verification != lineage.SignatureValid {
-			t.Fatalf("verification not upgraded: %+v", ev)
+	reverse := importWith(t, doc, nil, importWith(t, doc, root, nil))
+	again := importWith(t, doc, root, second)
+	for name, g := range map[string]*lineage.Graph{"with -trust second": second, "with -trust first": reverse, "a third time": again} {
+		n := map[lineage.Verification]int{}
+		for _, ev := range g.Edges[0].Evidence {
+			n[ev.Verification]++
+		}
+		if len(n) != 2 || n[lineage.SignatureValid] != 2 || n[lineage.Unverified] != 2 {
+			t.Fatalf("%s: %v", name, n)
 		}
 	}
 	if first.Edges[0].Evidence[0].Verification != lineage.Unverified {
@@ -185,17 +190,13 @@ func TestTamperedAttestationIsNeverUsed(t *testing.T) {
 	if lineage.HasErrors(issues) {
 		t.Fatal(issues)
 	}
+	if n := len(g2.Edges[0].Evidence); n != 4 {
+		t.Fatalf("%d records, want both copies of two", n)
+	}
 	for _, ev := range g2.Edges[0].Evidence {
-		if ev.Verification != lineage.SignatureValid || (ev.Type == lineage.Execution && ev.Builder != "https://ci/b") {
-			t.Fatalf("valid evidence replaced: %+v", ev)
+		if ev.Type == lineage.Execution && (ev.Verification == lineage.SignatureValid) != (ev.Builder == "https://ci/b") {
+			t.Fatalf("the valid record and the altered one are mixed: %+v", ev)
 		}
-	}
-	var msgs []string
-	for _, i := range issues {
-		msgs = append(msgs, i.Message)
-	}
-	if !strings.Contains(strings.Join(msgs, "\n"), "kept the valid execution evidence") {
-		t.Errorf("issues %v", issues)
 	}
 
 	// (b) The forged attestation alone: recorded, never counted by impact.

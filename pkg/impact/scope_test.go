@@ -157,9 +157,13 @@ func TestOutOfScopeMeasurementBlocksClear(t *testing.T) {
 	if s, _ := note(graph(true, &near, &se), scoped); s != NeedsReview {
 		t.Fatalf("close: %s", s)
 	}
-	// Below the threshold with its margin: the verified one clears.
-	if s, _ := note(graph(true, &lo, nil), scoped); s != Cleared {
-		t.Fatalf("low: %s", s)
+	// Below the threshold with its margin it agrees, but it was checked and
+	// does not count as valid: in doubt.
+	if s, n := note(graph(true, &lo, nil), scoped); s != NeedsReview || !strings.HasSuffix(n, "leaves it in doubt") {
+		t.Fatalf("low: %s %q", s, n)
+	}
+	if s, _ := note(graph(true, &lo, nil), plain); s != Cleared {
+		t.Fatalf("low, unscoped: %s", s)
 	}
 	// Without require_verified it counts, as an unsigned one would.
 	if s, _ := note(graph(false, &hi, nil), scoped); s != Affected {
@@ -201,11 +205,10 @@ func TestRevokedOutOfScopeNotAffected(t *testing.T) {
 	}
 }
 
-// Under require_verified a signed measurement that does not count blocks a
-// clear when its score and margin reach the threshold: revoked_key, with
-// or without scopes, as out_of_scope does (RFC 0004 §2). An unsigned one
-// does not (#119), nor one with an invalid signature.
-func TestRevokedMeasurementBlocksClear(t *testing.T) {
+// Under require_verified a measurement that does not count blocks a clear
+// when its score and margin reach the threshold, whatever its status
+// (#119): it never makes the edge affected.
+func TestUncountedMeasurementBlocksClear(t *testing.T) {
 	lo, hi := 0.1, 0.9
 	for _, c := range []struct {
 		v    lineage.Verification
@@ -213,8 +216,9 @@ func TestRevokedMeasurementBlocksClear(t *testing.T) {
 		note string
 	}{
 		{lineage.RevokedKey, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 signed by k2, revoked keeps it from clearing"},
-		{lineage.Unsigned, Cleared, "influence 0.1 < threshold 0.5"},
-		{lineage.InvalidSignature, Cleared, "influence 0.1 < threshold 0.5"},
+		{lineage.Unsigned, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 (unsigned) keeps it from clearing"},
+		{lineage.Unverified, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 (unverified) keeps it from clearing"},
+		{lineage.InvalidSignature, NeedsReview, "influence 0.1 < threshold 0.5, but a measurement of 0.9 (invalid_signature) keeps it from clearing"},
 	} {
 		e := lineage.Edge{From: "D", To: "M", Relation: "trained_on", Evidence: []lineage.Evidence{
 			{Type: lineage.Influence, Method: "m", Score: &lo, Verification: lineage.SignatureValid, Signer: "k1"},

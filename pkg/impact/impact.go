@@ -693,6 +693,17 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	// record, which does not block cleared when valid, adds nothing.
 	invalidByName := onlyByName(all, counted) && !byName
 	s, note := decide(ix, e, p, opt)
+	if s == Cleared {
+		// Every measurement on the edge has a say in a clear, counted or
+		// not; none of them can make the edge affected.
+		if why, isInvalid := doubt(all, p, opt); why != "" {
+			s = NeedsReview
+			note += ", but " + why
+			if isInvalid { // the note says what it does
+				invalid = slices.DeleteFunc(invalid, func(t string) bool { return t == string(lineage.Influence) })
+			}
+		}
+	}
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
 	}
@@ -721,6 +732,66 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		note += "; " + twoVersionsNote(twoVersions) + ", so needs_review at most"
 	}
 	return s, note
+}
+
+// doubt says why the measurements evs of an edge keep it from clearing under
+// p, or "". An edge clears only when both hold:
+//
+//   - they agree: every measurement by a method the policy accepts, whether
+//     or not it counts, is below the threshold with its margin;
+//   - none is in doubt: no measurement, by any method, was checked and did
+//     not verify as valid (invalid_signature, unknown_key, revoked_key,
+//     out_of_scope, identity_mismatch). One that is not signed, or was never
+//     checked, is not in doubt: whether it counts is for require_verified.
+//
+// Which record came first, or states the later time, never matters: import
+// keeps every measurement (lineage.AddEvidence), and choosing one of them
+// could clear an edge that another keeps. invalid reports whether the
+// measurement named has an invalid signature.
+func doubt(evs []lineage.Evidence, p lineage.Policy, opt Options) (why string, invalid bool) {
+	var high, bad *lineage.Evidence // the highest that does not agree; the highest in doubt
+	for i := range evs {
+		ev := &evs[i]
+		if ev.Type != lineage.Influence || ev.Score == nil {
+			continue
+		}
+		if p.AcceptsMethod(ev.Method) && *ev.Score+clearMargin(*ev, p) >= p.Threshold && (high == nil || *ev.Score > *high.Score) {
+			high = ev
+		}
+		switch effective(*ev, opt.Trust, p) {
+		case lineage.SignatureValid, lineage.Unsigned, lineage.Unverified:
+		default:
+			if bad == nil || *ev.Score > *bad.Score {
+				bad = ev
+			}
+		}
+	}
+	ev, end := high, "keeps it from clearing"
+	if ev == nil {
+		if ev = bad; ev == nil {
+			return "", false
+		}
+		end = "leaves it in doubt"
+	}
+	v := effective(*ev, opt.Trust, p)
+	return fmt.Sprintf("a measurement of %.3g %s %s", *ev.Score, statusClause(*ev, v, opt.Trust), end), v == lineage.InvalidSignature
+}
+
+// statusClause describes a measurement by its status v.
+func statusClause(ev lineage.Evidence, v lineage.Verification, root *trust.Root) string {
+	switch v {
+	case lineage.OutOfScope:
+		if n := outOfScopeNote(ev, root); n != "" {
+			return "out of its signer's scope (" + n + ")"
+		}
+		return "out of its signer's scope"
+	case lineage.RevokedKey:
+		if ev.Signer != "" {
+			return "signed by " + ev.Signer + ", revoked"
+		}
+		return "signed by a revoked key or identity"
+	}
+	return "(" + string(v) + ")"
 }
 
 // runTwoVersions returns the conflicts (lineage.RunTwoVersions) that the
@@ -803,13 +874,19 @@ func recordsRun(ev lineage.Evidence) bool {
 // It is lifted only by a counted execution or integrity record of a
 // completed run that binds the input by digest: a run that did not
 // complete says nothing about which content its output holds, so it would
-// let a measurement clear an input known by name only. The rule depends
-// on the evidence only, never on the edge's relation.
+// let a measurement clear an input known by name only. A record of the
+// same type and ref as one that names the input by name does not lift it
+// either: one attestation that names its input both ways, or was imported
+// before v0.20.0 without by_name and again since. The rule depends on the
+// evidence only, never on the edge's relation.
 func onlyByName(kept, counted []lineage.Evidence) bool {
 	if !slices.ContainsFunc(kept, func(ev lineage.Evidence) bool { return ev.ByName }) {
 		return false
 	}
-	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && !ev.ByName && ev.Outcome == "" })
+	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool {
+		return recordsRun(ev) && !ev.ByName && ev.Outcome == "" &&
+			!slices.ContainsFunc(kept, func(x lineage.Evidence) bool { return x.ByName && x.Type == ev.Type && x.Ref == ev.Ref })
+	})
 }
 
 // notComplete returns the outcomes, sorted, when kept evidence includes
@@ -844,7 +921,8 @@ func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []str
 	return kept, invalid
 }
 
-// decide is verdict for evidence that may count.
+// decide is verdict for evidence that may count; doubt can still keep an
+// edge it clears at needs_review.
 func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	var have, accepted, notVerified, otherMethods []string
 	var best *float64
@@ -857,13 +935,6 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// the edge clears, that measurement passed with no margin, even when
 	// another one, with a margin, gives upper (#116).
 	noMargin := false
-	// blocker is a signed measurement that does not count (revoked_key or
-	// out_of_scope) and that, counted, would keep the edge from clearing:
-	// under require_verified it never decides, but it stops a clear (RFC
-	// 0004 §2). An unsigned measurement does not (#119), and one with an
-	// invalid signature changes nothing.
-	var blocker *lineage.Evidence
-	var blockerWhy string
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -884,25 +955,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 		if p.RequireVerified {
 			if v := effective(ev, opt.Trust, p); v != lineage.SignatureValid {
 				nv := fmt.Sprintf("%s:%s", ev.Type, v)
-				var why string
-				switch v {
-				case lineage.OutOfScope:
+				if v == lineage.OutOfScope {
 					if n := outOfScopeNote(ev, opt.Trust); n != "" {
 						nv += " (" + n + ")"
-						why = "out of its signer's scope (" + n + ")"
-					} else {
-						why = "out of its signer's scope"
 					}
-				case lineage.RevokedKey:
-					why = "signed by a revoked key or identity"
-					if ev.Signer != "" {
-						why = "signed by " + ev.Signer + ", revoked"
-					}
-				}
-				if why != "" && ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&
-					(blocker == nil || *ev.Score > *blocker.Score) {
-					b := ev
-					blocker, blockerWhy = &b, why
 				}
 				notVerified = append(notVerified, nv)
 				continue
@@ -951,10 +1007,6 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	if *upper >= p.Threshold {
 		return NeedsReview, fmt.Sprintf("influence %.3g + margin %.3g >= threshold %.3g: too close to clear",
 			upperScore, upperMargin, p.Threshold)
-	}
-	if blocker != nil {
-		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g %s keeps it from clearing",
-			*best, p.Threshold, *blocker.Score, blockerWhy)
 	}
 	if opt.unmargined && noMargin {
 		return NeedsReview, "cleared with no margin"

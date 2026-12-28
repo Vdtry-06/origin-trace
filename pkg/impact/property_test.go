@@ -347,6 +347,13 @@ func TestRemovingHighestMeasurementMayClear(t *testing.T) {
 	if s := propStatuses(t, g, ev, ModeEvidence)["M"]; s != Affected {
 		t.Fatalf("with both measurements: %s, want affected", s)
 	}
+	// Under require_verified the 0.9 measurement does not count, and still
+	// has a say: needs_review, not cleared (doubt).
+	g.Edges[0].Evidence[1].Verification = lineage.SignatureValid
+	g.Policies[0].RequireVerified = true
+	if s := propStatuses(t, g, ev, ModeEvidence)["M"]; s != NeedsReview {
+		t.Fatalf("with both, require_verified: %s, want needs_review", s)
+	}
 	g.Edges[0].Evidence = g.Edges[0].Evidence[1:]
 	if s := propStatuses(t, g, ev, ModeEvidence)["M"]; s != Cleared {
 		t.Fatalf("without the 0.9 measurement: %s, want cleared", s)

@@ -1,0 +1,113 @@
+package lineage
+
+import (
+	"math/rand/v2"
+	"testing"
+)
+
+// evidenceKinds: records that differ from the first in one field each, so a
+// comparison that leaves a field out loses one of them.
+func evidenceKinds() []Evidence {
+	f := func(x float64) *float64 { return &x }
+	base := Evidence{Type: Influence, Ref: "r", Signer: "k", Verification: SignatureValid, ClaimedAt: "2026-11-20T09:00:00Z",
+		Score: f(0.1), Method: "m", StdErr: f(0.01), Source: "r.json", SourceDigest: digestOf("a")}
+	out := []Evidence{base}
+	for _, change := range []func(*Evidence){
+		func(e *Evidence) { e.Type = Execution },
+		func(e *Evidence) { e.Ref = "other" },
+		func(e *Evidence) { e.Signer = "k2" },
+		func(e *Evidence) { e.Builder = "b" },
+		func(e *Evidence) { e.Verification = InvalidSignature },
+		func(e *Evidence) { e.Verification = Unverified },
+		func(e *Evidence) { e.ClaimedAt = "" },
+		func(e *Evidence) { e.Outcome = "failed" },
+		func(e *Evidence) { e.ByName = true },
+		func(e *Evidence) { e.Checks = &Checks{Signature: CheckValid, Identity: CheckTrusted} },
+		func(e *Evidence) { e.SignedAt = "2026-11-20T09:00:00Z" },
+		func(e *Evidence) { e.FromDigest = digestOf("a") },
+		func(e *Evidence) { e.ToDigest = digestOf("a") },
+		func(e *Evidence) { e.Score = f(0.9) },
+		func(e *Evidence) { e.Method = "m2" },
+		func(e *Evidence) { e.StdErr = nil },
+		func(e *Evidence) { e.Source = "copy.json" },
+		func(e *Evidence) { e.SourceDigest = digestOf("b") },
+	} {
+		ev := base
+		change(&ev)
+		out = append(out, ev)
+	}
+	return out
+}
+
+// TestPropertyAddEvidenceIsASet: evidence that differs in any field stays
+// side by side, equal evidence is stored once, and neither the order nor
+// how the evidence is spread over edges that are joined matters.
+func TestPropertyAddEvidenceIsASet(t *testing.T) {
+	kinds := evidenceKinds()
+	marshal := func(evs []Evidence) string {
+		g := &Graph{Version: Version, Edges: []Edge{{From: "a", To: "b", Relation: "r", Evidence: evs}}}
+		b, err := Marshal(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	all := Edge{}
+	for _, ev := range kinds {
+		if !AddEvidence(&all, ev) {
+			t.Errorf("left out: %+v", ev)
+		}
+	}
+	for _, ev := range evidenceKinds() { // equal values behind other pointers
+		if AddEvidence(&all, ev) {
+			t.Errorf("added twice: %+v", ev)
+		}
+	}
+	if len(all.Evidence) != len(kinds) {
+		t.Fatalf("%d records kept of %d", len(all.Evidence), len(kinds))
+	}
+	for seed := uint64(1); seed <= 300; seed++ {
+		r := rand.New(rand.NewPCG(seed, 27))
+		var pick []Evidence
+		for range 1 + r.IntN(8) {
+			pick = append(pick, kinds[r.IntN(len(kinds))])
+		}
+		var want string
+		for k := range 6 {
+			r.Shuffle(len(pick), func(i, j int) { pick[i], pick[j] = pick[j], pick[i] })
+			parts := make([]Edge, 1+r.IntN(3))
+			for _, ev := range pick {
+				AddEvidence(&parts[r.IntN(len(parts))], ev)
+			}
+			joined := Edge{}
+			for _, p := range parts {
+				for _, ev := range p.Evidence {
+					AddEvidence(&joined, ev)
+				}
+			}
+			if got := marshal(joined.Evidence); k == 0 {
+				want = got
+			} else if got != want {
+				t.Fatalf("seed %d: the order or the grouping changes the edge:\n%s\nvs\n%s", seed, want, got)
+			}
+		}
+	}
+}
+
+// TestAddEvidenceOpenLineage: an edge keeps one OpenLineage record for each
+// run, and never merges one with a signed record that has its ref.
+func TestAddEvidenceOpenLineage(t *testing.T) {
+	run := func(at string, ds ...string) Evidence {
+		return Evidence{Type: Execution, Ref: "run", Verification: Unsigned, ClaimedAt: at, FromDatasets: ds}
+	}
+	e := Edge{}
+	AddEvidence(&e, run("2026-11-20T09:00:00Z", "a"))
+	AddEvidence(&e, run("2026-11-21T09:00:00Z", "b"))
+	if len(e.Evidence) != 1 || e.Evidence[0].ClaimedAt != "2026-11-21T09:00:00Z" || len(e.Evidence[0].FromDatasets) != 2 {
+		t.Fatalf("one run: %+v", e.Evidence)
+	}
+	AddEvidence(&e, execEv("run", SignatureValid))
+	if len(e.Evidence) != 2 {
+		t.Fatalf("a signed record with the run's ref: %+v", e.Evidence)
+	}
+}

@@ -28,10 +28,10 @@ func gapRaisesClearedGraph() *lineage.Graph {
 	}
 	return &lineage.Graph{Version: lineage.Version, Artifacts: arts,
 		Edges: []lineage.Edge{
-			{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{m("r1", 0.1, lineage.UnknownKey)}},
+			{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{m("r1", 0.1, lineage.Unsigned)}},
 			{From: "A", To: "M", Relation: "r", Evidence: decl},
 			{From: "S", To: "B", Relation: "r", Evidence: decl},
-			{From: "B", To: "M", Relation: "r", Evidence: []lineage.Evidence{m("r2", 0.05, lineage.SignatureValid), m("r1", 0.9, lineage.UnknownKey)}},
+			{From: "B", To: "M", Relation: "r", Evidence: []lineage.Evidence{m("r2", 0.05, lineage.SignatureValid), m("r1", 0.9, lineage.Unsigned)}},
 		},
 		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}},
 	}

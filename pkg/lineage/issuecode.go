@@ -89,7 +89,7 @@ var skipCodes = map[IssueCode]bool{
 	CodeOLRunConflictingEnd: true, CodeOLRunNoEnd: true, CodeOLRunFailed: true, CodeOLRunAborted: true,
 	CodeOLRunNoInputsOrOutputs: true,
 	CodeNotProvenance:          true, CodeProvenanceInvalid: true, CodeDependencySkipped: true, CodeDependencyIsSubject: true,
-	CodeDuplicateMeasurement: true, CodeInvalidArtifact: true, CodeInvalidEdge: true, CodeSelfEdge: true,
+	CodeInvalidArtifact: true, CodeInvalidEdge: true, CodeSelfEdge: true,
 }
 
 // IssueCodes lists every code, in the order above.

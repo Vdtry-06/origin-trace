@@ -2,12 +2,14 @@ package influence
 
 // The importer as it was at 38120b6, before issue #34: copied from graph.go
 // with merger renamed refMerger. It is the reference the new code must match
-// exactly (the same graph, byte for byte, and the same issues). The only
-// addition is m.examined: each lookup counts the edges and artifacts it looks
+// exactly (the same graph, byte for byte, and the same issues). Changed since:
+// a measurement never replaces another (v0.27.2), written here on its own.
+// The only addition is m.examined: each lookup counts the edges and artifacts it looks
 // at, as the new code does, so a test can show that the old lookups grow
 // with the square of the input.
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -22,8 +24,7 @@ import (
 // score, method, claimed_at = measured_at (self-reported), ref = the result's
 // ref or the report file, signer and verification from Verify. A missing edge
 // is an error: influence is evidence for an existing derivation, not a new
-// one. Evidence with the same method and ref on the same edge is replaced, so
-// importing again is idempotent; other measurements are kept.
+// one. Equal evidence is kept once.
 func refToGraph(reports []Report, existing *lineage.Graph) (*lineage.Graph, []lineage.Issue, int) {
 	g, err := existing.Clone()
 	if err != nil {
@@ -98,11 +99,12 @@ func (m *refMerger) add(rep Report) {
 			ref = rep.Source
 		}
 		key := fmt.Sprintf("%s\x00%s\x00%s", e.Key(), rep.Method, ref)
-		if prev, dup := m.seen[key]; dup {
-			m.issue("error", where, "same measurement (edge %s, method %s, ref %s) already given at %s", e.Key(), rep.Method, ref, prev)
-			continue
+		prev, dup := m.seen[key]
+		if dup {
+			m.issue("warning", where, "same measurement (edge %s, method %s, ref %s) already given at %s; both are kept, unless they are equal", e.Key(), rep.Method, ref, prev)
+		} else {
+			m.seen[key] = where
 		}
-		m.seen[key] = where
 		score := *r.Score
 		ev := lineage.Evidence{Type: lineage.Influence, Score: &score, Method: rep.Method, Ref: ref,
 			Source: rep.SourceFile, SourceDigest: rep.Digest,
@@ -111,23 +113,32 @@ func (m *refMerger) add(rep Report) {
 			se := *r.StdErr
 			ev.StdErr = &se
 		}
-		found := false
-		for j, x := range e.Evidence {
-			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref {
+		found, other := false, false
+		for _, x := range e.Evidence {
+			if refJSON(x) == refJSON(ev) {
 				found = true
-				if x.Verification == lineage.SignatureValid && ev.Verification != lineage.SignatureValid {
-					m.issue("warning", where, "kept the valid measurement on %s (method %s, ref %s): this one is %s and does not replace it",
-						e.Key(), ev.Method, ev.Ref, ev.Verification)
-				} else {
-					e.Evidence[j] = ev
-				}
-				break
 			}
+			if x.Type == lineage.Influence && x.Method == ev.Method && x.Ref == ev.Ref &&
+				refJSON([]*float64{x.Score, x.StdErr}) != refJSON([]*float64{ev.Score, ev.StdErr}) {
+				other = true
+			}
+		}
+		if other && !dup {
+			m.issue("warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and the higher one decides: build a new graph to correct a measurement",
+				e.Key(), rep.Method, ref)
 		}
 		if !found {
 			e.Evidence = append(e.Evidence, ev)
 		}
 	}
+}
+
+func refJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 // resolve finds the artifact v names, by ID or by full digest. digest is the

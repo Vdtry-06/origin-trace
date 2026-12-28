@@ -850,7 +850,7 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 		// field yet; editing the graph gives the same result, so both are
 		// named.
 		m = append(m, fmt.Sprintf("by_name missing: the record names %s without a digest. Releases before v0.20.0 did not write by_name: "+
-			"if this graph was imported by one, import the attestation again with v0.20.0 or later (the graph is updated in place). "+
+			"if this graph was imported by one, import its attestations into a new graph (importing again into this one keeps the old evidence). "+
 			"If it was imported by v0.20.0 or later, the graph was changed after import", e.From))
 	case ev.ByName && !named:
 		m = append(m, fmt.Sprintf("by_name set, but the record names %s by digest", e.From))
