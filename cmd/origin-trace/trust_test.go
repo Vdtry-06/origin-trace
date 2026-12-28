@@ -88,9 +88,9 @@ func TestImportWithTrust(t *testing.T) {
 	}
 	b, _ := os.ReadFile(graph)
 	g := string(b)
-	if strings.Contains(g, `"unverified"`) || strings.Count(g, `"verification": "valid"`) != 2 ||
+	if strings.Count(g, `"verification": "unverified"`) != 2 || strings.Count(g, `"verification": "valid"`) != 2 ||
 		!strings.Contains(g, `"builder": "https://ci/b"`) || !strings.Contains(g, `"claimed_at": "2026-10-30T12:00:00Z"`) {
-		t.Fatalf("re-import with -trust did not upgrade in place:\n%s", g)
+		t.Fatalf("importing again with -trust did not add what it verified:\n%s", g)
 	}
 
 	// Policy requiring verified evidence, then the key is revoked.

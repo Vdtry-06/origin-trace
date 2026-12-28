@@ -783,36 +783,48 @@ func TestRankGapsNone(t *testing.T) {
 	}
 }
 
-// liftGraph: an influence policy that requires verified evidence, and for
-// each i a pair of edges from S: S -> Xi, cleared by a valid measurement of
-// 0.1 next to one of 0.9 whose key is unknown, and S -> Zi with only that
-// report, followed by depth[i] more artifacts. Signing report i settles Zi
-// and what follows, and raises S -> Xi into Xi, which the event does not
-// reach: the fill is analysed on a copy.
+// liftGraph: an influence policy, and for each i a table Ti that run-i
+// wrote from Ui (affected) and, named without a digest, from Pi
+// (needs_review), and its one version Vi, followed by depth[i] more
+// artifacts. Ui -> Vi is recorded by a run that failed; Pi -> Vi is
+// measured above the threshold. Recording that run-i wrote Vi settles Vi
+// and what follows, and lowers Pi -> Vi, which the by-name record then
+// caps: the fill is analysed on a copy.
 func liftGraph(t *testing.T, depth []int) (*lineage.Index, *Report) {
 	t.Helper()
 	dig := func(id string) map[string]string {
 		h := sha256.Sum256([]byte(id))
 		return map[string]string{"sha256": hex.EncodeToString(h[:])}
 	}
-	low, high := 0.1, 0.9
-	m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
-		return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+	high := 0.9
+	m := lineage.Evidence{Type: lineage.Influence, Method: "tracin", Score: &high, Signer: "k1", Verification: lineage.SignatureValid}
+	run := func(ref string, byName bool, o lineage.Outcome) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Execution, Ref: ref, Verification: lineage.Unsigned, ByName: byName, Outcome: o}
 	}
 	g := &lineage.Graph{Version: lineage.Version, Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset, Digests: dig("S")}},
-		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+		Policies: []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5}}}
+	edge := func(from, to string, evs ...lineage.Evidence) {
+		g.Edges = append(g.Edges, lineage.Edge{From: from, To: to, Relation: "r", Evidence: evs})
+	}
 	for i, d := range depth {
-		x, z := fmt.Sprintf("X%d", i), fmt.Sprintf("Z%d", i)
-		rep := fmt.Sprintf("report-%d", i)
-		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset, Digests: dig(x)}, lineage.Artifact{ID: z, Kind: lineage.KindDataset, Digests: dig(z)})
-		g.Edges = append(g.Edges,
-			lineage.Edge{From: "S", To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
-			lineage.Edge{From: "S", To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
-		prev := z
+		u, p, tab, v := fmt.Sprintf("U%d", i), fmt.Sprintf("P%d", i), fmt.Sprintf("T%d", i), fmt.Sprintf("V%d", i)
+		ref := fmt.Sprintf("run-%d", i)
+		for _, id := range []string{u, p} {
+			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: id, Kind: lineage.KindDataset, Digests: dig(id)})
+		}
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: tab, Kind: lineage.KindDataset},
+			lineage.Artifact{ID: v, Kind: lineage.KindDataset, Digests: dig(v), Series: []lineage.Membership{{Series: tab, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}})
+		edge("S", u, m)
+		edge("S", p, run("read-"+p, false, ""))
+		edge(u, tab, run(ref, false, ""))
+		edge(p, tab, run(ref, true, ""))
+		edge(u, v, run("old-"+ref, false, lineage.OutcomeFailed), m)
+		edge(p, v, m)
+		prev := v
 		for k := range d {
 			w := fmt.Sprintf("W%d-%d", i, k)
 			g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: w, Kind: lineage.KindDataset, Digests: dig(w)})
-			g.Edges = append(g.Edges, lineage.Edge{From: prev, To: w, Relation: "r", Evidence: []lineage.Evidence{m("", &high, lineage.SignatureValid)}})
+			edge(prev, w, m)
 			prev = w
 		}
 	}
@@ -832,28 +844,36 @@ func liftGraph(t *testing.T, depth []int) (*lineage.Index, *Report) {
 // ranked, with their action, and are not in the suggestion. Those kept
 // have the numbers they have without a limit.
 func TestRankGapsExactLimit(t *testing.T) {
+	notRanked := func(r *GapReport) (out []NotRankedGap) { // the by_name gaps of the Pi are not ranked either
+		for _, n := range r.NotRanked {
+			if n.Kind == GapVersionUnknown {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
 	ix, rep := liftGraph(t, []int{0, 2, 1})
 	full := RankGapsN(ix, rep, Options{}, 3, 100)[0]
-	want := map[string]int{"report-0": 1, "report-1": 3, "report-2": 2}
+	want := map[string]int{"run-0": 1, "run-1": 3, "run-2": 2}
 	got := map[string]int{}
 	for _, g := range full.Ranked {
-		if g.Kind == GapUnverified {
+		if g.Kind == GapVersionUnknown {
 			got[g.At.Run] = *g.IfConfirmed
 		} else {
 			t.Logf("also ranked: %s at %+v", g.Kind, g.At)
 		}
 	}
-	if !maps.Equal(got, want) || len(full.NotRanked) != 0 {
+	if !maps.Equal(got, want) || len(notRanked(full)) != 0 {
 		t.Fatalf("no limit: ranked %v, not ranked %+v", got, full.NotRanked)
 	}
 	for _, tc := range []struct {
 		limit int
 		kept  []string
-	}{{3, []string{"report-0", "report-1", "report-2"}}, {2, []string{"report-1", "report-2"}}, {1, []string{"report-1"}}, {0, nil}} {
+	}{{3, []string{"run-0", "run-1", "run-2"}}, {2, []string{"run-1", "run-2"}}, {1, []string{"run-1"}}, {0, nil}} {
 		r := RankGapsN(ix, rep, Options{}, 3, tc.limit)[0]
 		var kept []string
 		for _, g := range r.Ranked {
-			if g.Kind != GapUnverified {
+			if g.Kind != GapVersionUnknown {
 				continue
 			}
 			kept = append(kept, g.At.Run)
@@ -865,17 +885,17 @@ func TestRankGapsExactLimit(t *testing.T) {
 		if !slices.Equal(kept, tc.kept) || r.ExactLimit != tc.limit {
 			t.Errorf("limit %d: ranked %v, want %v (exact_limit %d)", tc.limit, kept, tc.kept, r.ExactLimit)
 		}
-		if len(r.NotRanked) != 3-len(tc.kept) {
+		if len(notRanked(r)) != 3-len(tc.kept) {
 			t.Errorf("limit %d: not ranked %+v", tc.limit, r.NotRanked)
 		}
-		for _, n := range r.NotRanked {
+		for _, n := range notRanked(r) {
 			if n.Reason != naTooCostly || n.Action == "" || slices.Contains(tc.kept, n.At.Run) {
 				t.Errorf("limit %d: not ranked %+v", tc.limit, n)
 			}
 		}
 		if r.Suggestion != nil {
 			for _, i := range r.Suggestion.Gaps {
-				if x := r.Ranked[i]; x.Kind == GapUnverified && !slices.Contains(tc.kept, x.At.Run) {
+				if x := r.Ranked[i]; x.Kind == GapVersionUnknown && !slices.Contains(tc.kept, x.At.Run) {
 					t.Errorf("limit %d: suggestion has %s", tc.limit, r.Ranked[i].At.Run)
 				}
 			}
@@ -886,11 +906,11 @@ func TestRankGapsExactLimit(t *testing.T) {
 	r := RankGapsN(ix, rep, Options{}, 3, 1)[0]
 	var kept []string
 	for _, g := range r.Ranked {
-		if g.Kind == GapUnverified {
+		if g.Kind == GapVersionUnknown {
 			kept = append(kept, g.At.Run)
 		}
 	}
-	if !slices.Equal(kept, []string{"report-0"}) {
+	if !slices.Equal(kept, []string{"run-0"}) {
 		t.Errorf("tie: ranked %v", kept)
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,14 +97,6 @@ type Spec struct {
 	// FinishedOn and StartedOn are RFC 3339 times, written in UTC.
 	FinishedOn     string
 	FollowSymlinks bool // for file dependencies
-}
-
-// digestLen is the hex length of each accepted algorithm (git: SHA-1 or
-// SHA-256 object IDs).
-var digestLen = map[string][]int{
-	"sha256": {64}, "sha512": {128}, "sha384": {96},
-	"sha3_256": {64}, "sha3_384": {96}, "sha3_512": {128}, "sha512_256": {64},
-	"gitCommit": {40, 64}, "gitTree": {40, 64}, "gitBlob": {40, 64}, "gitTag": {40, 64},
 }
 
 // refused are algorithms origin-trace does not accept (lineage.AcceptedDigestAlgorithms).
@@ -228,7 +221,7 @@ func uriDep(arg string, warn *[]string) (Descriptor, error) {
 	if i := strings.LastIndexByte(arg, '='); i >= 0 {
 		if alg, val, ok := strings.Cut(arg[i+1:], ":"); ok && algName.MatchString(alg) {
 			switch {
-			case digestLen[alg] != nil:
+			case lineage.DigestHexLengths(alg) != nil:
 				if err := checkHex(alg, val); err != nil {
 					return Descriptor{}, fmt.Errorf("-dep %s: %v", arg, err)
 				}
@@ -261,12 +254,11 @@ func checkHex(alg, val string) error {
 			return fmt.Errorf("digest %s is not hex", alg)
 		}
 	}
-	for _, n := range digestLen[alg] {
-		if len(val) == n {
-			return nil
-		}
+	want := lineage.DigestHexLengths(alg)
+	if slices.Contains(want, len(val)) {
+		return nil
 	}
-	return fmt.Errorf("digest %s has %d hex digits, want %v", alg, len(val), digestLen[alg])
+	return fmt.Errorf("digest %s has %d hex digits, want %v", alg, len(val), want)
 }
 
 // fileDep hashes a file; its name is the path as typed.

@@ -39,22 +39,50 @@ func TestVerifyByName(t *testing.T) {
 		for _, want := range []string{
 			"by_name missing: the record names",
 			"Releases before v0.20.0 did not write by_name",
-			"import the attestation again with v0.20.0 or later",
+			"import its attestations into a new graph",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: verify lacks %q:\n%s", dep, want, out)
 			}
 		}
-		// Importing the attestation again restores it, with -trust or
-		// without (the valid evidence is kept and gets by_name).
+		// Importing the attestation again adds evidence that has it, with
+		// -trust or without, next to the old evidence, which verify still
+		// reports. The edge has the cap again: impact does not say
+		// affected.
 		for _, args := range [][]string{{"-trust", root}, nil} {
 			if err := os.WriteFile(g, []byte(stripped), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			runOK(t, 0, append([]string{"import", "intoto", att, "-into", g, "-subject-kind", "model"}, args...)...)
-			runOK(t, 0, "verify", "-g", g, "-trust", root)
+			runOK(t, 4, "verify", "-g", g, "-trust", root)
+			out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+inputOf(t, g))
+			if strings.Contains(out, "AFFECTED") || !strings.Contains(out, "input named without a digest") {
+				t.Errorf("%s: impact after the second import:\n%s", dep, out)
+			}
 		}
 	}
+}
+
+// inputOf returns the From of the graph's edge from an input known by name.
+func inputOf(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g lineage.Graph
+	if err := json.Unmarshal(b, &g); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		for _, ev := range e.Evidence {
+			if ev.ByName {
+				return e.From
+			}
+		}
+	}
+	t.Fatal("no edge by name")
+	return ""
 }
 
 // TestVerifyByNameOnDigest: by_name on a record that binds the input by

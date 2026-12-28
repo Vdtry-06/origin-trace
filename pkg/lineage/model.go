@@ -106,6 +106,45 @@ type Evidence struct {
 	// signed DSSE payload, or of the JSON value for a record without an
 	// envelope.
 	SourceDigest string `json:"source_digest,omitempty"`
+	// Recheck is the last check of the record after the import: verify
+	// -write (origin-trace-keyless) stores it, impact -reverify sets it in
+	// memory. The fields above stay as the import stored them; Current gives
+	// the ones that hold. Since v0.27.2.
+	Recheck *Recheck `json:"recheck,omitempty"`
+}
+
+// Recheck is what a later check of a record found, next to what its import
+// stored (Evidence.Recheck).
+type Recheck struct {
+	// Verification, Signer, Checks and SignedAt take the place of the
+	// evidence's own (Evidence.Current).
+	Verification Verification `json:"verification"`
+	Signer       string       `json:"signer,omitempty"`
+	Checks       *Checks      `json:"checks,omitempty"`
+	SignedAt     string       `json:"signed_at,omitempty"`
+	// Signers are the trust-root keys and identities that verified a
+	// signature of the record in this check or an earlier one, whatever its
+	// status, sorted. One once written stays.
+	Signers []string `json:"signers,omitempty"`
+}
+
+// Current returns ev with the Verification, Signer, Checks and SignedAt that
+// hold now: those of the last check when there is one, else the ones the
+// import stored. Whatever reads one of the four reads it from Current.
+func (ev Evidence) Current() Evidence {
+	if c := ev.Recheck; c != nil {
+		ev.Verification, ev.Signer, ev.Checks, ev.SignedAt = c.Verification, c.Signer, c.Checks, c.SignedAt
+	}
+	return ev
+}
+
+// Unconfirmed reports whether the last check could not confirm ev: the
+// record was not found or could not be checked, or it is no longer signed.
+// Evidence that was never checked is not unconfirmed. ev is as the graph
+// holds it, not the result of Current.
+func (ev Evidence) Unconfirmed() bool {
+	c := ev.Recheck
+	return c != nil && (c.Verification == Unverified || c.Verification == Unsigned && ev.Verification != Unsigned)
 }
 
 // RecordPath is the file re-verification reads for ev, or "" when there is

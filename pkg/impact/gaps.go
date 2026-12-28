@@ -63,8 +63,10 @@ const (
 	GapVersionUnknown GapKind = "version_unknown"
 	// GapInfluenceMissing: influence trigger, and no accepted measurement.
 	GapInfluenceMissing GapKind = "influence_missing"
-	// GapInfluenceClose: influence trigger, and the measurement is too close
-	// to the threshold to clear.
+	// GapInfluenceClose: influence trigger, every counted measurement is
+	// below the threshold, and a measurement on the edge keeps it from
+	// clearing: one too close to the threshold, or one that doubt names.
+	// Never ranked: import removes no measurement, so none can clear it.
 	GapInfluenceClose GapKind = "influence_close"
 	// GapInvalidByName: a measurement would clear the edge, but a record
 	// with an invalid signature names the input without a digest.
@@ -223,7 +225,7 @@ var gapListCap = 20
 // GapLimits are the limits stated with every ranking.
 var GapLimits = []string{
 	"settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
-	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing; influence_close when the new measurement has the same method and ref as the old one, so that it replaces it)",
+	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing). A measurement already on the edge that keeps it from clearing stays there, so influence_close is not ranked, nor is influence_missing on such an edge",
 	"settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
 	"the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; with at most k gaps to fill, filling all of them is compared too; choosing the best k gaps is NP-hard; it counts the findings that become affected",
 	"the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world",
@@ -355,6 +357,10 @@ type gapAnalysis struct {
 	// named: the versions each run's OpenLineage records name, by run,
 	// side and dataset (lineage.NamedVersions), built on first use.
 	named map[lineage.RunDataset][]string
+
+	// failed: the records the last check did not confirm, by the ends of
+	// their edge, built on first use (failedChecks).
+	failed map[[2]string][]failedCheck
 }
 
 // denseGapPasses makes the passes visit every node (tests compare).
@@ -683,11 +689,11 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 		}
 	}
 	invalidByName := slices.ContainsFunc(e.Evidence, func(ev lineage.Evidence) bool {
-		return ev.Verification == lineage.InvalidSignature && ev.ByName
+		return ev.Current().Verification == lineage.InvalidSignature && ev.ByName
 	})
-	if invalidByName && onlyByName(e.Evidence, counted) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared {
+	if invalidByName && onlyByName(e.Evidence, counted) && decideStatus(a.ix, ek, a.p, a.opt) == Cleared && !a.doubted(e.Evidence) {
 		for _, ev := range e.Evidence {
-			if ev.Verification == lineage.InvalidSignature && ev.ByName {
+			if ev.Current().Verification == lineage.InvalidSignature && ev.ByName {
 				add(a.refGap(GapInvalidByName, ev.Ref, j, e.From))
 			}
 		}
@@ -695,10 +701,6 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 	// What decide saw.
 	accepted, scored, notVerified, otherMethods := false, false, false, false
 	var best, upper *float64
-	// closeBlock: a signed measurement that does not count blocks the
-	// clear (decide), and signing it would leave it within its margin of
-	// the threshold, too close to clear: influence_close then applies too.
-	closeBlock := false
 	for _, ev := range kept {
 		if !a.ix.ValidEvidence(ek, ev) {
 			continue
@@ -710,13 +712,9 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			otherMethods = true
 			continue
 		}
-		if v := effective(ev, a.opt.Trust, a.p); a.p.RequireVerified && v != lineage.SignatureValid {
+		if a.p.RequireVerified && effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 			notVerified = true
 			add(a.refGap(GapUnverified, ev.Ref, j, ""))
-			if (v == lineage.RevokedKey || v == lineage.OutOfScope) && ev.Type == lineage.Influence && ev.Score != nil &&
-				*ev.Score < a.p.Threshold && *ev.Score+clearMargin(ev, a.p) >= a.p.Threshold {
-				closeBlock = true
-			}
 			continue
 		}
 		accepted = true
@@ -734,15 +732,28 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 	switch {
 	case a.p.Trigger != lineage.TriggerUse:
 		if !scored {
-			add(a.edgeGap(GapInfluenceMissing, j))
-		} else if *best < a.p.Threshold && (*upper >= a.p.Threshold || closeBlock) {
-			add(a.edgeGap(GapInfluenceClose, j))
+			g := a.edgeGap(GapInfluenceMissing, j)
+			if a.doubted(e.Evidence) {
+				g.na = naMeasured
+			}
+			add(g)
+		} else if *best < a.p.Threshold && (*upper >= a.p.Threshold || a.doubted(e.Evidence)) {
+			g := a.edgeGap(GapInfluenceClose, j)
+			g.na = naMeasured
+			add(g)
 		}
 	case !accepted && !notVerified && !otherMethods:
 		add(a.edgeGap(GapNotAccepted, j))
 	}
 
 	return found
+}
+
+// doubted reports whether the measurements evs keep their edge from
+// clearing, whatever is added to them (doubt).
+func (a *gapAnalysis) doubted(evs []lineage.Evidence) bool {
+	why, _ := doubt(evs, a.p, a.opt)
+	return why != ""
 }
 
 // labelEdge adds edge j to the touch lists of gs, the gaps whose fill
@@ -888,7 +899,7 @@ func (a *gapAnalysis) placeEdges(g *Gap) {
 			for _, ev := range e.Evidence {
 				if g.matches(ev, j) && ev.Type != lineage.Integrity && ev.Type != lineage.Influence {
 					ev.FromDigest, ev.ToDigest = "", ""
-					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks = lineage.SignatureValid, "", "", nil
+					ev.Verification, ev.Signer, ev.SignedAt, ev.Checks, ev.Recheck = lineage.SignatureValid, "", "", nil, nil
 					ev.FromDatasets, ev.ToDatasets = nil, nil // OpenLineage records only
 					ev.Outcome = ""                           // the attestation import adds has none
 					v.Evidence = append(v.Evidence, ev)
@@ -1318,6 +1329,7 @@ const (
 	naLeftOut       = "the graph has edges left out for a cycle (left_out_edges): importing a record can move edges in or out of them, and the ranking cannot predict what the import gives"
 	naLeftOutFill   = "the records would close a cycle through an edge that import is not sure of (recorded by name only, or by a run that did not complete): import would leave such edges out (left_out_edges), and the ranking cannot predict what that gives"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
+	naMeasured      = "a measurement already on the edge keeps it from clearing (too close to the threshold, at or above it, or in doubt because its signature was checked and is not valid), and no import removes or replaces one"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
 	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) would settle the version"
 	naTwoNoDigestIn = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it and wrote the same output (another edge) would settle that output"
@@ -1541,7 +1553,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 	}
 	var add []lineage.Evidence
 	for i, ev := range e.Evidence {
-		if ev.Verification == lineage.InvalidSignature {
+		if ev.Current().Verification == lineage.InvalidSignature {
 			continue
 		}
 		copied := i >= orig
@@ -1567,7 +1579,7 @@ func (a *gapAnalysis) fillEdge(e lineage.Edge, j int, S []*Gap) lineage.Edge {
 				}
 				if effective(ev, a.opt.Trust, a.p) != lineage.SignatureValid {
 					c := ev
-					c.Verification, c.Signer, c.SignedAt, c.Checks = lineage.SignatureValid, "", "", nil
+					c.Verification, c.Signer, c.SignedAt, c.Checks, c.Recheck = lineage.SignatureValid, "", "", nil, nil
 					c.FromDatasets, c.ToDatasets = nil, nil // OpenLineage records only
 					if c.Type != lineage.Influence {
 						c.Outcome = "" // the attestation import adds has none
@@ -1610,6 +1622,114 @@ func (a *gapAnalysis) copyReached(g *Gap, ev lineage.Evidence, e lineage.Edge) b
 	return a.hasDigest(e.From) && a.hasDigest(e.To)
 }
 
+// failedCheck is the records from one source that a later check left without
+// the result their import had.
+type failedCheck struct {
+	ref          string
+	was, now     lineage.Verification
+	needsKeyless bool // an analysis with -reverify may not be able to check it
+	influence    bool
+}
+
+// failedChecks returns, by the two ends of their edge, the records that the
+// policy could count as their import found them and that the last check did
+// not confirm.
+func (a *gapAnalysis) failedChecks() map[[2]string][]failedCheck {
+	if a.failed != nil {
+		return a.failed
+	}
+	a.failed = map[[2]string][]failedCheck{}
+	for _, e := range a.edges {
+		for _, ev := range e.Evidence {
+			c, was := ev.Recheck, ev.Verification
+			if was == "" {
+				was = lineage.Unverified
+			}
+			if c == nil || c.Verification == was || c.Verification == lineage.SignatureValid ||
+				was == lineage.InvalidSignature || a.p.RequireVerified && was != lineage.SignatureValid ||
+				!a.p.Accepts(ev.Type) || ev.Type == lineage.Influence && !a.p.AcceptsMethod(ev.Method) ||
+				effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid {
+				continue
+			}
+			f := failedCheck{ref: ev.Ref, was: was, now: c.Verification,
+				needsKeyless: was != lineage.SignatureValid || ev.Checks != nil,
+				influence:    ev.Type == lineage.Influence}
+			ends := [2]string{e.From, e.To}
+			a.failed[ends] = append(a.failed[ends], f)
+		}
+	}
+	return a.failed
+}
+
+// recheckClause says, when the last check did not confirm a record between
+// two artifacts that the record g asks for joins, that importing that same
+// record again changes nothing: import keeps one of two equal records, with
+// its last check. It looks at every record between them, whatever its ref
+// and its edge's relation (an attestation's differs from an OpenLineage
+// run's), since whoever fills g may take any of them for the record g asks
+// for. It promises nothing for checking the record again: its key may no
+// longer be trusted, which matters to some policies and not to others.
+func (a *gapAnalysis) recheckClause(g *Gap) string {
+	failed := a.failedChecks()
+	if len(failed) == 0 {
+		return ""
+	}
+	var ends [][2]string
+	add := func(es ...lineage.Edge) {
+		for _, e := range es {
+			ends = append(ends, [2]string{e.From, e.To})
+		}
+	}
+	for _, j := range g.edges {
+		add(a.edges[j])
+	}
+	for _, vi := range g.virt {
+		if ve := a.virt[vi]; ve.chain != nil {
+			add(ve.chain...)
+		} else {
+			add(ve.edge)
+		}
+	}
+	if g.group != nil {
+		add(g.group.writes...)
+		add(g.group.reads...)
+	}
+	const most = 3 // named; the rest are counted
+	var names []string
+	seen := map[string]bool{}
+	more, keyless := 0, false
+	for _, e := range ends {
+		for _, f := range failed[e] {
+			if (g.Kind == GapInfluenceMissing || g.Kind == GapInfluenceClose) && !f.influence {
+				continue
+			}
+			name := fmt.Sprintf("%s (%s at its import, %s at the last check)", runName(f.ref), f.was, f.now)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			keyless = keyless || f.needsKeyless
+			if len(names) < most {
+				names = append(names, name)
+			} else {
+				more++
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	list := strings.Join(names, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	again := "origin-trace-keyless verify -write"
+	if !keyless {
+		again += ", or analyse with -reverify"
+	}
+	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when the policy counts what that check, with the trust root given, finds", list, again)
+}
+
 // hasDigest reports whether artifact id has a digest; an ID that is not in
 // the graph is a version a by_name fill adds, named by its digest.
 func (a *gapAnalysis) hasDigest(id string) bool {
@@ -1620,25 +1740,14 @@ func (a *gapAnalysis) hasDigest(id string) bool {
 }
 
 // refuteEdge returns edge j with the record that refutes g: a measurement
-// below the threshold (influence_missing), each accepted measurement
-// measured again below it (influence_close: import replaces a measurement
-// with the same method and ref), or a valid record of the run that binds
-// the input by digest (invalid_by_name).
+// below the threshold (influence_missing), or a valid record of the run that
+// binds the input by digest (invalid_by_name). No record refutes
+// influence_close: the measurement that keeps the edge from clearing stays.
 func (a *gapAnalysis) refuteEdge(j int, g *Gap) lineage.Edge {
 	e := a.edges[j]
 	switch g.Kind {
 	case GapInfluenceMissing:
 		e.Evidence = append(slices.Clip(e.Evidence), a.measurement(0))
-	case GapInfluenceClose:
-		evs := slices.Clone(e.Evidence)
-		for i, ev := range evs {
-			if ev.Type == lineage.Influence && a.ix.ValidEvidence(e, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
-				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
-				zero := 0.0
-				evs[i].Score, evs[i].StdErr = &zero, nil
-			}
-		}
-		e.Evidence = evs
 	case GapInvalidByName:
 		e.Evidence = append(slices.Clip(e.Evidence), lineage.Evidence{Type: lineage.Execution, Ref: g.ref, Verification: lineage.SignatureValid})
 	}
@@ -2603,7 +2712,7 @@ func (a *gapAnalysis) report(k int) *GapReport {
 		if g.na != "" {
 			a.finish(g)
 			nr := NotRankedGap{Kind: g.Kind, At: g.At, Reason: g.na}
-			if g.na == naTooCostly {
+			if g.na == naTooCostly || g.na == naMeasured {
 				nr.Action = g.Action
 			}
 			r.NotRanked = append(r.NotRanked, nr)
@@ -2731,7 +2840,8 @@ func (a *gapAnalysis) finish(g *Gap) {
 			}
 		}
 		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
-			g.Action = fmt.Sprintf("sign influence report %s with %s and import it with -trust", g.ref, key)
+			g.Action = fmt.Sprintf("sign influence report %s with %s%s, write the signed report to a new file and import that with -trust; keep the file of the earlier report as it is: once it is changed, a later check of the measurement recorded from it fails, and that keeps the edge from clearing", g.ref, key, scope)
+			scope = ""
 		} else if isFileRef(g.ref) {
 			g.Action = fmt.Sprintf("sign the attestations in %s with %s and import them again with -trust", g.ref, key)
 		} else {
@@ -2807,28 +2917,20 @@ func (a *gapAnalysis) finish(g *Gap) {
 			parts = append(parts, fmt.Sprintf("record which version of %s the steps that wrote or read it used", g.table))
 		}
 		g.Action = strings.Join(parts, "; ")
-	case GapInfluenceMissing:
+	case GapInfluenceMissing, GapInfluenceClose:
 		g.At = GapAt{Edge: first.Key()}
+		if g.na == naMeasured {
+			g.Action = fmt.Sprintf("measure the influence of %s on %s again (threshold %.3g)%s, and build a new graph from the reports that hold: this graph keeps the measurement that stops the edge from clearing, whatever is imported",
+				first.From, first.To, a.p.Threshold, methodClause(a.p))
+			break
+		}
 		g.Action = fmt.Sprintf("measure the influence of %s on %s%s and import the report", first.From, first.To, methodClause(a.p))
-	case GapInfluenceClose:
-		g.At = GapAt{Edge: first.Key()}
-		var ms []string
-		signed := false
-		for _, ev := range first.Evidence {
-			if ev.Type == lineage.Influence && a.ix.ValidEvidence(*first, ev) && a.p.Accepts(ev.Type) && a.p.AcceptsMethod(ev.Method) &&
-				(!a.p.RequireVerified || effective(ev, a.opt.Trust, a.p) == lineage.SignatureValid) {
-				ms = append(ms, fmt.Sprintf("method %s, ref %s", ev.Method, ev.Ref))
-				signed = signed || ev.Verification == lineage.SignatureValid
-			}
-		}
-		g.Action = fmt.Sprintf("measure the influence of %s on %s again with a smaller error (threshold %.3g)%s, and import it with the same method and ref as the measurement it replaces (%s), so that it replaces it: a report with another ref is added next to the old measurement, which still keeps the edge from clearing",
-			first.From, first.To, a.p.Threshold, methodClause(a.p), strings.Join(ms, "; "))
-		if signed {
-			g.Action += "; sign it with a key in the trust root and import it with -trust, since an unsigned report does not replace a signed one"
-		}
 	case GapInvalidByName:
 		g.At = GapAt{Run: g.ref, Input: g.input}
 		g.Action = fmt.Sprintf("replace %s, whose signature is invalid, with a valid record that binds %s by digest", runName(g.ref), g.input)
+	}
+	if g.Action != "" && g.na != naMeasured {
+		g.Action += a.recheckClause(g)
 	}
 }
 

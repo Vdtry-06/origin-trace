@@ -86,7 +86,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `ref` | string | all | Pointer to the underlying record (attestation file, report URL, OpenLineage `runId`). |
 | `signer` | string | all | Key ID behind the record. When `verification` is `valid`, `out_of_scope`, `revoked_key` or `valid_at_signing_revoked_now`, it is the trust-root key or identity (`id`) that verified the signature. Otherwise it is the key ID the record claims. |
 | `builder` | string | `execution` | The system that ran the build, e.g. SLSA `runDetails.builder.id`. On other types it is ignored, with a warning. |
-| `verification` | enum | all | Result of the signature check recorded at import. See below. Omitted means nothing was recorded, which counts as `unverified`. |
+| `verification` | enum | all | Result of the signature check recorded at import; a later one is in `recheck`. See below. Omitted means nothing was recorded, which counts as `unverified`. |
 | `claimed_at` | string (RFC 3339) | all | The time **the attestation states for itself**, e.g. SLSA `runDetails.metadata.finishedOn`. **Self-reported and unverified**: a holder of the signing key can choose any value, including a backdated one. |
 | `outcome` | enum | `execution` | Set when the run that recorded the edge **did not complete**: `failed` (OpenLineage `FAIL`), `aborted` (`ABORT`), `no_end` (no `COMPLETE`, `FAIL` or `ABORT` event), `conflicting_end` (more than one of them) or `streaming` (a `STREAMING` or `SERVICE` job, whose terminal events are not reliable). The run read the input; the output may hold none, part or all of what it wrote. Omitted means the run completed, or the record does not say. `claimed_at` is not set with it. An edge whose evidence, influence aside, all has an `outcome` is **needs review at most** ([propagation](propagation.md#runs-that-did-not-complete)). Another value, or `outcome` on another evidence type, is an error. Added in v0.20.0; earlier releases refuse a graph that has it. |
 | `from_datasets`, `to_datasets` | array of strings | `execution` | On an OpenLineage record: the datasets (series) the run named the edge's input, and its output, as, when that end is a version of **more than one** dataset (one content in two tables). Written only then: a graph with no such end has neither. Without them, such an end counts as named as each of its datasets, `not recorded` ([importing](importing.md#dataset-versions)). An import fills an empty one in when it gives an end a second dataset, from the graph before it; it never changes one with a value ([import order](importing.md#repeating-an-import-and-import-order)). Sorted, each name once. A name that is not a series of that end, a list that is not sorted or names a dataset twice, or the field on evidence that is not an OpenLineage record (an `execution` record that is `unsigned` and has no `source` or `source_digest`), is an error. Not signed, and not checked by `verify` ([verification](verification.md#re-verifying-recorded-evidence)). Added in v0.27.0; earlier releases refuse a graph that has it. |
@@ -99,6 +99,21 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `stderr` | number in [0,1] | `influence` | Standard error of `score`, if the method reports one. Outside [0,1] is an error; on other types it is ignored, with a warning. An edge is cleared only when score + max(`clear_margin`, 2 × `stderr`) < threshold. |
 | `source` | string | all | File the evidence was imported from (attestation bundle or influence report), relative to the graph file's directory, `/` separators. Written by `import intoto` and `import influence`; read by `verify`. |
 | `source_digest` | string | all | `sha256:<hex>` of the record inside `source`: the signed DSSE payload, or the JSON value of a record without an envelope. Another form is an error; set without `source`, a warning. |
+| `recheck` | object | all | What the last check of the record after its import found. See [below](#the-last-check). Written by `origin-trace-keyless verify -write` only. Added in v0.27.2; earlier releases refuse a graph that has it. |
+
+### The last check
+
+`verification`, `signer`, `checks` and `signed_at` stay as the import stored them. A later check does not write over them: it puts what it found in `recheck`.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `verification` | yes | The status the check found, one of the [statuses](#verification-statuses). |
+| `signer`, `checks`, `signed_at` | no | As the fields of the same name on the evidence, from the check. |
+| `signers` | no | Every key or identity in the trust root that verified a signature of the record, in this check or an earlier one, whatever its status. Sorted. A name once written stays. |
+
+When evidence has a `recheck`, its `verification`, `signer`, `checks` and `signed_at` are the ones that hold: `impact`, `coverage`, `audit`, `stats` and `verify` all read them instead of the stored ones. The stored ones still count for `key_revoked` ([verification](verification.md#verifying-signatures)). No `recheck` means that the record was not checked since its import, or that the check found what the import stored. `impact -reverify` does the same in memory and writes nothing.
+
+When an import makes two edges one and both hold the same evidence with a different `recheck`, one copy stays, with the `signers` of both and the status `unverified`, until the next check.
 
 ### Evidence types
 
@@ -121,17 +136,17 @@ The types are independent. Execution (the input was read) does not imply influen
 | `unknown_key` | No key in the trust root verifies the signature. |
 | `unsigned` | The record carries no signature: a bare in-toto Statement imported with a trust root, or any OpenLineage run. |
 | `unverified` | Imported without a trust root, or a keyless Sigstore bundle not yet checked by `origin-trace-keyless`. |
-| `out_of_scope` | A `trusted` key or identity verifies the signature, but its `scope` in the trust root does not cover the record ([scopes](verification.md#scopes)). Counts as `unverified`; under `require_verified`, an `out_of_scope` influence measurement still keeps an edge from clearing. |
+| `out_of_scope` | A `trusted` key or identity verifies the signature, but its `scope` in the trust root does not cover the record ([scopes](verification.md#scopes)). Counts as `unverified`, except that an `out_of_scope` influence measurement keeps its edge from clearing. |
 | `identity_mismatch` | The signature verifies, with a certificate whose identity matches no trusted identity in the trust root. Needs `checks`. |
 | `valid_at_signing_revoked_now` | The signature verifies, its signer is revoked now, and `signed_at` is before `revoked_at`. Needs `checks` and `signed_at`. **Counts as `revoked_key`** unless the policy sets `accept_signed_before_revocation` and the trust root's `revocation_reason` is `rotated`. |
 
 `checks`, `signed_at`, `identity_mismatch` and `valid_at_signing_revoked_now` were added in v0.17.0, and `out_of_scope` in v0.26.0. A release older than one of them refuses a graph that has it, as it refuses any field or status it does not know.
 
-**Evidence with `verification: invalid_signature` never counts.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. `key_revoked` neither counts it nor lists it as remaining support, even when it names the revoked key as signer.
+**Evidence with `verification: invalid_signature` never supports a result.** This applies to every evidence type, whatever the policy, including policies without `require_verified`: its content may have been altered after signing. `impact` skips it and the note ends with `evidence with invalid signature ignored [<types>]`. It can only make a result more cautious: an influence measurement with an invalid signature keeps its edge from clearing ([propagation](propagation.md#when-a-measurement-clears-an-edge)), and so does a record that names its input without a digest. For `key_revoked`, see [which evidence counts](verification.md#verifying-signatures).
 
-**Importing never replaces a `valid` record with a non-valid one.** If the same record is imported again and the new copy is not `valid`, the valid evidence is kept and the import warns. The same record means: in-toto, the same type, `ref` and digests; influence, the same `method` and `ref` on the same edge. This covers records altered, signed by an unknown key, or imported without `-trust`.
+**An import never replaces a record, valid or not.** A copy of a record that differs in anything from the one in the graph, its `verification` included, is kept next to it ([importing](importing.md#repeating-an-import-and-import-order)). *Changed in v0.27.2;* before, a later copy replaced an earlier one unless that one was `valid` and the later was not.
 
-`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`; `valid` → `out_of_scope` when the graph shows the record is outside its signer's scope). It never upgrades a status; re-import with `-trust` to do that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
+`verification` is a **recorded result, not proof**: whoever can edit `graph.json` can edit it. `impact -trust` can only downgrade it (`valid` → `revoked_key` when the signer is now revoked, or `valid_at_signing_revoked_now` when `signed_at` is before `revoked_at`; `valid` → `out_of_scope` when the graph shows the record is outside its signer's scope). It never upgrades a status; `-reverify` does that. `origin-trace verify` checks the stored status, and the evidence's fields and edge, against the record at `source` / `source_digest`, and exits with `4` when the graph claims more than the record supports. `impact -reverify` analyses with the re-verified statuses, upgrades included.
 
 ## Policy
 
@@ -159,7 +174,7 @@ A target is an artifact ID, a place (it applies to the place and every version o
 | `dataset_right_revoked` | dataset ID | Propagate the target's attached policies (default: a `use` policy). |
 | `derived_right_revoked` | artifact ID | Same as above. |
 | `artifact_revoked` | artifact ID | Built-in `use` policy: anything derived from the artifact is affected. |
-| `key_revoked` | key ID | Edges with evidence whose `signer` is the key → target `needs_review`. What counts depends on `verification`: `valid` and `revoked_key` count (the key verified the signature); `unverified` counts with a note that the signer is only claimed, and how to check it (`-trust <trust.json> -reverify`); `invalid_signature`, `unknown_key` and `unsigned` do not count, because their `signer` is only the key ID the record claims, and the report notes how many were left out. With `-trust`, each counted piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
+| `key_revoked` | key ID | Edges with evidence whose `signer` is the key → target `needs_review`. What counts depends on `verification`: `valid` and `revoked_key` count (the key verified the signature); `unverified` counts with a note that the signer is only claimed, and how to check it (`-trust <trust.json> -reverify`); `invalid_signature`, `unknown_key` and `unsigned` do not count, because their `signer` is only the key ID the record claims, and the report notes how many were left out. A later check takes no evidence out: the stored `signer` and `verification` still count when a `recheck` failed, and so does every key in `recheck.signers`. With `-trust`, each counted piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
 
 ## Edge verdicts and artifact statuses
 
@@ -207,13 +222,13 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` | yes | `origin-trace/influence-report/v0` |
 | `method` | yes | Measurement method → `evidence.method` |
 | `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
-| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an in-toto subject's name, the ID a graph in format v0 gave it) or an ID it was declared with before artifacts were joined. An ID made from a digest is not kept: when a record adds a digest of a preferred algorithm, the ID changes, and a report that uses the old one is refused. A full digest does not change. A name two artifacts keep is an error, unless it is the ID of one; so is a full digest that is also the ID or a name of an artifact with other content. The edge `from → to` must exist. |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an in-toto subject's name, the ID a graph in format v0 gave it) or an ID it was declared with before artifacts were joined. An ID made from a digest is not kept: when a record adds a digest of a preferred algorithm, the ID changes, and a report that uses the old one is refused. A full digest does not change. A name two artifacts keep is an error, unless it is the ID of one. A full digest means the artifact that has it, whatever other artifact has that text as its ID or a name ([importing](importing.md#importing-influence-measurements)). The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
 | `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |
 | `results[].ref` | no | → `evidence.ref`; default: the report file |
 
-Evidence on one edge with the same `method` and `ref` is replaced on import; other measurements are kept, and `impact` uses the highest accepted score. A signed report is the `predicate` of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope; its evidence gets `signer` and `verification` as for in-toto attestations. A bare report is `unsigned`.
+Import keeps every measurement and replaces none ([importing](importing.md#importing-influence-measurements)); `impact` uses the highest score it counts, and an edge clears only when all agree. A signed report is the `predicate` of an in-toto Statement v1 with `predicateType` `https://github.com/Vdtry-06/origin-trace/influence-report/v0`, in a DSSE envelope; its evidence gets `signer` and `verification` as for in-toto attestations. A bare report is `unsigned`.
 
 ## Format v0
 

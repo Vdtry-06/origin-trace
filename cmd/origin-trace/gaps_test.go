@@ -117,24 +117,38 @@ func TestGapsOpenLineageNone(t *testing.T) {
 }
 
 // -gaps-exact bounds the gaps whose fill is analysed on a copy of the
-// graph: two reports whose signing raises a cleared edge, limit 1, 0, and
-// a negative value.
+// graph: two runs whose version, once recorded, lowers an edge into it
+// (the by-name record is copied onto a measured edge), limit 1, 0, and a
+// negative value.
 func TestAuditGapsExact(t *testing.T) {
-	low, high := 0.1, 0.9
-	m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
-		return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
+	high := 0.9
+	m := lineage.Evidence{Type: lineage.Influence, Method: "tracin", Score: &high, Verification: lineage.Unsigned}
+	record := func(ref string, byName bool, o lineage.Outcome) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Execution, Ref: ref, Verification: lineage.Unsigned, ByName: byName, Outcome: o}
 	}
 	dig := func(c string) map[string]string { return map[string]string{"sha256": strings.Repeat(c, 64)} }
 	g := lineage.Graph{Version: lineage.Version,
 		Artifacts: []lineage.Artifact{{ID: "S", Kind: lineage.KindDataset, Digests: dig("0")}},
-		Policies:  []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}}
+		Policies:  []lineage.Policy{{ID: "p", Source: "S", Trigger: lineage.TriggerInfluence, Threshold: 0.5}}}
+	edge := func(from, to string, evs ...lineage.Evidence) {
+		g.Edges = append(g.Edges, lineage.Edge{From: from, To: to, Relation: "r", Evidence: evs})
+	}
 	for i, c := range []string{"1", "2"} {
-		x, z, rep := "X"+c, "Z"+c, "report-"+c
-		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset, Digests: dig(c)},
-			lineage.Artifact{ID: z, Kind: lineage.KindDataset, Digests: dig(string(rune('a' + i)))})
-		g.Edges = append(g.Edges,
-			lineage.Edge{From: "S", To: x, Relation: "r", Evidence: []lineage.Evidence{m("ok-"+c, &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
-			lineage.Edge{From: "S", To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
+		u, p, tab, v := "U"+c, "P"+c, "T"+c, "V"+c
+		for k, id := range []string{u, p, v} {
+			a := lineage.Artifact{ID: id, Kind: lineage.KindDataset, Digests: dig(string(rune('a' + 3*i + k)))}
+			if id == v {
+				a.Series = []lineage.Membership{{Series: tab, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage}}
+			}
+			g.Artifacts = append(g.Artifacts, a)
+		}
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: tab, Kind: lineage.KindDataset})
+		edge("S", u, m)
+		edge("S", p, record("read-"+c, false, ""))
+		edge(u, tab, record("run-"+c, false, ""))
+		edge(p, tab, record("run-"+c, true, ""))
+		edge(u, v, record("old-"+c, false, lineage.OutcomeFailed), m)
+		edge(p, v, m)
 	}
 	b, err := json.Marshal(g)
 	if err != nil {
@@ -171,7 +185,7 @@ func TestAuditGapsExact(t *testing.T) {
 			t.Errorf("exact_limit %d, flag %s", gp.ExactLimit, limit)
 		}
 		for _, x := range gp.Ranked {
-			if x.Gap == "unverified" {
+			if x.Gap == "version_unknown" {
 				ranked++
 			}
 		}

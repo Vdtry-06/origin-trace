@@ -78,7 +78,7 @@ func TestNeedsKeyless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev := out.Edges[0].Evidence[0]
+	ev := out.Edges[0].Evidence[0].Current()
 	if ev.Verification != lineage.Unverified || ev.Checks != nil || ev.SignedAt != "" {
 		t.Fatalf("applied %+v", ev)
 	}
@@ -129,7 +129,7 @@ func TestSigstoreHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev := out.Edges[0].Evidence[0]
+	ev := out.Edges[0].Evidence[0].Current()
 	if ev.Verification != lineage.ValidAtSigningRevokedNow || ev.Signer != "release" || ev.SignedAt != fs.out.SignedAt || *ev.Checks != *fs.out.Checks {
 		t.Fatalf("applied %+v", ev)
 	}
@@ -185,7 +185,7 @@ func TestNoRecordDropsSigningClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, e := range out.Edges {
-		got, f := e.Evidence[0], rep.Findings[i]
+		got, f := e.Evidence[0].Current(), rep.Findings[i]
 		in := g.Edges[i].Evidence[0]
 		revoked := in.Verification == lineage.RevokedKey
 		want, result, discrepancy := lineage.Unverified, UnbackedValid, true

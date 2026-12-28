@@ -336,7 +336,7 @@ type Options struct {
 	PolicyID string
 	// Trust, if set, is the current trust root. It can only downgrade the
 	// verification stored in the graph: valid evidence whose signer is now
-	// revoked counts as revoked_key. It never upgrades; re-import to do that.
+	// revoked counts as revoked_key. It never upgrades; Reverified does that.
 	// It also supplies revoked_at for key_revoked events.
 	Trust *trust.Root
 	// Reverified: the graph is the result of reverify.Apply with Trust.
@@ -377,7 +377,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 	if opt.Trust != nil {
 		rep.Notes = append(rep.Notes,
-			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)")
+			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; -reverify or origin-trace-keyless verify -write to upgrade)")
 	}
 
 	if ev.Type == lineage.KeyRevoked {
@@ -576,7 +576,8 @@ func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
 	return nil
 }
 
-// verification returns the status of ev for analysis: the stored result,
+// verification returns the status of ev for analysis: the result of its last
+// check (lineage.Evidence.Current),
 // re-evaluated when the trust root now lists the signer as revoked. Such
 // evidence is valid_at_signing_revoked_now when its verified signed_at is
 // before revoked_at, else revoked_key; evidence without signed_at is always
@@ -584,6 +585,7 @@ func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
 // shows is outside its signer's scope (trust.Root.EvidenceScope) is
 // out_of_scope. Evidence with no recorded result counts as unverified.
 func verification(ev lineage.Evidence, root *trust.Root) lineage.Verification {
+	ev = ev.Current()
 	v := ev.Verification
 	if v == "" {
 		return lineage.Unverified
@@ -629,6 +631,7 @@ func compromisedNote(ix *lineage.Index, opt Options) string {
 	n := 0
 	for _, e := range ix.Graph.RecordedEdges() {
 		for _, ev := range e.Evidence {
+			ev = ev.Current()
 			switch ev.Verification {
 			case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow:
 				if ev.Checks != nil && !compromised[ev.Signer] {
@@ -659,7 +662,7 @@ func effective(ev lineage.Evidence, root *trust.Root, p lineage.Policy) lineage.
 	if v != lineage.ValidAtSigningRevokedNow {
 		return v
 	}
-	if _, reason, ok := root.Revocation(ev.Signer); ok && reason == trust.Rotated && p.AcceptSignedBeforeRevocation {
+	if _, reason, ok := root.Revocation(ev.Current().Signer); ok && reason == trust.Rotated && p.AcceptSignedBeforeRevocation {
 		if root.EvidenceScope(ev) != "" {
 			return lineage.OutOfScope
 		}
@@ -693,6 +696,17 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	// record, which does not block cleared when valid, adds nothing.
 	invalidByName := onlyByName(all, counted) && !byName
 	s, note := decide(ix, e, p, opt)
+	if s == Cleared {
+		// Every measurement on the edge has a say in a clear, counted or
+		// not; none of them can make the edge affected.
+		if why, isInvalid := doubt(all, p, opt); why != "" {
+			s = NeedsReview
+			note += ", but " + why
+			if isInvalid { // the note says what it does
+				invalid = slices.DeleteFunc(invalid, func(t string) bool { return t == string(lineage.Influence) })
+			}
+		}
+	}
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%s; evidence with invalid signature ignored [%s]", note, strings.Join(uniq(invalid), ","))
 	}
@@ -721,6 +735,73 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 		note += "; " + twoVersionsNote(twoVersions) + ", so needs_review at most"
 	}
 	return s, note
+}
+
+// doubt says why the measurements evs of an edge keep it from clearing under
+// p, or "". An edge clears only when both hold:
+//
+//   - they agree: every measurement by a method the policy accepts, whether
+//     or not it counts, is below the threshold with its margin;
+//   - none is in doubt: no measurement, by any method, was checked and did
+//     not verify as valid (invalid_signature, unknown_key, revoked_key,
+//     out_of_scope, identity_mismatch), or the last check could not confirm
+//     it (lineage.Evidence.Unconfirmed). One that is not signed, or was never
+//     checked, is not in doubt: whether it counts is for require_verified.
+//
+// Which record came first, or states the later time, never matters: import
+// keeps every measurement (lineage.AddEvidence), and choosing one of them
+// could clear an edge that another keeps. invalid reports whether the
+// measurement named has an invalid signature.
+func doubt(evs []lineage.Evidence, p lineage.Policy, opt Options) (why string, invalid bool) {
+	var high, bad *lineage.Evidence // the highest that does not agree; the highest in doubt
+	for i := range evs {
+		ev := &evs[i]
+		if ev.Type != lineage.Influence || ev.Score == nil {
+			continue
+		}
+		if p.AcceptsMethod(ev.Method) && *ev.Score+clearMargin(*ev, p) >= p.Threshold && (high == nil || *ev.Score > *high.Score) {
+			high = ev
+		}
+		doubted := ev.Unconfirmed()
+		switch effective(*ev, opt.Trust, p) {
+		case lineage.SignatureValid, lineage.Unsigned, lineage.Unverified:
+		default:
+			doubted = true
+		}
+		if doubted && (bad == nil || *ev.Score > *bad.Score) {
+			bad = ev
+		}
+	}
+	ev, end := high, "keeps it from clearing"
+	if ev == nil {
+		if ev = bad; ev == nil {
+			return "", false
+		}
+		end = "leaves it in doubt"
+	}
+	v := effective(*ev, opt.Trust, p)
+	return fmt.Sprintf("a measurement of %.3g %s %s", *ev.Score, statusClause(*ev, v, opt.Trust), end), v == lineage.InvalidSignature
+}
+
+// statusClause describes a measurement by its status v.
+func statusClause(ev lineage.Evidence, v lineage.Verification, root *trust.Root) string {
+	if ev.Unconfirmed() {
+		return "(" + string(v) + ": the last check did not confirm it)"
+	}
+	ev = ev.Current()
+	switch v {
+	case lineage.OutOfScope:
+		if n := outOfScopeNote(ev, root); n != "" {
+			return "out of its signer's scope (" + n + ")"
+		}
+		return "out of its signer's scope"
+	case lineage.RevokedKey:
+		if ev.Signer != "" {
+			return "signed by " + ev.Signer + ", revoked"
+		}
+		return "signed by a revoked key or identity"
+	}
+	return "(" + string(v) + ")"
 }
 
 // runTwoVersions returns the conflicts (lineage.RunTwoVersions) that the
@@ -803,13 +884,19 @@ func recordsRun(ev lineage.Evidence) bool {
 // It is lifted only by a counted execution or integrity record of a
 // completed run that binds the input by digest: a run that did not
 // complete says nothing about which content its output holds, so it would
-// let a measurement clear an input known by name only. The rule depends
-// on the evidence only, never on the edge's relation.
+// let a measurement clear an input known by name only. A record of the
+// same type and ref as one that names the input by name does not lift it
+// either: one attestation that names its input both ways, or was imported
+// before v0.20.0 without by_name and again since. The rule depends on the
+// evidence only, never on the edge's relation.
 func onlyByName(kept, counted []lineage.Evidence) bool {
 	if !slices.ContainsFunc(kept, func(ev lineage.Evidence) bool { return ev.ByName }) {
 		return false
 	}
-	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool { return recordsRun(ev) && !ev.ByName && ev.Outcome == "" })
+	return !slices.ContainsFunc(counted, func(ev lineage.Evidence) bool {
+		return recordsRun(ev) && !ev.ByName && ev.Outcome == "" &&
+			!slices.ContainsFunc(kept, func(x lineage.Evidence) bool { return x.ByName && x.Type == ev.Type && x.Ref == ev.Ref })
+	})
 }
 
 // notComplete returns the outcomes, sorted, when kept evidence includes
@@ -835,7 +922,7 @@ func notComplete(kept, counted []lineage.Evidence) []string {
 // whose recorded verification is invalid_signature.
 func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []string) {
 	for _, ev := range evs {
-		if ev.Verification == lineage.InvalidSignature {
+		if ev.Current().Verification == lineage.InvalidSignature {
 			invalid = append(invalid, string(ev.Type))
 			continue
 		}
@@ -844,7 +931,8 @@ func dropInvalid(evs []lineage.Evidence) (kept []lineage.Evidence, invalid []str
 	return kept, invalid
 }
 
-// decide is verdict for evidence that may count.
+// decide is verdict for evidence that may count; doubt can still keep an
+// edge it clears at needs_review.
 func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (Status, string) {
 	var have, accepted, notVerified, otherMethods []string
 	var best *float64
@@ -857,13 +945,6 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	// the edge clears, that measurement passed with no margin, even when
 	// another one, with a margin, gives upper (#116).
 	noMargin := false
-	// blocker is a signed measurement that does not count (revoked_key or
-	// out_of_scope) and that, counted, would keep the edge from clearing:
-	// under require_verified it never decides, but it stops a clear (RFC
-	// 0004 §2). An unsigned measurement does not (#119), and one with an
-	// invalid signature changes nothing.
-	var blocker *lineage.Evidence
-	var blockerWhy string
 	for _, ev := range e.Evidence {
 		if !ix.ValidEvidence(e, ev) {
 			continue
@@ -884,25 +965,10 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 		if p.RequireVerified {
 			if v := effective(ev, opt.Trust, p); v != lineage.SignatureValid {
 				nv := fmt.Sprintf("%s:%s", ev.Type, v)
-				var why string
-				switch v {
-				case lineage.OutOfScope:
+				if v == lineage.OutOfScope {
 					if n := outOfScopeNote(ev, opt.Trust); n != "" {
 						nv += " (" + n + ")"
-						why = "out of its signer's scope (" + n + ")"
-					} else {
-						why = "out of its signer's scope"
 					}
-				case lineage.RevokedKey:
-					why = "signed by a revoked key or identity"
-					if ev.Signer != "" {
-						why = "signed by " + ev.Signer + ", revoked"
-					}
-				}
-				if why != "" && ev.Type == lineage.Influence && ev.Score != nil && *ev.Score+clearMargin(ev, p) >= p.Threshold &&
-					(blocker == nil || *ev.Score > *blocker.Score) {
-					b := ev
-					blocker, blockerWhy = &b, why
 				}
 				notVerified = append(notVerified, nv)
 				continue
@@ -951,10 +1017,6 @@ func decide(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (S
 	if *upper >= p.Threshold {
 		return NeedsReview, fmt.Sprintf("influence %.3g + margin %.3g >= threshold %.3g: too close to clear",
 			upperScore, upperMargin, p.Threshold)
-	}
-	if blocker != nil {
-		return NeedsReview, fmt.Sprintf("influence %.3g < threshold %.3g, but a measurement of %.3g %s keeps it from clearing",
-			*best, p.Threshold, *blocker.Score, blockerWhy)
 	}
 	if opt.unmargined && noMargin {
 		return NeedsReview, "cleared with no margin"
@@ -1458,14 +1520,15 @@ func bitsetCaveats(ix *lineage.Index, order []string, pos map[string]int, from [
 	}
 }
 
-// How a piece of evidence that names a key as its signer relates to that key
-// (#33). The signer is the key that verified the signature only when the
-// verification is valid or revoked_key; otherwise it is the key ID the
-// record claims.
+// How a piece of evidence relates to a key (#33). What the import stored
+// names as signer the key that verified the signature only when the
+// verification says so; otherwise it is the key ID the record claims.
 const (
-	keyVerified = iota // valid or revoked_key: the key verified the signature
-	keyClaimed         // unverified: claimed, never checked
-	keyFailed          // invalid_signature, unknown_key, unsigned: checked, and the key did not verify it
+	keyNone        = iota // does not name the key
+	keyVerified           // the key verified a signature of the record
+	keyClaimed            // unverified: claimed, never checked
+	keyUnconfirmed        // verified or claimed at the import, and the last check did not find that the key signed it
+	keyFailed             // invalid_signature, unknown_key, unsigned at the import: checked, and the key did not verify it
 )
 
 // uncheckedHint ends the note on unverified claims: how to check them, or,
@@ -1477,20 +1540,64 @@ func uncheckedHint(reverified bool) string {
 	return "re-run with -trust <trust.json> -reverify to check these signatures"
 }
 
-// keyClass classifies evidence whose signer is the revoked key. After
-// -reverify, a revoked_key with no source record was not checked (reverify
-// skipped it), so it is a claim, like unverified evidence.
-func keyClass(ev lineage.Evidence, root *trust.Root, reverified bool) int {
-	switch v := verification(ev, root); v {
-	case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow, lineage.OutOfScope:
+// keyClass classifies evidence for the revocation of key. Every key that a
+// check found to have verified the record counts, not only the one that
+// decides its status (lineage.Recheck.Signers), and a later check takes no
+// key out. After -reverify, a revoked_key with no source
+// record was not checked (reverify skipped it), so it is a claim, like
+// unverified evidence.
+func keyClass(ev lineage.Evidence, key string, root *trust.Root, reverified bool) int {
+	now := ev.Current()
+	verified := func(v lineage.Verification) bool {
+		switch v {
+		case lineage.SignatureValid, lineage.RevokedKey, lineage.ValidAtSigningRevokedNow, lineage.OutOfScope:
+			return true
+		}
+		return false
+	}
+	v := verification(ev, root)
+	if ev.Recheck != nil && slices.Contains(ev.Recheck.Signers, key) {
+		if verified(v) {
+			return keyVerified
+		}
+		return keyUnconfirmed
+	}
+	if now.Signer == key && verified(v) {
 		if reverified && v == lineage.RevokedKey && ev.RecordPath() == "" {
 			return keyClaimed
 		}
 		return keyVerified
-	case lineage.Unverified:
-		return keyClaimed
+	}
+	if ev.Signer != key {
+		if now.Signer == key {
+			return keyFailed // a later check read the claim, and it does not verify
+		}
+		return keyNone
+	}
+	switch stored := ev.Verification; {
+	case stored == "" || stored == lineage.Unverified:
+		if v == lineage.Unverified {
+			return keyClaimed
+		}
+		return keyUnconfirmed
+	case verified(stored):
+		return keyUnconfirmed
 	}
 	return keyFailed
+}
+
+// unconfirmedStatuses says what the last check of evidence found instead of
+// the key's signature.
+func unconfirmedStatuses(evs []lineage.Evidence, root *trust.Root) string {
+	var s []string
+	for _, ev := range evs {
+		x := string(verification(ev, root))
+		if now := ev.Current(); now.Signer != "" && trust.Rank(now.Verification) >= trust.Rank(lineage.OutOfScope) {
+			x += ", signed by " + now.Signer
+		}
+		s = append(s, x)
+	}
+	return strings.Join(uniq(s), "; ")
 }
 
 // claimedStatuses names the statuses of claimed evidence for the note:
@@ -1505,9 +1612,11 @@ func claimedStatuses(evs []lineage.Evidence, root *trust.Root) string {
 
 // keyRevocation marks every artifact with evidence signed by key as
 // needs_review. Evidence counts when the key verified its signature, or when
-// its signature was never checked (unverified: noted as a claim, with how to
-// check it); evidence whose check failed only names the key and is left out,
-// with a count in the report note (#33). When the trust root gives the key's
+// its signature was not checked at the import (unverified: noted as a claim,
+// with how to check it), also when a later check did not confirm the key,
+// which the note then says (keyClass). Evidence whose check failed at the
+// import only names the key and is left out, with a count in the report note
+// (#33). When the trust root gives the key's
 // revoked_at, each piece of evidence is described as claimed before or after
 // revocation by its claimed_at; evidence without claimed_at is assumed to be
 // after. claimed_at is self-reported (a holder of the key can backdate it),
@@ -1533,44 +1642,48 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 	for j, ep := range ix.Graph.RecordedEdges() {
 		e := *ep
 		var dropped, claimedOnly, kept, before, after, assumed, signedBeforeRev, signedAfterRev []string
-		var claimedEvs []lineage.Evidence
+		var claimedEvs, unconfirmedEvs []lineage.Evidence
+		var unconfirmed []string
 		edgeFailed := false
 		for _, ev := range e.Evidence {
-			class := keyFailed
-			if ev.Signer == key {
-				class = keyClass(ev, root, reverified)
-			}
-			if ev.Signer != key || class == keyFailed {
-				if ev.Signer == key {
+			class := keyClass(ev, key, root, reverified)
+			if class == keyNone || class == keyFailed {
+				if class == keyFailed {
 					failed[verification(ev, root)]++
 					edgeFailed = true
 				}
-				if ix.ValidEvidence(e, ev) && ev.Verification != lineage.InvalidSignature {
+				if ix.ValidEvidence(e, ev) && ev.Current().Verification != lineage.InvalidSignature {
 					kept = append(kept, string(ev.Type))
 				}
 				continue
 			}
-			if class == keyClaimed {
+			switch class {
+			case keyClaimed:
 				claimedOnly = append(claimedOnly, string(ev.Type))
 				claimedEvs = append(claimedEvs, ev)
-			} else {
+			case keyUnconfirmed:
+				unconfirmed = append(unconfirmed, string(ev.Type))
+				unconfirmedEvs = append(unconfirmedEvs, ev)
+			default:
 				dropped = append(dropped, string(ev.Type))
 			}
 			if !hasTime {
 				continue
 			}
 			claimed, err := time.Parse(time.RFC3339, ev.ClaimedAt)
+			isClaim := class != keyVerified
+			signedAt := ev.Current().SignedAt
 			switch {
-			case class == keyClaimed && ev.ClaimedAt == "" || class == keyClaimed && err != nil:
+			case isClaim && err != nil: // none, or not a time
 				// A claim's signed_at was not checked: it says nothing.
 				assumed = append(assumed, string(ev.Type))
-			case class == keyClaimed && claimed.Before(revokedAt):
+			case isClaim && claimed.Before(revokedAt):
 				before = append(before, string(ev.Type))
-			case class == keyClaimed:
+			case isClaim:
 				after = append(after, string(ev.Type))
-			case ev.SignedAt != "" && signedBefore(ev.SignedAt, revokedAt):
+			case signedAt != "" && signedBefore(signedAt, revokedAt):
 				signedBeforeRev = append(signedBeforeRev, string(ev.Type))
-			case ev.SignedAt != "":
+			case signedAt != "":
 				signedAfterRev = append(signedAfterRev, string(ev.Type))
 			case ev.ClaimedAt == "" || err != nil:
 				assumed = append(assumed, string(ev.Type))
@@ -1583,7 +1696,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 		if edgeFailed {
 			failedEdges++
 		}
-		if len(dropped)+len(claimedOnly) == 0 {
+		if len(dropped)+len(claimedOnly)+len(unconfirmed) == 0 {
 			continue
 		}
 		var sentences []string
@@ -1592,6 +1705,9 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 		}
 		if len(claimedOnly) > 0 {
 			sentences = append(sentences, fmt.Sprintf("evidence [%s] claims revoked key %s, signature not checked (%s)", strings.Join(uniq(claimedOnly), ","), key, claimedStatuses(claimedEvs, root)))
+		}
+		if len(unconfirmed) > 0 {
+			sentences = append(sentences, fmt.Sprintf("evidence [%s] names revoked key %s, which the last check did not confirm (%s)", strings.Join(uniq(unconfirmed), ","), key, unconfirmedStatuses(unconfirmedEvs, root)))
 		}
 		note := strings.Join(sentences, "; ")
 		if hasTime {
@@ -1757,7 +1873,7 @@ func outOfScopeNote(ev lineage.Evidence, root *trust.Root) string {
 	if why := root.EvidenceScope(ev); why != "" {
 		return why
 	}
-	if ev.Signer != "" {
+	if ev = ev.Current(); ev.Signer != "" {
 		return "signed by " + ev.Signer + " outside its scope in the trust root"
 	}
 	return ""

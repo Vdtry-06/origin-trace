@@ -188,6 +188,7 @@ func Compute(ix *lineage.Index, root *trust.Root, reports []*importreport.Report
 		}
 		count(&s.Edges.WithoutEvidence, len(e.Evidence) == 0)
 		for _, ev := range e.Evidence {
+			ev = ev.Current()
 			s.Evidence.Total++
 			s.Evidence.ByType[named(string(ev.Type), types)]++
 			v := ev.Verification

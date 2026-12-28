@@ -177,12 +177,10 @@ func TestClearedNoteMarksUnverifiedInfluence(t *testing.T) {
 			"influence 0.01 < threshold 0.05 (unverified)"},
 		{"no recorded verification", []lineage.Evidence{{Type: lineage.Influence, Score: score(0)}}, nil,
 			"influence 0 < threshold 0.05 (unverified)"},
-		{"decisive is the highest score", []lineage.Evidence{influence(0.01, lineage.SignatureValid), influence(0.02, lineage.UnknownKey)}, nil,
+		{"decisive is the highest score", []lineage.Evidence{influence(0.01, lineage.SignatureValid), influence(0.02, lineage.Unsigned)}, nil,
 			"influence 0.02 < threshold 0.05 (unverified)"},
 		{"tie prefers the valid one", []lineage.Evidence{influence(0.02, lineage.Unverified), influence(0.02, lineage.SignatureValid)}, nil,
 			"influence 0.02 < threshold 0.05"},
-		{"valid but signer now revoked", []lineage.Evidence{influence(0.01, lineage.SignatureValid)},
-			trustRoot(t, "revoked", "2026-11-01T00:00:00Z"), "influence 0.01 < threshold 0.05 (unverified)"},
 	}
 	for _, c := range cases {
 		g := &lineage.Graph{
@@ -223,7 +221,8 @@ func TestInvalidSignatureNeverCounts(t *testing.T) {
 		Edges: []lineage.Edge{
 			{From: "S", To: "A", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Declared, Verification: bad}}},
 			{From: "S", To: "B", Relation: "r", Evidence: []lineage.Evidence{{Type: lineage.Execution, Signer: "k", Verification: bad}}},
-			// A tampered high score next to a valid low one: the valid one decides.
+			// A tampered high score next to a valid low one: it never counts,
+			// and keeps the valid one from clearing.
 			{From: "S", To: "C", Relation: "r", Evidence: []lineage.Evidence{
 				{Type: lineage.Influence, Score: score(0.91), Method: "m", Verification: bad},
 				{Type: lineage.Influence, Score: score(0.01), Method: "m", Verification: lineage.SignatureValid}}},
@@ -250,8 +249,8 @@ func TestInvalidSignatureNeverCounts(t *testing.T) {
 	if got := reason(use, "E"); got != "use trigger; backed by [declared]; evidence with invalid signature ignored [execution]" {
 		t.Errorf("use E reason %q", got)
 	}
-	check(t, statuses(infl), map[string]Status{"A": NeedsReview, "B": NeedsReview, "C": Cleared, "E": NeedsReview})
-	if got := reason(infl, "C"); got != "influence 0.01 < threshold 0.05; evidence with invalid signature ignored [influence]" {
+	check(t, statuses(infl), map[string]Status{"A": NeedsReview, "B": NeedsReview, "C": NeedsReview, "E": NeedsReview})
+	if got := reason(infl, "C"); got != "influence 0.01 < threshold 0.05, but a measurement of 0.91 (invalid_signature) keeps it from clearing" {
 		t.Errorf("infl C reason %q", got)
 	}
 

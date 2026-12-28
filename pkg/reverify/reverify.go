@@ -14,6 +14,7 @@ package reverify
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -124,20 +126,24 @@ type Finding struct {
 	EvidenceIndex int                  `json:"evidence_index"`
 	Type          lineage.EvidenceType `json:"type"`
 	Source        string               `json:"source,omitempty"`
-	Stored        lineage.Verification `json:"stored"`
-	Actual        lineage.Verification `json:"actual,omitempty"`
-	Result        Result               `json:"result"`
-	Reason        string               `json:"reason,omitempty"`
+	// Stored is the status the graph holds now: that of the last check when
+	// there is one, else the import's.
+	Stored lineage.Verification `json:"stored"`
+	// Actual is what the record verifies as now: for evidence a key or
+	// identity verified, by that key or identity (invalid_signature when it
+	// no longer does).
+	Actual lineage.Verification `json:"actual,omitempty"`
+	Result Result               `json:"result"`
+	Reason string               `json:"reason,omitempty"`
 	// Discrepancy: the graph claims more than the records support.
 	Discrepancy bool `json:"discrepancy"`
 	// Checks and SignedAt are the Sigstore results, when a SigstoreVerifier
 	// verified the record.
 	Checks   *lineage.Checks `json:"checks,omitempty"`
 	SignedAt string          `json:"signed_at,omitempty"`
-	// signer is the key that verified the record when Actual is valid or
-	// revoked_key: Apply records it, since the evidence's own signer may be
-	// a key ID the record only claimed (#33).
-	signer string
+	// recheck is what this check leaves on the evidence: Apply puts it in
+	// the graph. nil when it found what the import stored.
+	recheck *lineage.Recheck
 }
 
 // ListLeftOut is Finding.List for an edge left out for a cycle.
@@ -208,14 +214,12 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	defer root.Close()
 
 	v := &verifier{g: g, graphDir: graphDir, base: base, shownBase: filepath.ToSlash(opt.Base), root: root, trust: opt.Trust, sigstore: opt.Sigstore,
-		byID: map[string]lineage.Artifact{}, byDigest: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
+		byID: map[string]lineage.Artifact{}, files: map[string]*parsed{}, bundles: map[bundleKey]Outcome{},
 		digests: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		v.byID[a.ID] = a
-		if a.Digest() != "" {
-			v.byDigest[normDigest(a.Digest())] = a
-		}
 	}
+	v.names = sync.OnceValue(func() *lineage.Resolver { return lineage.NewResolver(g.Artifacts) })
 	for id, a := range v.byID {
 		for alg, hex := range a.Digests {
 			if alg != "" {
@@ -255,7 +259,7 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 					if leftOut {
 						f.List, f.EdgeIndex = ListLeftOut, x.ei-len(g.Edges)
 					}
-					f.Stored = ev.Verification
+					f.Stored = ev.Current().Verification
 					rep.Findings[j] = f
 				}
 			}
@@ -282,13 +286,21 @@ func Verify(g *lineage.Graph, opt Options) (*Report, error) {
 	return rep, nil
 }
 
-// Apply returns a copy of g in which each verification is the re-verified
-// one: actual status for ok / upgraded / status_changed / downgraded, with
-// the key that verified the record as signer when it verifies;
-// invalid_signature when the record does not produce the evidence or cannot
-// be found; unverified when there is no source to check. Skipped evidence
-// keeps its status; a skipped revoked_key (no source record) loses signed_at
-// and checks.
+// Apply returns a copy of g in which each evidence holds what rep found as
+// its Recheck. What the import stored is not changed: a check adds what it
+// found next to it, so no check loses what the import, or a signature an
+// earlier check saw, said. The status that then holds (Evidence.Current) is
+//   - what the record verifies as, by the key or identity that verified it
+//     before when there is one, else by the best of its signatures;
+//   - invalid_signature when the record does not produce the evidence or is
+//     not in its file, or when the key or identity no longer verifies it;
+//   - unverified when there is no file to check, or only
+//     origin-trace-keyless can;
+//   - invalid_signature still, for evidence imported so, until its record
+//     verifies as valid.
+//
+// Skipped evidence keeps its status; a skipped revoked_key (no source
+// record) loses signed_at and checks.
 func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	out, err := g.Clone()
 	if err != nil {
@@ -296,25 +308,72 @@ func Apply(g *lineage.Graph, rep *Report) (*lineage.Graph, error) {
 	}
 	for _, f := range rep.Findings {
 		e, _ := out.RecordedEdge(f.EdgeNumber(out))
-		ev := &e.Evidence[f.EvidenceIndex]
-		switch f.Result {
-		case OK, Upgraded, StatusChanged, Downgraded:
-			ev.Verification = f.Actual
-			if verifiedBy(f.Actual) {
-				ev.Signer = f.signer
-			}
-			ev.Checks, ev.SignedAt = f.Checks, f.SignedAt
-		case ContentMismatch, RecordNotFound:
-			ev.Verification, ev.Checks, ev.SignedAt = lineage.InvalidSignature, nil, ""
-		case SourceMissing, OutsideBase, UnbackedValid, NeedsKeyless:
-			ev.Verification, ev.Checks, ev.SignedAt = lineage.Unverified, nil, ""
-		case Skipped:
-			if stored(*ev) == lineage.RevokedKey {
-				ev.Checks, ev.SignedAt = nil, ""
-			}
-		}
+		e.Evidence[f.EvidenceIndex].Recheck = f.recheck
 	}
 	return out, nil
+}
+
+// sigResult is one outcome of checking a record: one signature by one key,
+// or a Sigstore bundle.
+type sigResult struct {
+	status   lineage.Verification
+	signer   string
+	checks   *lineage.Checks
+	signedAt string
+	reason   string // why it is not valid, when there is more to say
+	sigstore bool   // from a SigstoreVerifier: checks and signedAt are known
+}
+
+// best returns the outcome that decides among rs: the first in the order of
+// trust.Rank, then by the signer's name, then the latest signing time (none
+// counts as the latest). It does not depend on the order of rs.
+func best(rs []sigResult) sigResult {
+	return slices.MinFunc(rs, func(a, b sigResult) int {
+		return cmp.Or(cmp.Compare(trust.Rank(b.status), trust.Rank(a.status)), cmp.Compare(a.signer, b.signer), laterFirst(a.signedAt, b.signedAt))
+	})
+}
+
+func laterFirst(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return -1
+	case b == "":
+		return 1
+	}
+	at, errA := time.Parse(time.RFC3339, a)
+	bt, errB := time.Parse(time.RFC3339, b)
+	if errA != nil || errB != nil {
+		return cmp.Compare(b, a)
+	}
+	return bt.Compare(at)
+}
+
+// newRecheck is what a check that gave r leaves on ev. found says that the
+// check read the record and that it produces ev; keys are the ones that
+// verified a signature of the record.
+func newRecheck(ev *lineage.Evidence, r sigResult, found bool, keys []string) *lineage.Recheck {
+	was := stored(*ev)
+	c := &lineage.Recheck{Verification: r.status, Signer: r.signer, Checks: r.checks, SignedAt: r.signedAt}
+	if was == lineage.InvalidSignature && r.status != lineage.SignatureValid {
+		// Evidence imported as invalid_signature counts again only when its
+		// record verifies as valid.
+		c.Verification, c.Signer, c.Checks, c.SignedAt = was, ev.Signer, ev.Checks, ev.SignedAt
+	}
+	c.Signers = lineage.SortedSigners(keys, earlierSigners(ev))
+	if found && c.Verification == was && c.Signer == ev.Signer && c.SignedAt == ev.SignedAt && reflect.DeepEqual(c.Checks, ev.Checks) &&
+		!slices.ContainsFunc(c.Signers, func(k string) bool { return !verifiedBy(was) || k != ev.Signer }) {
+		return nil
+	}
+	return c
+}
+
+func earlierSigners(ev *lineage.Evidence) []string {
+	if ev.Recheck == nil {
+		return nil
+	}
+	return ev.Recheck.Signers
 }
 
 // parsed is one source file, read once (once) by whichever check needs it
@@ -334,13 +393,10 @@ type parsed struct {
 	provs    []recordProv // per statement
 }
 
-// recordSig is the outcome of verifying one record's signature.
+// recordSig is the outcome of verifying one record's signatures.
 type recordSig struct {
-	once   sync.Once
-	status lineage.Verification
-	signer string
-	// scope says why the record is out_of_scope.
-	scope string
+	once sync.Once
+	all  []sigResult
 }
 
 // recordProv is one statement's SLSA provenance, and the digests it names.
@@ -374,16 +430,27 @@ func (p *parsed) records(digest string) []int {
 	return all
 }
 
+// digest returns the digest of record i.
+func (p *parsed) digest(i int) string {
+	if len(p.stmts) > 0 {
+		return p.stmts[i].Digest
+	}
+	return p.reports[i].Digest
+}
+
 type verifier struct {
 	g              *lineage.Graph
 	graphDir, base string
 	// shownBase is the base as the caller gave it, for messages: reports
 	// never print an absolute path the user did not type.
-	shownBase      string
-	root           *os.Root
-	trust          *trust.Root
-	sigstore       SigstoreVerifier
-	byID, byDigest map[string]lineage.Artifact
+	shownBase string
+	root      *os.Root
+	trust     *trust.Root
+	sigstore  SigstoreVerifier
+	byID      map[string]lineage.Artifact
+	// names finds the artifacts influence reports name, as their import
+	// does. Made when the first report is checked.
+	names func() *lineage.Resolver
 	// digests holds each artifact's digests as "<alg>:<hex>", normalized.
 	digests map[string][]string
 	// paths holds within's answer for each source path seen (a pathResult).
@@ -422,7 +489,8 @@ func verifiedBy(s lineage.Verification) bool {
 }
 
 func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
-	st := stored(*ev)
+	cur := ev.Current()
+	st := stored(cur)
 	// valid: the graph claims the signature verified with a trusted signer,
 	// now or when it was made.
 	valid := st == lineage.SignatureValid || st == lineage.ValidAtSigningRevokedNow
@@ -432,17 +500,23 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 		path = ev.Ref // graphs from before source: the in-toto ref is the file
 	}
 	f := Finding{Source: path}
+	unverified := sigResult{status: lineage.Unverified}
 	if ev.RecordPath() == "" {
 		// A claim that counts (valid, or valid when signed) needs a record:
-		// without one Apply makes it unverified. A revoked_key claims nothing
-		// that counts and stays as recorded, but whatever it says about the
-		// signature (signed_at, checks) is dropped by Apply.
+		// without one it is unverified. A revoked_key claims nothing that
+		// counts and stays as recorded, but whatever it says about the
+		// signature (signed_at, checks) is dropped.
+		f.recheck = ev.Recheck
 		switch {
 		case valid:
 			f.Result, f.Discrepancy = UnbackedValid, true
 			f.Reason = fmt.Sprintf("verification %s but no source file to re-verify", st)
+			f.recheck = newRecheck(ev, unverified, false, nil)
 		case st == lineage.RevokedKey:
 			f.Result, f.Reason = Skipped, NoRecordReason
+			if cur.Checks != nil || cur.SignedAt != "" {
+				f.recheck = newRecheck(ev, sigResult{status: st, signer: cur.Signer}, false, nil)
+			}
 		default:
 			f.Result, f.Reason = Skipped, "no signed record to re-verify"
 		}
@@ -453,10 +527,13 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 	if !ok {
 		f.Result, f.Discrepancy = OutsideBase, true
 		f.Reason = fmt.Sprintf("source is outside the base %s; not opened", v.shownBase)
+		f.recheck = newRecheck(ev, unverified, false, nil)
 		return f
 	}
+	invalid := sigResult{status: lineage.InvalidSignature}
 	p := v.load(rel, k)
 	if p.err != nil {
+		f.recheck = newRecheck(ev, unverified, false, nil)
 		switch {
 		case errors.Is(p.err, fs.ErrNotExist):
 			f.Result, f.Discrepancy = SourceMissing, valid
@@ -470,101 +547,218 @@ func (v *verifier) check(e *lineage.Edge, ev *lineage.Evidence) Finding {
 		default:
 			f.Result, f.Discrepancy = RecordNotFound, valid
 			f.Reason = "source cannot be read: " + p.err.Error()
+			f.recheck = newRecheck(ev, invalid, false, nil)
 		}
 		return f
 	}
 
-	var actual lineage.Verification
-	var actualSigner, scope string
-	var mismatch []string
-	var sig *Outcome
-	found := false
-	if k == "intoto" {
-		for _, i := range p.records(ev.SourceDigest) {
-			s := &p.stmts[i]
-			if v.sigstore == nil && (s.Keyless || ev.Checks != nil) {
-				f.Result, f.Reason = NeedsKeyless, "Sigstore bundle signed keyless; "+KeylessHint
-				if !s.Keyless {
-					f.Reason = "checked by origin-trace-keyless (checks, signed_at); " + KeylessHint
-				}
-				return f
-			}
-			var o *Outcome
-			var a lineage.Verification
-			var signer, why string
-			if v.sigstore != nil && s.Bundle != nil {
-				out := v.verifyBundle(p, i, *ev, v.byID[e.To].Digest())
-				o, a, signer = &out, out.Status, out.Signer
-			} else {
-				a, signer, why = v.statementSig(p, i)
-			}
-			m := v.checkIntoto(e, ev, p, i, a, signer)
-			if o != nil && ev.SignedAt != "" && a == st && ev.SignedAt != o.SignedAt {
-				m = append(m, fmt.Sprintf("signed_at %q, record %q", ev.SignedAt, o.SignedAt))
-			}
-			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, actualSigner, mismatch, found, sig, scope = a, signer, m, true, o, why
-			}
-			if len(m) == 0 {
-				break
-			}
-		}
-	} else {
-		for _, i := range p.records(ev.SourceDigest) {
-			r := &p.reports[i]
-			a, signer, why := v.reportSig(p, i)
-			m := v.checkInfluence(e, ev, r, a, signer)
-			if !found || (len(m) == 0 && len(mismatch) > 0) {
-				actual, actualSigner, mismatch, found, scope = a, signer, m, true, why
-			}
-			if len(m) == 0 {
-				break
-			}
-		}
-	}
-	if !found {
-		f.Result, f.Discrepancy = RecordNotFound, valid
-		f.Reason = "no record in the source has source_digest " + ev.SourceDigest
-		if ev.SourceDigest == "" {
-			f.Reason = "no record in the source"
-		}
-		return f
-	}
-	f.Actual, f.signer = actual, actualSigner
-	if sig != nil {
-		f.Checks, f.SignedAt = sig.Checks, sig.SignedAt
-	}
-	if len(mismatch) > 0 {
-		if ev.SourceDigest == "" {
-			// Old graph without a record digest: no record matched at all.
-			f.Result, f.Discrepancy = RecordNotFound, valid
-			f.Reason = "no record in the source produces this evidence (" + strings.Join(mismatch, "; ") + ")"
-			return f
-		}
-		f.Result, f.Discrepancy = ContentMismatch, true
-		f.Reason = strings.Join(mismatch, "; ")
+	rec := v.lookUp(e, ev, p, k)
+	needsKeyless := func(why string) Finding {
+		f.Result, f.Reason = NeedsKeyless, why+"; "+KeylessHint
+		f.recheck = newRecheck(ev, unverified, false, rec.keys)
 		return f
 	}
 	switch {
-	case actual == st:
+	case rec.unchecked && !rec.matched && (rec.mismatch == nil || ev.SourceDigest == ""):
+		return needsKeyless("Sigstore bundle signed keyless")
+	case v.sigstore == nil && k == "intoto" && cur.Checks != nil && (rec.matched || rec.unchecked || rec.mismatch != nil):
+		return needsKeyless("checked by origin-trace-keyless (checks, signed_at)")
+	case !rec.matched:
+		// When the evidence has no source_digest, a record that does not
+		// produce it is another record.
+		f.recheck = newRecheck(ev, invalid, false, rec.keys)
+		switch {
+		case rec.mismatch != nil && ev.SourceDigest == "":
+			f.Result, f.Discrepancy = RecordNotFound, valid
+			f.Reason = "no record in the source produces this evidence (" + strings.Join(rec.mismatch, "; ") + ")"
+		case rec.mismatch != nil:
+			f.Result, f.Discrepancy = ContentMismatch, true
+			f.Reason = strings.Join(rec.mismatch, "; ")
+		case ev.SourceDigest == "":
+			f.Result, f.Discrepancy = RecordNotFound, valid
+			f.Reason = "no record in the source"
+		default:
+			f.Result, f.Discrepancy = RecordNotFound, valid
+			f.Reason = "no record in the source has source_digest " + ev.SourceDigest
+		}
+		return f
+	}
+
+	top := best(rec.results)
+	if rec.unchecked && !verifiedBy(stored(*ev)) && top.status != lineage.SignatureValid {
+		return needsKeyless("one of the record's envelopes is a Sigstore bundle signed keyless")
+	}
+	r, gone := top, false
+	if verifiedBy(stored(*ev)) && top.status != lineage.Unverified {
+		// A key or identity verified the record before: what it says now
+		// decides, not what another one says.
+		var own []sigResult
+		for _, x := range rec.results {
+			if verifiedBy(x.status) && x.signer == ev.Signer {
+				own = append(own, x)
+			}
+		}
+		if gone = len(own) == 0; gone {
+			r = invalid
+		} else {
+			r = best(own)
+		}
+	}
+	f.Actual, f.Checks, f.SignedAt = r.status, r.checks, r.signedAt
+	left := r
+	if r.sigstore && ev.SignedAt != "" && r.status == stored(*ev) && r.signedAt != ev.SignedAt {
+		left = invalid
+	}
+	// A record that is there but could not be checked (a report signed
+	// keyless) confirms nothing, as one that is not found.
+	f.recheck = newRecheck(ev, left, r.status != lineage.Unverified, rec.keys)
+
+	var differs []string
+	if verifiedBy(st) && !slices.Contains(rec.keys, cur.Signer) {
+		var same []sigResult
+		for _, x := range rec.results {
+			if x.status == st {
+				same = append(same, x)
+			}
+		}
+		if len(same) > 0 {
+			differs = append(differs, fmt.Sprintf("signer %q, record %q", cur.Signer, best(same).signer))
+		}
+	}
+	if r.sigstore && cur.SignedAt != "" && r.status == st && cur.SignedAt != r.signedAt {
+		differs = append(differs, fmt.Sprintf("signed_at %q, record %q", cur.SignedAt, r.signedAt))
+	}
+	if len(differs) > 0 {
+		f.Result, f.Discrepancy = ContentMismatch, true
+		f.Reason = strings.Join(differs, "; ")
+		return f
+	}
+	switch {
+	case r.status == st:
 		f.Result = OK
 	case valid:
 		f.Result, f.Discrepancy = Downgraded, true
-		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, actual)
-	case actual == lineage.SignatureValid:
+		f.Reason = fmt.Sprintf("graph says %s, record verifies as %s", st, r.status)
+	case r.status == lineage.SignatureValid:
 		f.Result = Upgraded
-		f.Reason = statusReason(*ev, st, actual, actualSigner)
+		f.Reason = statusReason(cur, st, r.status, r.signer)
 	default:
 		f.Result = StatusChanged
-		f.Reason = statusReason(*ev, st, actual, actualSigner)
+		f.Reason = statusReason(cur, st, r.status, r.signer)
 	}
-	if sig != nil && sig.Reason != "" && actual != lineage.SignatureValid {
-		f.Reason = strings.TrimPrefix(f.Reason+"; "+sig.Reason, "; ")
+	if gone && f.Result != OK {
+		f.Reason = fmt.Sprintf("graph says %s, but %s does not verify the record, which verifies as %s", st, orNone(ev.Signer), top.status)
+		if verifiedBy(top.status) {
+			f.Reason += ", signed by " + top.signer
+		}
 	}
-	if scope != "" {
-		f.Reason = strings.TrimPrefix(f.Reason+"; "+scope, "; ")
+	if r.reason != "" && r.status != lineage.SignatureValid {
+		f.Reason = strings.TrimPrefix(f.Reason+"; "+r.reason, "; ")
+	}
+	if f.Result == StatusChanged && f.recheckStatus(ev) != r.status {
+		f.Reason += fmt.Sprintf("; imported as %s, so it stays that until its record verifies as valid", stored(*ev))
 	}
 	return f
+}
+
+// recheckStatus is the status ev has after f.
+func (f *Finding) recheckStatus(ev *lineage.Evidence) lineage.Verification {
+	if f.recheck != nil {
+		return f.recheck.Verification
+	}
+	return stored(*ev)
+}
+
+func orNone(signer string) string {
+	if signer == "" {
+		return "no named signer"
+	}
+	return signer
+}
+
+// lookedUp is what a source file says about one evidence.
+type lookedUp struct {
+	// matched: a record that could be checked produces the evidence;
+	// results are the outcomes of every signature of every envelope that
+	// holds it.
+	matched bool
+	results []sigResult
+	// keys verified a signature of the record, whether or not the record
+	// produces the evidence.
+	keys []string
+	// mismatch says how the record fails to produce the evidence.
+	mismatch []string
+	// unchecked: an envelope only origin-trace-keyless can check holds the
+	// record.
+	unchecked bool
+}
+
+// lookUp checks every envelope of p that holds the record of ev, with every
+// signature: one file can hold the same record signed by two keys.
+func (v *verifier) lookUp(e *lineage.Edge, ev *lineage.Evidence, p *parsed, k string) lookedUp {
+	var out lookedUp
+	mismatch := func(i int) []string {
+		if k == "intoto" {
+			return v.checkIntoto(e, ev, p, i)
+		}
+		return v.checkInfluence(e, ev, &p.reports[i])
+	}
+	unchecked := func(i int) bool { return k == "intoto" && v.sigstore == nil && p.stmts[i].Keyless }
+	recs := p.records(ev.SourceDigest)
+	if ev.SourceDigest == "" {
+		// Graphs from before source_digest: the record is the first one
+		// that produces the evidence.
+		all := recs
+		recs = nil
+		for _, i := range all {
+			if unchecked(i) {
+				out.unchecked = true
+				continue
+			}
+			m := mismatch(i)
+			if len(m) == 0 {
+				recs, out.unchecked = p.byDigest[p.digest(i)], false
+				break
+			}
+			if out.mismatch == nil {
+				out.mismatch = m
+			}
+		}
+	}
+	for _, i := range recs {
+		if unchecked(i) {
+			out.unchecked = true
+			continue
+		}
+		var rs []sigResult
+		if k == "intoto" {
+			rs = v.statementSigs(p, i)
+		} else {
+			rs = v.reportSigs(p, i)
+		}
+		for _, r := range rs {
+			if verifiedBy(r.status) {
+				out.keys = append(out.keys, r.signer)
+			}
+		}
+		if k == "intoto" && v.sigstore != nil && p.stmts[i].Bundle != nil {
+			// The bundle's own check decides, with its timestamps.
+			o := v.verifyBundle(p, i, *ev, v.byID[e.To].Digest())
+			rs = []sigResult{{status: o.Status, signer: o.Signer, checks: o.Checks, signedAt: o.SignedAt, reason: o.Reason, sigstore: true}}
+			if verifiedBy(o.Status) {
+				out.keys = append(out.keys, o.Signer)
+			}
+		}
+		if m := mismatch(i); len(m) > 0 {
+			if out.mismatch == nil {
+				out.mismatch = m
+			}
+			continue
+		}
+		out.matched = true
+		out.results = append(out.results, rs...)
+	}
+	return out
 }
 
 // statusReason describes an upgraded or changed status. When the record
@@ -674,31 +868,33 @@ func (v *verifier) read(p *parsed, rel, k string) {
 	}
 }
 
-// statementSig verifies statement i of p, once, as intoto.Verify does. It
-// verifies a copy: intoto.VerifyAs records the result in the statement it
-// is given. The claim the scopes are checked against comes from the
+// statementSigs verifies every signature of statement i of p, once, with
+// every key. The claim the scopes are checked against comes from the
 // provenance parsed once for the statement (provenance), not parsed again.
-func (v *verifier) statementSig(p *parsed, i int) (lineage.Verification, string, string) {
+func (v *verifier) statementSigs(p *parsed, i int) []sigResult {
 	r := &p.sigs[i]
 	r.once.Do(func() {
-		st := p.stmts[i]
 		rp := v.provenance(p, i)
-		c := intoto.ClaimFrom(st, rp.prov, rp.err)
-		intoto.VerifyAs(&st, v.trust, &c)
-		r.status, r.signer, r.scope = st.Verification, st.Signer, st.ScopeReason
+		c := intoto.ClaimFrom(p.stmts[i], rp.prov, rp.err)
+		r.all = sigResults(intoto.VerifyEach(p.stmts[i], v.trust, &c))
 	})
-	return r.status, r.signer, r.scope
+	return r.all
 }
 
-// reportSig verifies report i of p, once, as statementSig does.
-func (v *verifier) reportSig(p *parsed, i int) (lineage.Verification, string, string) {
+// reportSigs verifies every signature of report i of p, once, as
+// statementSigs does.
+func (v *verifier) reportSigs(p *parsed, i int) []sigResult {
 	r := &p.sigs[i]
-	r.once.Do(func() {
-		rs := []influence.Report{p.reports[i]}
-		influence.Verify(rs, v.trust)
-		r.status, r.signer, r.scope = rs[0].Verification, rs[0].Signer, rs[0].ScopeReason
-	})
-	return r.status, r.signer, r.scope
+	r.once.Do(func() { r.all = sigResults(influence.VerifyEach(p.reports[i], v.trust)) })
+	return r.all
+}
+
+func sigResults(rs []trust.Result) []sigResult {
+	out := make([]sigResult, len(rs))
+	for i, r := range rs {
+		out[i] = sigResult{status: r.Status, signer: r.KeyID, reason: r.Reason}
+	}
+	return out
 }
 
 // verifyBundle verifies the Sigstore bundle of statement i of p for an
@@ -734,16 +930,6 @@ func (v *verifier) provenance(p *parsed, i int) *recordProv {
 	return r
 }
 
-// signerMismatch: a stored signer is only checked when the graph claims a
-// verified key (valid or revoked_key).
-func signerMismatch(ev *lineage.Evidence, actual lineage.Verification, signer string) string {
-	st := stored(*ev)
-	if verifiedBy(st) && actual == st && ev.Signer != signer {
-		return fmt.Sprintf("signer %q, record %q", ev.Signer, signer)
-	}
-	return ""
-}
-
 func digestSet(rds []intoto.ResourceDescriptor) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range rds {
@@ -763,6 +949,13 @@ func (v *verifier) anyDigest(id string, set map[string]bool) bool {
 		}
 	}
 	return false
+}
+
+// namedDigest reports whether d is in set, the digests a record names, and is
+// one of artifact id's digests.
+func (v *verifier) namedDigest(id, d string, set map[string]bool) bool {
+	d = normDigest(d)
+	return set[d] && slices.Contains(v.digests[id], d)
 }
 
 // namesTable reports whether a dependency without a digest names the
@@ -813,14 +1006,14 @@ func namesLocation(deps []intoto.ResourceDescriptor, a lineage.Artifact) bool {
 }
 
 // checkIntoto lists how record s fails to produce evidence ev on edge e.
-func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed, i int, actual lineage.Verification, signer string) []string {
+func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed, i int) []string {
 	rp := v.provenance(p, i)
 	if rp.err != nil {
 		return []string{"record is not SLSA provenance: " + rp.err.Error()}
 	}
 	prov := &rp.prov
 	var m []string
-	from, to := v.byID[e.From], v.byID[e.To]
+	from := v.byID[e.From]
 	deps, subj := rp.deps, rp.subj
 	// How the record names the input: by digest, or without one (a
 	// warehouse table, or a file or object by its uri). The evidence's
@@ -850,7 +1043,7 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 		// field yet; editing the graph gives the same result, so both are
 		// named.
 		m = append(m, fmt.Sprintf("by_name missing: the record names %s without a digest. Releases before v0.20.0 did not write by_name: "+
-			"if this graph was imported by one, import the attestation again with v0.20.0 or later (the graph is updated in place). "+
+			"if this graph was imported by one, import its attestations into a new graph (importing again into this one keeps the old evidence). "+
 			"If it was imported by v0.20.0 or later, the graph was changed after import", e.From))
 	case ev.ByName && !named:
 		m = append(m, fmt.Sprintf("by_name set, but the record names %s by digest", e.From))
@@ -861,68 +1054,71 @@ func (v *verifier) checkIntoto(e *lineage.Edge, ev *lineage.Evidence, p *parsed,
 			m = append(m, fmt.Sprintf("builder %q, record %q", ev.Builder, prov.BuilderID))
 		}
 	case lineage.Integrity:
-		wantFrom := from.Digest()
+		// Any digest the record names and the artifact has: a later record
+		// can give the artifact a digest of a preferred algorithm.
 		if ev.ByName {
-			wantFrom = "" // the record binds no digest for this input
+			if ev.FromDigest != "" {
+				m = append(m, fmt.Sprintf("from_digest %s, but the record binds no digest for this input", ev.FromDigest))
+			}
+		} else if !v.namedDigest(e.From, ev.FromDigest, deps) {
+			m = append(m, fmt.Sprintf("from_digest %q is not a digest of %s that the record names", ev.FromDigest, e.From))
 		}
-		if ev.FromDigest != wantFrom || ev.ToDigest != to.Digest() {
-			m = append(m, fmt.Sprintf("digests %s -> %s, record %s -> %s", ev.FromDigest, ev.ToDigest, wantFrom, to.Digest()))
+		if !v.namedDigest(e.To, ev.ToDigest, subj) {
+			m = append(m, fmt.Sprintf("to_digest %q is not a digest of %s that the record names", ev.ToDigest, e.To))
 		}
-	}
-	if s := signerMismatch(ev, actual, signer); s != "" {
-		m = append(m, s)
 	}
 	return m
 }
 
-// resolve maps a report's from/to value to an artifact ID (by ID or digest).
-func (v *verifier) resolve(val string) string {
-	if a, ok := v.byID[val]; ok {
-		return a.ID
+// checkInfluence lists how report r fails to produce evidence ev on edge e:
+// nil when one of its results gives this measurement of this edge. A report
+// can have several results for one edge, so all are looked at. A result
+// without a ref got its ref from the path given to import, which is not known
+// here, so it matches any.
+func (v *verifier) checkInfluence(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report) []string {
+	means := func(text, id string) bool {
+		i, _, err := v.names().Find(text)
+		return err == nil && v.g.Artifacts[i].ID == id
 	}
-	if alg, hex, ok := strings.Cut(val, ":"); ok {
-		if dgs, err := lineage.AcceptedDigests(map[string]string{alg: hex}); err == nil && len(dgs) == 1 {
-			if a, ok := v.byDigest[dgs[0]]; ok {
-				return a.ID
-			}
-		}
-	}
-	return ""
-}
-
-// checkInfluence lists how report r fails to produce evidence ev on edge e.
-func (v *verifier) checkInfluence(e *lineage.Edge, ev *lineage.Evidence, r *influence.Report, actual lineage.Verification, signer string) []string {
-	var res *influence.Result
+	var first []string
 	for i := range r.Results {
 		x := &r.Results[i]
-		if v.resolve(x.From) == e.From && v.resolve(x.To) == e.To &&
-			(x.Relation == "" || x.Relation == e.Relation) && (x.Ref == "" || x.Ref == ev.Ref) {
-			res = x
-			break
+		if x.Relation != "" && x.Relation != e.Relation || x.Ref != "" && x.Ref != ev.Ref || !means(x.From, e.From) || !means(x.To, e.To) {
+			continue
+		}
+		m := measurementDiffers(ev, r, x)
+		if len(m) == 0 {
+			return nil
+		}
+		if first == nil {
+			first = m
 		}
 	}
-	if res == nil {
+	if first == nil {
 		return []string{fmt.Sprintf("wrong edge: the report has no result for %s -> %s", e.From, e.To)}
 	}
+	return first
+}
+
+// measurementDiffers lists the fields of ev that are not those of result x
+// of r.
+func measurementDiffers(ev *lineage.Evidence, r *influence.Report, x *influence.Result) []string {
 	var m []string
 	if ev.Method != r.Method {
 		m = append(m, fmt.Sprintf("method %q, record %q", ev.Method, r.Method))
 	}
-	if ev.Score == nil || *ev.Score != *res.Score {
+	if ev.Score == nil || *ev.Score != *x.Score {
 		got := "none"
 		if ev.Score != nil {
 			got = fmt.Sprint(*ev.Score)
 		}
-		m = append(m, fmt.Sprintf("score %s, record %v", got, *res.Score))
+		m = append(m, fmt.Sprintf("score %s, record %v", got, *x.Score))
 	}
-	if (ev.StdErr == nil) != (res.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *res.StdErr) {
+	if (ev.StdErr == nil) != (x.StdErr == nil) || (ev.StdErr != nil && *ev.StdErr != *x.StdErr) {
 		m = append(m, "stderr differs from the record")
 	}
 	if ev.ClaimedAt != r.MeasuredAt {
 		m = append(m, fmt.Sprintf("claimed_at %q, record %q", ev.ClaimedAt, r.MeasuredAt))
-	}
-	if s := signerMismatch(ev, actual, signer); s != "" {
-		m = append(m, s)
 	}
 	return m
 }

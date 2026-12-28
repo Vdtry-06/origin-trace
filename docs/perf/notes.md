@@ -262,6 +262,22 @@ Memory allocated at 100,000 nodes: 625 MB, 2.02 GB, 14.6 GB and 141 GB, and 11.8
 
 lifts=1 at 1,000,000 nodes with the default (N=0) took 10.7 s. Each such gap, from the differences with lifts=0, cost 3.0 to 3.2 s at 100,000 nodes, 22 to 25 s at 500,000 and about 42 s at 1,000,000, 8 to 10 times `impact`: about 17 µs per artifact or edge at 1,000,000 nodes. The budget was set from the earlier run at 1,000,000 nodes (44 s per gap with exact=8), before these runs. The worst case of the default is where N is 1 and the graph is largest for it, here 500,000 nodes: 29.9 s. At 1,000,000 nodes the default analyses no such gap, and the section takes what the ranking's own passes take, about 11 s; those grow with the graph like `impact`, so on a larger graph the section takes more than 30 s even with N at 0. Memory allocated with the default: 6.2 GB at 100,000 nodes, 11.4 GB at 500,000 and 6.3 GB at 1,000,000; 661 GB for lifts=40 with no limit at 1,000,000.
 
+**Since v0.27.2 the benchmark builds another graph.** The influence evidence above now keeps its edge from clearing whatever is added, so its gaps no longer need the exact count. `BenchmarkRankGapsExact` gives each lift a by-name copy that lowers an edge instead (`TestExactGraph` checks that each needs the exact count). The figures above are for the old graph and cannot be compared with these. Medians of 3 rounds at 100,000 nodes, A = main at v0.27.1 with the new benchmark, B = 327ce33 (the change to influence evidence), in turn on one runner (4 CPUs, AMD EPYC 7763; run 52270601132, output in [gaps/by-name-100k.md](gaps/by-name-100k.md)):
+
+| Benchmark | A | B |
+|---|---:|---:|
+| Impact | 0.371 s | 0.351 s |
+| lifts=0, exact=all | 1.841 s | 1.893 s |
+| lifts=1, exact=all | 51.218 s | 47.974 s |
+| lifts=10, exact=8 | 59.489 s | 54.577 s |
+| lifts=10, exact=all | 58.556 s | 52.494 s |
+| lifts=10, exact=default(4) | 59.620 s | 56.082 s |
+| lifts=40, exact=8 | 60.298 s | 63.586 s |
+| lifts=40, exact=all | 85.127 s | 94.155 s |
+| lifts=40, exact=default(4) | 53.796 s | 53.119 s |
+
+The two do not differ beyond the spread of the rounds (39 s to 52 s for one lift in B). In this graph the first lift costs about 46 s, before and after the change, and the default limit does not bound it: the time is in a pass over all gaps, not in the exact count ([#175](https://github.com/Vdtry-06/origin-trace/issues/175)). So with such a gap the section can take longer than the 30 s the default was chosen for. The default stays as it was set. The extra time grows at least with the square of the nodes (one run each on the development machine: 0.14 s at 10,000 nodes, 0.62 s at 20,000, 4.4 s at 40,000), so above 100,000 nodes the benchmark skips the cases with lifts unless `OT_BENCH_LIFTS` is set.
+
 **Before 6e6e4ba**, each copy went through JSON and was indexed again, and the analysis computed the caveats of every cleared finding, here the X_i. Measured once at a129855 in the same WSL, but on battery: `impact` took 45 ms and 477 ms there, so compare ratios. A gap cost about 18 times `impact` at 1 lift, and more as the lifts grew (0.81 s, 0.96 s and 3.0 s per gap at 10,000 nodes for 1, 10 and 100 lifts; 301 s in all for 100), since each copy had more cleared findings. At 2,000 nodes on the Windows host, 40 lifts took 10.7 s before and 1.23 s after.
 
 The ordinary benchmark at 6b0444a, same session, one iteration: `BenchmarkRankGaps` trigger=use 26.6 ms and 430 ms (1.50 times `impact` at 100,000 nodes), trigger=influence 88.9 ms and 1.50 s (5.2 times). Allocations at 100,000 nodes: 193 MB and 818 MB, against 183 MB and 783 MB at 0c0c0ce (below). The ratios to `impact` are higher than at 0c0c0ce because this run's `impact` was faster (286 ms against 378 ms) while the ranking took about as long (430 ms against 450 ms; 1.50 s against 1.46 s); single iterations spread that much.

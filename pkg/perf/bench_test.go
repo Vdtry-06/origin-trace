@@ -1,6 +1,8 @@
 package perf
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -195,20 +197,102 @@ func BenchmarkRankGaps(b *testing.B) {
 	}
 }
 
-// BenchmarkRankGapsExact: the worst case of the ranking, fills that it
-// cannot count in its passes and analyses by impact on a copy of the graph
-// (a fill that raises a cleared edge into an artifact the event does not
-// reach, or that lowers an edge). The generated graph gets an influence
-// policy that requires verified evidence, and lifts=L pairs of edges from
-// the source: S -> X_i, cleared by a valid measurement of 0.1 next to one of
-// 0.9 whose key is unknown, and S -> Z_i, with only that second report.
-// Signing report i (an unverified gap) settles Z_i and raises S -> X_i, so
-// each of the L gaps is analysed on its own copy. exact=all analyses every
-// one (no limit); exact=8 and exact=default(N) (audit -gaps-exact's default
-// for the graph's size, when it is not 8) run only when L is above them.
-// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40).
+// exactGraph is base with one influence policy on the source S and, for each
+// i below lifts, a gap that only the exact count can rank: a table Ti that
+// run-i wrote from Ui (affected) and, named without a digest, from Pi (needs
+// review), and its one version Vi. Ui -> Vi is recorded by a run that
+// failed; Pi -> Vi is measured above the threshold. Recording that run-i
+// wrote Vi settles Vi and lowers Pi -> Vi, which the by-name record then
+// caps. pkg/impact's tests use the same shape (liftGraph).
+func exactGraph(base *lineage.Graph, lifts int) *lineage.Graph {
+	g := *base
+	g.Artifacts = slices.Clone(g.Artifacts)
+	g.Edges = slices.Clone(g.Edges)
+	g.Policies = []lineage.Policy{{ID: "influence", Source: ID(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5}}
+	high := 0.9
+	m := lineage.Evidence{Type: lineage.Influence, Method: "tracin", Score: &high, Signer: "k1", Verification: lineage.SignatureValid}
+	run := func(ref string, byName bool, o lineage.Outcome) lineage.Evidence {
+		return lineage.Evidence{Type: lineage.Execution, Ref: ref, Verification: lineage.Unsigned, ByName: byName, Outcome: o}
+	}
+	art := func(id string, series ...lineage.Membership) {
+		h := sha256.Sum256([]byte(id))
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: id, Kind: lineage.KindDataset, Digests: map[string]string{"sha256": hex.EncodeToString(h[:])}, Series: series})
+	}
+	edge := func(from, to string, evs ...lineage.Evidence) {
+		g.Edges = append(g.Edges, lineage.Edge{From: from, To: to, Relation: "r", Evidence: evs})
+	}
+	for i := range lifts {
+		u, p, t, v := fmt.Sprintf("U%06d", i), fmt.Sprintf("P%06d", i), fmt.Sprintf("T%06d", i), fmt.Sprintf("V%06d", i)
+		ref := fmt.Sprintf("run-%d", i)
+		art(u)
+		art(p)
+		g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: t, Kind: lineage.KindDataset})
+		art(v, lineage.Membership{Series: t, Basis: lineage.BasisDigest, Source: lineage.SourceOpenLineage})
+		edge(ID(0), u, m)
+		edge(ID(0), p, run("read-"+p, false, ""))
+		edge(u, t, run(ref, false, ""))
+		edge(p, t, run(ref, true, ""))
+		edge(u, v, run("old-"+ref, false, lineage.OutcomeFailed), m)
+		edge(p, v, m)
+	}
+	return &g
+}
+
+// The benchmark's graph has the gaps it is for: without the exact count,
+// each of its lifts is left out as too costly; with it, each is ranked.
+func TestExactGraph(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Generate(dir, Shape{Nodes: 200, Density: benchDensity, Seed: 1}); err != nil {
+		t.Fatal(err)
+	}
+	base, err := lineage.Load(filepath.Join(dir, GraphFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lifts := range []int{0, 1, 10} {
+		ix, issues := lineage.Build(exactGraph(base, lifts))
+		if lineage.HasErrors(issues) {
+			t.Fatal(issues)
+		}
+		rep, err := impact.Analyze(ix, lineage.Event{Type: lineage.DatasetRightRevoked, Target: ID(0)}, impact.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, exact := range []int{0, lifts} {
+			r := impact.RankGapsN(ix, rep, impact.Options{}, 3, exact)[0]
+			ranked, costly := 0, 0
+			for _, g := range r.Ranked {
+				if g.Kind == impact.GapVersionUnknown {
+					ranked++
+				}
+			}
+			for _, n := range r.NotRanked {
+				if n.Kind == impact.GapVersionUnknown && strings.Contains(n.Reason, "-gaps-exact") {
+					costly++
+				}
+			}
+			if ranked != exact || costly != lifts-exact {
+				t.Errorf("lifts %d, exact %d: %d ranked, %d too costly", lifts, exact, ranked, costly)
+			}
+		}
+	}
+}
+
+// BenchmarkRankGapsExact: the ranking with fills that it cannot count in its
+// passes and analyses by impact on a copy of the graph. A fill needs that
+// when it lowers an edge, or raises a cleared edge into an artifact the
+// event does not reach; the generated graph gets lifts=L gaps of the first
+// kind (exactGraph). exact=all analyses every one (no limit); exact=8 and
+// exact=default(N) (audit -gaps-exact's default for the graph's size, when
+// it is not 8) run only when L is above them.
+// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40). Above exactMaxNodes the
+// default skips lifts > 0: one such gap makes the ranking at least quadratic
+// in the nodes, whatever the limit (#175), so at 1,000,000 nodes each case
+// would take more than an hour.
 func BenchmarkRankGapsExact(b *testing.B) {
+	const exactMaxNodes = 100_000
 	lifts := []int{0, 1, 10, 40}
+	chosen := os.Getenv("OT_BENCH_LIFTS") != ""
 	if s := os.Getenv("OT_BENCH_LIFTS"); s != "" {
 		lifts = nil
 		for _, f := range strings.Split(s, ",") {
@@ -222,6 +306,12 @@ func BenchmarkRankGapsExact(b *testing.B) {
 	eachSize(b, func(b *testing.B, n int) {
 		base := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
 		for _, l := range lifts {
+			if l > 0 && n > exactMaxNodes && !chosen {
+				b.Run(fmt.Sprintf("lifts=%d", l), func(b *testing.B) {
+					b.Skipf("%d nodes: too slow until #175 is fixed; set OT_BENCH_LIFTS to run it", n)
+				})
+				continue
+			}
 			def := impact.DefaultGapsExact(base)
 			limits := []int{-1}
 			if l > impact.GapsExactMax {
@@ -239,23 +329,7 @@ func BenchmarkRankGapsExact(b *testing.B) {
 					name = fmt.Sprintf("lifts=%d/exact=default(%d)", l, def)
 				}
 				b.Run(name, func(b *testing.B) {
-					g := *base.Graph
-					g.Artifacts = slices.Clone(g.Artifacts)
-					g.Edges = slices.Clone(g.Edges)
-					g.Policies = []lineage.Policy{{ID: "influence", Source: ID(0), Trigger: lineage.TriggerInfluence, Threshold: 0.5, RequireVerified: true}}
-					low, high := 0.1, 0.9
-					m := func(ref string, s *float64, v lineage.Verification) lineage.Evidence {
-						return lineage.Evidence{Type: lineage.Influence, Ref: ref, Method: "tracin", Score: s, Signer: "k1", Verification: v}
-					}
-					for i := range l {
-						x, z := fmt.Sprintf("X%06d", i), fmt.Sprintf("Z%06d", i)
-						rep := fmt.Sprintf("report-%d", i)
-						g.Artifacts = append(g.Artifacts, lineage.Artifact{ID: x, Kind: lineage.KindDataset}, lineage.Artifact{ID: z, Kind: lineage.KindDataset})
-						g.Edges = append(g.Edges,
-							lineage.Edge{From: ID(0), To: x, Relation: "r", Evidence: []lineage.Evidence{m(fmt.Sprintf("ok-%d", i), &low, lineage.SignatureValid), m(rep, &high, lineage.UnknownKey)}},
-							lineage.Edge{From: ID(0), To: z, Relation: "r", Evidence: []lineage.Evidence{m(rep, &high, lineage.UnknownKey)}})
-					}
-					ix, issues := lineage.Build(&g)
+					ix, issues := lineage.Build(exactGraph(base.Graph, l))
 					if lineage.HasErrors(issues) {
 						b.Fatal(issues)
 					}

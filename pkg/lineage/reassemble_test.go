@@ -114,8 +114,8 @@ func TestReassembleErrors(t *testing.T) {
 }
 
 // TestReassembleEdges: an edge whose ends become one is dropped with a
-// warning; evidence from one record on two edges that become one is kept
-// once, and a valid one is not replaced by one that is not.
+// warning; two edges that become one keep the evidence of both, equal
+// evidence once.
 func TestReassembleEdges(t *testing.T) {
 	g := &Graph{Version: Version, Artifacts: []Artifact{
 		version("t@1", "t", "1", digestOf("a")),
@@ -123,19 +123,14 @@ func TestReassembleEdges(t *testing.T) {
 		{ID: "src", Kind: KindDataset},
 	}, Edges: []Edge{
 		{From: "t@1", To: "t@2", Relation: "r", Evidence: []Evidence{execEv("x", Unsigned)}},
-		{From: "src", To: "t@1", Relation: "r", Evidence: []Evidence{execEv("y", SignatureValid)}},
-		{From: "src", To: "t@2", Relation: "r", Evidence: []Evidence{execEv("y", Unverified), execEv("z", Unsigned)}},
+		{From: "src", To: "t@1", Relation: "r", Evidence: []Evidence{execEv("y", SignatureValid), execEv("w", InvalidSignature)}},
+		{From: "src", To: "t@2", Relation: "r", Evidence: []Evidence{execEv("y", Unverified), execEv("w", InvalidSignature)}},
 	}}
 	_, issues := Reassemble(g, 0)
-	var self, kept bool
-	for _, is := range issues {
-		self = self || is.Code == CodeSelfEdge
-		kept = kept || is.Code == CodeValidEvidenceKept
-	}
-	if !self || !kept || len(g.Edges) != 1 {
+	if len(issues) != 1 || issues[0].Code != CodeSelfEdge || len(g.Edges) != 1 {
 		t.Fatalf("issues %v\nedges %+v", issues, g.Edges)
 	}
-	if ev := g.Edges[0].Evidence; len(ev) != 2 || ev[0].Verification != SignatureValid || ev[1].Ref != "z" {
+	if ev := g.Edges[0].Evidence; len(ev) != 3 || ev[0].Verification != SignatureValid || ev[1].Ref != "w" || ev[2].Verification != Unverified {
 		t.Errorf("evidence %+v", ev)
 	}
 }

@@ -36,10 +36,8 @@ const SourceID = "id"
 //   - name and uri: the smallest that is set.
 //
 // Edges are rewritten to the new IDs. Two edges that become one (same ends
-// and relation) keep the evidence of both, evidence from the same record
-// (type, ref, from_digest and to_digest) once: the later one, except that
-// one that no longer verifies never replaces a valid one. An edge whose
-// ends become one artifact is dropped, with a warning.
+// and relation) keep the evidence of both, equal evidence once (AddEvidence).
+// An edge whose ends become one artifact is dropped, with a warning.
 //
 // The artifacts from index fresh on are the ones this import added: kinds
 // are warned about only for an artifact they are part of.
@@ -167,9 +165,7 @@ func ReassembleIndexed(g *Graph, fresh int) (map[string]string, map[EdgeKey]int,
 		dst := &edges[j]
 		dst.Evidence = slices.Clone(dst.Evidence)
 		for _, ev := range e.Evidence {
-			if msg := addEvidence(dst, ev); msg != "" {
-				issues = append(issues, Issue{Severity: "warning", Where: "edge " + dst.Key(), Message: msg, Code: CodeValidEvidenceKept})
-			}
+			AddEvidence(dst, ev)
 		}
 	}
 	g.Edges = edges
@@ -322,29 +318,4 @@ func describeCluster(c Cluster) string {
 	}
 	parts = append(parts, c.Names...)
 	return "{" + strings.Join(parts, ", ") + "}"
-}
-
-// addEvidence adds ev to e: evidence from the same record (type, ref,
-// from_digest, to_digest) is replaced, unless the one there is valid and ev
-// is not; then the valid one stays (with by_name added, which only caps the
-// edge) and a message says so. The datasets an OpenLineage record names
-// its ends as are those of both copies.
-func addEvidence(e *Edge, ev Evidence) string {
-	for i, x := range e.Evidence {
-		if x.Type != ev.Type || x.Ref != ev.Ref || x.FromDigest != ev.FromDigest || x.ToDigest != ev.ToDigest {
-			continue
-		}
-		if OpenLineageRecord(x) && OpenLineageRecord(ev) {
-			ev.FromDatasets = UnionDatasets(x.FromDatasets, ev.FromDatasets)
-			ev.ToDatasets = UnionDatasets(x.ToDatasets, ev.ToDatasets)
-		}
-		if x.Verification == SignatureValid && ev.Verification != SignatureValid {
-			e.Evidence[i].ByName = x.ByName || ev.ByName
-			return fmt.Sprintf("kept the valid %s evidence: a copy of the same record that is %s does not replace it", ev.Type, ev.Verification)
-		}
-		e.Evidence[i] = ev
-		return ""
-	}
-	e.Evidence = append(e.Evidence, ev)
-	return ""
 }

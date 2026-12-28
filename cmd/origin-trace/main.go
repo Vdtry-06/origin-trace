@@ -57,7 +57,7 @@ replaces -into (created if missing) unless -o is given. With -trust, DSSE
 signatures are verified against the trust root and each evidence records
 valid | invalid_signature | unknown_key | revoked_key, or unsigned for bare
 statements; without it, evidence is recorded as unverified. Importing again
-replaces the recorded result. -subject-kind and -dependency-kind set the kind
+with another result adds a copy with it and keeps the earlier one. -subject-kind and -dependency-kind set the kind
 of the artifacts a statement names as subject or dependency (default
 "artifact"); an explicit kind also replaces an existing "artifact" or a
 kind another import assumed (OpenLineage's "dataset"), and never overwrites
@@ -83,7 +83,7 @@ automatically: delete the lock file.
 
 impact -trust only DOWNGRADES recorded results: valid evidence whose signer is
 now revoked counts as revoked_key. It never upgrades unverified or failed
-evidence; import again with -trust to do that. It also supplies revoked_at for
+evidence; -reverify does, for this analysis, by checking the files again. It also supplies revoked_at for
 key_revoked events. The verification stored in graph.json is a recorded
 result, not proof: whoever can edit the graph can edit it.
 

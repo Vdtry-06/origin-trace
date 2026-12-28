@@ -313,7 +313,7 @@ func TestUnbackedValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := applied.Edges[ej].Evidence[2].Verification; v != lineage.Unverified {
+	if v := applied.Edges[ej].Evidence[2].Current().Verification; v != lineage.Unverified {
 		t.Errorf("Apply: unbacked valid became %s, want unverified", v)
 	}
 }
@@ -387,7 +387,7 @@ func TestUpgradedAndApplyInImpact(t *testing.T) {
 	g.Edges[ei].Evidence[vi].Verification = lineage.SignatureValid
 	g.Edges[ei].Evidence[vi].Score = ptr(0.99)
 	applied, _ = Apply(g, f.verify(t, g))
-	if v := applied.Edges[ei].Evidence[vi].Verification; v != lineage.InvalidSignature {
+	if v := applied.Edges[ei].Evidence[vi].Current().Verification; v != lineage.InvalidSignature {
 		t.Fatalf("edited score: %s", v)
 	}
 }

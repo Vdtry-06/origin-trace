@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"flag"
 	"fmt"
+	"maps"
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
@@ -212,13 +213,14 @@ type e2eNotRanked struct {
 	Gap    string            `json:"gap"`
 	At     map[string]string `json:"at"`
 	Reason string            `json:"reason"`
+	Action string            `json:"action"`
 }
 
 // report returns the ranked and the not ranked gaps of the policy, by audit.
-func (c *e2e) report(event, policy string) ([]e2eGap, []e2eNotRanked) {
+func (c *e2e) report(event, policy string, extra ...string) ([]e2eGap, []e2eNotRanked) {
 	c.t.Helper()
 	var out, errb bytes.Buffer
-	if code := run([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 3 && code != 0 {
+	if code := run(append([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, extra...), &out, &errb); code != 3 && code != 0 {
 		c.t.Fatalf("audit exit %d: %s", code, errb.String())
 	}
 	var r struct {
@@ -313,17 +315,17 @@ func (c *e2e) noLeverage(target, policy string) []e2eGap {
 }
 
 // gaps returns the ranked gaps of the policy, by audit.
-func (c *e2e) gaps(event, policy string) []e2eGap {
+func (c *e2e) gaps(event, policy string, extra ...string) []e2eGap {
 	c.t.Helper()
-	g, _ := c.report(event, policy)
+	g, _ := c.report(event, policy, extra...)
 	return g
 }
 
 // statuses returns the status of every finding of the policy, by impact.
-func (c *e2e) statuses(event, policy string) map[string]string {
+func (c *e2e) statuses(event, policy string, extra ...string) map[string]string {
 	c.t.Helper()
 	var out, errb bytes.Buffer
-	if code := run([]string{"impact", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 0 && code != 3 {
+	if code := run(append([]string{"impact", "-g", c.graph, "-e", event, "-format", "json"}, extra...), &out, &errb); code != 0 && code != 3 {
 		c.t.Fatalf("impact exit %d: %s", code, errb.String())
 	}
 	var r struct {
@@ -541,22 +543,6 @@ var e2eCases = []e2eCase{
 			c.influence(filepath.Join(c.dir, "m.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.1, nil, "")
 		},
 	},
-	{
-		name: "influence_close: a measurement within the margin; measured again, same method and ref",
-		kind: "influence_close",
-		build: func(c *e2e) (string, string) {
-			e2ePipeline(c)
-			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
-			c.influence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.05), "m1")
-			return e2eEvent, "influence"
-		},
-		confirm: func(c *e2e, g e2eGap) {
-			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.9, e2eF64(0.01), "m1")
-		},
-		refute: func(c *e2e, g e2eGap) {
-			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
-		},
-	},
 }
 
 // e2eByNameFill: the two records the by_name gap above asks for.
@@ -631,27 +617,6 @@ func TestGapsByNameEitherRecordAlone(t *testing.T) {
 	}
 }
 
-// influence_close: a report with another ref is added next to the old
-// measurement, which still keeps the edge from clearing; the action asks
-// for the same method and ref.
-func TestGapsInfluenceCloseOtherRef(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "0")
-	k := *e2eNamed("influence_close:")
-	c := newE2E(t)
-	event, policy := k.build(c)
-	g := c.gaps(event, policy)
-	if len(g) == 0 || !strings.Contains(g[0].Action, "same method and ref") || !strings.Contains(g[0].Action, "ref m1") ||
-		strings.Contains(g[0].Action, "sign it") {
-		t.Fatalf("gaps %+v", g)
-	}
-	got := k.settles(t, func(c *e2e) {
-		c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m2")
-	})
-	if len(got) != 0 {
-		t.Errorf("a measurement with another ref settled %v", got)
-	}
-}
-
 // signedInfluence writes a signed influence report with one result.
 func (c *e2e) signedInfluence(path, from, to, relation string, score float64, stderr *float64, ref string) string {
 	c.t.Helper()
@@ -672,54 +637,77 @@ func (c *e2e) signedInfluence(path, from, to, relation string, score float64, st
 	return path
 }
 
-// influence_close on a signed measurement: an unsigned report with the
-// same method and ref does not replace it, so it settles nothing, and the
-// action says to sign; a signed one does, and settles what was predicted.
-func TestGapsInfluenceCloseSigned(t *testing.T) {
+// influence_close is not ranked, and no import clears its edge: not a
+// report with the same method and ref, not one with another ref, signed or
+// not, nor one whose signature is invalid. A new graph built from the new
+// report alone, as the action says, clears it.
+func TestGapsInfluenceClose(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "0")
-	k := e2eCase{kind: "influence_close",
-		build: func(c *e2e) (string, string) {
+	policy := lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5}
+	signed := func(c *e2e, name string, stderr float64, ref string) {
+		runOK(c.t, 0, "import", "influence", c.signedInfluence(filepath.Join(c.dir, name), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(stderr), ref),
+			"-into", c.graph, "-trust", c.root)
+	}
+	unsigned := func(c *e2e, name string, stderr float64, ref string) {
+		c.influence(filepath.Join(c.dir, name), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(stderr), ref)
+	}
+	for _, first := range []struct {
+		name string
+		add  func(c *e2e, name string, stderr float64, ref string)
+	}{{"unsigned", unsigned}, {"signed", signed}} {
+		k := e2eCase{build: func(c *e2e) (string, string) {
 			e2ePipeline(c)
-			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
-			runOK(c.t, 0, "import", "influence", c.signedInfluence(filepath.Join(c.dir, "m1.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.05), "m1"),
-				"-into", c.graph, "-trust", c.root)
+			c.policy(policy)
+			first.add(c, "m1.json", 0.05, "m1")
 			return e2eEvent, "influence"
-		},
-		refute: func(c *e2e, g e2eGap) {
-			runOK(c.t, 0, "import", "influence", c.signedInfluence(filepath.Join(c.dir, "m2.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1"),
-				"-into", c.graph, "-trust", c.root)
-		},
-		confirm: func(c *e2e, g e2eGap) {},
-	}
-	pred, _, refuted := runE2E(t, k)
-	if !strings.Contains(pred.Action, "sign it with a key in the trust root") {
-		t.Errorf("action %q does not ask for a signed report", pred.Action)
-	}
-	if pred.IfRefuted == nil || *pred.IfRefuted != len(refuted) || len(refuted) != 2 || !slices.Equal(e2eSorted(pred.FindingsIfRefuted), refuted) {
-		t.Errorf("signed: predicted %v %v, import settled %v", pred.IfRefuted, pred.FindingsIfRefuted, refuted)
-	}
-	unsigned := func(tamper bool) func(c *e2e) {
-		return func(c *e2e) {
-			path := filepath.Join(c.dir, "m2.json")
-			if tamper {
-				path = c.signedInfluence(filepath.Join(c.dir, "m2.intoto.jsonl"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
-				b, _ := os.ReadFile(path)
-				var env map[string]any
-				json.Unmarshal(b, &env)
-				env["signatures"] = []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(make([]byte, 64))}}
-				b, _ = json.Marshal(env)
-				write(c.t, path, b)
+		}}
+		c := newE2E(t)
+		event, id := k.build(c)
+		_, not := c.report(event, id)
+		if !slices.ContainsFunc(not, func(n e2eNotRanked) bool {
+			return n.Gap == "influence_close" && strings.Contains(n.Reason, "no import removes or replaces one") && strings.Contains(n.Action, "build a new graph")
+		}) {
+			t.Errorf("%s: not ranked %+v", first.name, not)
+		}
+		for name, fill := range map[string]func(c *e2e){
+			"unsigned, same ref":  func(c *e2e) { unsigned(c, "m2.json", 0.001, "m1") },
+			"unsigned, other ref": func(c *e2e) { unsigned(c, "m2.json", 0.001, "m2") },
+			"signed, same ref":    func(c *e2e) { signed(c, "m2.json", 0.001, "m1") },
+			"signed, other ref":   func(c *e2e) { signed(c, "m2.json", 0.001, "m2") },
+			"invalid signature": func(c *e2e) {
+				path := c.signedInfluence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
+				breakSignature(c.t, path)
 				runOK(c.t, 0, "import", "influence", path, "-into", c.graph, "-trust", c.root)
-				return
+			},
+		} {
+			if got := k.settles(t, fill); len(got) != 0 {
+				t.Errorf("%s, then %s: settled %v", first.name, name, got)
 			}
-			c.influence(path, "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.45, e2eF64(0.001), "m1")
+		}
+		fresh := newE2E(t)
+		e2ePipeline(fresh)
+		fresh.policy(policy)
+		first.add(fresh, "m2.json", 0.001, "m1")
+		if s := fresh.statuses(event, id)["sha256:"+e2eX[:12]]; s != "cleared" {
+			t.Errorf("%s: a new graph gives %q", first.name, s)
 		}
 	}
-	for _, tamper := range []bool{false, true} {
-		if got := k.settles(t, unsigned(tamper)); len(got) != 0 {
-			t.Errorf("a report (invalid signature: %t) replaced the signed measurement and settled %v", tamper, got)
-		}
+}
+
+// breakSignature replaces the signature in the envelope at path.
+func breakSignature(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	var env map[string]any
+	if err := json.Unmarshal(b, &env); err != nil {
+		t.Fatal(err)
+	}
+	env["signatures"] = []map[string]string{{"keyid": "ci", "sig": base64.StdEncoding.EncodeToString(make([]byte, 64))}}
+	b, _ = json.Marshal(env)
+	write(t, path, b)
 }
 
 // Gaps that are not ranked, and why: invalid_by_name, which no import
@@ -758,6 +746,15 @@ func TestGapsNotRanked(t *testing.T) {
 			c.intoto(c.attestation(filepath.Join(c.dir, "clean.intoto.jsonl"), e2eSubject("y", e2eY), []string{`{"uri":"s3://lake/x"}`}, false))
 			return e2eEvent, "builtin:default-use"
 		}, "by_name", "several runs wrote the input"},
+		{"influence_missing, next to a measurement in doubt", func(c *e2e) (string, string) {
+			e2ePipeline(c)
+			c.policy(lineage.Policy{ID: "influence", Source: "sha256:" + e2eS, Trigger: lineage.TriggerInfluence, Threshold: 0.5})
+			path := c.signedInfluence(filepath.Join(c.dir, "m1.json"), "sha256:"+e2eS, "sha256:"+e2eX, relExport, 0.1, nil, "m1")
+			breakSignature(c.t, path)
+			runOK(c.t, 0, "import", "influence", path, "-into", c.graph, "-trust", c.root)
+			c.influence(filepath.Join(c.dir, "m2.json"), "sha256:"+e2eX, "sha256:"+e2eY, relClean, 0.9, nil, "")
+			return e2eEvent, "influence"
+		}, "influence_missing", "a measurement already on the edge keeps it from clearing"},
 	}
 	for _, k := range cases {
 		t.Run(k.name, func(t *testing.T) {
@@ -1264,16 +1261,6 @@ func (p genPipeline) fill(t *testing.T, c *e2e, g e2eGap, refute bool) {
 			score = 0.1
 		}
 		c.influence(filepath.Join(c.dir, "fill.json"), fromID, toID, rel, score, nil, "")
-	case "influence_close":
-		// The same method and ref: the measurement's own file.
-		fromID, rel, toID := edgeIDs(t, g.At["edge"])
-		from := p.index(t, fromID)
-		j := p.runOf(t, e2eRun(p.index(t, toID)))
-		score, se := 0.9, 0.01
-		if refute {
-			score, se = 0.45, 0.001
-		}
-		c.influence(filepath.Join(c.dir, genMeasurement(j, from)), fromID, toID, rel, score, e2eF64(se), "")
 	case "by_name":
 		// Both records: the attestation with the input's digest, and the
 		// event of the run that wrote it, with the digest facet.
@@ -1469,10 +1456,13 @@ func TestPropertyGapsByImport(t *testing.T) {
 	}
 	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; out of scope: %d; not ranked: %v; suggestions of several gaps: %d; places with two versions: %d, both ranked: %d", seen, zero, reached, scoped, notRanked, combos, alts, altGaps)
 	if cases >= 100 && *genFirst == 1 {
-		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "influence_close", "two_versions"} {
+		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "two_versions"} {
 			if seen[k] == 0 {
 				t.Errorf("no ranked %s gap in %d pipelines", k, cases)
 			}
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(notRanked)), func(k string) bool { return strings.HasPrefix(k, "influence_close: ") }) {
+			t.Errorf("no influence_close gap in %d pipelines", cases)
 		}
 		if reached == 0 {
 			t.Errorf("no gap whose record names a version of a place in %d pipelines", cases)

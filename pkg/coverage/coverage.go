@@ -239,6 +239,7 @@ func Compute(ix *lineage.Index, opt Options) Report {
 		r.Verification = verificationTrust
 	}
 	valid := func(ev lineage.Evidence) bool {
+		ev = ev.Current()
 		if ev.Verification != lineage.SignatureValid {
 			return false // invalid_signature and everything else never count
 		}
@@ -471,7 +472,7 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 				if !seen[k] {
 					seen[k] = true
 					keys = append(keys, k)
-					signed = append(signed, SignedRecord{Source: ev.Source, SourceDigest: ev.SourceDigest, Ref: ev.Ref, Signer: ev.Signer})
+					signed = append(signed, SignedRecord{Source: ev.Source, SourceDigest: ev.SourceDigest, Ref: ev.Ref, Signer: ev.Current().Signer})
 				}
 			}
 		}
@@ -509,7 +510,7 @@ func provenanceConflicts(ix *lineage.Index, valid func(lineage.Evidence) bool) (
 				}
 				kind, dg := InferredSource(ev, a)
 				byDigest = byDigest || dg
-				support = append(support, EvidenceSource{Type: ev.Type, Verification: ev.Verification, Ref: ev.Ref, Source: ev.Source,
+				support = append(support, EvidenceSource{Type: ev.Type, Verification: ev.Current().Verification, Ref: ev.Ref, Source: ev.Source,
 					Inferred: kind, ByDigest: dg})
 			}
 			if len(support) == 0 {

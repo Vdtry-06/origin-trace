@@ -5,6 +5,13 @@
 - **It tells you what needs action and why; it does not act.** It does not retrain, unlearn or delete anything.
 - **On a real pipeline, per-edge influence cleared only the eval-only case.** In the [case study](case-study.md), the evidence cleared the app for the evaluation-only source and nothing else. Every other wrong call came from influence not composing edge by edge.
 - **It does not establish safe influence-based clearances across multi-step pipelines.** A `cleared` status reached through several steps rests on per-edge measurements, which do not compose. The cheaper alternatives tried in [RFC 0001](rfc/0001-dev-results.md) could not clear more pairs safely than the per-edge analysis.
+- **A graph keeps every measurement, and errs towards needs review.** An edge clears only when all its measurements agree and none failed its check ([propagation](propagation.md#when-a-measurement-clears-an-edge)). So:
+  - a corrected report does not lower an earlier one, and one bad copy of a report stops its edge from clearing: build a new graph from the reports that hold;
+  - a report imported before its key was in the trust root (`unknown_key`) stays in doubt when it is imported again: add the key, then use `-reverify`;
+  - with `-reverify`, a report whose file was moved, edited or replaced clears nothing, nor does a report signed keyless, which neither binary checks;
+  - `verify` does not confirm a report that names an end by an ID that a later import changed (exit 4), and with `-reverify` that measurement counts as `invalid_signature`: name ends by full digest;
+  - graphs grow: a record imported without and then with `-trust` is kept twice.
+- **A graph written before v0.27.2 may lack records** that a later copy replaced, and older releases read a new graph by their own rules: use v0.27.2 or later to import and to analyse, and import the records again into a new graph.
 - **It does not beat ancestry everywhere.** On synthetic data it helps only with dense, low-noise measurements, and most of the saving becomes manual review. See [evidence vs. ancestry](propagation.md#evidence-vs-ancestry) and the benchmark's *Limitations*.
 - **It sees only the lineage the records join.** Where the records do not let it decide, it says so rather than guess, and never joins on doubt:
   - a place (a table, a file location) held both without a version and with versions, and an input a build names without a digest (a table, a file): what derives from them is **needs review** at most ([propagation](propagation.md#inputs-named-without-a-digest)). This includes an OpenLineage dataset without the digest facet and the content an attestation names at its location: the dataset is the place, the content a version of it ([identity](identity.md));
