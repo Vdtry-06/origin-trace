@@ -1668,7 +1668,7 @@ func (a *gapAnalysis) failedChecks() map[[2]string][]failedCheck {
 // and its edge's relation (an attestation's differs from an OpenLineage
 // run's), since whoever fills g may take any of them for the record g asks
 // for. It promises nothing for checking the record again: its key may no
-// longer be trusted.
+// longer be trusted, which matters to some policies and not to others.
 func (a *gapAnalysis) recheckClause(g *Gap) string {
 	failed := a.failedChecks()
 	if len(failed) == 0 {
@@ -1727,7 +1727,7 @@ func (a *gapAnalysis) recheckClause(g *Gap) string {
 	if !keyless {
 		again += ", or analyse with -reverify"
 	}
-	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when that check, with the trust root given, confirms the record", list, again)
+	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when the policy counts what that check, with the trust root given, finds", list, again)
 }
 
 // hasDigest reports whether artifact id has a digest; an ID that is not in

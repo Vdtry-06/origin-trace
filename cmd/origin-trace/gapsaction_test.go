@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -142,6 +143,50 @@ func TestGapsFailedRecheck(t *testing.T) {
 				t.Errorf("with -reverify: %s", got)
 			}
 		})
+	}
+}
+
+// TestGapsFailedRecheckHelps: the action says that checking the record again
+// helps only when the policy counts what the check finds. With its key's
+// scope narrowed since, the check does not confirm the record: a policy
+// without require_verified counts it again, one with it does not.
+func TestGapsFailedRecheckHelps(t *testing.T) {
+	c := newE2E(t)
+	c.intoto(c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false))
+	x, y := "sha256:"+e2eX, "sha256:"+e2eY[:12]
+	c.policy(lineage.Policy{ID: "any", Source: x, Trigger: lineage.TriggerUse})
+	c.policy(lineage.Policy{ID: "verified", Source: x, Trigger: lineage.TriggerUse, RequireVerified: true})
+	c.recheck(c.attestationRef(), lineage.Recheck{Verification: lineage.InvalidSignature})
+
+	b, err := os.ReadFile(c.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Version json.RawMessage  `json:"version"`
+		Keys    []map[string]any `json:"keys"`
+	}
+	if err := json.Unmarshal(b, &root); err != nil {
+		t.Fatal(err)
+	}
+	root.Keys[0]["scope"] = map[string]any{"builders": []string{"https://other.example.com"}}
+	if b, err = json.Marshal(root); err != nil {
+		t.Fatal(err)
+	}
+	narrowed := c.file("narrowed.json", string(b))
+
+	event := "dataset_right_revoked:" + x
+	for policy, want := range map[string]string{"any": "affected", "verified": "needs_review"} {
+		gaps := c.gaps(event, policy)
+		if len(gaps) != 1 || !strings.Contains(gaps[0].Action, "helps only when the policy counts what that check") {
+			t.Errorf("%s: gaps %+v", policy, gaps)
+		}
+		if got := c.statuses(event, policy)[y]; got != "needs_review" {
+			t.Errorf("%s: %s before checking again", policy, got)
+		}
+		if got := c.statuses(event, policy, "-trust", narrowed, "-reverify")[y]; got != want {
+			t.Errorf("%s: %s after checking again, want %s", policy, got, want)
+		}
 	}
 }
 
