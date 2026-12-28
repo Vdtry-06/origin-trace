@@ -76,3 +76,12 @@ Answer to report #172, decided for the owner.
 2. v0.27.2: option (a). Revision 3 takes the simplest rule that cannot depend on order: no influence record ever replaces another; every record is kept; when the records on one edge do not all agree, or any of them is unconfirmed, merged or ambiguous, the edge is never cleared by influence (at most needs_review). Prefer losing clearances to adding rules. Check it with the exhaustive model before the round, then one review round. If that round still has a critical, stop and report; an important that is only about losing clearances is accepted and written as a limit.
 3. The two influence advisories stay drafts until v0.27.2 ships. Influence clearing is opt-in, so add one sentence to each draft on how to avoid the issue until then: do not pass `-policy` with influence thresholds, or treat `cleared` that rests on influence as `needs_review`.
 Close #171 and #172.
+
+## 12
+
+Answer to report #173, decided for the owner.
+1. v0.27.2: option (a). Fix the design text for every finding, make the model check each rule as the corrected text states it (one sentence of the design, one rule of the model), and go to tests and code; review moves to the PR (at most 3 rounds). If the model finds a violation, stop before code. An important finding that only makes results more cautious is accepted and written as a limit.
+2. Drop the "ambiguous" rule of entry 11: "every measurement on the edge must agree" is enough, and the model found no violation without it. Agreement is on the values that decide clearing (score, threshold side, verification), not on `measured_at`.
+3. Acknowledgments: done by the advisor on `paper-fse2027` (308fd4c), with the approved text. Do not change that paragraph. It is about 18 words longer: build the PDF and cut elsewhere so the paper stays at 4 pages, without dropping a limit or a number, then one review round on the cut.
+4. Technical report: keep it at v0.24.0/v0.25.0 until v0.27.2 is out, then move it once.
+Close #173.
