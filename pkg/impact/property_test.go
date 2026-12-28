@@ -270,7 +270,9 @@ func TestPropertyRemoveAllEvidenceOfEdgeNeverAddsCleared(t *testing.T) {
 // (invalid_signature, unknown_key, unsigned), also when the evidence names
 // the revoked key as its signer: that name is only a claim. One exception
 // (final review of #78): an invalid record that names the input without a
-// digest may turn cleared into needs_review, and nothing else.
+// digest may turn cleared into needs_review, and nothing else. Since v0.27.2
+// an invalid measurement may do the same: a measurement that failed its check
+// keeps the edge from clearing (docs/properties.md).
 func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 	keyCases := 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
@@ -285,12 +287,12 @@ func TestPropertyInvalidSignatureIsInert(t *testing.T) {
 		}
 		before := propStatuses(t, c.g, c.event, ModeEvidence)
 		g := clone(t, c.g)
-		capping := false // an invalid record with by_name was added
+		capping := false // an invalid record with by_name, or an invalid measurement, was added
 		for k := 1 + r.IntN(3); k > 0; k-- {
 			i := r.IntN(len(g.Edges))
 			ev := genEvidence(r, g, g.Edges[i])
 			ev.Verification = failed[r.IntN(len(failed))]
-			if ev.Verification == lineage.InvalidSignature && ev.ByName {
+			if ev.Verification == lineage.InvalidSignature && (ev.ByName || ev.Type == lineage.Influence) {
 				capping = true
 			}
 			if c.event.Type == lineage.KeyRevoked && r.IntN(2) == 0 {

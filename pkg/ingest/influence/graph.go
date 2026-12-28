@@ -137,7 +137,7 @@ func (m *merger) add(rep Report) {
 			ev.StdErr = &se
 		}
 		if !dup && otherValue(e, ev) {
-			m.issue(lineage.CodeDuplicateMeasurement, "warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and the higher one decides: build a new graph to correct a measurement",
+			m.issue(lineage.CodeDuplicateMeasurement, "warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and both must be below the threshold for the edge to clear: build a new graph to correct a measurement",
 				e.Key(), rep.Method, ref)
 		}
 		lineage.AddEvidence(e, ev)

@@ -16,7 +16,7 @@
 - Under policy builtin:default-use (trigger use): 1 affected, 2 needs review, 0 cleared.
 - Verify re-read the source records of 12 evidence and found no discrepancy.
 - 6 coverage gaps lie on the paths of this event (see Coverage).
-- Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key, or as valid\_at\_signing\_revoked\_now if its recorded signed\_at is before revoked\_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)
+- Note: trust root applied: valid evidence signed by a key now revoked counts as revoked\_key, or as valid\_at\_signing\_revoked\_now if its recorded signed\_at is before revoked\_at (downgrade only; -reverify or origin-trace-keyless verify -write to upgrade)
 - Note: no policy attached to postgres://db.example.com:5432/app.public.photo\_uploads; defaulting to use trigger
 - Note: the event reaches s3://example-raw/photos-2026-10, which is in the graph without a version; what was derived from its versions (sha256:840bef319f51) is marked needs\_review at least, since which version the event concerns is not known
 

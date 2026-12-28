@@ -32,6 +32,12 @@ func AddEvidence(e *Edge, ev Evidence) bool {
 			e.Evidence[i] = ev
 			return !reflect.DeepEqual(x, ev)
 		}
+		// Most copies differ here, and DeepEqual costs about a microsecond:
+		// a file can hold thousands of records for one edge.
+		if x.SourceDigest != ev.SourceDigest || x.Source != ev.Source || x.Verification != ev.Verification || x.Signer != ev.Signer ||
+			x.Score != nil && ev.Score != nil && *x.Score != *ev.Score {
+			continue
+		}
 		a, b := x, ev
 		a.Recheck, b.Recheck = nil, nil
 		if reflect.DeepEqual(a, b) {

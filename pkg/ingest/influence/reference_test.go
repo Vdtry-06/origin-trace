@@ -125,7 +125,7 @@ func (m *refMerger) add(rep Report) {
 			}
 		}
 		if other && !dup {
-			m.issue("warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and the higher one decides: build a new graph to correct a measurement",
+			m.issue("warning", where, "the graph has another value for this measurement (edge %s, method %s, ref %s); both are kept, and both must be below the threshold for the edge to clear: build a new graph to correct a measurement",
 				e.Key(), rep.Method, ref)
 		}
 		if !found {

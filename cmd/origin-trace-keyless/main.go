@@ -52,8 +52,9 @@ for private repositories). -tuf fetches the public-good trusted root over
 TUF instead.
 
 Without -write the graph is not modified, and the exit code is 4 when the
-graph claims more than the records support. With -write the results replace
-the recorded ones and the exit code is 0. -report, with -write only, also
+graph claims more than the records support. With -write the results are stored
+next to the recorded ones (recheck), hold instead of them, and the exit code
+is 0. -report, with -write only, also
 writes a report of format keyless_write, as origin-trace import -report
 does: the graph's digest before and after, and counts, no IDs or names.
 Give it to origin-trace audit -import-report with the import reports, so

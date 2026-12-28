@@ -111,7 +111,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 | `signer`, `checks`, `signed_at` | no | As the fields of the same name on the evidence, from the check. |
 | `signers` | no | Every key or identity in the trust root that verified a signature of the record, in this check or an earlier one, whatever its status. Sorted. A name once written stays. |
 
-When evidence has a `recheck`, its `verification`, `signer`, `checks` and `signed_at` are the ones that hold: `impact`, `coverage`, `audit`, `stats`, `dot` and `verify` all read them instead of the stored ones. The stored ones still count for `key_revoked` ([verification](verification.md#verifying-signatures)). No `recheck` means that the record was not checked since its import, or that the check found what the import stored. `impact -reverify` does the same in memory and writes nothing.
+When evidence has a `recheck`, its `verification`, `signer`, `checks` and `signed_at` are the ones that hold: `impact`, `coverage`, `audit`, `stats` and `verify` all read them instead of the stored ones. The stored ones still count for `key_revoked` ([verification](verification.md#verifying-signatures)). No `recheck` means that the record was not checked since its import, or that the check found what the import stored. `impact -reverify` does the same in memory and writes nothing.
 
 When an import makes two edges one and both hold the same evidence with a different `recheck`, one copy stays, with the `signers` of both and the status `unverified`, until the next check.
 
@@ -174,7 +174,7 @@ A target is an artifact ID, a place (it applies to the place and every version o
 | `dataset_right_revoked` | dataset ID | Propagate the target's attached policies (default: a `use` policy). |
 | `derived_right_revoked` | artifact ID | Same as above. |
 | `artifact_revoked` | artifact ID | Built-in `use` policy: anything derived from the artifact is affected. |
-| `key_revoked` | key ID | Edges with evidence whose `signer` is the key → target `needs_review`. What counts depends on `verification`: `valid` and `revoked_key` count (the key verified the signature); `unverified` counts with a note that the signer is only claimed, and how to check it (`-trust <trust.json> -reverify`); `invalid_signature`, `unknown_key` and `unsigned` do not count, because their `signer` is only the key ID the record claims, and the report notes how many were left out. With `-trust`, each counted piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
+| `key_revoked` | key ID | Edges with evidence whose `signer` is the key → target `needs_review`. What counts depends on `verification`: `valid` and `revoked_key` count (the key verified the signature); `unverified` counts with a note that the signer is only claimed, and how to check it (`-trust <trust.json> -reverify`); `invalid_signature`, `unknown_key` and `unsigned` do not count, because their `signer` is only the key ID the record claims, and the report notes how many were left out. A later check takes no evidence out: the stored `signer` and `verification` still count when a `recheck` failed, and so does every key in `recheck.signers`. With `-trust`, each counted piece of evidence is noted as claimed before or after the key's `revoked_at`; missing `claimed_at` is assumed after. |
 
 ## Edge verdicts and artifact statuses
 

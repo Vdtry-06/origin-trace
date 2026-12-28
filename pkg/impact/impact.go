@@ -377,7 +377,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 	if opt.Trust != nil {
 		rep.Notes = append(rep.Notes,
-			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; re-import or origin-trace-keyless verify -write to upgrade)")
+			"trust root applied: valid evidence signed by a key now revoked counts as revoked_key, or as valid_at_signing_revoked_now if its recorded signed_at is before revoked_at (downgrade only; -reverify or origin-trace-keyless verify -write to upgrade)")
 	}
 
 	if ev.Type == lineage.KeyRevoked {

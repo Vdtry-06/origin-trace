@@ -1618,6 +1618,29 @@ func (a *gapAnalysis) copyReached(g *Gap, ev lineage.Evidence, e lineage.Edge) b
 	return a.hasDigest(e.From) && a.hasDigest(e.To)
 }
 
+// recheckClause says, when a record of g's edges was valid at its import and
+// a later check could not confirm it (its file is missing or was changed),
+// that importing that same record again does not settle g: import keeps one
+// of two equal records, with its last check. Evidence with Checks is left
+// out: only origin-trace-keyless checks it, and with -reverify it stays
+// unverified here with its file in place.
+func (a *gapAnalysis) recheckClause(g *Gap) string {
+	for _, j := range g.edges {
+		for _, ev := range a.edges[j].Evidence {
+			c := ev.Recheck
+			if c == nil || ev.Verification != lineage.SignatureValid || ev.Checks != nil ||
+				c.Verification != lineage.Unverified && c.Verification != lineage.InvalidSignature {
+				continue
+			}
+			if g.Kind == GapUnverified && ev.Ref != g.ref {
+				continue
+			}
+			return fmt.Sprintf(". The record imported from %s was valid then, and the last check could not confirm it: importing that same record again does not change this. If it is the record to use, put its original file back and run origin-trace-keyless verify -write, or analyse with -reverify", ev.Ref)
+		}
+	}
+	return ""
+}
+
 // hasDigest reports whether artifact id has a digest; an ID that is not in
 // the graph is a version a by_name fill adds, named by its digest.
 func (a *gapAnalysis) hasDigest(id string) bool {
@@ -2728,13 +2751,14 @@ func (a *gapAnalysis) finish(g *Gap) {
 			}
 		}
 		if first != nil && slices.ContainsFunc(first.Evidence, func(ev lineage.Evidence) bool { return ev.Ref == g.ref && ev.Type == lineage.Influence }) {
-			g.Action = fmt.Sprintf("sign influence report %s with %s and import it with -trust", g.ref, key)
+			g.Action = fmt.Sprintf("sign influence report %s with %s%s, write the signed report to a new file and import that with -trust; keep the file of the earlier report as it is: once it is changed, a later check of the measurement recorded from it fails, and that keeps the edge from clearing", g.ref, key, scope)
+			scope = ""
 		} else if isFileRef(g.ref) {
 			g.Action = fmt.Sprintf("sign the attestations in %s with %s and import them again with -trust", g.ref, key)
 		} else {
 			g.Action = fmt.Sprintf("sign an attestation of %s (inputs and outputs by digest) with %s and import it with -trust", runName(g.ref), key)
 		}
-		g.Action += scope + a.reachClause(g)
+		g.Action += scope + a.recheckClause(g) + a.reachClause(g)
 	case GapNotAccepted:
 		g.At = GapAt{Edge: first.Key()}
 		switch {
@@ -2746,7 +2770,7 @@ func (a *gapAnalysis) finish(g *Gap) {
 		default:
 			g.Action = fmt.Sprintf("record %s with evidence the policy accepts (%s)", first.Key(), acceptedTypes(a.p))
 		}
-		g.Action += a.reachClause(g)
+		g.Action += a.recheckClause(g) + a.reachClause(g)
 	case GapVersionUnknown:
 		g.At = GapAt{Artifact: g.table, Version: g.version}
 		var wrote, read, attRead []string // attRead: read by an attestation, by uri

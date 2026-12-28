@@ -217,10 +217,10 @@ type e2eNotRanked struct {
 }
 
 // report returns the ranked and the not ranked gaps of the policy, by audit.
-func (c *e2e) report(event, policy string) ([]e2eGap, []e2eNotRanked) {
+func (c *e2e) report(event, policy string, extra ...string) ([]e2eGap, []e2eNotRanked) {
 	c.t.Helper()
 	var out, errb bytes.Buffer
-	if code := run([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 3 && code != 0 {
+	if code := run(append([]string{"audit", "-g", c.graph, "-e", event, "-format", "json"}, extra...), &out, &errb); code != 3 && code != 0 {
 		c.t.Fatalf("audit exit %d: %s", code, errb.String())
 	}
 	var r struct {
@@ -315,17 +315,17 @@ func (c *e2e) noLeverage(target, policy string) []e2eGap {
 }
 
 // gaps returns the ranked gaps of the policy, by audit.
-func (c *e2e) gaps(event, policy string) []e2eGap {
+func (c *e2e) gaps(event, policy string, extra ...string) []e2eGap {
 	c.t.Helper()
-	g, _ := c.report(event, policy)
+	g, _ := c.report(event, policy, extra...)
 	return g
 }
 
 // statuses returns the status of every finding of the policy, by impact.
-func (c *e2e) statuses(event, policy string) map[string]string {
+func (c *e2e) statuses(event, policy string, extra ...string) map[string]string {
 	c.t.Helper()
 	var out, errb bytes.Buffer
-	if code := run([]string{"impact", "-g", c.graph, "-e", event, "-format", "json"}, &out, &errb); code != 0 && code != 3 {
+	if code := run(append([]string{"impact", "-g", c.graph, "-e", event, "-format", "json"}, extra...), &out, &errb); code != 0 && code != 3 {
 		c.t.Fatalf("impact exit %d: %s", code, errb.String())
 	}
 	var r struct {

@@ -17,6 +17,7 @@ pkg/impact/gaps.go findGaps 2
 pkg/impact/gaps.go nameGroup 1
 pkg/impact/gaps.go olRecord 1
 pkg/impact/gaps.go placeEdges 4
+pkg/impact/gaps.go recheckClause 4
 pkg/impact/impact.go compromisedNote 3
 pkg/impact/impact.go dropInvalid 1
 pkg/impact/impact.go effective 1
@@ -35,6 +36,7 @@ pkg/ingest/intoto/graph.go attach 4
 pkg/ingest/intoto/parse.go fromEnvelope 1
 pkg/ingest/intoto/verify.go VerifyAs 7
 pkg/ingest/intoto/verify.go VerifyEach 2
+pkg/lineage/addevidence.go AddEvidence 4
 pkg/lineage/graph.go Build 5
 pkg/lineage/graph.go checkSigstore 9
 pkg/lineage/model.go Current 8
