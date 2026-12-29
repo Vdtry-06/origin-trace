@@ -1727,7 +1727,7 @@ func (a *gapAnalysis) recheckClause(g *Gap) string {
 	if !keyless {
 		again += ", or analyse with -reverify"
 	}
-	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when the policy counts what that check, with the trust root given, finds", list, again)
+	return fmt.Sprintf(". The last check did not confirm %s: importing the same record again from the same file with the same result changes nothing. To use such a record, put its original file in place and run %s; this helps only when the policy counts what that check, with the trust root given, finds", list, again)
 }
 
 // hasDigest reports whether artifact id has a digest; an ID that is not in
