@@ -622,7 +622,9 @@ func (a *gapAnalysis) noteOf(j int) string {
 
 // RFC 0002, acceptance criterion 3: the greedy combination against the best
 // one found by enumeration, for k ≤ 3. The greedy count must be what the
-// filled graph gives; how far it is from the best is recorded, not tuned.
+// filled graph gives; how far it is from the best is recorded, not tuned. The
+// best is over the ranked gaps, the only ones greedy may choose, as in
+// TestGreedyMeasure.
 func TestPropertyGapGreedy(t *testing.T) {
 	var cases, worse, lost int
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
@@ -634,7 +636,7 @@ func TestPropertyGapGreedy(t *testing.T) {
 		a := gc.a
 		var conf []*Gap
 		for _, g := range a.gaps {
-			if g.Kind.confirms() {
+			if g.Kind.confirms() && g.na == "" {
 				conf = append(conf, g)
 			}
 		}
