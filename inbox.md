@@ -85,3 +85,11 @@ Answer to report #173, decided for the owner.
 3. Acknowledgments: done by the advisor on `paper-fse2027` (308fd4c), with the approved text. Do not change that paragraph. It is about 18 words longer: build the PDF and cut elsewhere so the paper stays at 4 pages, without dropping a limit or a number, then one review round on the cut.
 4. Technical report: keep it at v0.24.0/v0.25.0 until v0.27.2 is out, then move it once.
 Close #173.
+
+## 13
+
+Answer to report #180, decided for the owner: option (a), one round over the limit.
+1. The release notes and advisories give no workaround steps. They say: who is affected, which releases, that the fix is v0.27.2, that after upgrading the graph must be built again by importing the records again (with `-trust` where the import used it), and that an exit code 0 or a `cleared` from an earlier release is not evidence that nothing is affected. Then a link to the docs that describe the behavior. Advice that needs conditions belongs in the docs, which are tested, not in the notes.
+2. One review round on that text. A finding that asks for more advice is not a reason to add it; drop the sentence it is about instead. If the round has a critical about what is claimed (versions, the fix, who is affected), stop and report. Otherwise fix what it finds by removing words, and tag v0.27.2 at a675af6.
+3. Keep `perf/exact-bench-on-v0.27.1`; only the owner deletes branches.
+Then report #180 section 7, item 1 onward. Close #180.
