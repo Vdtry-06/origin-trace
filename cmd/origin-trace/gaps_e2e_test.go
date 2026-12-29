@@ -1351,6 +1351,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 		cases = 20
 	}
 	seen, zero := map[string]int{}, map[string]int{} // ranked; predicted to settle nothing
+	// Gaps in both lists, so counted twice: they settle nothing alone and are
+	// ranked only because the suggestion has them.
+	both := map[string]int{}
 	notRanked := map[string]int{}
 	reached := 0 // unverified, not_accepted gaps whose record names a version of a place
 	scoped := 0  // unverified gaps of a record signed outside its signer's scope
@@ -1387,6 +1390,9 @@ func TestPropertyGapsByImport(t *testing.T) {
 				seen[g.Gap]++
 			} else {
 				zero[g.Gap]++
+				if slices.ContainsFunc(ranked, func(r e2eGap) bool { return r.Gap == g.Gap && maps.Equal(r.At, g.At) }) {
+					both[g.Gap]++
+				}
 			}
 			if strings.Contains(g.Action, "its version in the graph") {
 				reached++
@@ -1454,7 +1460,7 @@ func TestPropertyGapsByImport(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("gaps filled by import: ranked %v; settling nothing %v; reaching a version: %d; out of scope: %d; not ranked: %v; suggestions of several gaps: %d; places with two versions: %d, both ranked: %d", seen, zero, reached, scoped, notRanked, combos, alts, altGaps)
+	t.Logf("gaps filled by import: ranked %v; settling nothing %v; in both lists %v; reaching a version: %d; out of scope: %d; not ranked: %v; suggestions of several gaps: %d; places with two versions: %d, both ranked: %d", seen, zero, both, reached, scoped, notRanked, combos, alts, altGaps)
 	if cases >= 100 && *genFirst == 1 {
 		for _, k := range []string{"unverified", "incomplete_run", "not_accepted", "by_name", "version_unknown", "influence_missing", "two_versions"} {
 			if seen[k] == 0 {
