@@ -148,12 +148,26 @@ func TestGapsFailedRecheck(t *testing.T) {
 
 // TestGapsFailedRecheckHelps: the action says that checking the record again
 // helps only when the policy counts what the check finds. With its key's
-// scope narrowed or the key revoked since, the check does not confirm the record: a policy
-// without require_verified counts it again, one with it does not. With its
-// key taken out of the trust root, neither does.
+// scope narrowed or the key revoked since, the check does not confirm the
+// record: a policy without require_verified counts it again, one with it does
+// not. With its key taken out of the trust root, neither counts a record that
+// was valid at its import, and the first counts one imported without -trust.
 func TestGapsFailedRecheckHelps(t *testing.T) {
+	t.Run("imported valid", func(t *testing.T) { testFailedRecheckHelps(t, true, "needs_review") })
+	t.Run("imported unverified", func(t *testing.T) { testFailedRecheckHelps(t, false, "affected") })
+}
+
+// testFailedRecheckHelps imports an attestation, with the trust root or
+// without. anyRemoved is the status under a policy without require_verified
+// when the key is no longer in the trust root.
+func testFailedRecheckHelps(t *testing.T, trusted bool, anyRemoved string) {
 	c := newE2E(t)
-	c.intoto(c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false))
+	file := c.attestation(filepath.Join(c.dir, "a.intoto.jsonl"), e2eSubject("y", e2eY), []string{e2eDep("", e2eX)}, false)
+	if trusted {
+		c.intoto(file)
+	} else {
+		runOK(t, 0, "import", "intoto", file, "-into", c.graph, "-subject-kind", "dataset", "-dependency-kind", "dataset")
+	}
 	x, y := "sha256:"+e2eX, "sha256:"+e2eY[:12]
 	c.policy(lineage.Policy{ID: "any", Source: x, Trigger: lineage.TriggerUse})
 	c.policy(lineage.Policy{ID: "verified", Source: x, Trigger: lineage.TriggerUse, RequireVerified: true})
@@ -196,11 +210,14 @@ func TestGapsFailedRecheckHelps(t *testing.T) {
 		{"verified", narrowed, "needs_review"},
 		{"any", revoked, "affected"},
 		{"verified", revoked, "needs_review"},
-		{"any", removed, "needs_review"},
+		{"any", removed, anyRemoved},
 		{"verified", removed, "needs_review"},
 	} {
 		gaps := c.gaps(event, tc.policy)
-		if len(gaps) != 1 || !strings.Contains(gaps[0].Action, "helps only when the policy counts what that check") {
+		// The action names a record only when the policy could count it as
+		// its import found it.
+		named := trusted || tc.policy == "any"
+		if len(gaps) != 1 || strings.Contains(gaps[0].Action, "helps only when the policy counts what that check") != named {
 			t.Errorf("%s: gaps %+v", tc.policy, gaps)
 		}
 		if got := c.statuses(event, tc.policy)[y]; got != "needs_review" {
