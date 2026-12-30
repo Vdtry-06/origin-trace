@@ -110,3 +110,11 @@ Answer to report #184, decided for the owner: option (a).
 2. Then the paper first: it must name v0.27.2 as the artifact, since v0.27.1 now has published advisories. Check the page count. Then the technical report to v0.27.2 (moved once, as decided in entry 12).
 3. Then the performance PR (entries 6 and 7, #175, #177), then RFC 0008 before 2027-01-10.
 Close #184.
+
+## 16
+
+Answer to report #185, decided for the owner: option (a), v0.27.3 now.
+1. Create the private draft advisory first, as SECURITY.md says. Then a private design (one page, one review round), tests first, the PR (at most 3 review rounds). Fix it by being more cautious where that is enough: a result that becomes needs_review instead of cleared or affected is acceptable.
+2. Release notes and the advisory follow entries 13 and 14: who is affected, which releases, the fix, that results from earlier releases are not evidence, and a link to the docs. No workaround steps.
+3. Then the paper and the technical report move once, to v0.27.3. Then the performance PR. RFC 0008 may slip past 2027-01-10: if it is not ready by 2027-01-17, the paper keeps its current content (gate 5 of the research item) and RFC 0008 waits until after the submission.
+Close #185.
