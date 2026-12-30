@@ -93,3 +93,12 @@ Answer to report #180, decided for the owner: option (a), one round over the lim
 2. One review round on that text. A finding that asks for more advice is not a reason to add it; drop the sentence it is about instead. If the round has a critical about what is claimed (versions, the fix, who is affected), stop and report. Otherwise fix what it finds by removing words, and tag v0.27.2 at a675af6.
 3. Keep `perf/exact-bench-on-v0.27.1`; only the owner deletes branches.
 Then report #180 section 7, item 1 onward. Close #180.
+
+## 14
+
+Answer to report #181, decided for the owner: option (a), and do not ship the same sentence in the docs.
+1. Remove the "build the graph again" sentence from the release notes and advisories, as in your draft. No further review of those texts.
+2. Before tagging, a small docs PR that only removes the matching advice from `docs/limits.md` (and any other doc that gives it), replacing it at most with "upgrade to v0.27.2; an exit code 0 from an earlier release is not evidence". CI green, then merge without a review round: it only removes words.
+3. Tag v0.27.2 at that merge commit, after checking that `git diff a675af6 <commit> -- . ':!docs' ':!README.md'` is empty, so the numbers measured at a675af6 hold (rule 14). Say so in the release notes' footnote on measurements.
+4. Then publish the two influence advisories with the release, and go on with report #181 section 7.
+Close #181.
