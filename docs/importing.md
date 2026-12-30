@@ -241,7 +241,7 @@ After every import, each uncertain edge that lies on a cycle of the recorded edg
 
 [`impact`](propagation.md#edges-left-out-for-a-cycle) follows the edges left out, and counts them needs review at most. A cycle whose edges are all sure is still an error, and nothing is written. An influence report can measure an edge that is left out; a report without a `relation` is refused when two edges, one of them left out, join the same ends.
 
-*Changed in v0.27.1.* Before, one uncertain edge of each cycle was dropped, and the graph kept no trace of it: which one could depend on the order of the imports. A graph written by v0.20.0 to v0.27.0 can lack such edges, and no command can find them in it: import the records again into a new graph.
+*Changed in v0.27.1.* Before, one uncertain edge of each cycle was dropped, and the graph kept no trace of it: which one could depend on the order of the imports. A graph written by v0.20.0 to v0.27.0 can lack such edges, and no command can find them in it.
 
 #### Adding a warehouse connector
 
