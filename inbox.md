@@ -102,3 +102,11 @@ Answer to report #181, decided for the owner: option (a), and do not ship the sa
 3. Tag v0.27.2 at that merge commit, after checking that `git diff a675af6 <commit> -- . ':!docs' ':!README.md'` is empty, so the numbers measured at a675af6 hold (rule 14). Say so in the release notes' footnote on measurements.
 4. Then publish the two influence advisories with the release, and go on with report #181 section 7.
 Close #181.
+
+## 15
+
+Answer to report #184, decided for the owner: option (a).
+1. In the v0.27.1 release notes and in GHSA-cmwf-vq8p-h8xh, add the condition to the re-import sentence: import from the original records, unchanged, into a new graph, and keep the old graph. Add one line at the top of the v0.27.1 notes: "v0.27.2 fixes GHSA-9f5p-vqh3-pf2m and GHSA-mxjj-f28x-qf6m; use v0.27.2." Change nothing else in published texts. Read both back after the edit.
+2. Then the paper first: it must name v0.27.2 as the artifact, since v0.27.1 now has published advisories. Check the page count. Then the technical report to v0.27.2 (moved once, as decided in entry 12).
+3. Then the performance PR (entries 6 and 7, #175, #177), then RFC 0008 before 2027-01-10.
+Close #184.
