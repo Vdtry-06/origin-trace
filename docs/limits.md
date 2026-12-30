@@ -23,3 +23,4 @@
 
   Run [`coverage`](coverage.md) and read its gaps before relying on a result.
 - **`origin-trace` verifies raw public keys only.** It imports GitHub artifact attestations (Sigstore bundles) but records them as `unverified`; the separate `origin-trace-keyless` binary checks their certificates, transparency log entries and timestamps. Neither checks X.509 certificate chains outside Sigstore.
+- **Import stores one signer of an envelope with several signatures,** so `key_revoked` for another of its keys can exit 0 ([#124](https://github.com/Vdtry-06/origin-trace/issues/124)).
