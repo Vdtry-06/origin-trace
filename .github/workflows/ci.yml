@@ -256,6 +256,7 @@ jobs:
         # before it is added there.
         run: sh modules.sh | diff -u modules.txt -
       - name: example keyless
+                shell: bash
         working-directory: examples/keyless
         run: |
           (cd ../.. && go build -o bin/ ./cmd/origin-trace)
