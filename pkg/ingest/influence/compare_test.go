@@ -30,6 +30,9 @@ func genGraph(rng *rand.Rand) *lineage.Graph {
 	}
 	for k := 1 + rng.Intn(4*n); k > 0; k-- {
 		e := lineage.Edge{From: g.Artifacts[rng.Intn(n)].ID, To: g.Artifacts[rng.Intn(n)].ID, Relation: inPick(rng, "trained_on", "trained_on", "fine_tuned_from")}
+		if e.From == e.To {
+			continue // never in edges (lineage.SelfEdge)
+		}
 		if rng.Intn(3) == 0 {
 			s := 0.5
 			e.Evidence = []lineage.Evidence{{Type: lineage.Influence, Score: &s, Method: "m0", Ref: "r0", Verification: inPick(rng, lineage.SignatureValid, lineage.Unsigned)}}

@@ -76,6 +76,11 @@ const (
 	// most (#126). The fill is a signed attestation of R that lists the
 	// version by digest, with the other end of each of R's edges at it.
 	GapTwoVersions GapKind = "two_versions"
+	// GapSeveralKeys: every measurement would clear the edge, but it may be
+	// of something else: an end has more than one digest, version or earlier
+	// ID (severalKeys), or the policy may not be about what the event names
+	// (otherKeyPolicy). Never ranked: import takes no key away.
+	GapSeveralKeys GapKind = "several_keys"
 )
 
 // confirms reports whether a fill of this kind can make its part of a path
@@ -88,7 +93,7 @@ func (k GapKind) confirms() bool { return k != GapInvalidByName }
 // Import adds records next to existing ones and never replaces one, so for
 // the other kinds a refuting record changes nothing.
 func (k GapKind) refutes() bool {
-	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName
+	return k == GapInfluenceMissing || k == GapInfluenceClose || k == GapInvalidByName || k == GapSeveralKeys
 }
 
 // eitherWay reports whether settles_either_way is given: for the kinds that
@@ -180,11 +185,12 @@ type GapReport struct {
 	Suggestion       *Suggestion `json:"suggestion,omitempty"`
 	Limits           []string    `json:"limits"`
 
-	// LeftOut: the graph has edges left out for a cycle, so no gap is
-	// ranked (naLeftOut). Unpredicted: a gap's fill would leave edges out
+	// LeftOut: the graph has edges left out, so no gap is ranked
+	// (naLeftOut), and LeftOutWhy says why (lineage.LeftOutWhy). Unpredicted: a gap's fill would leave edges out
 	// (naLeftOutFill). For the reports' text.
-	LeftOut     bool `json:"-"`
-	Unpredicted bool `json:"-"`
+	LeftOut     bool   `json:"-"`
+	LeftOutWhy  string `json:"-"`
+	Unpredicted bool   `json:"-"`
 
 	all      []*Gap // every gap found, ranked or not (tests)
 	repeated []*Gap // the by_name gaps not raised, as repeating a version_unknown gap (tests)
@@ -225,7 +231,7 @@ var gapListCap = 20
 // GapLimits are the limits stated with every ranking.
 var GapLimits = []string{
 	"settles_if_confirmed counts the needs_review findings that get a certain verdict once the record the gap asks for is imported: affected, or, under an influence trigger, cleared when that record lets an existing measurement below the threshold count",
-	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing). A measurement already on the edge that keeps it from clearing stays there, so influence_close is not ranked, nor is influence_missing on such an edge",
+	"a fill by import can only confirm: import adds records next to the existing ones and never replaces one, so a record saying the path does not go through the gap leaves the existing record, and the verdict, as they are; for version_unknown too: an event that names another version of the table adds that version, while the run's earlier record still names the table, so what derives from it stays needs_review; settles_if_refuted is given only where an added record can show it today: an influence measurement below the threshold clears the edge (influence_missing). A measurement already on the edge that keeps it from clearing stays there, so influence_close is not ranked, nor is influence_missing on such an edge; nor does any measurement clear an edge with an end that has more than one digest, version or earlier ID (several_keys)",
 	"settles_either_way counts the findings that depend on the gap alone: confirmed, they are settled; every path to them passes the gap, so a refutation, once one can be recorded, would leave them unreached; not given for influence gaps, whose fill can be inconclusive",
 	"the suggestion is greedy: each step takes the gap that settles the most further findings, so when gaps help only together (two runs in series, for example) it can settle far fewer findings than the best combination, or none; with at most k gaps to fill, filling all of them is compared too; choosing the best k gaps is NP-hard; it counts the findings that become affected",
 	"the counts predict what the next impact run says after the fill; that run decides, and its verdicts are about the records, not about the world",
@@ -301,7 +307,13 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 		if res.Count(NeedsReview) == 0 {
 			continue
 		}
-		a := newGapAnalysis(ix, policySources(ix, res.Policy, rep.Event.Target, sources), res, opt)
+		srcs := res.srcs
+		if srcs == nil {
+			srcs = policySources(ix, res.Policy, rep.Event.Target, sources)
+		}
+		opt.target = rep.Event.Target
+		opt.notCleared = otherKeyPolicy(ix, srcs, res.Policy, opt.target)
+		a := newGapAnalysis(ix, srcs, res, opt)
 		a.exactLimit = exact
 		out[i] = a.report(k)
 		out[i].ExactLimitSource = source
@@ -313,13 +325,20 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 // numbered by their position in ix.Order(); support node 2i is "artifact i
 // is reached" and 2i+1 "artifact i carries table scope" (it derives from a
 // scope root, or is one).
+//
+// A source that is itself a finding (sourceFindings) has two positions: its
+// own, as a source, and one after every artifact of ix.Order(), for the
+// finding. That one has no edges in or out, only support: it is reached when
+// one of the source's steps is taken, and it is never affected.
 type gapAnalysis struct {
 	ix       *lineage.Index
 	p        lineage.Policy
 	opt      Options
-	order    []string
+	order    []string // ix.Order(), then the sources that are findings
+	arts     int      // how many of order are ix.Order()
 	pos      map[string]int
-	noDigest []bool // artifact i has no digest: a place or table (intoPlace)
+	srcAt    map[string]int // by source: the position of its finding
+	noDigest []bool         // artifact i has no digest: a place or table (intoPlace)
 	// exactLimit bounds the gaps analysed on copies (RankGapsN); -1, as
 	// newGapAnalysis leaves it (tests), for no limit.
 	exactLimit int
@@ -393,24 +412,40 @@ type supIn struct {
 const unreached Status = -1
 
 func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Options) *gapAnalysis {
-	order := ix.Order()
+	order := slices.Clip(ix.Order())
+	pos := make(map[string]int, len(order))
+	for i, id := range order {
+		pos[id] = i
+	}
+	srcAt := map[string]int{} // source -> the position of its finding
+	source := make(map[string]bool, len(srcs))
+	for _, s := range srcs {
+		source[s] = true
+	}
+	for _, f := range res.Findings {
+		if source[f.Artifact] {
+			srcAt[f.Artifact] = len(order)
+			order = append(order, f.Artifact)
+		}
+	}
+	arts := len(pos)
 	n := len(order)
-	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, pos: make(map[string]int, n), exactLimit: -1,
+	a := &gapAnalysis{ix: ix, p: res.Policy, opt: opt, order: order, arts: arts, pos: pos, srcAt: srcAt, exactLimit: -1,
 		isSrc: make([]bool, n), r0: make([]bool, n), reach: make([]bool, n), rt: make([]bool, n),
 		edges: ix.Graph.Edges, uncertain: lineage.HasUncertain(ix.Graph), byKey: map[string]*Gap{}}
-	for i, id := range order {
-		a.pos[id] = i
-	}
 	a.tail, a.head, a.inE = make([]int32, len(a.edges)), make([]int32, len(a.edges)), make([][]int, n)
 	for j := range a.edges {
 		a.tail[j], a.head[j] = int32(a.pos[a.edges[j].From]), int32(a.pos[a.edges[j].To])
 	}
 	a.outE = make([][]int, n)
-	for i, id := range order {
+	for i, id := range order[:arts] {
 		a.inE[i], a.outE[i] = ix.InEdgeIndices(id), ix.OutEdgeIndices(id)
 	}
 	for _, f := range res.Findings {
-		i := a.pos[f.Artifact]
+		i, src := srcAt[f.Artifact]
+		if !src {
+			i = pos[f.Artifact]
+		}
 		a.reach[i] = f.Status >= NeedsReview
 		a.r0[i] = f.Status == Affected
 		if f.Status == NeedsReview {
@@ -498,6 +533,7 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 		a.sup[2*w+1] = append(a.sup[2*w+1], supIn{from: int32(2*u + 1), labels: a.nec[j]})
 		a.sup[2*w] = append(a.sup[2*w], supIn{from: int32(2*u + 1), labels: a.nec[j]})
 	}
+	a.sourceSupport()
 	for _, g := range a.gaps {
 		switch g.Kind {
 		case GapVersionUnknown:
@@ -525,6 +561,48 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 	return a
 }
 
+// sourceSupport adds to the support graph the steps to the findings on
+// sources. No gap labels one: such a step is taken whatever its records say.
+func (a *gapAnalysis) sourceSupport() {
+	isSrc := map[string]bool{}
+	for i, src := range a.isSrc {
+		if src {
+			isSrc[a.order[i]] = true
+		}
+	}
+	for i, id := range a.order[a.arts:] {
+		n := 2 * (a.arts + i)
+		for _, st := range sourceSteps(a.ix, id, isSrc) {
+			u := a.pos[st.from]
+			if a.reach[u] {
+				a.sup[n] = append(a.sup[n], supIn{from: int32(2 * u)})
+			}
+			if st.edge >= 0 && a.rt[u] {
+				a.sup[n] = append(a.sup[n], supIn{from: int32(2*u + 1)})
+			}
+		}
+	}
+}
+
+// statusKey is the key of position i in statusesUnder.
+func (a *gapAnalysis) statusKey(i int) string {
+	if i >= a.arts {
+		return sourceKey(a.order[i])
+	}
+	return a.order[i]
+}
+
+// sourceKey is the key of the finding on source id in statusesUnder, where
+// id is the key of the source itself.
+func sourceKey(id string) string { return "\x00source\x00" + id }
+
+// keepsSource reports whether g's fill adds an edge into the source that the
+// finding at position f is on. The model does not follow such an edge, so it
+// does not count that finding as settled.
+func (a *gapAnalysis) keepsSource(g *Gap, f int) bool {
+	return f >= a.arts && slices.ContainsFunc(g.adds, func(e [2]int) bool { return e[1] == a.pos[a.order[f]] })
+}
+
 // scope finds the scope roots, as propagate does, and adds their triggers to
 // the support graph: a source that is a version of a table without one,
 // and every reached artifact that is a version of such a table, or is a
@@ -550,7 +628,7 @@ func (a *gapAnalysis) scope(srcs []string) {
 			}
 		}
 	}
-	for i, id := range a.order {
+	for i, id := range a.order[:a.arts] {
 		if !a.reach[i] || a.isSrc[i] {
 			continue
 		}
@@ -741,6 +819,17 @@ func (a *gapAnalysis) findGaps(j int) []*Gap {
 			g := a.edgeGap(GapInfluenceClose, j)
 			g.na = naMeasured
 			add(g)
+		} else if *best < a.p.Threshold {
+			// Below the threshold with its margin, and not in doubt.
+			why, form := severalKeys(a.ix, e), naSeveralKeys
+			if why == "" {
+				why, form = a.opt.notCleared, naOtherKey
+			}
+			if why != "" {
+				g := a.edgeGap(GapSeveralKeys, j)
+				g.na = fmt.Sprintf(form, why)
+				add(g)
+			}
 		}
 	case !accepted && !notVerified && !otherMethods:
 		add(a.edgeGap(GapNotAccepted, j))
@@ -1326,10 +1415,12 @@ const (
 	naManyWriters   = "several runs wrote the input; which of them wrote the version that was read is not known"
 	naWriterNoRef   = "a record without a run ID wrote the input, so the run to record it again cannot be named"
 	naCycle         = "the records would close a cycle, which import refuses"
-	naLeftOut       = "the graph has edges left out for a cycle (left_out_edges): importing a record can move edges in or out of them, and the ranking cannot predict what the import gives"
+	naLeftOut       = "the graph has edges left out %s (left_out_edges): importing a record can move edges in or out of them, and the ranking cannot predict what the import gives"
 	naLeftOutFill   = "the records would close a cycle through an edge that import is not sure of (recorded by name only, or by a run that did not complete): import would leave such edges out (left_out_edges), and the ranking cannot predict what that gives"
 	naNameVersions  = "the input has several versions in the graph, and which one was read is not known"
 	naMeasured      = "a measurement already on the edge keeps it from clearing (too close to the threshold, at or above it, or in doubt because its signature was checked and is not valid), and no import removes or replaces one"
+	naSeveralKeys   = "%s, and import takes none away, so no measurement clears this edge"
+	naOtherKey      = "%s; nothing that can be imported changes that"
 	naTooCostly     = "too costly to predict exactly (raise -gaps-exact)"
 	naTwoNoDigest   = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that wrote it (another edge) would settle the version"
 	naTwoNoDigestIn = "an attestation cannot name a version without a digest, and every event of the run names two versions; only a counted record of another completed run on this edge would lift it, or a record of another run that read it and wrote the same output (another edge) would settle that output"
@@ -1928,12 +2019,19 @@ func (a *gapAnalysis) reachBound() []int {
 	for _, f := range a.nr {
 		isNR[f] = true
 	}
+	toSource := make([]int, len(a.order)) // findings on sources one step away
+	for i := range a.order[a.arts:] {
+		for _, in := range a.sup[2*(a.arts+i)] {
+			toSource[in.from/2]++
+		}
+	}
 	ub := make([]int, len(a.order))
 	for i := len(a.order) - 1; i >= 0; i-- {
 		n := 0
 		if isNR[i] {
 			n = 1
 		}
+		n += toSource[i]
 		for _, j := range a.outE[i] {
 			n = min(n+ub[a.head[j]], len(a.nr))
 		}
@@ -2005,7 +2103,11 @@ func (a *gapAnalysis) statusesUnder(S []*Gap) (map[string]Status, bool) {
 			srcs = append(srcs, a.order[i])
 		}
 	}
-	return propagateStatuses(ix, srcs, a.p, a.opt), true
+	isSrc, roots, status, nodes := propagateFixed(ix, srcs, a.p, a.opt)
+	for _, f := range sourceFindings(ix, srcs, isSrc, roots, status, nodes, a.opt) {
+		status[sourceKey(f.Artifact)] = f.Status
+	}
+	return status, true
 }
 
 // exactAffected is affectedUnder computed by impact on a filled copy.
@@ -2015,8 +2117,8 @@ func (a *gapAnalysis) exactAffected(S []*Gap) []bool {
 		return slices.Clone(a.r0)
 	}
 	aff := slices.Clone(a.isSrc)
-	for i, id := range a.order {
-		if st[id] == Affected {
+	for i := range a.order {
+		if st[a.statusKey(i)] == Affected {
 			aff[i] = true
 		}
 	}
@@ -2528,7 +2630,7 @@ func (a *gapAnalysis) count() {
 				for w := af | mf | bf | lowering; w != 0; w &= w - 1 {
 					c := bits.TrailingZeros64(w)
 					g := chunk[c]
-					isC := (af|bf)>>c&1 == 1
+					isC := (af|bf)>>c&1 == 1 && !a.keepsSource(g, f)
 					if settled[c] != nil {
 						isC = settled[c][f]
 					}
@@ -2616,8 +2718,8 @@ func (a *gapAnalysis) settledBy(g *Gap) []bool {
 		return out
 	}
 	for _, f := range a.nr {
-		if s, ok := st[a.order[f]]; !ok || s != NeedsReview {
-			out[f] = true
+		if s, ok := st[a.statusKey(f)]; !ok || s != NeedsReview {
+			out[f] = !a.keepsSource(g, f)
 		}
 	}
 	return out
@@ -2673,6 +2775,17 @@ func applyNameGroup(g *lineage.Graph, x *Gap, gr *nameGroup) {
 	}
 }
 
+// leftOutWhy is lineage.LeftOutWhy for g.
+func leftOutWhy(g *lineage.Graph) string {
+	self := 0
+	for _, e := range g.LeftOutEdges {
+		if lineage.SelfEdge(e) {
+			self++
+		}
+	}
+	return lineage.LeftOutWhy(len(g.LeftOutEdges), self)
+}
+
 // report counts, ranks and phrases the gaps.
 func (a *gapAnalysis) report(k int) *GapReport {
 	if len(a.ix.Graph.LeftOutEdges) > 0 {
@@ -2680,7 +2793,7 @@ func (a *gapAnalysis) report(k int) *GapReport {
 		// that an import may not give.
 		k = 0
 		for _, g := range a.gaps {
-			g.na = naLeftOut
+			g.na = fmt.Sprintf(naLeftOut, leftOutWhy(a.ix.Graph))
 		}
 	} else {
 		a.count()
@@ -2691,7 +2804,9 @@ func (a *gapAnalysis) report(k int) *GapReport {
 			r.repeated = append(r.repeated, g)
 		}
 	}
-	r.LeftOut = len(a.ix.Graph.LeftOutEdges) > 0
+	if r.LeftOut = len(a.ix.Graph.LeftOutEdges) > 0; r.LeftOut {
+		r.LeftOutWhy = leftOutWhy(a.ix.Graph)
+	}
 	r.Unpredicted = slices.ContainsFunc(a.gaps, func(g *Gap) bool { return g.na == naLeftOutFill })
 	var sug []*Gap
 	settles, method := 0, ""
@@ -2917,6 +3032,8 @@ func (a *gapAnalysis) finish(g *Gap) {
 			parts = append(parts, fmt.Sprintf("record which version of %s the steps that wrote or read it used", g.table))
 		}
 		g.Action = strings.Join(parts, "; ")
+	case GapSeveralKeys:
+		g.At = GapAt{Edge: first.Key()}
 	case GapInfluenceMissing, GapInfluenceClose:
 		g.At = GapAt{Edge: first.Key()}
 		if g.na == naMeasured {
@@ -3167,7 +3284,7 @@ func (a *gapAnalysis) settledOnCopy(S []*Gap) (n int, ok bool) {
 		return 0, false
 	}
 	for _, f := range a.nr {
-		if st[a.order[f]] == Affected {
+		if st[a.statusKey(f)] == Affected {
 			n++
 		}
 	}
@@ -3351,7 +3468,7 @@ func (a *gapAnalysis) settledTogether(S []*Gap) (n int, ok bool) {
 			return 0, false
 		}
 		for _, f := range a.nr {
-			if st[a.order[f]] == Affected {
+			if st[a.statusKey(f)] == Affected {
 				n++
 			}
 		}

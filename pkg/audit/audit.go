@@ -619,9 +619,17 @@ func limitations(r *Report) []string {
 				m.N, plural(m.N, "artifact holds", "artifacts hold")))
 		}
 	}
-	if n := len(r.Coverage.Graph.LeftOutEdges); n > 0 {
-		out = append(out, fmt.Sprintf("The graph holds %d %s left out of edges for a cycle (coverage: left_out_edges). Every record on such an edge names its input without a digest, or is of a run that did not complete. %s. The gap ranking gives no numbers on such a graph: what an import would give there is not predicted.",
-			n, plural(n, "edge", "edges"), leftOutRule(r.Settings.Mode)))
+	if n, self := len(r.Coverage.Graph.LeftOutEdges), r.Coverage.Graph.SelfEdges; n > 0 {
+		why := "Every record on such an edge names its input without a digest, or is of a run that did not complete"
+		switch self {
+		case 0:
+		case n:
+			why = "Records say that the two ends of such an edge are one artifact; if one of them is wrong, a step from one thing to another is hidden there"
+		default:
+			why = "Every record on an edge left out for a cycle names its input without a digest, or is of a run that did not complete; records say that the two ends of each other one are one artifact, and if one of them is wrong, a step from one thing to another is hidden there"
+		}
+		out = append(out, fmt.Sprintf("The graph holds %d %s left out of edges %s (coverage: left_out_edges). %s. %s. The gap ranking gives no numbers on such a graph: what an import would give there is not predicted.",
+			n, plural(n, "edge", "edges"), lineage.LeftOutWhy(n, self), why, leftOutRule(r.Settings.Mode)))
 	}
 	if r.Settings.Mode == impact.ModeAncestry {
 		out = append(out, "Mode ancestry: every descendant is reported affected, whatever its evidence.")

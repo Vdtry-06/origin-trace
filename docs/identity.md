@@ -67,6 +67,17 @@ So a by-name input is never `affected` and never `cleared`; an edge from a run t
 
 Both caps apply **per edge**. An edge between the same two artifacts with another relation, for example an OpenLineage run that reads the same table and writes the same model, has its own evidence and is not capped by the by-name records of the first. OpenLineage also knows a dataset without a version by its name only, but its execution evidence is not marked `by_name`, so such an edge can be `affected`.
 
+## A join can be wrong
+
+Records are joined by what they say, and any record can say that two digests, or a version and a digest, are one content: one that is not signed, one whose signature fails, or one that is signed and mistaken. Import does not decide which record to believe, so the join is made in every case, whatever the order of import. `impact` then relies on a join only to be more careful, never less. An artifact's *keys* are its digests (one per algorithm), its labelled versions, and the IDs it had before a join (`names` with source `id`). With more than one key:
+
+- **no edge into or out of it clears.** A measurement does not say which of the keys it was of ([propagation](propagation.md#artifacts-with-several-keys));
+- **a step between its parts stays.** An edge whose two ends became one artifact is kept in `left_out_edges`;
+- **as a source of an event, it is also a finding,** `needs_review`, when a recorded step would reach it. The same holds for an artifact that the event's target names only by a name, a uri, or a dataset it is no labelled version of: any record can give an artifact such a name;
+- **a policy that is on another of its keys** than the one the event names clears nothing. Nor does a policy that is on a name, a uri or a dataset that says no version of the artifact, unless the event names the same.
+
+A wrong record can still lower `affected` to `needs_review`, add findings, or make an import fail. *Changed in v0.27.3.*
+
 ## What is never merged
 
 - **Two namespaces that may name one server.** Another port (`:5432` and `:5433`), another host name for the same server, an IP address and a name: origin-trace cannot know that they reach one database. `coverage` lists Postgres tables that have the same `{database}.{schema}.{table}` under more than one namespace as `datasets_same_name_different_namespace`, and the audit includes it among the gaps on the event's paths.

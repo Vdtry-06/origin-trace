@@ -3,7 +3,9 @@ package impact
 // Propagation over a graph with edges left out for a cycle
 // (lineage.Graph.LeftOutEdges). Such edges are recorded lineage that import
 // is not sure of, so they carry needs_review at most; with them the graph
-// has cycles, and no topological pass exists.
+// has cycles, and no topological pass exists. A self-edge (lineage.SelfEdge)
+// is there too: it leads to nothing new, and matters only for a source
+// (sourceFindings).
 
 import (
 	"slices"
@@ -208,6 +210,9 @@ func leftOutCaveats(ix *lineage.Index, isSrc map[string]bool, status map[string]
 		}
 	}
 	for _, e := range ix.Graph.LeftOutEdges {
+		if lineage.SelfEdge(e) {
+			continue // it leads nowhere else
+		}
 		if _, ok := status[e.From]; ok || isSrc[e.From] {
 			enter(e.To)
 		}

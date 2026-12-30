@@ -2,6 +2,7 @@ package impact
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -85,12 +86,60 @@ func refStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options
 	return status
 }
 
+// refSources is the definition of the findings on sources, for an event on
+// target: source src has more than one digest or version, and a recorded
+// step leads to it from a source, from what the statuses reach, or
+// from a table whose version is not known; or its own table is reached. The
+// step counts as affected in ancestry mode only, from what is affected.
+func refSources(ix *lineage.Index, src string, srcs []string, status map[string]Status, mode Mode) (Status, bool) {
+	a, _ := ix.Artifact(src)
+	keys := len(a.Digests)
+	for _, m := range a.Series {
+		if m.Version != "" {
+			keys++
+		}
+	}
+	best, found := NeedsReview, false
+	if keys < 2 {
+		return best, false
+	}
+	isSrc := map[string]bool{}
+	for _, s := range srcs {
+		isSrc[s] = true
+	}
+	roots := map[string]scopeRoot{}
+	for t := range tableRoots(ix, srcs) {
+		roots[t] = scopeRoot{}
+	}
+	roots = reachedRoots(ix, isSrc, roots, status)
+	for _, e := range ix.Graph.RecordedEdges() {
+		if e.To != src {
+			continue
+		}
+		_, scoped := roots[e.From]
+		if s, ok := status[e.From]; ok && s >= NeedsReview || scoped {
+			found = true
+			if ok && s == Affected && mode == ModeAncestry {
+				best = Affected
+			}
+		}
+	}
+	for _, m := range a.Series {
+		if t, ok := ix.Artifact(m.Series); ok && len(t.Series) == 0 && !isSrc[m.Series] {
+			if s, ok := status[m.Series]; ok && s >= NeedsReview {
+				found = true
+			}
+		}
+	}
+	return best, found
+}
+
 // TestPropertyLeftOutStatuses: with edges left out for a cycle, the statuses
 // are those of the definition, no artifact repeats on a path (but for a path
 // that ends at the scope root it starts from), consecutive hops meet or
 // start at a version or table, and the weakest hop gives the status.
 func TestPropertyLeftOutStatuses(t *testing.T) {
-	leftOut := 0
+	leftOut, onSource := 0, 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
 		addUncertain(r, c)
 		ix, issues := lineage.Build(c.g)
@@ -109,8 +158,20 @@ func TestPropertyLeftOutStatuses(t *testing.T) {
 			res := rep.Results[0]
 			srcs := ix.Resolve(c.event.Target)
 			want := refStatuses(ix, srcs, res.Policy, opt)
-			if len(res.Findings) != len(want)-len(srcs) {
-				return fmt.Sprintf("%s: %d findings, want %d", mode, len(res.Findings), len(want)-len(srcs))
+			// The sources: each a finding by its own definition, or none.
+			sources := map[string]Status{}
+			for _, src := range srcs {
+				if s, ok := refSources(ix, src, srcs, want, mode); ok {
+					sources[src] = s
+					onSource++
+				}
+			}
+			for _, src := range srcs {
+				delete(want, src)
+			}
+			maps.Copy(want, sources)
+			if len(res.Findings) != len(want) {
+				return fmt.Sprintf("%s: %d findings from %v, want %d", mode, len(res.Findings), srcs, len(want))
 			}
 			for _, f := range res.Findings {
 				if f.Status != want[f.Artifact] {
@@ -128,7 +189,10 @@ func TestPropertyLeftOutStatuses(t *testing.T) {
 					if e.From != at || e.Key() != h.Edge {
 						return fmt.Sprintf("%s: path of %s does not join: %v", mode, f.Artifact, path)
 					}
-					if at = e.To; seen[at] && !(i == len(path)-1 && at == f.Source()) {
+					if at = e.To; slices.Contains(srcs, f.Artifact) && i == len(path)-1 && at != f.Artifact {
+						at = f.Artifact // the path to its table, which reaches it
+					}
+					if seen[at] && !(i == len(path)-1 && at == f.Source()) {
 						return fmt.Sprintf("%s: %s twice on the path of %s: %v", mode, at, f.Artifact, path)
 					}
 					seen[at] = true
@@ -153,6 +217,9 @@ func TestPropertyLeftOutStatuses(t *testing.T) {
 	})
 	if leftOut < *propCases/4 {
 		t.Errorf("only %d of %d graphs have left out edges", leftOut, *propCases)
+	}
+	if onSource < *propCases/40 {
+		t.Errorf("only %d findings on a source in %d graphs", onSource, *propCases)
 	}
 }
 

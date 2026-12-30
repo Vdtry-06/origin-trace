@@ -129,6 +129,22 @@ func TestPropertyTableScope(t *testing.T) {
 		n := len(c.g.Artifacts)
 		k := 1 + r.IntN(n-1)
 		table := c.g.Artifacts[k].ID
+		// The source gets no digest: with one next to the version it is of,
+		// it has two keys, and then no measurement clears an edge out of it
+		// (severalKeys), which is not what this property is about.
+		c.g.Artifacts[0].Digests = nil
+		for j := range c.g.Edges {
+			e := &c.g.Edges[j]
+			if e.From != "N00" {
+				continue
+			}
+			for i := range e.Evidence {
+				ev := &e.Evidence[i]
+				if ev.FromDigest = ""; ev.Type == lineage.Integrity && ev.ToDigest == "" {
+					ev.Type = lineage.Execution
+				}
+			}
+		}
 		plain := clone(t, c.g)
 		c.g.Artifacts[0].Series = []lineage.Membership{{Series: table, Version: "v1", Basis: lineage.BasisName, Source: lineage.SourceGraphV0}}
 		c.g.Policies[0].Source = table // a table's policy applies to its versions

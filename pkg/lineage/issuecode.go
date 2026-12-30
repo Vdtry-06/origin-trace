@@ -55,6 +55,7 @@ const (
 	CodeInvalidArtifact      IssueCode = "invalid_artifact"
 	CodeInvalidEdge          IssueCode = "invalid_edge"
 	CodeSelfEdge             IssueCode = "self_edge_ignored"
+	CodeSelfEdgeKept         IssueCode = "self_edge_kept"
 	CodeClaimedAtNotRFC3339  IssueCode = "claimed_at_not_rfc3339"
 	CodeURICredentialRemoved IssueCode = "uri_credentials_removed"
 	CodeURICredentialDropped IssueCode = "uri_with_credentials_not_recorded"
@@ -102,7 +103,7 @@ func IssueCodes() []IssueCode {
 		CodeNotProvenance, CodeProvenanceInvalid, CodeNoResolvedDependencies, CodeDependencySkipped,
 		CodeDependencyIsSubject, CodeVersionAnnotation, CodeKindChanged, CodeKindKept, CodeRecordedAsTable, CodeRecordedByURI,
 		CodeInvalidSignature, CodeSignerOutOfScope, CodeSignedNamesByID, CodeNotInSubject, CodeDuplicateMeasurement, CodeParseWarning,
-		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeClaimedAtNotRFC3339,
+		CodeExistingGraphInvalid, CodeInvalidArtifact, CodeInvalidEdge, CodeSelfEdge, CodeSelfEdgeKept, CodeClaimedAtNotRFC3339,
 		CodeURICredentialRemoved, CodeURICredentialDropped, CodeURINormalized, CodeURINotRecorded, CodeURIAmbiguous,
 		CodeJoinedByURI, CodeJoinedByTableName, CodeDigestFacetUnusable, CodeDigestNotRecorded,
 		CodeDigestOtherVersion, CodeVersionInTwoArtifacts, CodeValidEvidenceKept, CodeCycle, CodeTableWithAndWithoutVersion, CodeDigestAlgorithmUnmatched, CodeGraphValidation,

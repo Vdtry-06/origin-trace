@@ -37,7 +37,9 @@ const SourceID = "id"
 //
 // Edges are rewritten to the new IDs. Two edges that become one (same ends
 // and relation) keep the evidence of both, equal evidence once (AddEvidence).
-// An edge whose ends become one artifact is dropped, with a warning.
+// An edge whose ends become one artifact is kept as an edge from it to
+// itself (SelfEdge): SplitUncertain leaves it out of Edges, not out of the
+// graph.
 //
 // The artifacts from index fresh on are the ones this import added: kinds
 // are warned about only for an artifact they are part of.
@@ -149,11 +151,8 @@ func ReassembleIndexed(g *Graph, fresh int) (map[string]string, map[EdgeKey]int,
 	edges := make([]Edge, 0, len(g.Edges))
 	for _, e := range g.Edges {
 		from, to := cmp.Or(rename[e.From], e.From), cmp.Or(rename[e.To], e.To)
-		if from == to && e.From != e.To {
-			issues = append(issues, Issue{Severity: "warning", Where: "edge " + e.Key(), Code: CodeSelfEdge,
-				Message: fmt.Sprintf("%s and %s are one artifact, %s; the edge between them is dropped", e.From, e.To, from)})
-			continue
-		}
+		// An edge whose two ends are one artifact now stays: the record that
+		// joined them may be wrong. SplitUncertain leaves it out of edges.
 		e.From, e.To = from, to
 		k := EdgeKey{from, to, e.Relation}
 		j, seen := at[k]

@@ -70,13 +70,15 @@ An edge states that `to` was derived, at least in part, from `from`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle in `edges` is an error. |
+| `from`, `to` | string | yes | Artifact IDs. An unknown ID, or a self-edge or a cycle in `edges`, is an error. |
 | `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. The relation is a label: `impact` never reads it to decide how an event propagates (that comes from the evidence). Empty or missing → error. |
 | `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 **Edge key.** Output names an edge by its key, `from -[relation]-> to`: the `edge` of each hop in `impact` and `audit`, coverage items, provenance conflicts, `verify` findings and validation messages. When `from`, `relation` or `to` contains ` -[`, `]-> ` or `"`, all three parts are written as Go-quoted strings instead, as in `"x -[r]-> y" -["r"]-> "z"`. A key in the plain form never starts with `"`, so each key stands for exactly one `(from, relation, to)`. Two edges with the same `from`, `relation` and `to` have the same key.
 
 **Edges left out for a cycle.** `left_out_edges` holds the edges that import keeps out of `edges` because they lie on a cycle and every record on them names the input without a digest or is of a run that did not complete ([importing](importing.md#uncertain-edges-on-a-cycle)). They have the same fields. They are recorded lineage: `impact` follows them, needs review at most ([propagation](propagation.md#edges-left-out-for-a-cycle)), `key_revoked` and `verify` read their evidence, and `coverage` lists them. Absent when there is none. *Added in v0.27.1;* earlier releases refuse a graph that has the field.
+
+Since v0.27.3, `left_out_edges` also holds the self-edges (`from` equal to `to`): an edge whose two ends later records joined into one artifact, whatever its evidence ([identity](identity.md#a-join-can-be-wrong)). Earlier releases refuse a graph that has one (`self-derivation`).
 
 ## Evidence
 
@@ -193,9 +195,9 @@ An artifact's status is the best path from the source, where each path is as str
 | Check | Severity |
 |---|---|
 | Artifact `id` empty or duplicate | error |
-| Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
+| Edge with an unknown `from` / `to`, a self-edge outside `left_out_edges`, or an empty `relation` | error |
 | Cycle in `edges` | error |
-| An edge of `left_out_edges` that is sure, that is also in `edges` or listed twice, or that lies on no cycle of the recorded edges; or that fails a check for edges | error |
+| An edge of `left_out_edges` that is sure and not a self-edge, that is also in `edges` or listed twice, or that lies on no cycle of the recorded edges; or that fails a check for edges | error |
 | Unknown evidence `type` or `verification`; `claimed_at` or `signed_at` not RFC 3339 | error |
 | `checks.signature` not one of its values; `checks.identity` missing when the signature is `valid`, or set when it is not; `identity_mismatch` or `valid_at_signing_revoked_now` without `checks`; `valid_at_signing_revoked_now` without `signed_at` | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |

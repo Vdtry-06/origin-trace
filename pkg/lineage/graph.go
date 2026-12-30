@@ -226,7 +226,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 	}
 
-	checkEdge := func(e Edge) bool {
+	checkEdge := func(e Edge, leftOut bool) bool {
 		where := "edge " + e.Key()
 		okFrom, okTo := ix.has(e.From), ix.has(e.To)
 		if !okFrom {
@@ -235,7 +235,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		if !okTo {
 			errf(where, "unknown artifact %q", e.To)
 		}
-		if e.From == e.To {
+		if SelfEdge(e) && !leftOut {
 			errf(where, "self-derivation")
 		}
 		if e.Relation == "" {
@@ -346,7 +346,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		return okFrom && okTo
 	}
 	for i, e := range g.Edges {
-		if checkEdge(e) {
+		if checkEdge(e, false) {
 			ix.out[e.From] = append(ix.out[e.From], i)
 			ix.in[e.To] = append(ix.in[e.To], i)
 		}
@@ -360,7 +360,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		comp := components(slices.Concat(g.Edges, g.LeftOutEdges))
 		for i, e := range g.LeftOutEdges {
 			where := "left out edge " + e.Key()
-			if checkEdge(e) {
+			if checkEdge(e, true) {
 				ix.leftOut[e.From] = append(ix.leftOut[e.From], len(g.Edges)+i)
 				ix.leftIn[e.To] = append(ix.leftIn[e.To], len(g.Edges)+i)
 			}
@@ -369,8 +369,8 @@ func Build(g *Graph) (*Index, []Issue) {
 				errf(where, "the edge is recorded twice")
 			}
 			keys[k] = true
-			if !Uncertain(e) {
-				errf(where, "only an edge whose every record names the input without a digest (by_name) or is of a run that did not complete (outcome) can be left out")
+			if !SelfEdge(e) && !Uncertain(e) {
+				errf(where, "only an edge whose every record names the input without a digest (by_name) or is of a run that did not complete (outcome), or whose two ends are one artifact, can be left out")
 			}
 			if comp[e.From] != comp[e.To] {
 				errf(where, "the edge is not on a cycle of the recorded edges, so it belongs in edges")
@@ -666,13 +666,19 @@ func (e Edge) DeclaredOnly() bool {
 	return true
 }
 
+// fromAnother reports whether recorded edge j is not a self-edge.
+func (ix *Index) fromAnother(j int) bool {
+	e, _ := ix.Graph.RecordedEdge(j)
+	return !SelfEdge(*e)
+}
+
 // ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no
 // incoming recorded edge, in graph order. Their inputs are not recorded, so no
 // revocation can be traced to them.
 func (ix *Index) ModelsWithoutInputs() []string {
 	var out []string
 	for _, a := range ix.Graph.Artifacts {
-		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && len(ix.leftIn[a.ID]) == 0 {
+		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && !slices.ContainsFunc(ix.leftIn[a.ID], ix.fromAnother) {
 			out = append(out, a.ID)
 		}
 	}

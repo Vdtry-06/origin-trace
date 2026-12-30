@@ -260,6 +260,9 @@ type PolicyResult struct {
 	// scopeNotes explain the table-scope roots that paths brought in;
 	// Analyze adds them to the report's notes.
 	scopeNotes []string
+	// srcs is where Analyze started the propagation; nil in a result built
+	// elsewhere (tests).
+	srcs []string
 }
 
 // Count returns how many findings have status s.
@@ -350,6 +353,12 @@ type Options struct {
 	// unmargined: decide returns needs_review instead of cleared when the
 	// clearing measurement has no margin (markNoMargin).
 	unmargined bool
+	// target is the event's target as Analyze resolved it.
+	target string
+	// notCleared, when set, is why decide's cleared counts as needs_review
+	// on every edge: the policy may not be about what the event names
+	// (otherKeyPolicy).
+	notCleared string
 }
 
 // Analyze computes the impact of ev on the lineage in ix.
@@ -421,6 +430,7 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	var policies []lineage.Policy
+	var uncovered []string // the sources that none of policies applies to
 	switch ev.Type {
 	case lineage.ArtifactRevoked:
 		policies = []lineage.Policy{{ID: "builtin:artifact-revoked", Source: ev.Target, Trigger: lineage.TriggerUse}}
@@ -436,14 +446,27 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 		if len(policies) == 0 {
 			policies = []lineage.Policy{{ID: "builtin:default-use", Source: ev.Target, Trigger: lineage.TriggerUse}}
 			rep.Notes = append(rep.Notes, fmt.Sprintf("no policy attached to %s; defaulting to use trigger", ev.Target))
+		} else if opt.PolicyID == "" {
+			uncovered = withoutPolicy(ix, policies, ev.Target, sources)
 		}
 	}
 
+	if len(uncovered) > 0 {
+		policies = append(policies, lineage.Policy{ID: "builtin:default-use", Source: ev.Target, Trigger: lineage.TriggerUse})
+		rep.Notes = append(rep.Notes, fmt.Sprintf("no policy attached to %s, which %s names; defaulting to use trigger for %s",
+			shortList(uncovered, 10), ev.Target, plural(len(uncovered), "it", "them")))
+	}
+	opt.target = ev.Target
 	seen := map[string]bool{}
 	noMargin := 0
-	for _, p := range policies {
+	for i, p := range policies {
 		srcs := policySources(ix, p, ev.Target, sources)
+		if len(uncovered) > 0 && i == len(policies)-1 {
+			srcs = uncovered
+		}
+		opt.notCleared = otherKeyPolicy(ix, srcs, p, ev.Target)
 		res := propagate(ix, srcs, p, opt)
+		res.srcs = srcs
 		noMargin += markNoMargin(ix, srcs, p, opt, res.Findings)
 		for _, n := range res.scopeNotes {
 			if !seen[n] {
@@ -533,11 +556,14 @@ func unknownTarget(ix *lineage.Index, target string) error {
 
 // policiesFor returns the policies attached to the target, to its series
 // (when the target is one version) and to each of its versions, without
-// duplicates, in graph order.
+// duplicates, in graph order. A policy is attached to an artifact, however
+// it names it: one on t@v1 applies after a record gives that version a
+// digest, and so another ID.
 func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.Policy {
 	names := map[string]bool{target: true}
+	isSource := map[string]bool{}
 	for _, s := range sources {
-		names[s] = true
+		names[s], isSource[s] = true, true
 		if a, ok := ix.Artifact(s); ok {
 			for _, m := range a.Series {
 				names[m.Series] = true // the table's policies apply to each of its versions
@@ -546,7 +572,7 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 	}
 	var out []lineage.Policy
 	for _, p := range ix.Graph.Policies {
-		if names[p.Source] {
+		if names[p.Source] || slices.ContainsFunc(ix.Resolve(p.Source), func(id string) bool { return isSource[id] }) {
 			out = append(out, p)
 		}
 	}
@@ -554,17 +580,86 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 }
 
 // policySources returns where a policy's propagation starts: every source
-// of the event, unless the policy is attached to one version only.
+// of the event, unless the policy is attached to one version only, by any
+// of its keys (Artifact.HasKey).
 func policySources(ix *lineage.Index, p lineage.Policy, target string, sources []string) []string {
 	if p.Source == target {
 		return sources
 	}
 	for _, s := range sources {
-		if s == p.Source {
-			return []string{s}
+		if a, _ := ix.Artifact(s); a.HasKey(p.Source) {
+			if len(ix.Versions(s)) == 0 {
+				return []string{s}
+			}
+			// A dataset: its policy is also on its versions.
+			of := map[string]bool{}
+			for _, id := range ix.Resolve(p.Source) {
+				of[id] = true
+			}
+			return slices.DeleteFunc(slices.Clone(sources), func(id string) bool { return !of[id] })
 		}
 	}
 	return sources // attached to the series of a targeted version
+}
+
+// withoutPolicy returns the sources that no policy of ps starts from: the
+// versions of a dataset, say, when only another version has a policy of its
+// own. An event on one of them alone would use the default policy, so an
+// event on the dataset does too, for them.
+func withoutPolicy(ix *lineage.Index, ps []lineage.Policy, target string, sources []string) []string {
+	covered := map[string]bool{}
+	for _, p := range ps {
+		for _, s := range policySources(ix, p, target, sources) {
+			covered[s] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(sources), func(s string) bool { return covered[s] })
+}
+
+// otherKeyPolicy says why p cannot clear anything for an event on target,
+// or "". A source with more than one key (Artifact.KeyCount) may be two
+// things that a wrong record joined, and a policy may be attached to it by
+// a name or a place that a wrong record gave it: then p may be about the other thing,
+// and the measurements it accepts say nothing about what the event names.
+func otherKeyPolicy(ix *lineage.Index, srcs []string, p lineage.Policy, target string) string {
+	if p.Trigger == lineage.TriggerUse || p.Source == target {
+		return ""
+	}
+	pd, okP := lineage.FullDigest(p.Source)
+	td, okT := lineage.FullDigest(target)
+	if okP && target == lineage.DigestID(pd) || okT && p.Source == lineage.DigestID(td) {
+		return "" // one digest, in full and as an ID
+	}
+	for _, s := range srcs {
+		a, _ := ix.Artifact(s)
+		if a.KeyCount() > 1 {
+			return fmt.Sprintf("policy %s is on %s, and the event names %s as %s: records say they are one artifact, but the policy may be about another, so never cleared", p.ID, p.Source, s, target)
+		}
+		if !namedByKey(a, p.Source) {
+			return fmt.Sprintf("policy %s is on %s, which is only a name or a place that a record gave %s, so never cleared", p.ID, p.Source, s)
+		}
+	}
+	return ""
+}
+
+// severalKeys says which ends of e have more than one key
+// (Artifact.KeyCount), or "". Such an artifact may be two things that a
+// wrong record joined, and a measurement does not say which of them it was
+// of: it clears no edge of either.
+func severalKeys(ix *lineage.Index, e lineage.Edge) string {
+	var ends []string
+	for _, id := range []string{e.From, e.To} {
+		if a, _ := ix.Artifact(id); a.KeyCount() > 1 {
+			ends = append(ends, id)
+		}
+	}
+	switch len(ends) {
+	case 0:
+		return ""
+	case 1:
+		return ends[0] + " has more than one digest, version or earlier ID"
+	}
+	return strings.Join(ends, " and ") + " each have more than one digest, version or earlier ID"
 }
 
 func filterPolicy(ps []lineage.Policy, id string) []lineage.Policy {
@@ -721,6 +816,16 @@ func verdict(ix *lineage.Index, e lineage.Edge, p lineage.Policy, opt Options) (
 	if invalidByName && s == Cleared {
 		s = NeedsReview
 		note += "; a record with an invalid signature names the input without a digest, so never cleared"
+	}
+	if s == Cleared {
+		// Not in doubt, but it may be about something else.
+		if ends := severalKeys(ix, e); ends != "" {
+			s = NeedsReview
+			note += "; " + ends + ", and the measurement does not say which it was of, so never cleared"
+		} else if opt.notCleared != "" {
+			s = NeedsReview
+			note += "; " + opt.notCleared
+		}
 	}
 	if len(outcomes) > 0 && s != Cleared {
 		// Only runs that did not complete record the edge: the input was
@@ -1132,7 +1237,12 @@ const (
 // not depend on how many passes it took.
 func propagate(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) PolicyResult {
 	isSrc, roots, status, nodes := propagateFixed(ix, srcs, p, opt)
-	return propagateResult(ix, isSrc, roots, status, nodes, p)
+	res := propagateResult(ix, isSrc, roots, status, nodes, p)
+	if fs := sourceFindings(ix, srcs, isSrc, roots, status, nodes, opt); len(fs) > 0 {
+		res.Findings = append(res.Findings, fs...)
+		sortFindings(res.Findings)
+	}
+	return res
 }
 
 // propagateStatuses is propagate without the report: only the status of
