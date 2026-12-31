@@ -16,7 +16,7 @@ import (
 //   - any other text is an ID;
 //   - else a version (series@version), an ID the artifact had before, or the
 //     OpenLineage namespace/name of a place, or of a version of one, without
-//     digests: its ID is made from that name;
+//     digests, when that text alone gives its uri (spellsPlace);
 //   - else a digest of another length than its algorithm's, as an artifact
 //     has it. When an ID or a name found another artifact, that is an error.
 //
@@ -55,7 +55,7 @@ func NewResolver(artifacts []Artifact) *Resolver {
 		for _, n := range a.Names {
 			// On content, an OpenLineage name is only what a record says the
 			// content is; on a place, it is what the ID was made from.
-			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName || n.Source == SourceOpenLineage && len(a.Digests) == 0 {
+			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName || n.Source == SourceOpenLineage && len(a.Digests) == 0 && spellsPlace(a, n.Name) {
 				add(r.byName, n.Name, i)
 			} else {
 				add(r.byRecord, n.Name, i)
@@ -63,6 +63,36 @@ func NewResolver(artifacts []Artifact) *Resolver {
 		}
 	}
 	return r
+}
+
+// spellsPlace reports whether text, an OpenLineage namespace/name with
+// "@version" for a version, is another spelling of the uri of place a, or
+// of the place a is a version of. It reads the text alone, so no record can
+// make a text name another place: s3://b//k is the object with key "/k",
+// although an event that names that key is imported as the place s3://b/k.
+func spellsPlace(a Artifact, text string) bool {
+	uri := func(s string) string {
+		if path, ok := strings.CutPrefix(s, "file/"); ok { // namespace "file", name = path
+			s = "file://" + path
+		}
+		u, err := NormalizeURI(s)
+		if err != nil {
+			return ""
+		}
+		return u
+	}
+	if u := uri(text); u != "" && (u == a.ID || u == a.URI) {
+		return true
+	}
+	for _, m := range a.Series {
+		if m.Version == "" {
+			continue
+		}
+		if place, ok := strings.CutSuffix(text, "@"+m.Version); ok && m.Series != "" && uri(place) == m.Series {
+			return true
+		}
+	}
+	return false
 }
 
 // Find returns the index of the artifact text names. digest is the

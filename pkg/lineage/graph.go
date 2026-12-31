@@ -77,6 +77,9 @@ type Index struct {
 	names           map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
 	digests         map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
 	digestIDs       map[string][]string // the ID a digest gives -> artifact IDs
+	// joined: series -> IDs of the artifacts that had it as an earlier ID;
+	// joinedVersions: the versions of those (joinTables). Mostly empty.
+	joined, joinedVersions map[string][]string
 	// twoVersions: RunTwoVersions of Graph, by run, side and dataset,
 	// computed on first use (Index.TwoVersions).
 	twoVersions *twoVersionsOnce
@@ -226,6 +229,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			}
 		}
 	}
+	ix.joinTables()
 	for id, as := range ix.series {
 		if _, ok := ix.versions[id]; ok {
 			errf("artifact "+as[0], "series %q is also a version", id)
@@ -502,15 +506,87 @@ func (ix *Index) Resolve(target string) []string {
 	}
 	for _, id := range ix.names[target] {
 		add(id)
-		for _, v := range ix.series[id] {
+		for _, v := range ix.Versions(id) {
 			add(v)
 		}
 	}
 	return out
 }
 
-// Versions returns the IDs of the versions of series, in graph order.
-func (ix *Index) Versions(series string) []string { return ix.series[series] }
+// joinTables finds the series that are an earlier ID of an artifact: a
+// table that a record joined to something else since, so that its ID
+// changed. Its versions still name it by the ID it had.
+func (ix *Index) joinTables() {
+	var maybe []string
+	for series := range ix.series {
+		if len(ix.names[series]) > 0 || len(ix.digestIDs[series]) > 0 {
+			maybe = append(maybe, series)
+		}
+	}
+	slices.Sort(maybe)
+	for _, series := range maybe {
+		now, isID := ix.artifacts[series]
+		var tables []string
+		for _, id := range ix.names[series] {
+			if id != series && slices.ContainsFunc(ix.artifacts[id].Names, func(n Name) bool { return n.Source == SourceID && n.Name == series }) {
+				tables = append(tables, id)
+			}
+		}
+		for _, id := range ix.digestIDs[series] {
+			if id != series && !slices.Contains(tables, id) && !(isID && shareKey(now, ix.artifacts[id])) {
+				tables = append(tables, id)
+			}
+		}
+		if len(tables) == 0 {
+			continue
+		}
+		if ix.joined == nil {
+			ix.joined, ix.joinedVersions = map[string][]string{}, map[string][]string{}
+		}
+		ix.joined[series] = tables
+		for _, t := range tables {
+			if _, ok := ix.joinedVersions[t]; !ok {
+				ix.joinedVersions[t] = slices.Clone(ix.series[t])
+			}
+			for _, v := range ix.series[series] {
+				if v != t && !slices.Contains(ix.joinedVersions[t], v) {
+					ix.joinedVersions[t] = append(ix.joinedVersions[t], v)
+				}
+			}
+		}
+	}
+}
+
+// Versions returns the IDs of the versions of the artifact with ID id: those
+// whose series is id, in graph order, then those whose series is an ID it
+// had before a record joined it to another artifact.
+func (ix *Index) Versions(id string) []string {
+	if vs, ok := ix.joinedVersions[id]; ok {
+		return vs
+	}
+	return ix.series[id]
+}
+
+// Tables returns the IDs of the artifacts that are the series of a, each
+// once: the one whose ID the series is, or that had that ID before (see
+// Versions). It is empty when the graph has only versions of the series.
+func (ix *Index) Tables(a Artifact) []string {
+	var out []string
+	add := func(id string) {
+		if id != a.ID && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	for _, m := range a.Series {
+		if ix.has(m.Series) {
+			add(m.Series)
+		}
+		for _, id := range ix.joined[m.Series] {
+			add(id)
+		}
+	}
+	return out
+}
 
 // VersionNames returns every name a version of series can be addressed by:
 // for each version in graph order, its ID, then each series@version it is

@@ -241,9 +241,7 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 			out.AddName(n)
 		}
 		for _, m := range a.Series {
-			if m.Version != "" || m.Series != id {
-				out.AddVersion(m)
-			}
+			out.AddVersion(m)
 		}
 		out.Name = minSet(out.Name, a.Name)
 		out.URI = minSet(out.URI, a.URI)
@@ -260,6 +258,22 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 		if r > rank || r == rank && preferKind(a.Kind, out.Kind) {
 			rank, out.Kind = r, a.Kind
 		}
+	}
+	// An artifact is not a version of itself: neither of its ID nor of one
+	// that its digests give, which is its ID in another order of the records.
+	out.Series = slices.DeleteFunc(out.Series, func(m Membership) bool {
+		if m.Version != "" {
+			return false
+		}
+		for alg, hex := range out.Digests {
+			if m.Series == DigestID(joinDigest(alg, hex)) {
+				return true
+			}
+		}
+		return m.Series == id
+	})
+	if len(out.Series) == 0 {
+		out.Series = nil
 	}
 	out.KindAssumed = rank == 2
 	for _, i := range idx {

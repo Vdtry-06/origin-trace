@@ -49,6 +49,8 @@ func TestResolver(t *testing.T) {
 		{ID: "twin1", Digests: DigestSet(digestOf("9"))}, {ID: "twin2", Digests: DigestSet(digestOf("9"))},
 		{ID: "v0", Names: []Name{{Name: "was", Basis: BasisName, Source: SourceGraphV0}, {Name: "given", Basis: BasisDigest, Source: SourceInToto}}},
 		{ID: "file:///a", Names: []Name{{Name: "file//a", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "s3://b/k", Names: []Name{{Name: "s3://b//k", Basis: BasisName, Source: SourceOpenLineage}, {Name: "S3://b/k/", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "s3://b/v@1", Series: []Membership{{Series: "s3://b/v", Version: "1"}}, Names: []Name{{Name: "s3://b//v@1", Basis: BasisName, Source: SourceOpenLineage}, {Name: "s3://b/v/@1", Basis: BasisName, Source: SourceOpenLineage}}},
 		{ID: "content", Digests: DigestSet(digestOf("8")), Names: []Name{{Name: "file//b", Basis: BasisName, Source: SourceOpenLineage}}},
 	})
 	for _, k := range []struct {
@@ -75,6 +77,10 @@ func TestResolver(t *testing.T) {
 		{text: "given", err: "only a name that a record gave v0"},
 		{text: "was", want: 11},
 		{text: "file//a", want: 12},
+		{text: "s3://b//k", err: "only a name that a record gave s3://b/k"}, // the object with key "/k"
+		{text: "S3://b/k/", want: 13},
+		{text: "s3://b//v@1", err: "only a name that a record gave s3://b/v@1"},
+		{text: "s3://b/v/@1", want: 14},
 		{text: "file//b", err: "only a name that a record gave content"},
 		{text: "", err: "matches no artifact"},
 	} {

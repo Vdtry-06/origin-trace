@@ -55,9 +55,9 @@ func sourceSteps(ix *lineage.Index, id string, isSrc map[string]bool) []sourceSt
 		}
 	}
 	a, _ := ix.Artifact(id)
-	for _, series := range seriesOf(a) {
-		if t, ok := ix.Artifact(series); ok && len(t.Series) == 0 && !isSrc[series] {
-			out = append(out, sourceStep{-1, series})
+	for _, table := range ix.Tables(a) {
+		if !isSrc[table] {
+			out = append(out, sourceStep{-1, table})
 		}
 	}
 	return out
@@ -82,7 +82,7 @@ func stepTaken(st sourceStep, isSrc map[string]bool, roots map[string]scopeRoot,
 func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status, nodes map[string]*pathNode, opt Options) []Finding {
 	var out []Finding
 	for _, id := range srcs {
-		if !uncertainSource(ix, opt.target, id) {
+		if opt.looseSources == "" && !uncertainSource(ix, opt.target, id) {
 			continue
 		}
 		steps := sourceSteps(ix, id, isSrc)
@@ -103,7 +103,7 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 		if i < 0 {
 			continue
 		}
-		st, note := steps[i], uncertainSourceNote(ix, opt.target, id, s)
+		st, note := steps[i], uncertainSourceNote(ix, opt, id, s)
 		parent := nodes[st.from]
 		if st.edge < 0 {
 			// No edge leads from a table to its versions: the path is the
@@ -139,7 +139,11 @@ func sourceFinding(id string, n *pathNode) Finding {
 }
 
 // uncertainSourceNote says why source id is a finding too.
-func uncertainSourceNote(ix *lineage.Index, target, id string, s Status) string {
+func uncertainSourceNote(ix *lineage.Index, opt Options, id string, s Status) string {
+	target := opt.target
+	if !uncertainSource(ix, target, id) {
+		return fmt.Sprintf("%s: if that record is wrong, only one of the sources has the policy, and %s derives from the other, so %s", opt.looseSources, id, s)
+	}
 	a, _ := ix.Artifact(id)
 	why := "is not a key of it"
 	if a.KeyCount() <= 1 && namedByKey(a, target) {

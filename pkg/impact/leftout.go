@@ -137,16 +137,11 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 			return
 		}
 		a, _ := ix.Artifact(id)
-		if len(a.Series) == 0 {
-			for _, v := range ix.Versions(id) {
-				enter(v, v)
-			}
-			return
+		for _, v := range ix.Versions(id) {
+			enter(v, v)
 		}
-		for _, series := range seriesOf(a) {
-			if t, ok := ix.Artifact(series); ok && len(t.Series) == 0 {
-				enter(series, series)
-			}
+		for _, table := range ix.Tables(a) {
+			enter(table, table)
 		}
 	}
 	for i, si := 0, 0; i < len(queue) || si < len(scoped); {

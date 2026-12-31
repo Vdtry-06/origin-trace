@@ -1,8 +1,10 @@
 package impact
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,4 +216,78 @@ func TestPropertyTableScope(t *testing.T) {
 		}
 		return ""
 	})
+}
+
+// joinTables gives every table of c that has versions, but not the event's
+// source, another ID, with its own as an earlier one: what an import leaves
+// when a record joins the table to another artifact. It returns the new IDs.
+func joinTables(c *propCase) map[string]string {
+	ids := map[string]string{}
+	for i, a := range c.g.Artifacts {
+		if a.ID == c.event.Target || len(a.Series) > 0 || !slices.ContainsFunc(c.g.Artifacts, func(v lineage.Artifact) bool { return v.InSeries(a.ID) }) {
+			continue
+		}
+		ids[a.ID] = "joined-" + a.ID
+		c.g.Artifacts[i].ID = ids[a.ID]
+		c.g.Artifacts[i].Names = append(slices.Clone(a.Names), lineage.Name{Name: a.ID, Basis: lineage.BasisName, Source: lineage.SourceID})
+	}
+	for _, es := range [][]lineage.Edge{c.g.Edges, c.g.LeftOutEdges} {
+		for i := range es {
+			es[i].From, es[i].To = cmp.Or(ids[es[i].From], es[i].From), cmp.Or(ids[es[i].To], es[i].To)
+		}
+	}
+	return ids
+}
+
+// TestPropertyJoinedTableScope: a table whose ID changed when a record
+// joined it keeps its versions, and they their table: every status is what
+// it was, with or without edges left out. (Use trigger: a measurement does
+// not clear an edge of an artifact with several keys.)
+func TestPropertyJoinedTableScope(t *testing.T) {
+	tables, scoped := 0, 0
+	forEachCase(t, func(t *testing.T, r *rand.Rand, c *propCase) string {
+		addUncertain(r, c)
+		p := lineage.Policy{ID: "p", Source: c.event.Target, Trigger: lineage.TriggerUse}
+		c.g.Policies = []lineage.Policy{p}
+		statuses := func() map[string]Status {
+			ix, issues := lineage.Build(c.g)
+			if lineage.HasErrors(issues) {
+				t.Fatalf("invalid graph: %v", issues)
+			}
+			return propagateStatuses(ix, []string{c.event.Target}, p, Options{Mode: ModeEvidence})
+		}
+		before := statuses()
+		ids := joinTables(c)
+		after := statuses()
+		for id, s := range before {
+			if got, ok := after[cmp.Or(ids[id], id)]; !ok || got != s {
+				return fmt.Sprintf("%s is %v (listed %v) after its table was joined, was %v", id, got, ok, s)
+			}
+		}
+		if len(after) != len(before) {
+			return fmt.Sprintf("%d artifacts reached, were %d", len(after), len(before))
+		}
+		tables += len(ids)
+		for id := range ids {
+			if _, ok := before[id]; ok {
+				scoped++
+			}
+		}
+		return ""
+	})
+	if tables == 0 || scoped == 0 {
+		t.Errorf("%d tables joined, %d of them reached", tables, scoped)
+	}
+}
+
+// TestPropertyGapLeverageJoinedTables is TestPropertyGapLeverageExhaustive
+// with the tables joined: no ranked gap counts more than its fill gives.
+func TestPropertyGapLeverageJoinedTables(t *testing.T) {
+	var stats [3]int
+	tables := 0
+	forEachCase(t, leverageCheck(&stats, func(_ *testing.T, _ *rand.Rand, c *propCase) { tables += len(joinTables(c)) }))
+	t.Logf("checked: %d confirmations, %d refutations, %d either-way counts", stats[0], stats[1], stats[2])
+	if stats[0] == 0 || tables == 0 {
+		t.Errorf("%d confirmations checked, %d tables joined", stats[0], tables)
+	}
 }

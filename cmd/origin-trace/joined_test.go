@@ -327,6 +327,99 @@ func joinCases() []joinCase {
 			base: func(c *e2e) [][]string {
 				return [][]string{c.joinRun(1, "COMPLETE", joinDS("t", "v1"), joinDS("m", "", m)), c.joinRun(2, "COMPLETE", joinDS("t", "v2"), joinDS("z", "", x)), c.joinInfluence(joinScore{"ns/t@v2", x, 0.001})}
 			}, pol: []lineage.Policy{{ID: "licence", Source: "ns/t@v1", Trigger: lineage.TriggerUse}, joinPolicy("ns/t@v2")}},
+		{name: "name of the version with a policy", event: "dataset_right_revoked:ns/t", want: "ns/t@v2", kinds: joinAll, extra: joinSubjects(joinDesc("ns/t@v2", "", x)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinRun(1, "COMPLETE", joinDS("t", "v1", x), joinDS("t", "v2"))}
+			}, pol: []lineage.Policy{joinPolicy("ns/t@v2")}},
+		{name: "name of the version with a policy, before the other", event: "dataset_right_revoked:ns/t", want: x, kinds: joinAll, extra: joinSubjects(joinDesc("ns/t@v1", "", x)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinRun(1, "COMPLETE", joinDS("t", "v1"), joinDS("t", "v2", x))}
+			}, pol: []lineage.Policy{{ID: "licence", Source: "ns/t@v1", Trigger: lineage.TriggerUse}}},
+		{name: "table by the text of a typed target", event: "dataset_right_revoked:postgres://H:5432/db.s.t", want: m, kinds: joinAll,
+			extra: joinSubjects(joinDesc("postgres://H:5432/db.s.t", "", y)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinRun(1, "COMPLETE", joinIn("postgres://h:5432", "db.s.t", ""), joinDS("m", "", m))}
+			}},
+		{name: "uri that is the ID a digest gives", event: "dataset_right_revoked:n", want: m, kinds: joinAll, extra: joinTwo(d, joinSHA("9")),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinAtt(joinDesc("q", "", y), joinDesc("n", "", d), false), c.joinAtt(desc(m), joinDesc("", lineage.DigestID(d), x), false)}
+			}},
+		{name: "uri that is the ID of its own digest", event: "dataset_right_revoked:" + d, want: m, kinds: joinAll, extra: joinTwo(d, joinSHA("9")),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinAtt(desc(m), joinDesc("n", lineage.DigestID(d), d), false)}
+			}},
+	}
+}
+
+// joinIn is joinDS in namespace ns.
+func joinIn(ns, name, version string) string {
+	return strings.Replace(joinDS(name, version), `"namespace":"ns"`, fmt.Sprintf(`"namespace":%q`, ns), 1)
+}
+
+// TestInfluenceNameOfAnotherObject: S3 keys "k" and "/k" are two objects. An
+// event that names the second is imported as a name of the first; a report
+// on the second is refused with it as without it, never put on the first.
+func TestInfluenceNameOfAnotherObject(t *testing.T) {
+	m := joinSHA("b")
+	for _, v := range []string{"", "v1"} {
+		c := newE2E(t)
+		at := ""
+		if v != "" {
+			at = "@" + v
+		}
+		base := c.joinRun(1, "COMPLETE", joinIn("s3://b", "k", v), joinDS("m", "", m))
+		extra := c.joinRun(2, "COMPLETE", joinDS("q", ""), joinIn("s3://b", "/k", v))
+		report := c.joinInfluence(joinScore{"s3://b//k" + at, m, 0.001})
+		for _, steps := range [][][]string{{base}, {base, extra}, {extra, base}} {
+			if _, ok := c.joinBuild("g.json", append(slices.Clone(steps), report)...); ok {
+				t.Errorf("%d records: the report on s3://b//k%s is accepted", len(steps), at)
+			}
+			g, ok := c.joinBuild("g.json", append(slices.Clone(steps), c.joinInfluence(joinScore{"s3://b/k" + at, m, 0.001}))...)
+			if !ok {
+				t.Fatal("the report on the object itself is refused")
+			}
+			joinPolicies(t, g, []lineage.Policy{joinPolicy("s3://b/k" + at)})
+			if code, st := c.joinImpact(g, "dataset_right_revoked:s3://b/k"+at); code != 0 || st[m] != 1 {
+				t.Errorf("exit %d, %v: want the measured edge cleared", code, st)
+			}
+		}
+	}
+}
+
+// TestJoinKeepsVersionsOfEarlierID: a table keeps its versions, and a
+// version its table, when a record joins the table to another artifact and
+// its ID changes.
+func TestJoinKeepsVersionsOfEarlierID(t *testing.T) {
+	d, s := joinSHA("d"), joinSHA5("c")
+	art := func(id, extra string) string { return fmt.Sprintf(`{"id":%q,"kind":"dataset"%s}`, id, extra) }
+	edge := func(from string) string {
+		return fmt.Sprintf(`{"from":%q,"to":"M","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]}`, from)
+	}
+	for _, k := range []struct{ from, event string }{
+		{"T@v1", "train"}, {"T@v1", "T"}, {"T", "T@v1"}, // from a table to its versions, and back
+		{"R", "R"}, // R -> T, and M is derived from T@v1
+	} {
+		c := newE2E(t)
+		edges := edge(k.from)
+		if k.from == "R" {
+			edges = `{"from":"R","to":"T","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]},` + edge("T@v1")
+		}
+		write(t, c.graph, []byte(`{"version":"origin-trace/v1","artifacts":[`+strings.Join([]string{
+			art("T", `,"name":"train","digests":{`+joinDigests([]string{d})+`}`), art("S", `,"digests":{`+joinDigests([]string{s})+`}`),
+			art("T@v1", `,"series":[{"series":"T","version":"v1","basis":"name","source":"hand"}]`), art("M", ""), art("R", ""),
+		}, ",")+`],"edges":[`+edges+`]}`))
+		for _, when := range []string{"before", "after"} {
+			if code, st := c.joinImpact(c.graph, "dataset_right_revoked:"+k.event); code != 3 || st["M"] < 2 {
+				t.Errorf("event on %s, edge from %s, %s the join: exit %d, %v", k.event, k.from, when, code, st)
+			}
+			if when == "before" {
+				runOK(t, 0, append(joinTwo(d, s)(c, "tampered"), "-into", c.graph)...)
+				if id := joinKeys(t, c.graph)["T"]; id != "S" {
+					t.Fatalf("T is now %q, want S", id)
+				}
+				runOK(t, 0, "validate", c.graph)
+			}
+		}
 	}
 }
 
@@ -565,6 +658,12 @@ func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
 			extra = append(extra, c.joinRun(90+len(extra), "COMPLETE", joinDS("zz", ""), joinDS(a.table, "", b.digest)))
 		case a.version != "" && b.digest != "":
 			extra = append(extra, c.joinRun(90+len(extra), "COMPLETE", joinDS("zz", ""), joinDS(a.table, a.version, b.digest)))
+			if r.IntN(2) == 0 {
+				// The content also gets the name of another version, or of a table.
+				if x := nodes[r.IntN(n)]; x.table != "" {
+					extra = append(extra, joinSubjects(joinDesc(x.key, "", b.digest))(c, joinAll[r.IntN(3)]))
+				}
+			}
 		}
 	}
 	if len(steps) == 0 || len(extra) == 0 {

@@ -313,6 +313,7 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 		}
 		opt.target = rep.Event.Target
 		opt.notCleared = otherKeyPolicy(ix, srcs, res.Policy, opt.target)
+		opt.looseSources = looseSources(ix, srcs, res.Policy, opt.target)
 		a := newGapAnalysis(ix, srcs, res, opt)
 		a.exactLimit = exact
 		out[i] = a.report(k)
@@ -603,6 +604,13 @@ func (a *gapAnalysis) keepsSource(g *Gap, f int) bool {
 	return f >= a.arts && slices.ContainsFunc(g.adds, func(e [2]int) bool { return e[1] == a.pos[a.order[f]] })
 }
 
+// joinedTable reports whether version is a version of table only by an ID
+// that table had before a record joined it to another artifact.
+func (a *gapAnalysis) joinedTable(table, version string) bool {
+	v, _ := a.ix.Artifact(version)
+	return !slices.ContainsFunc(v.Series, func(m lineage.Membership) bool { return m.Series == table })
+}
+
 // scope finds the scope roots, as propagate does, and adds their triggers to
 // the support graph: a source that is a version of a table without one,
 // and every reached artifact that is a version of such a table, or is a
@@ -611,20 +619,24 @@ func (a *gapAnalysis) keepsSource(g *Gap, f int) bool {
 func (a *gapAnalysis) scope(srcs []string) {
 	var roots []int
 	trigger := func(from int, table, version string, root string) {
+		if a.joinedTable(table, version) {
+			// A record joined the table to something else: which of the two
+			// a record of the table is about is not known, so no fill here.
+			r := a.pos[root]
+			a.sup[2*r+1] = append(a.sup[2*r+1], supIn{from: int32(2 * from)})
+			roots = append(roots, r)
+			return
+		}
 		g := a.gap(GapVersionUnknown, "v\x00"+table+"\x00"+version, func(g *Gap) { g.table, g.version = table, version })
 		r := a.pos[root]
 		a.sup[2*r+1] = append(a.sup[2*r+1], supIn{from: int32(2 * from), labels: []int32{int32(g.id)}})
 		roots = append(roots, r)
 	}
-	tableOf := func(series string) bool {
-		t, ok := a.ix.Artifact(series)
-		return ok && len(t.Series) == 0 && !a.isSrc[a.pos[series]]
-	}
 	for _, s := range srcs {
 		art, _ := a.ix.Artifact(s)
-		for _, series := range seriesOf(art) {
-			if tableOf(series) {
-				trigger(a.pos[s], series, s, series)
+		for _, table := range a.ix.Tables(art) {
+			if !a.isSrc[a.pos[table]] {
+				trigger(a.pos[s], table, s, table)
 			}
 		}
 	}
@@ -633,13 +645,10 @@ func (a *gapAnalysis) scope(srcs []string) {
 			continue
 		}
 		art, _ := a.ix.Artifact(id)
-		if len(art.Series) > 0 {
-			for _, series := range seriesOf(art) {
-				if tableOf(series) {
-					trigger(i, series, id, series)
-				}
+		for _, table := range a.ix.Tables(art) {
+			if !a.isSrc[a.pos[table]] {
+				trigger(i, table, id, table)
 			}
-			continue
 		}
 		for _, v := range a.ix.Versions(id) {
 			if !a.isSrc[a.pos[v]] {
