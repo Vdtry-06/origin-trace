@@ -28,7 +28,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go test -bench
-                shell: bash
+        shell: bash
         env:
           OT_BENCH_SIZES: ${{ inputs.sizes || '1000000' }}
           COMMIT: ${{ github.sha }}
