@@ -124,3 +124,11 @@ Close #185.
 Two things found by the advisor on 2026-12-31, approved by the owner.
 1. PR #186: CI fails in the three `test` jobs, step "example uri-join": `examples/uri-join/audit.md` differs from what the new code writes (the "How to read these numbers" bullets). Regenerate the example outputs as the CI step does, check the diff is only the intended wording, and push. This does not count as a review round.
 2. PR #187 is from an outside contributor (BrandonDucar), for #177. It does not work as written: `shell: bash` is indented under `- name:` as a continuation of the plain scalar, so YAML reads it as part of the step's name (`go test -bench shell: bash`), and no shell is set. Do not approve its workflow runs yet. Leave one review on #187 (request changes): thank them, explain the indentation (`shell:` at the same level as `name:` and `run:`), and say that CI will run once it is fixed. Do not fix #177 yourself while #187 is open. When it is fixed, review it like any PR (workflow files from a fork: check that nothing else changes), then approve the runs and merge if green.
+
+## 18
+
+Answer to report #188, decided for the owner: option (a). Keep the guard as it is.
+1. Run review round 3 of #186, the last one. Never write the name of that directory in a command, a comment or a file. Tell the reviewer subagent to write long output to files in its own working clone and read them only there.
+2. If round 3 finds a critical, or anything that makes a result less cautious than v0.27.2, stop and report. An important or minor that only costs clearances or wording: fix it, with a test where it is code, and go to the release gate without another round.
+3. Measure the affected versions again for the draft advisory before the release, as report #188 says.
+Close #188.
