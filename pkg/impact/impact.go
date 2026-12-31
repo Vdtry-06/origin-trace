@@ -580,26 +580,23 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 }
 
 // policySources returns where a policy's propagation starts: every source
-// of the event, unless the policy is attached to one version only, by any
-// of its keys (Artifact.HasKey).
+// of the event that the policy's source names (Index.Resolve): one version,
+// say, or a dataset and its versions. A record can add to them, not take
+// one away.
 func policySources(ix *lineage.Index, p lineage.Policy, target string, sources []string) []string {
 	if p.Source == target {
 		return sources
 	}
-	for _, s := range sources {
-		if a, _ := ix.Artifact(s); a.HasKey(p.Source) {
-			if len(ix.Versions(s)) == 0 {
-				return []string{s}
-			}
-			// A dataset: its policy is also on its versions.
-			of := map[string]bool{}
-			for _, id := range ix.Resolve(p.Source) {
-				of[id] = true
-			}
-			return slices.DeleteFunc(slices.Clone(sources), func(id string) bool { return !of[id] })
-		}
+	// Every source that p names, not only the first: another record may
+	// have used the same name for something else.
+	of := map[string]bool{}
+	for _, id := range ix.Resolve(p.Source) {
+		of[id] = true
 	}
-	return sources // attached to the series of a targeted version
+	if out := slices.DeleteFunc(slices.Clone(sources), func(id string) bool { return !of[id] }); len(out) > 0 {
+		return out
+	}
+	return sources
 }
 
 // withoutPolicy returns the sources that no policy of ps starts from: the
@@ -1844,7 +1841,7 @@ func keyRevocation(ix *lineage.Index, key string, root *trust.Root, reverified b
 			note += "; " + uncheckedHint(reverified)
 		}
 		if j >= len(ix.Graph.Edges) {
-			note += "; " + leftOutNote + leftOutCap
+			note += "; " + leftOutOrJoined(e) + leftOutCap
 		}
 		hop := Hop{Edge: e.Key(), Verdict: NeedsReview, Note: note, edge: j + 1}
 		if i, ok := seen[e.To]; ok {

@@ -11,6 +11,10 @@ import (
 // Reassemble joined it to another one with an ID of its own.
 const SourceID = "id"
 
+// SourceName is the source of a Name that was the artifact's Name until
+// Reassemble chose a smaller one, when nothing else keeps it.
+const SourceName = "name"
+
 // Reassemble joins the artifacts of g that are one thing, whatever order
 // they were added in, and gives each the ID its keys give it. Importers add
 // what each record says as an artifact of its own (a fragment) and call it
@@ -26,14 +30,18 @@ const SourceID = "id"
 //
 // The ID of a joined artifact is the one Assemble gives (Cluster.ID),
 // unless one of its artifacts kept its ID: then the smallest such ID, and
-// the others stay names of it (source "id"). Every other field is the union
+// the others stay names of it (source "id"). So does an ID made from a
+// digest or a version when the graph already had both artifacts, with a key
+// in common: only a hand-written or migrated graph has that. Every other
+// field is the union
 // or a fixed choice, never the first one seen:
 //
 //   - digests, names and series: the union;
 //   - kind: a declared kind before an assumed one, an assumed one before
 //     "artifact" or none; two declared kinds that differ: model, then
 //     dataset, then the first in byte order, with a warning;
-//   - name and uri: the smallest that is set.
+//   - name and uri: the smallest that is set. A name not chosen stays one
+//     of the names (source "name"), so that it still names the artifact.
 //
 // Edges are rewritten to the new IDs. Two edges that become one (same ends
 // and relation) keep the evidence of both, equal evidence once (AddEvidence).
@@ -206,6 +214,16 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 	if len(ids) > 0 {
 		id = ids[0]
 	}
+	// Two artifacts of the graph that share a key were not joined by an
+	// earlier import: whoever wrote the graph held them for two. Both IDs
+	// stay, also one that a digest or a version gives.
+	for _, i := range idx {
+		if !kept[i] && i < fresh && slices.ContainsFunc(idx, func(j int) bool {
+			return kept[j] && j < fresh && as[j].ID != as[i].ID && shareKey(as[i], as[j])
+		}) && !slices.Contains(ids, as[i].ID) {
+			ids = append(ids, as[i].ID)
+		}
+	}
 	out := Artifact{ID: id}
 	rank := -1
 	var declared, assumed, declaredNow []string
@@ -244,6 +262,21 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 		}
 	}
 	out.KindAssumed = rank == 2
+	for _, i := range idx {
+		if n := as[i].Name; n != "" && n != out.Name {
+			out.AddName(Name{Name: n, Basis: BasisName, Source: SourceName})
+		}
+	}
+	// A name that a record gave, or that is a series, needs no second entry,
+	// whichever came first.
+	out.Names = slices.DeleteFunc(out.Names, func(n Name) bool {
+		return n.Source == SourceName && (out.InSeries(n.Name) || slices.ContainsFunc(out.Names, func(x Name) bool {
+			return x.Source != SourceName && x.Name == n.Name
+		}))
+	})
+	if len(out.Names) == 0 {
+		out.Names = nil
+	}
 	for _, old := range ids[min(1, len(ids)):] {
 		out.AddName(Name{Name: old, Basis: BasisName, Source: SourceID})
 	}
@@ -261,6 +294,18 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 		return out, fmt.Sprintf("kind %s, assumed on import, changed to declared kind %q", quoteAll(assumed), declared[0]), CodeKindChanged
 	}
 	return out, "", ""
+}
+
+// shareKey reports whether a and b have a digest or a version in common.
+func shareKey(a, b Artifact) bool {
+	for alg, hex := range a.Digests {
+		if b.Digests[alg] == hex {
+			return true
+		}
+	}
+	return slices.ContainsFunc(a.Series, func(m Membership) bool {
+		return m.Version != "" && slices.ContainsFunc(b.Series, func(x Membership) bool { return x.Series == m.Series && x.Version == m.Version })
+	})
 }
 
 // kindRank orders kinds: 0 none, 1 "artifact" (says nothing), 2 assumed,

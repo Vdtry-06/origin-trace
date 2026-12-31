@@ -14,22 +14,27 @@ import (
 //     if that artifact has no digests; it is never one known by other
 //     digests, nor a name;
 //   - any other text is an ID;
-//   - else a version (series@version) or a name the artifact keeps;
+//   - else a version (series@version), an ID the artifact had before, or the
+//     OpenLineage namespace/name of a place, or of a version of one, without
+//     digests: its ID is made from that name;
 //   - else a digest of another length than its algorithm's, as an artifact
 //     has it. When an ID or a name found another artifact, that is an error.
 //
-// Two artifacts in one step are an error: nothing is chosen.
+// Two artifacts in one step are an error: nothing is chosen. So is a text
+// that is only a name a record gave: any record can give any artifact that
+// name, and the measurement would go where the record says.
 type Resolver struct {
 	artifacts []Artifact
 	byID      map[string]int
 	byDigest  map[string][]int
-	byName    map[string][]int
+	byName    map[string][]int // versions, earlier IDs, OpenLineage names of places
+	byRecord  map[string][]int // every other name
 }
 
 // NewResolver returns a Resolver for artifacts. It reads them once and keeps
 // the slice; a change to their IDs, digests or names is not seen.
 func NewResolver(artifacts []Artifact) *Resolver {
-	r := &Resolver{artifacts: artifacts, byID: make(map[string]int, len(artifacts)), byDigest: map[string][]int{}, byName: map[string][]int{}}
+	r := &Resolver{artifacts: artifacts, byID: make(map[string]int, len(artifacts)), byDigest: map[string][]int{}, byName: map[string][]int{}, byRecord: map[string][]int{}}
 	add := func(m map[string][]int, k string, i int) {
 		if l := m[k]; len(l) == 0 || l[len(l)-1] != i { // i only grows
 			m[k] = append(l, i)
@@ -48,7 +53,13 @@ func NewResolver(artifacts []Artifact) *Resolver {
 			}
 		}
 		for _, n := range a.Names {
-			add(r.byName, n.Name, i)
+			// On content, an OpenLineage name is only what a record says the
+			// content is; on a place, it is what the ID was made from.
+			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName || n.Source == SourceOpenLineage && len(a.Digests) == 0 {
+				add(r.byName, n.Name, i)
+			} else {
+				add(r.byRecord, n.Name, i)
+			}
 		}
 	}
 	return r
@@ -91,6 +102,9 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 		return other[0], d, nil
 	case len(named) == 1:
 		return named[0], "", nil
+	}
+	if l := r.byRecord[text]; len(l) > 0 {
+		return 0, "", fmt.Errorf("%q is only a name that a record gave %s: use its full digest or its ID", text, r.ids(l))
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", text)
 }

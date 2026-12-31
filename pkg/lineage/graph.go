@@ -76,6 +76,7 @@ type Index struct {
 	versions        map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
 	names           map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
 	digests         map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
+	digestIDs       map[string][]string // the ID a digest gives -> artifact IDs
 	// twoVersions: RunTwoVersions of Graph, by run, side and dataset,
 	// computed on first use (Index.TwoVersions).
 	twoVersions *twoVersionsOnce
@@ -154,7 +155,7 @@ func Build(g *Graph) (*Index, []Issue) {
 	}
 
 	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}}
+		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}, digestIDs: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -218,6 +219,11 @@ func Build(g *Graph) (*Index, []Issue) {
 		for _, alg := range sortedKeys(a.Digests) {
 			d := joinDigest(alg, a.Digests[alg])
 			ix.digests[d] = append(ix.digests[d], a.ID)
+			// The ID that the digest gives names the artifact too, when a
+			// record gave it a digest of a preferred algorithm since.
+			if id := DigestID(d); id != d {
+				ix.digestIDs[id] = append(ix.digestIDs[id], a.ID)
+			}
 		}
 	}
 	for id, as := range ix.series {
@@ -460,7 +466,7 @@ func (ix *Index) Order() []string { return ix.order }
 // of the ways it can name one, together: every artifact that is the
 // version target (series@version); the artifact with ID target; every
 // version whose series is target; every artifact with the full digest
-// target ("<alg>:<hex>"); and every artifact a record named target, with
+// target ("<alg>:<hex>"), or one that gives the ID target; and every artifact a record named target, with
 // the versions of each (a name of a place, such as an OpenLineage
 // namespace/name, resolves as the place's ID does). Each artifact comes
 // once, in that order. It is empty when target names nothing.
@@ -484,6 +490,15 @@ func (ix *Index) Resolve(target string) []string {
 	}
 	for _, id := range ix.digests[target] {
 		add(id)
+	}
+	// Not another artifact with the very content of the one with ID target:
+	// a hand-written graph can hold one content twice, and target is one of
+	// the two.
+	owner := ix.artifacts[target]
+	for _, id := range ix.digestIDs[target] {
+		if !shareKey(owner, ix.artifacts[id]) {
+			add(id)
+		}
 	}
 	for _, id := range ix.names[target] {
 		add(id)

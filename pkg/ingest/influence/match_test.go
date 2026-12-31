@@ -8,9 +8,9 @@ import (
 )
 
 // TestResultMatchesV1Names: a result names an end by any digest of the
-// artifact, by a version that is not its ID, or by any name it keeps (an
-// ID it had before artifacts were joined, a record's name); a name that
-// two artifacts keep is an error.
+// artifact, by a version that is not its ID, or by an ID it had before
+// artifacts were joined; one that two artifacts had is an error, and so is a
+// name that a record gave.
 func TestResultMatchesV1Names(t *testing.T) {
 	sha256D := "sha256:" + strings.Repeat("d", 64)
 	sha512D := "sha512:" + strings.Repeat("e", 128)
@@ -39,9 +39,10 @@ func TestResultMatchesV1Names(t *testing.T) {
 	if !lineage.HasErrors(issues) || !strings.Contains(messages(issues), `"twice" names several artifacts (N, O)`) {
 		t.Errorf("issues %v", issues)
 	}
-	// Any name a record gave the artifact names it, a descriptor's name too.
+	// A descriptor's name does not name it for a measurement: another record
+	// can give the same name to something else.
 	g.Artifacts[1].Names = []lineage.Name{{Name: "model.bin", Basis: lineage.BasisDigest, Source: lineage.SourceInToto}}
-	if _, issues = ToGraph([]Report{{Method: "m", Source: "r.json", Results: []Result{{From: "ns/t@5", To: "model.bin", Score: ptr(0.5)}}}}, g); lineage.HasErrors(issues) {
+	if _, issues = ToGraph([]Report{{Method: "m", Source: "r.json", Results: []Result{{From: "ns/t@5", To: "model.bin", Score: ptr(0.5)}}}}, g); !strings.Contains(messages(issues), `"model.bin" is only a name that a record gave M`) {
 		t.Errorf("issues %v", issues)
 	}
 	_, issues = ToGraph([]Report{{Method: "m", Source: "r.json", Results: []Result{{From: "ns/t@5", To: "nothing", Score: ptr(0.5)}}}}, g)

@@ -17,10 +17,14 @@ import (
 
 // uncertainSource reports whether source id may be something else than what
 // target names: it has more than one key (Artifact.KeyCount), or target
-// names it only by a name, a uri, or a dataset it is no labelled version of.
+// names it only by a name, a uri, or a dataset it is no labelled version of,
+// or an edge leads from it to itself, which only a join leaves.
 func uncertainSource(ix *lineage.Index, target, id string) bool {
 	a, _ := ix.Artifact(id)
-	return a.KeyCount() > 1 || !namedByKey(a, target)
+	return a.KeyCount() > 1 || !namedByKey(a, target) || slices.ContainsFunc(ix.LeftOutInEdges(id), func(j int) bool {
+		e, _ := ix.Graph.RecordedEdge(j)
+		return lineage.SelfEdge(*e)
+	})
 }
 
 // namedByKey reports whether target is one of a's keys, or a dataset that a
@@ -99,7 +103,7 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 		if i < 0 {
 			continue
 		}
-		st, note := steps[i], uncertainSourceNote(ix, opt.target, id)
+		st, note := steps[i], uncertainSourceNote(ix, opt.target, id, s)
 		parent := nodes[st.from]
 		if st.edge < 0 {
 			// No edge leads from a table to its versions: the path is the
@@ -135,14 +139,16 @@ func sourceFinding(id string, n *pathNode) Finding {
 }
 
 // uncertainSourceNote says why source id is a finding too.
-func uncertainSourceNote(ix *lineage.Index, target, id string) string {
+func uncertainSourceNote(ix *lineage.Index, target, id string, s Status) string {
 	a, _ := ix.Artifact(id)
 	why := "is not a key of it"
-	if a.KeyCount() > 1 {
+	if a.KeyCount() <= 1 && namedByKey(a, target) {
+		why = "is the key of two things that records made one"
+	} else if a.KeyCount() > 1 {
 		why = "is one of its several digests, versions or earlier IDs"
 		if !namedByKey(a, target) {
 			why = "is not a key of it, and it has several"
 		}
 	}
-	return fmt.Sprintf("the event names %s as %s, which %s: if a record that says so is wrong, %s is something else, derived from what the event is on, so needs_review", id, target, why, id)
+	return fmt.Sprintf("the event names %s as %s, which %s: if a record that says so is wrong, %s is something else, derived from what the event is on, so %s", id, target, why, id, s)
 }

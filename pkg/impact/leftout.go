@@ -16,6 +16,17 @@ import (
 // leftOutNote ends the note of a hop over an edge left out for a cycle.
 const leftOutNote = "the edge is left out of edges for a cycle (left_out_edges)"
 
+// selfEdgeNote is leftOutNote for an edge whose two ends became one artifact.
+const selfEdgeNote = "records now say that its two ends are one artifact (left_out_edges)"
+
+// leftOutOrJoined is the note on why e is in left_out_edges.
+func leftOutOrJoined(e lineage.Edge) string {
+	if lineage.SelfEdge(e) {
+		return selfEdgeNote
+	}
+	return leftOutNote
+}
+
 // leftOutCap follows leftOutNote where the edge does not give cleared.
 const leftOutCap = ", so needs_review at most"
 

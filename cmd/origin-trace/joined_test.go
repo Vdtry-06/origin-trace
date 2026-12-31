@@ -223,6 +223,17 @@ func joinVersion(v, d string) func(c *e2e, kind string) []string {
 	return func(c *e2e, _ string) []string { return c.joinRun(99, "COMPLETE", joinDS("zz", ""), joinDS("t", v, d)) }
 }
 
+// joinSubjects is an extra record about the descriptors ds, all subjects.
+func joinSubjects(ds ...string) func(c *e2e, kind string) []string {
+	return func(c *e2e, kind string) []string {
+		dep := joinDesc("f", "", joinSHA("7"))
+		if kind == "unsigned" {
+			return c.joinUnsigned(strings.Join(ds, ","), dep)
+		}
+		return c.joinAtt(strings.Join(ds, ","), dep, kind == "tampered")
+	}
+}
+
 func joinCases() []joinCase {
 	d, m, x, y := joinSHA5("d"), joinSHA("b"), joinSHA("c"), joinSHA("e")
 	desc := func(k string) string { return joinDesc("f", "", k) }
@@ -286,6 +297,14 @@ func joinCases() []joinCase {
 			base: func(c *e2e) [][]string {
 				return [][]string{c.joinAtt(joinDesc("model", "", m), joinDesc("train.csv", uri, d), false)}
 			}},
+		{name: "name of the source, which has another too", event: "dataset_right_revoked:data/train.csv", want: m, kinds: joinAll,
+			extra: joinSubjects(joinDesc("a", "", d), joinDesc("data/train.csv", "", y)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinAtt(joinDesc("model", "", m), joinDesc("", "data/train.csv", d), false)}
+			}},
+		{name: "earlier ID of the source", event: "dataset_right_revoked:" + lineage.DigestID(d), want: m, kinds: joinAll,
+			extra: joinSubjects(joinDesc("a", "", d, joinSHA("a")), joinDesc(lineage.DigestID(d), "", y)),
+			base:  func(c *e2e) [][]string { return [][]string{c.joinAtt(desc(m), desc(d), false)} }},
 		{name: "policy of the other artifact", event: "dataset_right_revoked:" + d, want: y, kinds: joinAll, extra: joinTwo(d, m),
 			base: func(c *e2e) [][]string {
 				return [][]string{c.joinAtt(desc(x), desc(d), false), c.joinAtt(desc(y), desc(x), false), c.joinAtt(desc(joinSHA("9")), desc(m), false), c.joinInfluence(joinScore{x, y, 0.001})}
@@ -404,6 +423,61 @@ func TestJoinOfHandWrittenArtifacts(t *testing.T) {
 	runOK(t, 0, append(s, "-into", c.graph)...)
 	if code, st := c.joinImpact(c.graph, "dataset_right_revoked:A"); code != 3 || st["M2"] != 2 {
 		t.Errorf("after an unrelated import: exit %d, %v", code, st)
+	}
+}
+
+// TestJoinOfHandWrittenAndDerivedID is TestJoinOfHandWrittenArtifacts when
+// one of the two IDs is the one the digest gives: over an edge between them,
+// and with one of them measured.
+func TestJoinOfHandWrittenAndDerivedID(t *testing.T) {
+	const short = "sha256:bbbbbbbbbbbb"
+	digests := `"digests":{"sha256":"` + strings.Repeat("b", 64) + `"}`
+	head := `{"version":"origin-trace/v1","artifacts":[{"id":"A","kind":"dataset"},{"id":"M1","kind":"model",` + digests + `},{"id":"` + short + `","kind":"model",` + digests + `}],"edges":[`
+	edge := func(from, to, more string) string {
+		return fmt.Sprintf(`{"from":%q,"to":%q,"relation":"built_from","evidence":[{"type":"execution","ref":"r"}%s]}`, from, to, more)
+	}
+	const low = `,{"type":"influence","score":0.001,"stderr":0.0001,"method":"m","ref":"i"}`
+	const policy = `,"policies":[{"id":"p","source":"A","trigger":"influence","threshold":0.05,"clear_margin":0.01}]`
+	for _, k := range []struct{ graph, event, want string }{
+		{head + edge("M1", short, "") + "]}", "M1", short},
+		{head + edge(short, "M1", "") + "]}", short, "M1"},
+		{head + edge("A", "M1", low) + "," + edge("A", short, "") + "]" + policy + "}", "A", short},
+		{head + edge("A", short, low) + "," + edge("A", "M1", "") + "]" + policy + "}", "A", "M1"},
+	} {
+		c := newE2E(t)
+		write(t, c.graph, []byte(k.graph))
+		event := "dataset_right_revoked:" + k.event
+		if code, st := c.joinImpact(c.graph, event); code != 3 || st[k.want] < 2 {
+			t.Fatalf("%s before: exit %d, %v", k.event, code, st)
+		}
+		s := c.joinAtt(joinDesc("x", "", joinSHA("5")), joinDesc("y", "", joinSHA("6")), false)
+		runOK(t, 0, append(s, "-into", c.graph)...)
+		if code, st := c.joinImpact(c.graph, event); code != 3 || st[k.want] < 2 {
+			t.Errorf("%s after an unrelated import: exit %d, %v", k.event, code, st)
+		}
+	}
+}
+
+// TestPolicyStartsFromEverySourceItNames: with -policy, a place that has the
+// name a policy uses as its ID does not take the policy from the artifact
+// that a record gave this name.
+func TestPolicyStartsFromEverySourceItNames(t *testing.T) {
+	c := newE2E(t)
+	d, m, o := joinSHA("d"), joinSHA("b"), joinSHA("9")
+	const uri = "s3://b/n"
+	base := c.joinAtt(joinDesc("m", "", m), joinDesc(uri, "", d), false)
+	extra := c.joinAtt(joinDesc("o", "", o), fmt.Sprintf(`{"name":"x","uri":%q}`, uri), true)
+	for _, steps := range [][][]string{{base}, {base, extra}, {extra, base}} {
+		path, ok := c.joinBuild("p.json", steps...)
+		if !ok {
+			t.Fatal("import refused")
+		}
+		joinPolicies(t, path, []lineage.Policy{joinPolicy(uri)})
+		for _, flags := range [][]string{nil, {"-policy", joinPolicy(uri).ID}} {
+			if code, st := c.joinImpact(path, "dataset_right_revoked:"+uri, flags...); code != 3 || st[m] < 2 {
+				t.Errorf("%d imports, %v: exit %d, %v", len(steps), flags, code, st)
+			}
+		}
 	}
 }
 

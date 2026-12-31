@@ -83,10 +83,12 @@ The cap depends on records on other edges: a record of the run's other version c
 An artifact can have several keys: digests in two algorithms, a version label and a digest, or an ID it had before two artifacts were joined. The record that joined them may be wrong ([identity](identity.md#a-join-can-be-wrong)), so in evidence mode:
 
 - **an influence measurement does not clear an edge with such an end.** It would give **needs review** instead: the report names one key, and the graph does not record which. This includes an OpenLineage dataset with both a version facet and the digest facet. The gap report lists the edge as `several_keys`, which nothing that can be imported fills;
-- **a source with several keys is a finding too,** needs review, when a recorded edge leads to it from the event's sources or from what the event reaches, or when the event reaches its table. In ancestry mode it is affected, as any descendant. The hop's note says why. The same holds for a source that the target names only by a name, a uri, or a dataset it is no labelled version of;
+- **a source with several keys is a finding too,** needs review, when a recorded edge leads to it from the event's sources or from what the event reaches, or when the event reaches its table. In ancestry mode it is affected when an edge leads to it from an affected artifact. The hop's note says why. The same holds for a source that the target names only by a name, a uri, or a dataset it is no labelled version of;
 - **a policy attached to another key** than the one the event names clears nothing for that event. Nor does a policy on a dataset or a uri when the event names, by its digest, content written there without a version label: use the dataset as the target, or put the policy on the digest.
 
-*Changed in v0.27.3.* Before, such an edge could clear, and a source was never a finding.
+A policy is on an artifact, whichever of its keys, names or uris the policy's `source` uses, and applies to an event that names the artifact in another way. A policy on a full digest, for example, also applies when the event uses the short ID, and can then clear what it clears for an event on the digest.
+
+*Changed in v0.27.3.* Before, such an edge could clear, a source was never a finding, and a policy could be ignored, and the default `use` policy taken, when its `source` and the event named the artifact differently.
 
 ### Inputs named without a digest
 

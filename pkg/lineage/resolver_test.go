@@ -47,6 +47,9 @@ func TestResolver(t *testing.T) {
 		{ID: "short", Digests: DigestSet("sha256:12ab"), Names: name("sha256:34cd")}, {ID: "sha256:56ef", Digests: DigestSet("sha256:34cd")},
 		{ID: "short2", Digests: DigestSet("sha256:56ef")},
 		{ID: "twin1", Digests: DigestSet(digestOf("9"))}, {ID: "twin2", Digests: DigestSet(digestOf("9"))},
+		{ID: "v0", Names: []Name{{Name: "was", Basis: BasisName, Source: SourceGraphV0}, {Name: "given", Basis: BasisDigest, Source: SourceInToto}}},
+		{ID: "file:///a", Names: []Name{{Name: "file//a", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "content", Digests: DigestSet(digestOf("8")), Names: []Name{{Name: "file//b", Basis: BasisName, Source: SourceOpenLineage}}},
 	})
 	for _, k := range []struct {
 		text, digest string
@@ -69,6 +72,10 @@ func TestResolver(t *testing.T) {
 		{text: "sha256:56ef", err: "ID or a name of sha256:56ef and the digest of short2"},
 		{text: "shared", err: "names several artifacts (x, y)"},
 		{text: "ns/t", err: "matches no artifact"},
+		{text: "given", err: "only a name that a record gave v0"},
+		{text: "was", want: 11},
+		{text: "file//a", want: 12},
+		{text: "file//b", err: "only a name that a record gave content"},
 		{text: "", err: "matches no artifact"},
 	} {
 		i, d, err := r.Find(k.text)
