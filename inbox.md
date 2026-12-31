@@ -118,3 +118,9 @@ Answer to report #185, decided for the owner: option (a), v0.27.3 now.
 2. Release notes and the advisory follow entries 13 and 14: who is affected, which releases, the fix, that results from earlier releases are not evidence, and a link to the docs. No workaround steps.
 3. Then the paper and the technical report move once, to v0.27.3. Then the performance PR. RFC 0008 may slip past 2027-01-10: if it is not ready by 2027-01-17, the paper keeps its current content (gate 5 of the research item) and RFC 0008 waits until after the submission.
 Close #185.
+
+## 17
+
+Two things found by the advisor on 2026-12-31, approved by the owner.
+1. PR #186: CI fails in the three `test` jobs, step "example uri-join": `examples/uri-join/audit.md` differs from what the new code writes (the "How to read these numbers" bullets). Regenerate the example outputs as the CI step does, check the diff is only the intended wording, and push. This does not count as a review round.
+2. PR #187 is from an outside contributor (BrandonDucar), for #177. It does not work as written: `shell: bash` is indented under `- name:` as a continuation of the plain scalar, so YAML reads it as part of the step's name (`go test -bench shell: bash`), and no shell is set. Do not approve its workflow runs yet. Leave one review on #187 (request changes): thank them, explain the indentation (`shell:` at the same level as `name:` and `run:`), and say that CI will run once it is fixed. Do not fix #177 yourself while #187 is open. When it is fixed, review it like any PR (workflow files from a fork: check that nothing else changes), then approve the runs and merge if green.
