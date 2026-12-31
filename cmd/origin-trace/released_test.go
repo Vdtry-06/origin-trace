@@ -72,7 +72,7 @@ func releasedRun(t *testing.T, bin string, args ...string) (int, []byte) {
 
 // releasedPair imports steps with the release, into old.json, and with this
 // code, into now.json. A report the release refuses is left out of both: the
-// release has no result with it. One that only this code refuses is left out
+// release has no result with it, and this code must refuse it too. One that only this code refuses is left out
 // of now.json, which keeps edges from clearing. ok is false when either
 // refuses another record.
 func (c *e2e) releasedPair(bin, what string, steps [][]string) (old, now string, ok bool) {
@@ -83,10 +83,22 @@ func (c *e2e) releasedPair(bin, what string, steps [][]string) (old, now string,
 	ok0, ok1 := true, true
 	for _, s := range steps {
 		code, _ := releasedRun(c.t, bin, append(slices.Clone(s), "-into", old)...)
+		var out, errb bytes.Buffer
 		if code != 0 && s[1] == "influence" {
+			// Accepted by this code only, it could clear what the release
+			// does not: tried on a copy, so that the comparison goes on. One
+			// reason is known: a result on an edge that a join left from an
+			// artifact to itself, which the release dropped.
+			if b, err := os.ReadFile(now); err == nil && ok0 && ok1 {
+				try := filepath.Join(c.dir, "try.json")
+				write(c.t, try, b)
+				if run(append(slices.Clone(s), "-into", try), &out, &errb) == 0 && !hasSelfEdge(c.t, try) {
+					msg, _ := exec.Command(bin, append(slices.Clone(s), "-into", old)...).CombinedOutput()
+					c.t.Errorf("%s: a report is accepted that the release refuses: %s", what, msg)
+				}
+			}
 			continue
 		}
-		var out, errb bytes.Buffer
 		ok0 = ok0 && code == 0
 		ok1 = ok1 && (run(append(slices.Clone(s), "-into", now), &out, &errb) == 0 || s[1] == "influence")
 	}
@@ -94,6 +106,20 @@ func (c *e2e) releasedPair(bin, what string, steps [][]string) (old, now string,
 		c.t.Errorf("%s: refused, the release imports them", what)
 	}
 	return old, now, ok0 && ok1
+}
+
+// hasSelfEdge reports whether graph keeps an edge from an artifact to itself.
+func hasSelfEdge(t *testing.T, graph string) bool {
+	t.Helper()
+	b, err := os.ReadFile(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := lineage.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(g.LeftOutEdges, lineage.SelfEdge)
 }
 
 // releasedPolicies puts the policies of pols whose source the graph has into
@@ -244,7 +270,20 @@ func (c *e2e) releasedNames(r *mrand.Rand, set *joinSet) (names []string) {
 	const typed, table = "postgres://H:5432/db.s.t", "postgres://h:5432/db.s.t"
 	for n := 1 + r.IntN(3); n > 0; n-- {
 		a, b := pick(), pick()
-		switch r.IntN(4) {
+		switch r.IntN(5) {
+		case 4: // a table has the name of its version, which was written from it
+			dep := `{"name":"s3://b/w@v1","uri":"s3://b/w"}`
+			set.extra = append(set.extra, c.joinAtt(joinDesc("m", "", a.digest), dep, r.IntN(2) == 0),
+				c.joinRun(60+n, "COMPLETE", joinIn("s3://b", "w", ""), joinIn("s3://b", "w", "v1")))
+			if r.IntN(3) > 0 {
+				p := joinPolicy("s3://b/w")
+				p.ID = "w"
+				if r.IntN(2) == 0 {
+					p = lineage.Policy{ID: "w", Source: p.Source, Trigger: lineage.TriggerUse}
+				}
+				set.pols = append(set.pols, p)
+			}
+			names = append(names, "s3://b/w", "s3://b/w@v1")
 		case 0: // a is at a place whose uri is the ID of b
 			id := lineage.DigestID(b.digest)
 			set.extra = append(set.extra, joinSubjects(joinDesc("x", id, a.digest))(c, kind()))

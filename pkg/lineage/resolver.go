@@ -2,7 +2,6 @@ package lineage
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -16,8 +15,9 @@ import (
 //     digests, nor a name;
 //   - any other text is an ID;
 //   - else a version (series@version), or an ID the artifact had before;
-//   - else, for the OpenLineage namespace/name of a file, or of a version of
-//     one, the uri that text alone gives (placeText), as an ID or a version;
+//   - else the OpenLineage namespace/name of a file, or of a version of one,
+//     that a record gave the artifact, when that text alone also gives its
+//     uri (recordedPlace);
 //   - else a digest of another length than its algorithm's, as an artifact
 //     has it. When an ID or a name found another artifact, that is an error.
 //
@@ -64,33 +64,47 @@ func NewResolver(artifacts []Artifact) *Resolver {
 	return r
 }
 
-// placeText returns the uri that text, an OpenLineage namespace/name with
-// "@version" for a version, spells, when it is not a uri itself: namespace
-// "file" and the path as name, or a name with characters that a uri encodes.
-// It is "" for any other text. It reads the text alone, not what a record
-// named so, so that no record changes which place a report is about: s3://b//k
-// is the object with key "/k", although an event that names that key is
-// imported as the place s3://b/k, and so are "k/" and other spellings.
+// placeText returns the uri of the file that text, an OpenLineage
+// namespace/name with "@version" for a version, spells: "file//d/x" for
+// file:///d/x, or "hdfs://h:8020//d/x" for hdfs://h:8020/d/x. It is "" for any
+// other text. s3://b//k is the object with key "/k", although an event that
+// names that key is imported as the place s3://b/k. A text with a character
+// that a uri encodes, or with "%", is not read: "a b" and "a%20b" are two
+// names, and one uri.
 func placeText(text string) string {
-	s := text
+	s := ""
 	if path, ok := strings.CutPrefix(text, "file//"); ok {
 		s = "file:///" + path
-	} else if scheme, rest, ok := strings.Cut(text, "://"); ok && scheme == "hdfs" {
+	} else if rest, ok := strings.CutPrefix(text, "hdfs://"); ok {
 		// The name is a path, which starts with "/"; hdfs has no empty names.
 		if host, path, ok := strings.Cut(rest, "//"); ok && !strings.Contains(host, "/") {
-			s = scheme + "://" + host + "/" + path
+			s = "hdfs://" + host + "/" + path
 		}
 	}
-	u, err := NormalizeURI(s)
-	if err != nil {
+	if u, err := NormalizeURI(s); err != nil || u != s || strings.Contains(s, "%") {
 		return ""
 	}
-	// Only what encoding the text gives: not another case, a segment or a
-	// "/" less, nor a "%58" decoded, which would be another name.
-	if d, err := url.PathUnescape(u); err != nil || d != s {
-		return ""
+	return s
+}
+
+// recordedPlace returns the artifact that text names as OpenLineage names a
+// file, or a version of one: the only one that a record gave that name, when
+// the text alone also gives its uri (placeText). A record alone could give
+// the name to anything; the text alone would accept a report that releases
+// before v0.27.3 refuse.
+func (r *Resolver) recordedPlace(text string) []int {
+	u := placeText(text)
+	l := r.byRecord[text]
+	if u == "" || len(l) != 1 {
+		return nil
 	}
-	return u
+	if i, ok := r.byID[u]; ok && i == l[0] {
+		return l
+	}
+	if v := r.byName[u]; len(v) == 1 && v[0] == l[0] {
+		return l
+	}
+	return nil
 }
 
 // Find returns the index of the artifact text names. digest is the
@@ -120,13 +134,7 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 		named = []int{byID}
 	}
 	if len(named) == 0 && len(other) == 0 {
-		if u := placeText(text); u != "" {
-			if i, ok := r.byID[u]; ok {
-				named = []int{i}
-			} else {
-				named = r.byName[u]
-			}
-		}
+		named = r.recordedPlace(text)
 	}
 	switch {
 	case len(named) > 1:

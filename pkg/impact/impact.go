@@ -677,12 +677,18 @@ func withoutPolicy(ix *lineage.Index, ps []lineage.Policy, target string, source
 
 // looseSources says why the sources srcs of p, for an event on target, may
 // not all be p's, or "". With one policy for some of the event's sources, a
-// source of that policy that derives from another source is a finding: of
+// source of that policy that derives from another source is a finding, also
+// when the policy is on one of them by its ID: of
 // the run that starts from the other. A record that gives the other source
 // a name or a key that p uses puts both in one run, so there it stays one.
 func looseSources(ix *lineage.Index, srcs []string, p lineage.Policy, target string) string {
 	if p.Source == target || len(srcs) < 2 {
 		return ""
+	}
+	if slices.Contains(srcs, p.Source) {
+		// v0.27.2 started from this source only, so another one that derives
+		// from it was a finding.
+		return fmt.Sprintf("policy %s is on %s, and the event names other sources too: it may mean only one of them", p.ID, p.Source)
 	}
 	named := namedBy(ix, p)
 	for _, s := range srcs {

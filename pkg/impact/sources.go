@@ -153,7 +153,7 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 		if i < 0 {
 			continue
 		}
-		st, note := steps[i], uncertainSourceNote(ix, opt, id, s)
+		st, note := steps[i], uncertainSourceNote(ix, opt, id, steps[i], s)
 		parent := nodes[st.from]
 		if st.edge < 0 {
 			// No edge leads from a table to its versions: the path is the
@@ -193,11 +193,14 @@ func sourceFinding(id string, n *pathNode) Finding {
 	return Finding{Artifact: id, Status: n.hop.Verdict, last: n}
 }
 
-// uncertainSourceNote says why source id is a finding too.
-func uncertainSourceNote(ix *lineage.Index, opt Options, id string, s Status) string {
+// uncertainSourceNote says why source id, reached by step st, is a finding too.
+func uncertainSourceNote(ix *lineage.Index, opt Options, id string, st sourceStep, s Status) string {
 	target := opt.target
 	if !uncertainSource(ix, target, id) {
-		return fmt.Sprintf("%s, and %s derives from another source, so %s", opt.looseSources, id, s)
+		if st.edge < 0 {
+			return fmt.Sprintf("%s, and the event reaches the table of %s, so %s", opt.looseSources, id, s)
+		}
+		return fmt.Sprintf("%s, and %s derives from what the event reaches, so %s", opt.looseSources, id, s)
 	}
 	a, _ := ix.Artifact(id)
 	why := "is not a key of it"

@@ -246,6 +246,7 @@ jobs:
           GOBIN="$RUNNER_TEMP/released" go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@v0.27.2
           ORIGIN_TRACE_RELEASED="$RUNNER_TEMP/released/origin-trace" ORIGIN_TRACE_RELEASED_CASES=400 go test -v -run Released ./cmd/origin-trace > released.txt || { grep -v '^=== ' released.txt; exit 1; }
           if grep -q SKIP released.txt; then echo "::error::the comparison was skipped"; exit 1; fi
+          for t in TestReleasedCases TestReleasedRandom TestReleasedPolicyByAnotherName; do grep -q "^--- PASS: $t " released.txt || { echo "::error::$t did not run"; exit 1; }; done
           rm released.txt
   keyless:
     # origin-trace-keyless: its own module, with sigstore-go.

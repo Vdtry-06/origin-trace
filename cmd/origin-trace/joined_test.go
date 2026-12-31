@@ -695,6 +695,71 @@ func TestPolicyStartsFromEverySourceItNames(t *testing.T) {
 	}
 }
 
+// TestVersionThatIsANameOfItsTable: the event is on version v1 of a table,
+// v1 was written from the table, and a record also gives the table the name
+// "<table>@v1". A policy on the table starts from both; that v1 is a source
+// too does not take it out of the list.
+func TestVersionThatIsANameOfItsTable(t *testing.T) {
+	const table, v1 = "s3://b/k", "s3://b/k@v1"
+	event := "dataset_right_revoked:" + v1
+	check := func(what string, c *e2e, g string) {
+		t.Helper()
+		for _, p := range []lineage.Policy{joinPolicy(table), {ID: "use", Source: table, Trigger: lineage.TriggerUse}} {
+			joinPolicies(t, g, []lineage.Policy{p})
+			for _, mode := range []string{"evidence", "ancestry"} {
+				if code, st := c.joinImpact(g, event, "-mode", mode); code != 3 || st[v1] < 2 {
+					t.Errorf("%s, trigger %s, mode %s: exit %d, %v: want %s needs_review", what, p.Trigger, mode, code, st, v1)
+				}
+			}
+		}
+	}
+	c := newE2E(t)
+	run := c.joinRun(1, "COMPLETE", joinIn("s3://b", "k", ""), joinIn("s3://b", "k", "v1"))
+	for _, tampered := range []bool{false, true} {
+		name := c.joinAtt(joinDesc("m", "", joinSHA("9")), fmt.Sprintf(`{"name":%q,"uri":%q}`, v1, table), tampered)
+		for i, steps := range [][][]string{{run, name}, {name, run}} {
+			g, ok := c.joinBuild("g.json", steps...)
+			if !ok {
+				t.Fatal("import refused")
+			}
+			check(fmt.Sprintf("tampered %v, order %d", tampered, i), c, g)
+		}
+	}
+	write(t, c.graph, []byte(`{"version":"origin-trace/v1","artifacts":[{"id":"`+table+`","kind":"dataset","names":[{"name":"`+v1+`","basis":"name","source":"intoto"}]},
+	 {"id":"`+v1+`","kind":"dataset","series":[{"series":"`+table+`","version":"v1","basis":"name","source":"openlineage"}]}],
+	 "edges":[{"from":"`+table+`","to":"`+v1+`","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]}]}`))
+	check("written by hand", c, c.graph)
+}
+
+// TestInfluenceFileNameNeedsRecord: a report that names a file as OpenLineage
+// does is accepted when a record names the file so, as in v0.27.2, and not
+// for the text alone.
+func TestInfluenceFileNameNeedsRecord(t *testing.T) {
+	m := joinSHA("b")
+	for _, k := range []struct {
+		ns, name, end string
+		ok            bool
+	}{
+		{"file", "/d/x", "file//d/x", true},
+		{"file://", "/d/x", "file//d/x", false},
+		{"hdfs://h:8020", "/d/x", "hdfs://h:8020//d/x", true},
+		{"hdfs://h:8020", "d/x", "hdfs://h:8020//d/x", false},
+		{"s3://b", "a%20b", "s3://b/a b", false}, // two S3 keys
+		{"s3://b", "a b", "s3://b/a b", false},
+	} {
+		for _, v := range []string{"", "v1"} {
+			end := k.end
+			if v != "" {
+				end += "@" + v
+			}
+			c := newE2E(t)
+			if _, ok := c.joinBuild("g.json", c.joinRun(1, "COMPLETE", joinIn(k.ns, k.name, v), joinDS("m", "", m)), c.joinInfluence(joinScore{end, m, 0.001})); ok != k.ok {
+				t.Errorf("run on %s %s, report on %s: accepted %v, want %v", k.ns, k.name, end, ok, k.ok)
+			}
+		}
+	}
+}
+
 // TestPropertyExtraRecordKeepsFindings: on random sets of records, one or two
 // more that join artifacts either are refused, or leave every event its exit
 // code 3 and every artifact that needs review or is affected in the list,
