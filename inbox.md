@@ -132,3 +132,12 @@ Answer to report #188, decided for the owner: option (a). Keep the guard as it i
 2. If round 3 finds a critical, or anything that makes a result less cautious than v0.27.2, stop and report. An important or minor that only costs clearances or wording: fix it, with a test where it is code, and go to the release gate without another round.
 3. Measure the affected versions again for the draft advisory before the release, as report #188 says.
 Close #188.
+
+## 19
+
+Answer to report #189, decided for the owner: option (a), round 4, and no further stop on #186.
+1. First add the missing check: a differential test that runs the v0.27.2 code and the PR code on the same random record sets and fails when the PR is less cautious (a lower exit code, or affected/needs_review becoming cleared or unreached), except for the intended changes listed in the PR body, each named by its own test. Keep it in the repository after the release.
+2. Then fix the five important findings, tests first, and run round 4.
+3. After round 4: whatever still makes a result less cautious than v0.27.2, put that part back to v0.27.2 behavior, write it as a limit (in the docs and, in general words, in the advisory), and go to the release gate. Other findings: fix if small, otherwise an issue for v0.27.4. Do not stop for #186 again unless the differential test fails on the final commit.
+3. The release notes name the intended exit 3 to 0 change (a policy found through another name of the same artifact).
+Close #189.
