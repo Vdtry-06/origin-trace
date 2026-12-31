@@ -52,10 +52,11 @@ func addUncertain(r *rand.Rand, c *propCase) {
 // changes.
 func refStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options) map[string]Status {
 	status, isSrc, scope := map[string]Status{}, map[string]bool{}, map[string]bool{}
+	sure := sureSources(ix, srcs, opt)
 	for _, s := range srcs {
 		status[s], isSrc[s] = Affected, true
 	}
-	for t := range tableRoots(ix, srcs) {
+	for t := range tableRoots(ix, srcs, sure) {
 		scope[t] = true
 	}
 	for changed := true; changed; {
@@ -70,14 +71,20 @@ func refStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options
 				v, _ := recordedVerdict(ix, j, p, opt)
 				raise(e.To, min(s, v))
 			}
-			if scope[e.From] && !isSrc[e.To] {
+			if scope[e.From] && !sure[e.To] {
 				raise(e.To, NeedsReview)
 				if !scope[e.To] {
 					scope[e.To], changed = true, true
 				}
 			}
 		}
-		for id := range reachedRoots(ix, isSrc, nil, status) {
+		// A source that is not sure and that a step reaches brings in its
+		// tables and versions too, as any artifact that needs review does.
+		at := map[string]scopeRoot{}
+		for id := range scope {
+			at[id] = scopeRoot{kind: scopeEventOnVersion}
+		}
+		for id := range reachedRoots(ix, isSrc, sure, at, status) {
 			if !scope[id] {
 				scope[id], changed = true, true
 			}
@@ -89,9 +96,10 @@ func refStatuses(ix *lineage.Index, srcs []string, p lineage.Policy, opt Options
 // refSources is the definition of the findings on sources, for an event on
 // target: source src has more than one digest or version, and a recorded
 // step leads to it from a source, from what the statuses reach, or
-// from a table whose version is not known; or its own table is reached. The
+// from a table whose version is not known; or its own table is reached, also
+// when that is a source and, by this definition, a finding (in sources). The
 // step counts as affected in ancestry mode only, from what is affected.
-func refSources(ix *lineage.Index, src string, srcs []string, status map[string]Status, mode Mode) (Status, bool) {
+func refSources(ix *lineage.Index, src string, srcs []string, status, sources map[string]Status, opt Options) (Status, bool) {
 	a, _ := ix.Artifact(src)
 	keys := len(a.Digests)
 	for _, m := range a.Series {
@@ -108,10 +116,14 @@ func refSources(ix *lineage.Index, src string, srcs []string, status map[string]
 		isSrc[s] = true
 	}
 	roots := map[string]scopeRoot{}
-	for t := range tableRoots(ix, srcs) {
+	sure := sureSources(ix, srcs, opt)
+	for t := range tableRoots(ix, srcs, sure) {
 		roots[t] = scopeRoot{}
 	}
-	roots = reachedRoots(ix, isSrc, roots, status)
+	for n := -1; n != len(roots); {
+		n = len(roots)
+		roots = reachedRoots(ix, isSrc, sure, roots, status)
+	}
 	for _, e := range ix.Graph.RecordedEdges() {
 		if e.To != src {
 			continue
@@ -119,7 +131,7 @@ func refSources(ix *lineage.Index, src string, srcs []string, status map[string]
 		_, scoped := roots[e.From]
 		if s, ok := status[e.From]; ok && s >= NeedsReview || scoped {
 			found = true
-			if ok && s == Affected && mode == ModeAncestry {
+			if ok && s == Affected && opt.Mode == ModeAncestry {
 				best = Affected
 			}
 		}
@@ -129,6 +141,9 @@ func refSources(ix *lineage.Index, src string, srcs []string, status map[string]
 			if s, ok := status[m.Series]; ok && s >= NeedsReview {
 				found = true
 			}
+		}
+		if _, ok := sources[m.Series]; ok {
+			found = true
 		}
 	}
 	return best, found
@@ -157,15 +172,19 @@ func TestPropertyLeftOutStatuses(t *testing.T) {
 			}
 			res := rep.Results[0]
 			srcs := ix.Resolve(c.event.Target)
+			opt.target = c.event.Target
 			want := refStatuses(ix, srcs, res.Policy, opt)
 			// The sources: each a finding by its own definition, or none.
 			sources := map[string]Status{}
-			for _, src := range srcs {
-				if s, ok := refSources(ix, src, srcs, want, mode); ok {
-					sources[src] = s
-					onSource++
+			for n := -1; n != len(sources); {
+				n = len(sources)
+				for _, src := range srcs {
+					if s, ok := refSources(ix, src, srcs, want, sources, opt); ok {
+						sources[src] = s
+					}
 				}
 			}
+			onSource += len(sources)
 			for _, src := range srcs {
 				delete(want, src)
 			}
@@ -238,11 +257,12 @@ func TestPropertyCyclicPassAgrees(t *testing.T) {
 		for _, s := range srcs {
 			isSrc[s] = true
 		}
-		for table, on := range tableRoots(ix, srcs) {
+		p, opt := c.g.Policies[0], Options{Mode: ModeEvidence, target: "N00"}
+		sure := sureSources(ix, srcs, opt)
+		for table, on := range tableRoots(ix, srcs, sure) {
 			init[table] = scopeRoot{kind: scopeEventOnVersion, table: table, on: on}
 		}
-		p, opt := c.g.Policies[0], Options{Mode: ModeEvidence}
-		_, roots, got, _ := propagateCyclic(ix, srcs, isSrc, init, p, opt)
+		_, roots, got, _ := propagateCyclic(ix, srcs, isSrc, sure, init, p, opt)
 		_, wantRoots, want, _ := propagateFixed(ix, srcs, p, opt)
 		if fmt.Sprint(got) != fmt.Sprint(want) || !sameRoots(roots, wantRoots) {
 			return fmt.Sprintf("statuses %v, want %v; roots %v, want %v", got, want, roots, wantRoots)
@@ -330,7 +350,7 @@ func TestPropertyLeavesOut(t *testing.T) {
 		if err != nil {
 			return err.Error()
 		}
-		a := newGapAnalysis(ix, ix.Resolve(c.event.Target), rep.Results[0], Options{})
+		a := newGapAnalysis(ix, ix.Resolve(c.event.Target), rep.Results[0], Options{target: c.event.Target})
 		ids := []string{"new1", "new2"} // content the graph does not have
 		for _, art := range c.g.Artifacts {
 			ids = append(ids, art.ID)

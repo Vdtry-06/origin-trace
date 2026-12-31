@@ -193,7 +193,7 @@ func gapsOf(t *testing.T, g *lineage.Graph, ev lineage.Event, k int) *gapCase {
 	if srcs == nil {
 		srcs = ix.Resolve(rep.Event.Target)
 	}
-	a := newGapAnalysis(ix, policySources(ix, rep.Results[0].Policy, rep.Event.Target, srcs), rep.Results[0], Options{Mode: ModeEvidence, Trust: gapTrust})
+	a := newGapAnalysis(ix, policySources(ix, rep.Results[0].Policy, rep.Event.Target, srcs), rep.Results[0], Options{Mode: ModeEvidence, Trust: gapTrust, target: rep.Event.Target})
 	return &gapCase{ix: ix, rep: rep, a: a, r: a.report(k)}
 }
 

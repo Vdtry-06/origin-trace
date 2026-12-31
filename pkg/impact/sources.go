@@ -14,6 +14,9 @@ import (
 // source is something else, which may derive from what the event is on. So a
 // source that is not surely what the event names (uncertainSource) is also a
 // finding, needs_review, when the records have a step that would reach it.
+// Table scope passes through it as through any other artifact: what derives
+// from it, and from the versions of a table it is, was needs_review at least
+// before the record made it a source, and stays so.
 
 // uncertainSource reports whether source id may be something else than what
 // target names: it has more than one key (Artifact.KeyCount), or target
@@ -25,6 +28,18 @@ func uncertainSource(ix *lineage.Index, target, id string) bool {
 		e, _ := ix.Graph.RecordedEdge(j)
 		return lineage.SelfEdge(*e)
 	})
+}
+
+// sureSources returns the sources among srcs that are what the event names
+// whatever record is wrong: table scope stops at them.
+func sureSources(ix *lineage.Index, srcs []string, opt Options) map[string]bool {
+	sure := make(map[string]bool, len(srcs))
+	for _, s := range srcs {
+		if opt.looseSources == "" && !uncertainSource(ix, opt.target, s) {
+			sure[s] = true
+		}
+	}
+	return sure
 }
 
 // namedByKey reports whether target is one of a's keys, or a dataset that a
@@ -44,9 +59,9 @@ type sourceStep struct {
 }
 
 // sourceSteps yields the steps into source id, in order: its edges, those
-// left out last, then its tables. Whether the event is at from is for
-// the caller to say, with stepTaken.
-func sourceSteps(ix *lineage.Index, id string, isSrc map[string]bool) []sourceStep {
+// left out last, then its tables that are not sure sources. Whether the event
+// is at from is for the caller to say, with stepTaken.
+func sourceSteps(ix *lineage.Index, id string, sure map[string]bool) []sourceStep {
 	var out []sourceStep
 	for _, js := range [][]int{ix.InEdgeIndices(id), ix.LeftOutInEdges(id)} {
 		for _, j := range js {
@@ -56,7 +71,7 @@ func sourceSteps(ix *lineage.Index, id string, isSrc map[string]bool) []sourceSt
 	}
 	a, _ := ix.Artifact(id)
 	for _, table := range ix.Tables(a) {
-		if !isSrc[table] {
+		if !sure[table] {
 			out = append(out, sourceStep{-1, table})
 		}
 	}
@@ -65,8 +80,13 @@ func sourceSteps(ix *lineage.Index, id string, isSrc map[string]bool) []sourceSt
 
 // stepTaken reports whether the event is at the start of st: at a source, a
 // root of table scope, or an artifact that is needs_review or affected. What
-// the edge's evidence says does not matter: a source is never cleared.
-func stepTaken(st sourceStep, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status) bool {
+// the edge's evidence says does not matter: a source is never cleared. A
+// table that is a source counts as reached when it is a finding itself:
+// found has those known so far.
+func stepTaken[T any](st sourceStep, isSrc map[string]bool, found map[string]int, roots map[string]T, status map[string]Status) bool {
+	if st.edge < 0 && isSrc[st.from] {
+		return found[st.from] > 0
+	}
 	if s, ok := status[st.from]; ok && s >= NeedsReview {
 		return true
 	}
@@ -77,18 +97,48 @@ func stepTaken(st sourceStep, isSrc map[string]bool, roots map[string]scopeRoot,
 	return root || isSrc[st.from]
 }
 
+// reachedSources returns the sources, but the sure ones, that a step taken
+// leads to, each with its rank from 1: a step from a table that is a source
+// counts once the table has a rank.
+func reachedSources[T any](ix *lineage.Index, isSrc, sure map[string]bool, roots map[string]T, status map[string]Status) map[string]int {
+	found := map[string]int{}
+	if len(isSrc) == len(sure) {
+		return found
+	}
+	var open []string
+	for id := range isSrc {
+		if !sure[id] {
+			open = append(open, id)
+		}
+	}
+	slices.Sort(open)
+	for n := -1; n != len(found); {
+		n = len(found)
+		open = slices.DeleteFunc(open, func(id string) bool {
+			if !slices.ContainsFunc(sourceSteps(ix, id, sure), func(st sourceStep) bool { return stepTaken(st, isSrc, found, roots, status) }) {
+				return false
+			}
+			found[id] = len(found) + 1
+			return true
+		})
+	}
+	return found
+}
+
 // sourceFindings returns the findings on the uncertain sources among srcs,
 // from the final statuses. The path of each goes over its first step.
 func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status, nodes map[string]*pathNode, opt Options) []Finding {
+	sure := sureSources(ix, srcs, opt)
+	found := reachedSources(ix, isSrc, sure, roots, status)
+	reached := slices.DeleteFunc(slices.Clone(srcs), func(id string) bool { return found[id] == 0 })
+	slices.SortFunc(reached, func(x, y string) int { return found[x] - found[y] })
 	var out []Finding
-	for _, id := range srcs {
-		if opt.looseSources == "" && !uncertainSource(ix, opt.target, id) {
-			continue
-		}
-		steps := sourceSteps(ix, id, isSrc)
+	last := map[string]*pathNode{} // the path to each finding so far
+	for _, id := range reached {
+		steps := sourceSteps(ix, id, sure)
 		i, s := -1, NeedsReview
 		for k, st := range steps {
-			if !stepTaken(st, isSrc, roots, status) {
+			if st.edge < 0 && isSrc[st.from] && last[st.from] == nil || !stepTaken(st, isSrc, found, roots, status) {
 				continue
 			}
 			if i < 0 {
@@ -109,12 +159,16 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 			// No edge leads from a table to its versions: the path is the
 			// one that reaches the table. A source has no path, but it is
 			// not a step then.
+			if isSrc[st.from] {
+				parent = last[st.from]
+			}
 			if parent == nil {
 				continue
 			}
 			hop := parent.hop
 			hop.Verdict, hop.Note = s, fmt.Sprintf("%s; so the event reaches %s without a version, and %s is a version of it; %s", hop.Note, st.from, id, note)
-			out = append(out, sourceFinding(id, newNode(hop, parent.from, id, parent.parent)))
+			last[id] = newNode(hop, parent.from, id, parent.parent)
+			out = append(out, sourceFinding(id, last[id]))
 			continue
 		}
 		if parent != nil && (parent.src == st.from || status[st.from] < NeedsReview) {
@@ -126,7 +180,8 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 		} else if leftOut && opt.Mode != ModeAncestry {
 			note += "; " + leftOutNote + leftOutCap
 		}
-		out = append(out, sourceFinding(id, newNode(Hop{Edge: e.Key(), Verdict: s, Note: note, edge: st.edge + 1}, e.From, id, parent)))
+		last[id] = newNode(Hop{Edge: e.Key(), Verdict: s, Note: note, edge: st.edge + 1}, e.From, id, parent)
+		out = append(out, sourceFinding(id, last[id]))
 	}
 	return out
 }
@@ -142,7 +197,7 @@ func sourceFinding(id string, n *pathNode) Finding {
 func uncertainSourceNote(ix *lineage.Index, opt Options, id string, s Status) string {
 	target := opt.target
 	if !uncertainSource(ix, target, id) {
-		return fmt.Sprintf("%s: if that record is wrong, only one of the sources has the policy, and %s derives from the other, so %s", opt.looseSources, id, s)
+		return fmt.Sprintf("%s, and %s derives from another source, so %s", opt.looseSources, id, s)
 	}
 	a, _ := ix.Artifact(id)
 	why := "is not a key of it"

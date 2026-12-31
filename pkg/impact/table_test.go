@@ -254,7 +254,7 @@ func TestPropertyJoinedTableScope(t *testing.T) {
 			if lineage.HasErrors(issues) {
 				t.Fatalf("invalid graph: %v", issues)
 			}
-			return propagateStatuses(ix, []string{c.event.Target}, p, Options{Mode: ModeEvidence})
+			return propagateStatuses(ix, []string{c.event.Target}, p, Options{Mode: ModeEvidence, target: c.event.Target})
 		}
 		before := statuses()
 		ids := joinTables(c)

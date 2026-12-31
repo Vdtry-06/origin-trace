@@ -259,19 +259,10 @@ func mergeArtifacts(as []Artifact, idx []int, kept []bool, id string, fresh int)
 			rank, out.Kind = r, a.Kind
 		}
 	}
-	// An artifact is not a version of itself: neither of its ID nor of one
-	// that its digests give, which is its ID in another order of the records.
-	out.Series = slices.DeleteFunc(out.Series, func(m Membership) bool {
-		if m.Version != "" {
-			return false
-		}
-		for alg, hex := range out.Digests {
-			if m.Series == DigestID(joinDigest(alg, hex)) {
-				return true
-			}
-		}
-		return m.Series == id
-	})
+	// An artifact is not a version of itself. A series that is the ID another
+	// of its digests gives stays: that ID has 12 digits of the digest, and may
+	// be the ID of another artifact, a table that this one is content of.
+	out.Series = slices.DeleteFunc(out.Series, func(m Membership) bool { return m.Version == "" && m.Series == id })
 	if len(out.Series) == 0 {
 		out.Series = nil
 	}

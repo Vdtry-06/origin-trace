@@ -125,7 +125,7 @@ func TestPropertyNoMargin(t *testing.T) {
 		}
 		plain := propStatuses(t, c.g, c.event, ModeEvidence)
 		p := rep.Results[0].Policy
-		strict := propagateStatuses(ix, policySources(ix, p, c.event.Target, ix.Resolve(c.event.Target)), p, Options{Mode: ModeEvidence, unmargined: true})
+		strict := propagateStatuses(ix, policySources(ix, p, c.event.Target, ix.Resolve(c.event.Target)), p, Options{Mode: ModeEvidence, unmargined: true, target: c.event.Target})
 		for _, f := range rep.Results[0].Findings {
 			if f.Status != plain[f.Artifact] {
 				return "status changed"

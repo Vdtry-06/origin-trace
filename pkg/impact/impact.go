@@ -13,6 +13,7 @@
 package impact
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -288,6 +289,10 @@ type Report struct {
 	Mode    Mode           `json:"mode"`
 	Results []PolicyResult `json:"results"`
 	Notes   []string       `json:"notes,omitempty"`
+
+	// twoSpellings, when set, says that the event is on what the target
+	// names as typed and in lower case (Options.looseSources).
+	twoSpellings string
 }
 
 // Schema names the layout of Report as JSON. A release may add fields to
@@ -360,7 +365,7 @@ type Options struct {
 	// (otherKeyPolicy).
 	notCleared string
 	// looseSources, when set, is why every source that another one leads to
-	// is a finding (looseSources).
+	// is a finding (looseSources, Report.twoSpellings).
 	looseSources string
 }
 
@@ -405,6 +410,9 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	}
 
 	sources := ix.Resolve(ev.Target)
+	// own are the sources that ev.Target names, all but those of the target
+	// as typed when that is another spelling.
+	own := sources
 	// A Postgres table typed with an uppercase scheme or host: import writes
 	// those in lowercase (#54). What the target as typed names is a source
 	// too: a graph from an older release has such IDs, and a record may use
@@ -412,13 +420,17 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	if c, changed := lineage.PostgresHostLower(ev.Target); changed {
 		if s := ix.Resolve(c); len(s) > 0 {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("%s normalized to %s (RFC 3986: scheme and host are case-insensitive)", ev.Target, c))
+			all, typed := slices.Clone(s), len(sources) > 0
 			for _, id := range sources {
 				if !slices.Contains(s, id) {
-					rep.Notes = append(rep.Notes, fmt.Sprintf("%s is a source too: a record names it %s, as typed", id, ev.Target))
-					s = append(s, id)
+					rep.Notes = append(rep.Notes, fmt.Sprintf("%s is a source too: %s names it, as typed", id, ev.Target))
+					all = append(all, id)
 				}
 			}
-			ev.Target, rep.Event.Target, sources = c, c, s
+			if typed && (len(all) > len(s) || slices.ContainsFunc(s, func(id string) bool { return !slices.Contains(sources, id) })) {
+				rep.twoSpellings = fmt.Sprintf("the event is on %s and on what %s names, as typed: it may mean only one of them", c, ev.Target)
+			}
+			ev.Target, rep.Event.Target, sources, own = c, c, all, s
 		}
 	}
 	if len(sources) == 0 {
@@ -433,12 +445,17 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 			ev.Target, len(sources), plural(len(sources), "artifact", "artifacts"), shortList(sources, 10)))
 	}
 
-	for _, root := range sortedKeys(tableRoots(ix, sources)) {
+	isSource := make(map[string]bool, len(sources))
+	for _, s := range sources {
+		isSource[s] = true
+	}
+	for _, root := range sortedKeys(tableRoots(ix, sources, isSource)) {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%s is in the graph without a version; what was derived from it is marked needs_review at least, since which version it used is not known", root))
 	}
 
 	var policies []lineage.Policy
 	var uncovered []string // the sources that none of policies applies to
+	attached := false      // policies are the graph's, not a builtin one
 	switch ev.Type {
 	case lineage.ArtifactRevoked:
 		policies = []lineage.Policy{{ID: "builtin:artifact-revoked", Source: ev.Target, Trigger: lineage.TriggerUse}}
@@ -451,11 +468,11 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 				return nil, fmt.Errorf("policy %q is not attached to %q", opt.PolicyID, ev.Target)
 			}
 		}
-		if len(policies) == 0 {
+		if attached = len(policies) > 0; !attached {
 			policies = []lineage.Policy{{ID: "builtin:default-use", Source: ev.Target, Trigger: lineage.TriggerUse}}
 			rep.Notes = append(rep.Notes, fmt.Sprintf("no policy attached to %s; defaulting to use trigger", ev.Target))
 		} else if opt.PolicyID == "" {
-			uncovered = withoutPolicy(ix, policies, ev.Target, sources)
+			uncovered = withoutPolicy(ix, policies, ev.Target, sources, own)
 		}
 	}
 
@@ -468,12 +485,15 @@ func Analyze(ix *lineage.Index, ev lineage.Event, opt Options) (*Report, error) 
 	seen := map[string]bool{}
 	noMargin := 0
 	for i, p := range policies {
-		srcs := policySources(ix, p, ev.Target, sources)
-		if len(uncovered) > 0 && i == len(policies)-1 {
+		srcs := sources
+		switch {
+		case len(uncovered) > 0 && i == len(policies)-1:
 			srcs = uncovered
+		case attached:
+			srcs = attachedSources(ix, p, ev.Target, sources, own)
 		}
 		opt.notCleared = otherKeyPolicy(ix, srcs, p, ev.Target)
-		opt.looseSources = looseSources(ix, srcs, p, ev.Target)
+		opt.looseSources = cmp.Or(rep.twoSpellings, looseSources(ix, srcs, p, ev.Target))
 		res := propagate(ix, srcs, p, opt)
 		res.srcs = srcs
 		noMargin += markNoMargin(ix, srcs, p, opt, res.Findings)
@@ -589,33 +609,66 @@ func policiesFor(ix *lineage.Index, target string, sources []string) []lineage.P
 }
 
 // policySources returns where a policy's propagation starts: every source
-// of the event that the policy's source names (Index.Resolve): one version,
-// say, or a dataset and its versions. A record can add to them, not take
-// one away.
+// of the event that the policy's source names (namedSources): one version,
+// say, or a dataset and its versions. A policy on the table of one of several
+// sources, when the table is not a source, starts from all of them, as in
+// v0.27.2: which of them a record put in the table may be wrong.
 func policySources(ix *lineage.Index, p lineage.Policy, target string, sources []string) []string {
+	if p.Source == target || !slices.Contains(sources, p.Source) && slices.ContainsFunc(sources, func(id string) bool {
+		a, _ := ix.Artifact(id)
+		return a.InSeries(p.Source)
+	}) {
+		return sources
+	}
+	return namedSources(ix, p, target, sources)
+}
+
+// namedSources returns the sources that p's source names (Index.Resolve). A
+// record can add to them, not take one away.
+func namedSources(ix *lineage.Index, p lineage.Policy, target string, sources []string) []string {
 	if p.Source == target {
 		return sources
 	}
 	// Every source that p names, not only the first: another record may
 	// have used the same name for something else.
-	of := map[string]bool{}
-	for _, id := range ix.Resolve(p.Source) {
-		of[id] = true
-	}
+	of := namedBy(ix, p)
 	if out := slices.DeleteFunc(slices.Clone(sources), func(id string) bool { return !of[id] }); len(out) > 0 {
 		return out
 	}
 	return sources
 }
 
-// withoutPolicy returns the sources that no policy of ps starts from: the
+// namedBy is the set of artifacts that p's source names.
+func namedBy(ix *lineage.Index, p lineage.Policy) map[string]bool {
+	of := map[string]bool{}
+	for _, id := range ix.Resolve(p.Source) {
+		of[id] = true
+	}
+	return of
+}
+
+// attachedSources is policySources for a policy of the graph. When the event
+// is on two spellings, one policy on ev.Target is on what that names (own),
+// not on what only the text as typed names.
+func attachedSources(ix *lineage.Index, p lineage.Policy, target string, sources, own []string) []string {
+	if p.Source == target {
+		return own
+	}
+	return policySources(ix, p, target, sources)
+}
+
+// withoutPolicy returns the sources that no policy of ps names: the
 // versions of a dataset, say, when only another version has a policy of its
 // own. An event on one of them alone would use the default policy, so an
 // event on the dataset does too, for them.
-func withoutPolicy(ix *lineage.Index, ps []lineage.Policy, target string, sources []string) []string {
+func withoutPolicy(ix *lineage.Index, ps []lineage.Policy, target string, sources, own []string) []string {
 	covered := map[string]bool{}
 	for _, p := range ps {
-		for _, s := range policySources(ix, p, target, sources) {
+		srcs := own
+		if p.Source != target {
+			srcs = namedSources(ix, p, target, sources)
+		}
+		for _, s := range srcs {
 			covered[s] = true
 		}
 	}
@@ -631,9 +684,13 @@ func looseSources(ix *lineage.Index, srcs []string, p lineage.Policy, target str
 	if p.Source == target || len(srcs) < 2 {
 		return ""
 	}
+	named := namedBy(ix, p)
 	for _, s := range srcs {
+		if !named[s] {
+			return fmt.Sprintf("policy %s is on %s, which does not name %s", p.ID, p.Source, s)
+		}
 		if a, _ := ix.Artifact(s); a.KeyCount() > 1 || !namedByKey(a, p.Source) {
-			return fmt.Sprintf("policy %s is on %s, and that this names %s rests on what a record says", p.ID, p.Source, s)
+			return fmt.Sprintf("policy %s is on %s, and that this names %s rests on what a record says: if that record is wrong, only one of the sources has the policy", p.ID, p.Source, s)
 		}
 	}
 	return ""
@@ -653,7 +710,11 @@ func otherKeyPolicy(ix *lineage.Index, srcs []string, p lineage.Policy, target s
 	if okP && target == lineage.DigestID(pd) || okT && p.Source == lineage.DigestID(td) {
 		return "" // one digest, in full and as an ID
 	}
+	named := namedBy(ix, p)
 	for _, s := range srcs {
+		if !named[s] {
+			return fmt.Sprintf("policy %s is on %s, which does not name %s, so never cleared", p.ID, p.Source, s)
+		}
 		a, _ := ix.Artifact(s)
 		if a.KeyCount() > 1 {
 			return fmt.Sprintf("policy %s is on %s, and the event names %s as %s: records say they are one artifact, but the policy may be about another, so never cleared", p.ID, p.Source, s, target)
@@ -1179,15 +1240,11 @@ func methodNote(other []string, p lineage.Policy) string {
 
 // tableRoots returns, for the versions among srcs, the artifact of their
 // table without a version (Index.Tables) when the graph has one and it is
-// not itself a source, with the versions that name it. An in-toto
-// dependency without an originTrace_datasetVersion annotation is joined to
+// not in in, the sources at which scope stops, with the versions that name it.
+// An in-toto dependency without an originTrace_datasetVersion annotation is joined to
 // that artifact: what derives from it may have used any version.
-func tableRoots(ix *lineage.Index, srcs []string) map[string][]string {
+func tableRoots(ix *lineage.Index, srcs []string, in map[string]bool) map[string][]string {
 	var roots map[string][]string
-	in := map[string]bool{}
-	for _, s := range srcs {
-		in[s] = true
-	}
 	for _, s := range srcs {
 		a, _ := ix.Artifact(s)
 		for _, table := range ix.Tables(a) {
@@ -1280,16 +1337,17 @@ func propagateFixed(ix *lineage.Index, srcs []string, p lineage.Policy, opt Opti
 	for _, s := range srcs {
 		isSrc[s] = true
 	}
+	sure := sureSources(ix, srcs, opt)
 	roots := map[string]scopeRoot{}
-	for table, on := range tableRoots(ix, srcs) {
+	for table, on := range tableRoots(ix, srcs, sure) {
 		roots[table] = scopeRoot{kind: scopeEventOnVersion, table: table, on: on}
 	}
 	if len(ix.Graph.LeftOutEdges) > 0 {
-		return propagateCyclic(ix, srcs, isSrc, roots, p, opt)
+		return propagateCyclic(ix, srcs, isSrc, sure, roots, p, opt)
 	}
 	for {
-		status, nodes := propagatePass(ix, srcs, isSrc, roots, p, opt)
-		next := reachedRoots(ix, isSrc, roots, status)
+		status, nodes := propagatePass(ix, srcs, isSrc, sure, roots, p, opt)
+		next := reachedRoots(ix, isSrc, sure, roots, status)
 		if sameRoots(next, roots) {
 			return isSrc, roots, status, nodes
 		}
@@ -1298,11 +1356,13 @@ func propagateFixed(ix *lineage.Index, srcs []string, p lineage.Policy, opt Opti
 }
 
 // reachedRoots returns roots plus the roots that the reached artifacts
-// (needs_review or affected, not sources) bring in: the table of a reached
-// version, when the table is in the graph without a version, and the
-// versions of a reached table without a version. A root that is already
-// there keeps its kind; on lists the reached versions, in graph order.
-func reachedRoots(ix *lineage.Index, isSrc map[string]bool, roots map[string]scopeRoot, status map[string]Status) map[string]scopeRoot {
+// (needs_review or affected, and the sources that are findings,
+// reachedSources) bring in: the table of a reached version, when the table is
+// in the graph without a version, and the versions of a reached table without
+// a version; never a sure source (sureSources). A root that is already there
+// keeps its kind; on lists the reached versions, in graph order.
+func reachedRoots(ix *lineage.Index, isSrc, sure map[string]bool, roots map[string]scopeRoot, status map[string]Status) map[string]scopeRoot {
+	found := reachedSources(ix, isSrc, sure, roots, status)
 	next := make(map[string]scopeRoot, len(roots))
 	for id, r := range roots {
 		if r.kind != scopeReachedVersion {
@@ -1310,14 +1370,14 @@ func reachedRoots(ix *lineage.Index, isSrc map[string]bool, roots map[string]sco
 		}
 	}
 	for _, id := range ix.Order() {
-		if s, ok := status[id]; !ok || s < NeedsReview || isSrc[id] {
+		if s, ok := status[id]; !ok || s < NeedsReview || isSrc[id] && found[id] == 0 {
 			continue
 		}
 		// An artifact is a version or a table; both only when a record
 		// joined a table to a version of another.
 		a, _ := ix.Artifact(id)
 		for _, table := range ix.Tables(a) {
-			if isSrc[table] {
+			if sure[table] {
 				continue
 			}
 			r, ok := next[table]
@@ -1328,7 +1388,7 @@ func reachedRoots(ix *lineage.Index, isSrc map[string]bool, roots map[string]sco
 			next[table] = r
 		}
 		for _, v := range ix.Versions(id) {
-			if _, ok := next[v]; ok || isSrc[v] {
+			if _, ok := next[v]; ok || sure[v] {
 				continue
 			}
 			next[v] = scopeRoot{kind: scopeReachedTable, table: id}
@@ -1352,7 +1412,7 @@ func sameRoots(a, b map[string]scopeRoot) bool {
 
 // propagatePass is one pass over the graph in topological order, with the
 // given scope roots.
-func propagatePass(ix *lineage.Index, srcs []string, isSrc map[string]bool, roots map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]Status, map[string]*pathNode) {
+func propagatePass(ix *lineage.Index, srcs []string, isSrc, sure map[string]bool, roots map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]Status, map[string]*pathNode) {
 	const unreached Status = -1
 	status := map[string]Status{}
 	for _, s := range srcs {
@@ -1374,6 +1434,9 @@ func propagatePass(ix *lineage.Index, srcs []string, isSrc map[string]bool, root
 
 	for _, id := range ix.Order() {
 		if isSrc[id] {
+			if len(root) > 0 && !sure[id] {
+				scopeThrough(ix, id, root)
+			}
 			continue
 		}
 		best := unreached
@@ -1424,6 +1487,20 @@ func propagatePass(ix *lineage.Index, srcs []string, isSrc map[string]bool, root
 		}
 	}
 	return status, nodes
+}
+
+// scopeThrough puts source id, not a sure one, in table scope when it derives
+// from an artifact in it and is no root itself.
+func scopeThrough(ix *lineage.Index, id string, root map[string]string) {
+	if _, ok := root[id]; ok {
+		return
+	}
+	for _, j := range ix.InEdgeIndices(id) {
+		if r, ok := root[ix.Graph.Edges[j].From]; ok {
+			root[id] = r
+			return
+		}
+	}
 }
 
 // scopeNote is the note of a hop that table scope decides: from the root

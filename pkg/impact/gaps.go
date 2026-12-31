@@ -29,6 +29,7 @@ package impact
 // one gap (RFC 0002 §3.2, lemma); a test checks it.
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -313,7 +314,7 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 		}
 		opt.target = rep.Event.Target
 		opt.notCleared = otherKeyPolicy(ix, srcs, res.Policy, opt.target)
-		opt.looseSources = looseSources(ix, srcs, res.Policy, opt.target)
+		opt.looseSources = cmp.Or(rep.twoSpellings, looseSources(ix, srcs, res.Policy, opt.target))
 		a := newGapAnalysis(ix, srcs, res, opt)
 		a.exactLimit = exact
 		out[i] = a.report(k)
@@ -330,7 +331,9 @@ func RankGapsN(ix *lineage.Index, rep *Report, opt Options, k, exact int) []*Gap
 // A source that is itself a finding (sourceFindings) has two positions: its
 // own, as a source, and one after every artifact of ix.Order(), for the
 // finding. That one has no edges in or out, only support: it is reached when
-// one of the source's steps is taken, and it is never affected.
+// one of the source's steps is taken, and it is never affected. Table scope
+// passes through a source that is not a sure one (sureSources), at its own
+// position. No gap is raised for it, nor for a table it brings in.
 type gapAnalysis struct {
 	ix       *lineage.Index
 	p        lineage.Policy
@@ -344,10 +347,11 @@ type gapAnalysis struct {
 	// newGapAnalysis leaves it (tests), for no limit.
 	exactLimit int
 	isSrc      []bool
-	r0         []bool // affected; sources included
-	reach      []bool // needs_review or affected; sources included
-	rt         []bool // carries table scope
-	nr         []int  // needs_review findings, by position, in report order
+	sure       map[string]bool // sureSources
+	r0         []bool          // affected; sources included
+	reach      []bool          // needs_review or affected; sources included
+	rt         []bool          // carries table scope
+	nr         []int           // needs_review findings, by position, in report order
 	verd       []Status
 	edges      []lineage.Edge
 	uncertain  bool // an edge of edges is uncertain (lineage.Uncertain)
@@ -457,6 +461,7 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 		i := a.pos[s]
 		a.isSrc[i], a.reach[i], a.r0[i] = true, true, true
 	}
+	a.sure = sureSources(ix, srcs, opt)
 	a.noDigest = make([]bool, n)
 	for i, id := range a.order {
 		art, _ := ix.Artifact(id)
@@ -565,16 +570,23 @@ func newGapAnalysis(ix *lineage.Index, srcs []string, res PolicyResult, opt Opti
 // sourceSupport adds to the support graph the steps to the findings on
 // sources. No gap labels one: such a step is taken whatever its records say.
 func (a *gapAnalysis) sourceSupport() {
-	isSrc := map[string]bool{}
-	for i, src := range a.isSrc {
-		if src {
-			isSrc[a.order[i]] = true
+	for j := range a.edges { // scope through a source: no gap changes it
+		if w := a.pos[a.edges[j].To]; a.isSrc[w] && a.rt[w] {
+			if u := a.pos[a.edges[j].From]; a.rt[u] {
+				a.sup[2*w+1] = append(a.sup[2*w+1], supIn{from: int32(2*u + 1)})
+			}
 		}
 	}
 	for i, id := range a.order[a.arts:] {
 		n := 2 * (a.arts + i)
-		for _, st := range sourceSteps(a.ix, id, isSrc) {
+		for _, st := range sourceSteps(a.ix, id, a.sure) {
 			u := a.pos[st.from]
+			if st.edge < 0 && a.isSrc[u] { // a table that is a finding itself
+				if f, ok := a.srcAt[st.from]; ok {
+					a.sup[n] = append(a.sup[n], supIn{from: int32(2 * f)})
+				}
+				continue
+			}
 			if a.reach[u] {
 				a.sup[n] = append(a.sup[n], supIn{from: int32(2 * u)})
 			}
@@ -604,6 +616,13 @@ func (a *gapAnalysis) keepsSource(g *Gap, f int) bool {
 	return f >= a.arts && slices.ContainsFunc(g.adds, func(e [2]int) bool { return e[1] == a.pos[a.order[f]] })
 }
 
+// entersSource reports whether g's fill adds an edge into a source that is
+// not a sure one: it can bring in table scope, which the model does not
+// follow, so nothing is counted as cleared.
+func (a *gapAnalysis) entersSource(g *Gap) bool {
+	return slices.ContainsFunc(g.adds, func(e [2]int) bool { return a.isSrc[e[1]] && !a.sure[a.order[e[1]]] })
+}
+
 // joinedTable reports whether version is a version of table only by an ID
 // that table had before a record joined it to another artifact.
 func (a *gapAnalysis) joinedTable(table, version string) bool {
@@ -619,9 +638,10 @@ func (a *gapAnalysis) joinedTable(table, version string) bool {
 func (a *gapAnalysis) scope(srcs []string) {
 	var roots []int
 	trigger := func(from int, table, version string, root string) {
-		if a.joinedTable(table, version) {
-			// A record joined the table to something else: which of the two
-			// a record of the table is about is not known, so no fill here.
+		if from >= a.arts || a.isSrc[a.pos[root]] || a.joinedTable(table, version) {
+			// A record joined the table to something else, or made it or its
+			// version a source: which of the two a record of the table is
+			// about is not known, so no fill here.
 			r := a.pos[root]
 			a.sup[2*r+1] = append(a.sup[2*r+1], supIn{from: int32(2 * from)})
 			roots = append(roots, r)
@@ -635,28 +655,28 @@ func (a *gapAnalysis) scope(srcs []string) {
 	for _, s := range srcs {
 		art, _ := a.ix.Artifact(s)
 		for _, table := range a.ix.Tables(art) {
-			if !a.isSrc[a.pos[table]] {
+			if !a.sure[table] {
 				trigger(a.pos[s], table, s, table)
 			}
 		}
 	}
-	for i, id := range a.order[:a.arts] {
+	for i, id := range a.order { // the sources that are findings last
 		if !a.reach[i] || a.isSrc[i] {
 			continue
 		}
 		art, _ := a.ix.Artifact(id)
 		for _, table := range a.ix.Tables(art) {
-			if !a.isSrc[a.pos[table]] {
+			if !a.sure[table] {
 				trigger(i, table, id, table)
 			}
 		}
 		for _, v := range a.ix.Versions(id) {
-			if !a.isSrc[a.pos[v]] {
+			if !a.sure[v] {
 				trigger(i, id, v, v)
 			}
 		}
 	}
-	// Scope reaches everything derived from a root, except sources.
+	// Scope reaches everything derived from a root, except sure sources.
 	stack := roots
 	for _, r := range roots {
 		a.rt[r] = true
@@ -666,7 +686,7 @@ func (a *gapAnalysis) scope(srcs []string) {
 		stack = stack[:len(stack)-1]
 		for _, j := range a.ix.OutEdgeIndices(a.order[u]) {
 			v := a.pos[a.edges[j].To]
-			if !a.rt[v] && !a.isSrc[v] {
+			if !a.rt[v] && !a.sure[a.order[v]] {
 				a.rt[v] = true
 				stack = append(stack, v)
 			}
@@ -2639,7 +2659,7 @@ func (a *gapAnalysis) count() {
 				for w := af | mf | bf | lowering; w != 0; w &= w - 1 {
 					c := bits.TrailingZeros64(w)
 					g := chunk[c]
-					isC := (af|bf)>>c&1 == 1 && !a.keepsSource(g, f)
+					isC := (af>>c&1 == 1 || bf>>c&1 == 1 && !a.entersSource(g)) && !a.keepsSource(g, f)
 					if settled[c] != nil {
 						isC = settled[c][f]
 					}

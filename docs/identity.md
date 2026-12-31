@@ -45,7 +45,7 @@ Only Postgres, and only for names exactly as the OpenLineage [naming conventions
 
 | Part | Rule |
 |---|---|
-| scheme, host | lowercased (RFC 3986), on both sides, and in `-e` targets that name nothing as typed |
+| scheme, host | lowercased (RFC 3986), on both sides, and in `-e` targets |
 | port | required and kept, even 5432 |
 | database, schema, table | kept as written: quoted Postgres identifiers are case-sensitive |
 | name | exactly three non-empty parts of letters, digits, `_`, `$`, `-` |
@@ -99,7 +99,7 @@ The rule does not look at which record came first ([kinds](importing.md#importin
 
 **The graph does not depend on the order of the imports**, nor on the order of files within one import: the same records give the same `graph.json`, byte for byte. IDs come from a digest, a version or a place, never from whichever record came first; a name, a uri or a kind that records disagree on is picked by a rule (the smallest name, the kind order above). Two randomized tests check this on every change: one imports generated sequences of builds and runs in every order and compares the bytes, the other imports into graphs that format v0's importers made.
 
-An event target may be an artifact's ID, a digest, a place (with its versions), `place@version`, or a name a record knows it by, such as an OpenLineage `namespace/name`. The event applies to every artifact the target names in any of these ways, not only the first match: for example, a graph from format v0 can hold one version in two artifacts, and the event on that version reaches what derives from both. A Postgres target is also tried with its scheme and host lowercased.
+An event target may be an artifact's ID, a digest, a place (with its versions), `place@version`, or a name a record knows it by, such as an OpenLineage `namespace/name`. The event applies to every artifact the target names in any of these ways, not only the first match: for example, a graph from format v0 can hold one version in two artifacts, and the event on that version reaches what derives from both. A Postgres target typed with an uppercase scheme or host means the lowercase table, and also what a record gave the text as typed as a name.
 
 *Changed in v0.22.0 (graph format v1).* Before, a joined artifact kept the ID it had first (an OpenLineage `namespace/name` or `sha256:…`), and an artifact kept the name, uri and declared kind of the first record that gave one. A graph written by an earlier release is read as it is and keeps the IDs and joins it has ([format v0](graph-format.md#format-v0)).
 

@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -14,9 +15,9 @@ import (
 //     if that artifact has no digests; it is never one known by other
 //     digests, nor a name;
 //   - any other text is an ID;
-//   - else a version (series@version), an ID the artifact had before, or the
-//     OpenLineage namespace/name of a place, or of a version of one, without
-//     digests, when that text alone gives its uri (spellsPlace);
+//   - else a version (series@version), or an ID the artifact had before;
+//   - else, for the OpenLineage namespace/name of a file, or of a version of
+//     one, the uri that text alone gives (placeText), as an ID or a version;
 //   - else a digest of another length than its algorithm's, as an artifact
 //     has it. When an ID or a name found another artifact, that is an error.
 //
@@ -27,7 +28,7 @@ type Resolver struct {
 	artifacts []Artifact
 	byID      map[string]int
 	byDigest  map[string][]int
-	byName    map[string][]int // versions, earlier IDs, OpenLineage names of places
+	byName    map[string][]int // versions, earlier IDs
 	byRecord  map[string][]int // every other name
 }
 
@@ -53,9 +54,7 @@ func NewResolver(artifacts []Artifact) *Resolver {
 			}
 		}
 		for _, n := range a.Names {
-			// On content, an OpenLineage name is only what a record says the
-			// content is; on a place, it is what the ID was made from.
-			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName || n.Source == SourceOpenLineage && len(a.Digests) == 0 && spellsPlace(a, n.Name) {
+			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName {
 				add(r.byName, n.Name, i)
 			} else {
 				add(r.byRecord, n.Name, i)
@@ -65,34 +64,33 @@ func NewResolver(artifacts []Artifact) *Resolver {
 	return r
 }
 
-// spellsPlace reports whether text, an OpenLineage namespace/name with
-// "@version" for a version, is another spelling of the uri of place a, or
-// of the place a is a version of. It reads the text alone, so no record can
-// make a text name another place: s3://b//k is the object with key "/k",
-// although an event that names that key is imported as the place s3://b/k.
-func spellsPlace(a Artifact, text string) bool {
-	uri := func(s string) string {
-		if path, ok := strings.CutPrefix(s, "file/"); ok { // namespace "file", name = path
-			s = "file://" + path
-		}
-		u, err := NormalizeURI(s)
-		if err != nil {
-			return ""
-		}
-		return u
-	}
-	if u := uri(text); u != "" && (u == a.ID || u == a.URI) {
-		return true
-	}
-	for _, m := range a.Series {
-		if m.Version == "" {
-			continue
-		}
-		if place, ok := strings.CutSuffix(text, "@"+m.Version); ok && m.Series != "" && uri(place) == m.Series {
-			return true
+// placeText returns the uri that text, an OpenLineage namespace/name with
+// "@version" for a version, spells, when it is not a uri itself: namespace
+// "file" and the path as name, or a name with characters that a uri encodes.
+// It is "" for any other text. It reads the text alone, not what a record
+// named so, so that no record changes which place a report is about: s3://b//k
+// is the object with key "/k", although an event that names that key is
+// imported as the place s3://b/k, and so are "k/" and other spellings.
+func placeText(text string) string {
+	s := text
+	if path, ok := strings.CutPrefix(text, "file//"); ok {
+		s = "file:///" + path
+	} else if scheme, rest, ok := strings.Cut(text, "://"); ok && scheme == "hdfs" {
+		// The name is a path, which starts with "/"; hdfs has no empty names.
+		if host, path, ok := strings.Cut(rest, "//"); ok && !strings.Contains(host, "/") {
+			s = scheme + "://" + host + "/" + path
 		}
 	}
-	return false
+	u, err := NormalizeURI(s)
+	if err != nil {
+		return ""
+	}
+	// Only what encoding the text gives: not another case, a segment or a
+	// "/" less, nor a "%58" decoded, which would be another name.
+	if d, err := url.PathUnescape(u); err != nil || d != s {
+		return ""
+	}
+	return u
 }
 
 // Find returns the index of the artifact text names. digest is the
@@ -120,6 +118,15 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 	named := r.byName[text]
 	if isID {
 		named = []int{byID}
+	}
+	if len(named) == 0 && len(other) == 0 {
+		if u := placeText(text); u != "" {
+			if i, ok := r.byID[u]; ok {
+				named = []int{i}
+			} else {
+				named = r.byName[u]
+			}
+		}
 	}
 	switch {
 	case len(named) > 1:

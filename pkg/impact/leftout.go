@@ -69,7 +69,7 @@ type via struct {
 // path never comes back to an artifact on it, except that one that starts
 // at a scope root may end there. Every edge is followed a bounded number of
 // times, so the work is linear.
-func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, init map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]bool, map[string]scopeRoot, map[string]Status, map[string]*pathNode) {
+func propagateCyclic(ix *lineage.Index, srcs []string, isSrc, sure map[string]bool, init map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]bool, map[string]scopeRoot, map[string]Status, map[string]*pathNode) {
 	status := map[string]Status{}
 	for _, s := range srcs {
 		status[s] = Affected
@@ -120,7 +120,7 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 	scope := map[string]string{}
 	var scoped []string // artifacts in scope, their edges not followed yet
 	enter := func(id, root string) {
-		if _, in := scope[id]; !in && !isSrc[id] {
+		if _, in := scope[id]; !in && !sure[id] {
 			scope[id] = root
 			scoped = append(scoped, id)
 		}
@@ -133,9 +133,6 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 	// raised: an artifact that is needs_review or affected can bring in
 	// scope roots, as reachedRoots says.
 	raised := func(id string) {
-		if isSrc[id] {
-			return
-		}
 		a, _ := ix.Artifact(id)
 		for _, v := range ix.Versions(id) {
 			enter(v, v)
@@ -144,9 +141,26 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 			enter(table, table)
 		}
 	}
-	for i, si := 0, 0; i < len(queue) || si < len(scoped); {
+	inSources := 0 // how many sources are findings so far
+	for i, si := 0, 0; ; {
+		if i == len(queue) && si == len(scoped) {
+			// Nothing left to follow: a source reached since is a finding.
+			found := reachedSources(ix, isSrc, sure, scope, status)
+			if len(found) == inSources {
+				break
+			}
+			inSources = len(found)
+			for _, id := range srcs {
+				if found[id] > 0 {
+					raised(id)
+				}
+			}
+			continue
+		}
 		if i < len(queue) {
-			raised(queue[i])
+			if !isSrc[queue[i]] {
+				raised(queue[i])
+			}
 			queue = append(queue, follow(queue[i], NeedsReview)...)
 			i++
 			continue
@@ -155,9 +169,6 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 		si++
 		for _, j := range out(id) {
 			e, _ := ix.Graph.RecordedEdge(j)
-			if isSrc[e.To] {
-				continue
-			}
 			enter(e.To, scope[id])
 			if _, done := status[e.To]; !done {
 				status[e.To] = NeedsReview
@@ -174,7 +185,12 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 
 	// The roots, and what each is on, from the final statuses; then the
 	// paths, whose notes name them.
-	roots := reachedRoots(ix, isSrc, init, status)
+	roots := reachedRoots(ix, isSrc, sure, init, status)
+	for next := roots; ; roots = next { // a root can make a source a finding
+		if next = reachedRoots(ix, isSrc, sure, roots, status); sameRoots(next, roots) {
+			break
+		}
+	}
 	nodes := map[string]*pathNode{}
 	for _, id := range order {
 		v := reached[id]

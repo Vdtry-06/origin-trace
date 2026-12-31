@@ -122,30 +122,10 @@ func (c *e2e) joinImpact(graph, event string, extra ...string) (int, map[string]
 	c.t.Helper()
 	var out, errb bytes.Buffer
 	code := run(append([]string{"impact", "-g", graph, "-e", event, "-format", "json"}, extra...), &out, &errb)
-	st := map[string]lineageStatus{}
 	if code != 0 && code != 3 {
 		return code, nil
 	}
-	var r struct {
-		Results []struct {
-			Findings []struct{ Artifact, Status string } `json:"findings"`
-		} `json:"results"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
-		c.t.Fatal(err)
-	}
-	keys := joinKeys(c.t, graph)
-	for _, res := range r.Results {
-		for _, f := range res.Findings {
-			s := map[string]lineageStatus{"cleared": 1, "needs_review": 2, "affected": 3}[f.Status]
-			for k, id := range keys {
-				if id == f.Artifact {
-					st[k] = max(st[k], s)
-				}
-			}
-		}
-	}
-	return code, st
+	return code, joinStatuses(c.t, graph, out.Bytes())
 }
 
 // lineageStatus: 0 not listed, 1 cleared, 2 needs_review, 3 affected.
@@ -203,6 +183,10 @@ type joinCase struct {
 	event string
 	flags func(c *e2e) []string
 	want  string // a key of the artifact that must stay needs_review at least
+	// orders: the graph may differ with the order of import, and when
+	// everything is imported again, though not what
+	// impact says (docs/properties.md).
+	orders bool
 }
 
 var joinAll = []string{"tampered", "unsigned", "signed"}
@@ -344,10 +328,26 @@ func joinCases() []joinCase {
 			base: func(c *e2e) [][]string {
 				return [][]string{c.joinAtt(joinDesc("q", "", y), joinDesc("n", "", d), false), c.joinAtt(desc(m), joinDesc("", lineage.DigestID(d), x), false)}
 			}},
-		{name: "uri that is the ID of its own digest", event: "dataset_right_revoked:" + d, want: m, kinds: joinAll, extra: joinTwo(d, joinSHA("9")),
+		// The uri is dropped when it is the artifact's ID, and kept when a
+		// record gave the artifact another ID first: it may then be the ID of
+		// a table with other content (the case after this one).
+		{name: "uri that is the ID of its own digest", event: "dataset_right_revoked:" + d, want: m, kinds: joinAll, extra: joinTwo(d, joinSHA("9")), orders: true,
 			base: func(c *e2e) [][]string {
 				return [][]string{c.joinAtt(desc(m), joinDesc("n", lineage.DigestID(d), d), false)}
 			}},
+		// x is content of the table whose ID is the first 12 digits of d. The
+		// extra record gives x a digest with the same 12 digits.
+		{name: "digest that starts as the ID of its table", event: "dataset_right_revoked:" + x, want: m, kinds: joinAll,
+			extra: joinTwo(x, "sha512:"+strings.Repeat("d", 12)+strings.Repeat("f", 116)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinAtt(desc(m), desc(d), false), c.joinAtt(joinDesc("x", lineage.DigestID(d), x), desc(y), false)}
+			}},
+		// The event is on t@v1, and x read t without a version. The extra
+		// record makes x a source by name: what derives from it stays in scope.
+		{name: "name of the version, on what derives from its table", event: "dataset_right_revoked:ns/t@v1", want: m, kinds: joinAll, extra: joinSubjects(joinDesc("ns/t@v1", "", x)),
+			base: func(c *e2e) [][]string {
+				return [][]string{c.joinRun(1, "COMPLETE", joinDS("q", ""), joinDS("t", "v1")), c.joinRun(2, "COMPLETE", joinDS("t", ""), joinDS("x", "", x)), c.joinAtt(desc(m), desc(x), false), c.joinInfluence(joinScore{x, m, 0.001})}
+			}, pol: []lineage.Policy{joinPolicy("ns/t@v1")}},
 	}
 }
 
@@ -356,9 +356,10 @@ func joinIn(ns, name, version string) string {
 	return strings.Replace(joinDS(name, version), `"namespace":"ns"`, fmt.Sprintf(`"namespace":%q`, ns), 1)
 }
 
-// TestInfluenceNameOfAnotherObject: S3 keys "k" and "/k" are two objects. An
-// event that names the second is imported as a name of the first; a report
-// on the second is refused with it as without it, never put on the first.
+// TestInfluenceNameOfAnotherObject: S3 keys "k", "/k", "k/" and "%6B" are
+// four objects. An event that names one of the last three is imported as a
+// name of the first; a report on it is refused with the event as without it,
+// never put on the first.
 func TestInfluenceNameOfAnotherObject(t *testing.T) {
 	m := joinSHA("b")
 	for _, v := range []string{"", "v1"} {
@@ -368,12 +369,18 @@ func TestInfluenceNameOfAnotherObject(t *testing.T) {
 			at = "@" + v
 		}
 		base := c.joinRun(1, "COMPLETE", joinIn("s3://b", "k", v), joinDS("m", "", m))
-		extra := c.joinRun(2, "COMPLETE", joinDS("q", ""), joinIn("s3://b", "/k", v))
-		report := c.joinInfluence(joinScore{"s3://b//k" + at, m, 0.001})
-		for _, steps := range [][][]string{{base}, {base, extra}, {extra, base}} {
-			if _, ok := c.joinBuild("g.json", append(slices.Clone(steps), report)...); ok {
-				t.Errorf("%d records: the report on s3://b//k%s is accepted", len(steps), at)
+		all := [][][]string{{base}}
+		for i, key := range []string{"/k", "k/", "%6B"} {
+			extra := c.joinRun(2+i, "COMPLETE", joinDS("q", ""), joinIn("s3://b", key, v))
+			report := c.joinInfluence(joinScore{"s3://b/" + key + at, m, 0.001})
+			all = append(all, [][]string{base, extra}, [][]string{extra, base})
+			for _, steps := range [][][]string{{base}, {base, extra}, {extra, base}} {
+				if _, ok := c.joinBuild("g.json", append(slices.Clone(steps), report)...); ok {
+					t.Errorf("%d records: the report on s3://b/%s%s is accepted", len(steps), key, at)
+				}
 			}
+		}
+		for _, steps := range all {
 			g, ok := c.joinBuild("g.json", append(slices.Clone(steps), c.joinInfluence(joinScore{"s3://b/k" + at, m, 0.001}))...)
 			if !ok {
 				t.Fatal("the report on the object itself is refused")
@@ -419,6 +426,114 @@ func TestJoinKeepsVersionsOfEarlierID(t *testing.T) {
 				}
 				runOK(t, 0, "validate", c.graph)
 			}
+		}
+	}
+}
+
+// TestJoinedTableKeepsScope: the event is on D, which T was built from, and M
+// was built from a version of T. A record that joins D and T makes T a
+// source; the event still reaches it without a version.
+func TestJoinedTableKeepsScope(t *testing.T) {
+	d, x, m := joinSHA("d"), joinSHA5("c"), "M"
+	c := newE2E(t)
+	write(t, c.graph, []byte(`{"version":"origin-trace/v1","artifacts":[{"id":"D","kind":"dataset","digests":{`+joinDigests([]string{d})+`}},
+	 {"id":"T","kind":"dataset","digests":{`+joinDigests([]string{x})+`}},{"id":"M","kind":"model"},
+	 {"id":"T@v1","kind":"dataset","series":[{"series":"T","version":"v1","basis":"name","source":"hand"}]}],"edges":[
+	 {"from":"D","to":"T","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]},
+	 {"from":"T@v1","to":"M","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]}]}`))
+	for _, when := range []string{"before", "after"} {
+		for _, target := range []string{"D", d} {
+			if code, st := c.joinImpact(c.graph, "dataset_right_revoked:"+target); code != 3 || st[m] < 2 {
+				t.Errorf("event on %s, %s the join: exit %d, %v", target, when, code, st)
+			}
+		}
+		if when == "before" {
+			runOK(t, 0, append(joinTwo(d, x)(c, "tampered"), "-into", c.graph)...)
+		}
+	}
+}
+
+// TestTwoSpellingsOfTable: an event on a Postgres table typed in upper case
+// is on the table in lower case and on what a record named as typed. One of
+// them that derives from the other stays a finding, and a policy on the
+// table is not one on the other.
+func TestTwoSpellingsOfTable(t *testing.T) {
+	const typed, table = "postgres://H:5432/db.s.t", "postgres://h:5432/db.s.t"
+	d, m, y := joinSHA("d"), joinSHA("b"), joinSHA("e")
+	for _, signed := range []bool{true, false} {
+		c := newE2E(t)
+		name := c.joinUnsigned(joinDesc(typed, "", d), joinDesc("y", "", y))
+		if signed {
+			name = c.joinAtt(joinDesc(typed, "", d), joinDesc("y", "", y), false)
+		}
+		load := c.joinRun(1, "COMPLETE", joinDS("snap", "", d), joinIn("postgres://h:5432", "db.s.t", ""))
+		model := c.joinAtt(joinDesc("m", "", m), joinDesc("d", "", d), false)
+		for _, steps := range [][][]string{{name, load}, {load, name}} {
+			g, ok := c.joinBuild("g.json", steps...)
+			if !ok {
+				t.Fatal("import refused")
+			}
+			if code, st := c.joinImpact(g, "dataset_right_revoked:"+typed); code != 3 || st[table] != 2 {
+				t.Errorf("signed %v: exit %d, %v, want the table needs_review", signed, code, st)
+			}
+		}
+		// What the text names is also a version of the table, and wrote it.
+		wrote := c.joinRun(2, "COMPLETE", joinDS("snap", ""), strings.Replace(joinDS("db.s.t", "v1", d), `"ns"`, `"postgres://h:5432"`, 1))
+		g, ok := c.joinBuild("v.json", name, wrote, load)
+		if !ok {
+			t.Fatal("import refused")
+		}
+		if code, st := c.joinImpact(g, "dataset_right_revoked:"+typed); code != 3 || st[table] != 2 {
+			t.Errorf("signed %v, a version of the table: exit %d, %v, want the table needs_review", signed, code, st)
+		}
+		g, ok = c.joinBuild("p.json", name, load, model, c.joinInfluence(joinScore{d, m, 0.001}))
+		if !ok {
+			t.Fatal("import refused")
+		}
+		joinPolicies(t, g, []lineage.Policy{joinPolicy(table)})
+		if code, st := c.joinImpact(g, "dataset_right_revoked:"+typed); code != 3 || st[m] != 3 {
+			t.Errorf("signed %v: exit %d, %v: the policy on the table clears what derives from the other", signed, code, st)
+		}
+	}
+}
+
+// TestTablePolicyStartsFromEverySource: the event names two contents, and one
+// is a version of a table with a policy. That a record put this one in the
+// table does not take the policy from the other, whose own policy is laxer.
+func TestTablePolicyStartsFromEverySource(t *testing.T) {
+	a, b, m := joinSHA("a"), joinSHA5("b"), joinSHA("c")
+	c := newE2E(t)
+	g, ok := c.joinBuild("g.json", c.joinUnsigned(joinDesc("m", "", m), joinDesc("shared.csv", "", a)),
+		c.joinUnsigned(joinDesc("shared.csv", "", b), joinDesc("y", "", joinSHA("e"))), c.joinRun(1, "COMPLETE", joinDS("zz", ""), joinDS("t", "v1", b)),
+		c.joinInfluence(joinScore{a, m, 0.001}))
+	if !ok {
+		t.Fatal("import refused")
+	}
+	strict := joinPolicy("ns/t")
+	strict.ID, strict.RequireVerified = "table", true
+	joinPolicies(t, g, []lineage.Policy{joinPolicy("shared.csv"), strict})
+	if code, st := c.joinImpact(g, "dataset_right_revoked:shared.csv"); code != 3 || st[m] < 2 {
+		t.Errorf("exit %d, %v: want the output of the other content needs_review under the table's policy", code, st)
+	}
+}
+
+// TestVersionStaysBesideItsTable: a finding on a source counts for the
+// versions of that source. The event is on T by a name, and T was written
+// from its version v1, so both need review. A record that also names T as
+// that version puts the two in one run of a policy, and both stay.
+func TestVersionStaysBesideItsTable(t *testing.T) {
+	d := joinSHA("d")
+	c := newE2E(t)
+	write(t, c.graph, []byte(`{"version":"origin-trace/v1","artifacts":[{"id":"T","kind":"dataset","name":"train","digests":{`+joinDigests([]string{d})+`}},
+	 {"id":"T@v1","kind":"dataset","series":[{"series":"T","version":"v1","basis":"name","source":"hand"}]}],"edges":[
+	 {"from":"T@v1","to":"T","relation":"built_from","evidence":[{"type":"execution","ref":"r"}]}],
+	 "policies":[{"id":"a","source":"T@v1","trigger":"use"},{"id":"b","source":"`+d+`","trigger":"use"}]}`))
+	for _, when := range []string{"before", "after"} {
+		if code, st := c.joinImpact(c.graph, "dataset_right_revoked:train"); code != 3 || st["T"] < 2 || st["T@v1"] < 2 {
+			t.Errorf("%s the record: exit %d, %v", when, code, st)
+		}
+		if when == "before" {
+			runOK(t, 0, append(joinSubjects(joinDesc("T@v1", "", d))(c, "tampered"), "-into", c.graph)...)
 		}
 	}
 }
@@ -479,6 +594,10 @@ func TestJoiningRecordKeepsFindings(t *testing.T) {
 						slices.Reverse(order)
 					}
 					g, ok := c.joinBuild("order.json", slices.Concat(order, reports)...)
+					if k.orders && ok {
+						check(fmt.Sprintf("order %d", i), g)
+						continue
+					}
 					if got, _ := os.ReadFile(g); !ok || !bytes.Equal(got, want) {
 						t.Errorf("order %d (ok %v) gives another graph:\n%s\nwant\n%s", i, ok, got, want)
 					}
@@ -490,8 +609,10 @@ func TestJoiningRecordKeepsFindings(t *testing.T) {
 					}
 				}
 				g, ok = c.joinBuild("again.json", slices.Concat(all, all)...)
-				if got, _ := os.ReadFile(g); !ok || !bytes.Equal(got, want) {
+				if got, _ := os.ReadFile(g); !ok || !k.orders && !bytes.Equal(got, want) {
 					t.Errorf("importing everything again (ok %v) changes the graph", ok)
+				} else if k.orders {
+					check("everything imported again", g)
 				}
 			})
 		}
@@ -599,29 +720,39 @@ func TestPropertyExtraRecordKeepsFindings(t *testing.T) {
 	}
 }
 
-func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
-	r := mrand.New(mrand.NewPCG(seed, 27))
-	c := newE2E(t)
-	type node struct{ key, digest, table, version string }
-	var nodes []node
+// joinNode is an artifact of a random record set, by its first key.
+type joinNode struct{ key, digest, table, version string }
+
+// joinSet is a random record set: steps are the records of the lineage,
+// report the measurements on it, extra the records that join artifacts.
+type joinSet struct {
+	nodes                []joinNode
+	steps, report, extra [][]string
+	pols                 []lineage.Policy
+}
+
+// joinRecords writes the random record set of seed, drawn from r. Without
+// steps or extra records it is empty.
+func (c *e2e) joinRecords(r *mrand.Rand, seed uint64) joinSet {
+	var nodes []joinNode
 	n := 4 + r.IntN(3)
 	for i := range n {
 		h := fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d %d", seed, i))) // no two IDs alike
 		switch k := r.IntN(5); {
 		case k == 0:
-			nodes = append(nodes, node{key: "sha256:" + h, digest: "sha256:" + h})
+			nodes = append(nodes, joinNode{key: "sha256:" + h, digest: "sha256:" + h})
 		case k == 1:
-			nodes = append(nodes, node{key: "sha512:" + h + h, digest: "sha512:" + h + h})
+			nodes = append(nodes, joinNode{key: "sha512:" + h + h, digest: "sha512:" + h + h})
 		default:
 			tb, v := fmt.Sprintf("t%d", r.IntN(2)), fmt.Sprintf("v%d", i)
-			if k == 4 && !slices.ContainsFunc(nodes, func(x node) bool { return x.key == "ns/"+tb }) {
-				nodes = append(nodes, node{key: "ns/" + tb, table: tb})
+			if k == 4 && !slices.ContainsFunc(nodes, func(x joinNode) bool { return x.key == "ns/"+tb }) {
+				nodes = append(nodes, joinNode{key: "ns/" + tb, table: tb})
 			} else {
-				nodes = append(nodes, node{key: "ns/" + tb + "@" + v, table: tb, version: v})
+				nodes = append(nodes, joinNode{key: "ns/" + tb + "@" + v, table: tb, version: v})
 			}
 		}
 	}
-	ds := func(x node) string {
+	ds := func(x joinNode) string {
 		if x.table == "" {
 			return joinDS("c"+x.digest[len(x.digest)-8:], "", x.digest)
 		}
@@ -667,7 +798,7 @@ func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
 		}
 	}
 	if len(steps) == 0 || len(extra) == 0 {
-		return 0, 0
+		return joinSet{}
 	}
 	var report [][]string
 	if len(ms) > 0 {
@@ -690,6 +821,26 @@ func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
 		}
 		pols = append(pols, p)
 	}
+	return joinSet{nodes, steps, report, extra, pols}
+}
+
+// events are the events to try on s.
+func (s joinSet) events() []string {
+	out := []string{"key_revoked:ci", "dataset_right_revoked:ns/t0", "dataset_right_revoked:ns/t1", "artifact_revoked:" + s.nodes[0].key}
+	for _, x := range s.nodes {
+		out = append(out, "dataset_right_revoked:"+x.key)
+	}
+	return out
+}
+
+func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
+	r := mrand.New(mrand.NewPCG(seed, 27))
+	c := newE2E(t)
+	set := c.joinRecords(r, seed)
+	if len(set.steps) == 0 {
+		return 0, 0
+	}
+	steps, report, extra, pols := set.steps, set.report, set.extra, set.pols
 	build := func(name string, steps [][]string) (string, bool) {
 		g, ok := c.joinBuild(name, steps...)
 		if ok && len(pols) > 0 {
@@ -712,11 +863,7 @@ func joinRandom(t *testing.T, seed uint64) (joined, kept int) {
 		return 0, 0
 	}
 	runOK(t, 0, "validate", g1)
-	events := []string{"key_revoked:ci", "dataset_right_revoked:ns/t0", "dataset_right_revoked:ns/t1", "artifact_revoked:" + nodes[0].key}
-	for _, x := range nodes {
-		events = append(events, "dataset_right_revoked:"+x.key)
-	}
-	for _, ev := range events {
+	for _, ev := range set.events() {
 		c0, s0 := c.joinImpact(g0, ev, "-trust", c.root)
 		if s0 == nil {
 			continue // names nothing without the extra records
