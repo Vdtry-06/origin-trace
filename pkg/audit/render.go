@@ -407,7 +407,7 @@ func gapsLine(g *impact.GapReport) string {
 	s := fmt.Sprintf("%s review; %d %s at least one of them.", need, len(g.Ranked), plural(len(g.Ranked), "gap settles", "gaps settle"))
 	switch {
 	case g.LeftOut:
-		s = need + " review; their gaps are not ranked: the graph has edges left out for a cycle (left_out_edges)."
+		s = need + " review; their gaps are not ranked: the graph has edges left out " + g.LeftOutWhy + " (left_out_edges)."
 	case len(g.Ranked) == 0 && g.Unpredicted:
 		s = need + " review; no ranked gap settles any of them on its own."
 	case len(g.Ranked) == 0:
@@ -651,7 +651,7 @@ func graphLine(r *Report) string {
 	}
 	s += fmt.Sprintf("), %d edges", c.Edges)
 	if n := len(c.LeftOutEdges); n > 0 {
-		s += fmt.Sprintf(" and %d left out for a cycle", n)
+		s += fmt.Sprintf(" and %d left out %s", n, lineage.LeftOutWhy(n, c.SelfEdges))
 	}
 	return s + "."
 }

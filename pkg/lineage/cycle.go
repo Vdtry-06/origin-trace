@@ -27,6 +27,23 @@ func Uncertain(e Edge) bool {
 	return found
 }
 
+// SelfEdge reports whether e joins an artifact to itself: records gave its
+// two ends one digest, version or ID after a step was recorded between them
+// (Reassemble). It is kept, in LeftOutEdges: the join may be wrong.
+func SelfEdge(e Edge) bool { return e.From == e.To }
+
+// LeftOutWhy says why n edges are left out, self of them self-edges, after
+// "left out": "for a cycle", or what else holds.
+func LeftOutWhy(n, self int) string {
+	switch self {
+	case 0:
+		return "for a cycle"
+	case n:
+		return "with one artifact at both ends"
+	}
+	return fmt.Sprintf("(%d for a cycle, %d with one artifact at both ends)", n-self, self)
+}
+
 // HasUncertain reports whether g has an uncertain edge (see Uncertain) in
 // Edges.
 func HasUncertain(g *Graph) bool { return slices.ContainsFunc(g.Edges, Uncertain) }
@@ -45,20 +62,21 @@ func RestoreLeftOut(g *Graph) {
 }
 
 // SplitUncertain moves every uncertain edge of g that lies on a cycle (both
-// its ends are in one strongly connected component of the edges) to
-// LeftOutEdges, and returns the edges moved. An edge whose records name an
+// its ends are in one strongly connected component of the edges), and every
+// self-edge, whatever its evidence (SelfEdge), to LeftOutEdges, and returns
+// the edges moved. An edge whose records name an
 // input without a digest, or come from a run that did not complete, is not
 // sure enough to make an import fail; a cycle of other edges is left as it
 // is, for validation to report. No edge is chosen over another, so the
 // split depends on the edges only.
 func SplitUncertain(g *Graph) []Edge {
-	if !HasUncertain(g) {
+	if !slices.ContainsFunc(g.Edges, func(e Edge) bool { return SelfEdge(e) || Uncertain(e) }) {
 		return nil
 	}
 	comp := components(g.Edges)
 	var kept, out []Edge
 	for _, e := range g.Edges {
-		if e.From != e.To && comp[e.From] == comp[e.To] && Uncertain(e) {
+		if SelfEdge(e) || comp[e.From] == comp[e.To] && Uncertain(e) {
 			out = append(out, e)
 		} else {
 			kept = append(kept, e)
@@ -274,7 +292,16 @@ func FindCycle(g *Graph) []int {
 	return nil
 }
 
-// LeftOutMessage is the warning for an edge SplitUncertain left out.
+// LeftOutIssue is the warning for an edge SplitUncertain left out; hint, if
+// any, follows the message of an edge left out for a cycle.
+func LeftOutIssue(e Edge, hint string) (IssueCode, string) {
+	if SelfEdge(e) {
+		return CodeSelfEdgeKept, fmt.Sprintf("edge %s left out of edges: its two ends are one artifact, since records give both the same digest, version or name. It is kept in left_out_edges, and impact counts it needs_review at most", e.Key())
+	}
+	return CodeCycle, LeftOutMessage(e) + hint
+}
+
+// LeftOutMessage is the warning for an edge left out for a cycle.
 func LeftOutMessage(e Edge) string {
 	var outcomes []string
 	byName := false

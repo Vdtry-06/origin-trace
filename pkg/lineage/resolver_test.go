@@ -37,6 +37,7 @@ func TestResolver(t *testing.T) {
 	a, b, c := digestOf("a"), digestOf("b"), digestOf("c")
 	sha512 := "sha512:" + strings.Repeat("e", 128)
 	name := func(n string) []Name { return []Name{{Name: n, Basis: BasisName, Source: SourceID}} }
+	ol := func(n string) []Name { return []Name{{Name: n, Basis: BasisName, Source: SourceOpenLineage}} }
 	r := NewResolver([]Artifact{
 		{ID: "sha256:aaaaaaaaaaaa", Digests: DigestSet(a, sha512), Series: []Membership{{Series: "ns/t", Version: "5"}}, Names: name("x")},
 		{ID: "x", Names: name("shared")},
@@ -47,6 +48,18 @@ func TestResolver(t *testing.T) {
 		{ID: "short", Digests: DigestSet("sha256:12ab"), Names: name("sha256:34cd")}, {ID: "sha256:56ef", Digests: DigestSet("sha256:34cd")},
 		{ID: "short2", Digests: DigestSet("sha256:56ef")},
 		{ID: "twin1", Digests: DigestSet(digestOf("9"))}, {ID: "twin2", Digests: DigestSet(digestOf("9"))},
+		{ID: "v0", Names: []Name{{Name: "was", Basis: BasisName, Source: SourceGraphV0}, {Name: "given", Basis: BasisDigest, Source: SourceInToto}}},
+		{ID: "file:///a", Names: []Name{{Name: "file//a", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "s3://b/k", Names: []Name{{Name: "s3://b//k", Basis: BasisName, Source: SourceOpenLineage}, {Name: "S3://b/k/", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "s3://b/v@1", Series: []Membership{{Series: "s3://b/v", Version: "1"}}, Names: []Name{{Name: "s3://b//v@1", Basis: BasisName, Source: SourceOpenLineage}, {Name: "s3://b/v/@1", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "content", Digests: DigestSet(digestOf("8")), Names: []Name{{Name: "file//b", Basis: BasisName, Source: SourceOpenLineage}}},
+		{ID: "file:///c/d%20e@2", Series: []Membership{{Series: "file:///c/d%20e", Version: "2"}}},
+		{ID: "hdfs://h:8020/d/x", Names: ol("hdfs://h:8020//d/x")},
+		{ID: "file:///c/f"},
+		{ID: "file:///s", Names: ol("file//s")}, {ID: "file:///s2", Names: ol("file//s")},
+		{ID: "s3://b/a%20b", Names: ol("s3://b/a b")},
+		{ID: "file:///p%20q", Names: append(ol("file//p%20q"), ol("file//p q")...)},
+		{ID: "file:///v@1", Series: []Membership{{Series: "file:///v", Version: "1"}}, Names: ol("file//v@1")},
 	})
 	for _, k := range []struct {
 		text, digest string
@@ -69,6 +82,26 @@ func TestResolver(t *testing.T) {
 		{text: "sha256:56ef", err: "ID or a name of sha256:56ef and the digest of short2"},
 		{text: "shared", err: "names several artifacts (x, y)"},
 		{text: "ns/t", err: "matches no artifact"},
+		{text: "given", err: "only a name that a record gave v0"},
+		{text: "was", want: 11},
+		{text: "file//a", want: 12},
+		{text: "s3://b//k", err: "only a name that a record gave s3://b/k"}, // the object with key "/k"
+		{text: "S3://b/k/", err: "only a name that a record gave s3://b/k"},
+		{text: "s3://b//v@1", err: "only a name that a record gave s3://b/v@1"},
+		{text: "s3://b/v/@1", err: "only a name that a record gave s3://b/v@1"},
+		{text: "file///a", err: "matches no artifact"},
+		{text: "file//a/", err: "matches no artifact"},
+		{text: "file//%61", err: "matches no artifact"},
+		{text: "file//c/d e@2", err: "matches no artifact"},
+		{text: "file//c/f", err: "matches no artifact"}, // no record names it so
+		{text: "file//s", err: "only a name that a record gave file:///s, file:///s2"},
+		{text: "s3://b/a b", err: "only a name that a record gave s3://b/a%20b"}, // also the key "a%20b"
+		{text: "file//p q", err: "only a name that a record gave file:///p%20q"},
+		{text: "file//p%20q", err: "only a name that a record gave file:///p%20q"},
+		{text: "file//v@1", want: 23},
+		{text: "hdfs://h:8020//d/x", want: 17},
+		{text: "hdfs://h:8020///d/x", err: "matches no artifact"},
+		{text: "file//b", err: "only a name that a record gave content"},
 		{text: "", err: "matches no artifact"},
 	} {
 		i, d, err := r.Find(k.text)

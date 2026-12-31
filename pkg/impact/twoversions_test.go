@@ -13,11 +13,19 @@ import (
 // twoVersionsGraph: run R reads X and names two versions of dataset S as
 // its output, A and B (#126). extra is added to the edge X -> A.
 func twoVersionsGraph(p lineage.Policy, extra ...lineage.Evidence) *lineage.Graph {
+	// The versions have no digest: an artifact with two keys never clears
+	// (TestSeveralKeysNeverClear), whatever this cap says.
+	return twoVersionsGraphOf(false, p, extra...)
+}
+
+func twoVersionsGraphOf(digests bool, p lineage.Policy, extra ...lineage.Evidence) *lineage.Graph {
 	ol := lineage.Evidence{Type: lineage.Execution, Ref: "R", Verification: lineage.Unsigned}
 	version := func(id, v string) lineage.Artifact {
 		a := lineage.Artifact{ID: id, Kind: lineage.KindDataset,
 			Series: []lineage.Membership{{Series: "S", Version: v, Basis: lineage.BasisName, Source: lineage.SourceOpenLineage}}}
-		a.SetDigest(fmt.Sprintf("sha256:%064x", len(id)+int(v[0])))
+		if digests {
+			a.SetDigest(fmt.Sprintf("sha256:%064x", len(id)+int(v[0])))
+		}
 		return a
 	}
 	x := lineage.Artifact{ID: "X", Kind: lineage.KindDataset}
@@ -80,6 +88,25 @@ func TestTwoVersionsCapNeverBlocksCleared(t *testing.T) {
 	st, _ := twoVersionsStatuses(t, twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.5}, m))
 	if st["A"] != Cleared || st["B"] != NeedsReview {
 		t.Errorf("statuses %v", st)
+	}
+}
+
+// TestSeveralKeysNeverClear: a measurement does not say which of an
+// artifact's keys (a digest and a version here) it was of, so it does not
+// clear an edge into it. The gap says so, and is not ranked.
+func TestSeveralKeysNeverClear(t *testing.T) {
+	s := 0.1
+	m := lineage.Evidence{Type: lineage.Influence, Method: "ablation", Score: &s, Verification: lineage.SignatureValid}
+	g := twoVersionsGraphOf(true, lineage.Policy{Trigger: lineage.TriggerInfluence, Threshold: 0.5}, m)
+	st, notes := twoVersionsStatuses(t, g)
+	if st["A"] != NeedsReview || !strings.Contains(notes["A"], "A has more than one digest, version or earlier ID") {
+		t.Errorf("status %v, note %q", st["A"], notes["A"])
+	}
+	c := gapsOf(t, g, lineage.Event{Type: lineage.DatasetRightRevoked, Target: "X"}, 5)
+	if !slices.ContainsFunc(c.r.NotRanked, func(n NotRankedGap) bool {
+		return n.Kind == GapSeveralKeys && strings.Contains(n.Reason, "no measurement clears this edge")
+	}) {
+		t.Errorf("not ranked: %+v", c.r.NotRanked)
 	}
 }
 
@@ -325,7 +352,7 @@ func TestGapFillConflictsWithAVersion(t *testing.T) {
 // A version of two datasets the run names two versions of has one
 // two_versions gap, whose action names both; its fill settles the version.
 func TestTwoVersionsGapNamesEveryDataset(t *testing.T) {
-	g := twoVersionsGraph(lineage.Policy{Trigger: lineage.TriggerUse})
+	g := twoVersionsGraphOf(true, lineage.Policy{Trigger: lineage.TriggerUse})
 	for i := range g.Artifacts {
 		if a := &g.Artifacts[i]; a.ID != "X" {
 			a.Series = append(a.Series, lineage.Membership{Series: "S2", Version: a.Series[0].Version, Basis: lineage.BasisName, Source: lineage.SourceOpenLineage})

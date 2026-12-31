@@ -234,7 +234,7 @@ func cmdValidate(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d artifacts, %d edges%s, %d policies\n",
-		len(ix.Graph.Artifacts), len(ix.Graph.Edges), leftOutCount(len(ix.Graph.LeftOutEdges)), len(ix.Graph.Policies))
+		len(ix.Graph.Artifacts), len(ix.Graph.Edges), leftOutCount(ix.Graph.LeftOutEdges), len(ix.Graph.Policies))
 	return 0
 }
 
@@ -566,7 +566,7 @@ func importIntoto(files []string, existing *lineage.Graph, dest, trustPath strin
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d statements -> %s (%d artifacts, %d edges%s)\n",
-		len(stmts), dest, len(g.Artifacts), len(g.Edges), leftOutCount(len(g.LeftOutEdges)))
+		len(stmts), dest, len(g.Artifacts), len(g.Edges), leftOutCount(g.LeftOutEdges))
 	counts := map[lineage.Verification]int{}
 	for _, st := range stmts {
 		counts[st.Verification]++
@@ -640,7 +640,7 @@ func importInfluence(files []string, existing *lineage.Graph, dest, trustPath st
 		counts[r.Verification]++
 	}
 	fmt.Fprintf(stdout, "ok: %d results from %d reports -> %s (%d artifacts, %d edges%s)\n",
-		results, len(reports), dest, len(g.Artifacts), len(g.Edges), leftOutCount(len(g.LeftOutEdges)))
+		results, len(reports), dest, len(g.Artifacts), len(g.Edges), leftOutCount(g.LeftOutEdges))
 	fmt.Fprintf(stdout, "verification: %s\n", verificationSummary(counts))
 	return 0
 }
@@ -684,7 +684,7 @@ func importOpenLineage(files []string, existing *lineage.Graph, dest string, joi
 		return 1
 	}
 	fmt.Fprintf(stdout, "ok: %d events, %d runs -> %s (%d artifacts, %d edges%s)\n",
-		len(events), st.Runs, dest, len(g.Artifacts), len(g.Edges), leftOutCount(len(g.LeftOutEdges)))
+		len(events), st.Runs, dest, len(g.Artifacts), len(g.Edges), leftOutCount(g.LeftOutEdges))
 	fmt.Fprintf(stdout, "runs: complete=%d failed=%d skipped=%d; static events skipped=%d\n",
 		st.Complete, st.Failed, st.Skipped, st.Static)
 	return 0
@@ -836,13 +836,24 @@ func cmdCoverage(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// leftOutCount follows a count of edges: how many more are left out for a
-// cycle, or nothing.
-func leftOutCount(n int) string {
+// leftOutCount follows a count of edges: how many more are left out, and
+// why, or nothing.
+func leftOutCount(out []lineage.Edge) string {
+	self := 0
+	for _, e := range out {
+		if lineage.SelfEdge(e) {
+			self++
+		}
+	}
+	return leftOutText(len(out), self)
+}
+
+// leftOutText is leftOutCount for n edges, self of them self-edges.
+func leftOutText(n, self int) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" and %d left out for a cycle", n)
+	return fmt.Sprintf(" and %d left out %s", n, lineage.LeftOutWhy(n, self))
 }
 
 // printCoverage writes the coverage report as text.
@@ -856,7 +867,7 @@ func printCoverage(stdout io.Writer, rep coverage.Report) {
 		other = "; not evaluated as model or dataset: " + strings.Join(kinds, ", ")
 	}
 	fmt.Fprintf(stdout, "coverage: %d artifacts (%d models, %d datasets%s), %d edges%s\n",
-		rep.Artifacts, rep.Models, rep.Datasets, other, rep.Edges, leftOutCount(len(rep.LeftOutEdges)))
+		rep.Artifacts, rep.Models, rep.Datasets, other, rep.Edges, leftOutText(len(rep.LeftOutEdges), rep.SelfEdges))
 	fmt.Fprintf(stdout, "valid means: %s\n\n", rep.Verification)
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	for _, m := range rep.Shown() {
@@ -868,7 +879,15 @@ func printCoverage(stdout io.Writer, rep coverage.Report) {
 	}
 	tw.Flush()
 	if len(rep.LeftOutEdges) > 0 {
-		fmt.Fprintf(stdout, "\nleft_out_edges (recorded by name only or by runs that did not complete, on a cycle):\n")
+		why := "recorded by name only or by runs that did not complete, on a cycle"
+		switch rep.SelfEdges {
+		case 0:
+		case len(rep.LeftOutEdges):
+			why = "their two ends are one artifact now"
+		default:
+			why += ", or their two ends are one artifact now"
+		}
+		fmt.Fprintf(stdout, "\nleft_out_edges (%s):\n", why)
 		for _, e := range rep.LeftOutEdges {
 			fmt.Fprintf(stdout, "  %s\n", e)
 		}
@@ -1117,7 +1136,7 @@ func cmdDot(args []string, stdout, stderr io.Writer) int {
 			style = "dashed"
 		}
 		if j >= len(ix.Graph.Edges) {
-			style = "dotted" // left out for a cycle
+			style = "dotted" // left out of edges
 		}
 		fmt.Fprintf(stdout, "  %q -> %q [label=%q, style=%s];\n", e.From, e.To, e.Relation+"\n"+strings.Join(types, ","), style)
 	}

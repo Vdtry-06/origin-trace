@@ -14,22 +14,28 @@ import (
 //     if that artifact has no digests; it is never one known by other
 //     digests, nor a name;
 //   - any other text is an ID;
-//   - else a version (series@version) or a name the artifact keeps;
+//   - else a version (series@version), or an ID the artifact had before;
+//   - else the OpenLineage namespace/name of a file, or of a version of one,
+//     that a record gave the artifact, when that text alone also gives its
+//     uri (recordedPlace);
 //   - else a digest of another length than its algorithm's, as an artifact
 //     has it. When an ID or a name found another artifact, that is an error.
 //
-// Two artifacts in one step are an error: nothing is chosen.
+// Two artifacts in one step are an error: nothing is chosen. So is a text
+// that is only a name a record gave: any record can give any artifact that
+// name, and the measurement would go where the record says.
 type Resolver struct {
 	artifacts []Artifact
 	byID      map[string]int
 	byDigest  map[string][]int
-	byName    map[string][]int
+	byName    map[string][]int // versions, earlier IDs
+	byRecord  map[string][]int // every other name
 }
 
 // NewResolver returns a Resolver for artifacts. It reads them once and keeps
 // the slice; a change to their IDs, digests or names is not seen.
 func NewResolver(artifacts []Artifact) *Resolver {
-	r := &Resolver{artifacts: artifacts, byID: make(map[string]int, len(artifacts)), byDigest: map[string][]int{}, byName: map[string][]int{}}
+	r := &Resolver{artifacts: artifacts, byID: make(map[string]int, len(artifacts)), byDigest: map[string][]int{}, byName: map[string][]int{}, byRecord: map[string][]int{}}
 	add := func(m map[string][]int, k string, i int) {
 		if l := m[k]; len(l) == 0 || l[len(l)-1] != i { // i only grows
 			m[k] = append(l, i)
@@ -48,10 +54,57 @@ func NewResolver(artifacts []Artifact) *Resolver {
 			}
 		}
 		for _, n := range a.Names {
-			add(r.byName, n.Name, i)
+			if n.Source == SourceID || n.Source == SourceGraphV0 && n.Basis == BasisName {
+				add(r.byName, n.Name, i)
+			} else {
+				add(r.byRecord, n.Name, i)
+			}
 		}
 	}
 	return r
+}
+
+// placeText returns the uri of the file that text, an OpenLineage
+// namespace/name with "@version" for a version, spells: "file//d/x" for
+// file:///d/x, or "hdfs://h:8020//d/x" for hdfs://h:8020/d/x. It is "" for any
+// other text. s3://b//k is the object with key "/k", although an event that
+// names that key is imported as the place s3://b/k. A text with a character
+// that a uri encodes, or with "%", is not read: "a b" and "a%20b" are two
+// names, and one uri.
+func placeText(text string) string {
+	s := ""
+	if path, ok := strings.CutPrefix(text, "file//"); ok {
+		s = "file:///" + path
+	} else if rest, ok := strings.CutPrefix(text, "hdfs://"); ok {
+		// The name is a path, which starts with "/"; hdfs has no empty names.
+		if host, path, ok := strings.Cut(rest, "//"); ok && !strings.Contains(host, "/") {
+			s = "hdfs://" + host + "/" + path
+		}
+	}
+	if u, err := NormalizeURI(s); err != nil || u != s || strings.Contains(s, "%") {
+		return ""
+	}
+	return s
+}
+
+// recordedPlace returns the artifact that text names as OpenLineage names a
+// file, or a version of one: the only one that a record gave that name, when
+// the text alone also gives its uri (placeText). A record alone could give
+// the name to anything; the text alone would accept a report that releases
+// before v0.27.3 refuse.
+func (r *Resolver) recordedPlace(text string) []int {
+	u := placeText(text)
+	l := r.byRecord[text]
+	if u == "" || len(l) != 1 {
+		return nil
+	}
+	if i, ok := r.byID[u]; ok && i == l[0] {
+		return l
+	}
+	if v := r.byName[u]; len(v) == 1 && v[0] == l[0] {
+		return l
+	}
+	return nil
 }
 
 // Find returns the index of the artifact text names. digest is the
@@ -80,6 +133,9 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 	if isID {
 		named = []int{byID}
 	}
+	if len(named) == 0 && len(other) == 0 {
+		named = r.recordedPlace(text)
+	}
 	switch {
 	case len(named) > 1:
 		return 0, "", fmt.Errorf("%q names several artifacts (%s)", text, r.ids(named))
@@ -91,6 +147,9 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 		return other[0], d, nil
 	case len(named) == 1:
 		return named[0], "", nil
+	}
+	if l := r.byRecord[text]; len(l) > 0 {
+		return 0, "", fmt.Errorf("%q is only a name that a record gave %s: use its full digest or its ID", text, r.ids(l))
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", text)
 }

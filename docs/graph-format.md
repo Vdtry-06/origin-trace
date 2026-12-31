@@ -39,7 +39,7 @@ A hand-written ID, or one kept from [format v0](#format-v0), stays as it is.
 | `id` | string | yes | Unique ID, as above. Empty or duplicate → error. |
 | `kind` | string | no | Free text, e.g. `dataset`, `model`, `artifact`. `dot` draws `dataset` as a cylinder; coverage evaluates `model` and `dataset`. `import intoto` writes `artifact` unless `-subject-kind` / `-dependency-kind` are given. When records give one artifact several kinds, a declared kind goes before an assumed one, an assumed one before `artifact`; two declared kinds: `model`, then `dataset`, then byte order, with a warning ([kinds](identity.md#kinds)). |
 | `kind_assumed` | bool | no | `true` when `kind` is a default an importer gave rather than a kind someone declared: `import openlineage` writes `dataset` with it, and `import intoto` for a table it names without `-dependency-kind dataset`. Omitted when false; a graph without it (any graph written before v0.16.0) has only declared kinds. |
-| `name` | string | no | Human-readable name: the smallest (byte order) of the names records gave (a descriptor's `name`, else its `uri` without user information). |
+| `name` | string | no | Human-readable name: the smallest (byte order) of those records gave (a descriptor's `name`, or its `uri` without user information when it has no `name`). One that was not chosen stays in `names`, unless it is a `series` of the artifact. |
 | `digests` | object | no | The content's digests by algorithm, in-toto DigestSet names, lowercase hex: `{"sha256": "…", "sha512": "…"}`. Every accepted digest any record gave. Integrity evidence is checked against them. A value that is not lowercase hex is a warning. |
 | `uri` | string | no | The location of a place, normalized (RFC 3986 §6.2.2–6.2.3: lowercase scheme and host, canonical percent-encoding of the path as written, only unreserved characters decoded; no dot segments except in object-store keys; no default port; one trailing `/` removed unless the path ends in `//`; see [importing](importing.md#places-and-uris)). For a Postgres table, the table, with lowercase scheme and host and nothing else changed (port kept). Never holds user information, except an Azure container name (`wasbs`, `wasb`, `abfs`, `abfss`). A location is a name: only a digest binds content. |
 | `names` | Name[] | no | The names records know the artifact by, each with what joined it (below). |
@@ -51,7 +51,7 @@ A hand-written ID, or one kept from [format v0](#format-v0), stays as it is.
 |---|---|---|---|
 | `name` | string | yes | The record's name for the artifact: a descriptor's `name`, an OpenLineage `<namespace>/<name>`, an ID the artifact had before two artifacts were found to be one. |
 | `basis` | string | yes | What joins that name to the artifact: `digest` (the record gives the content's digest), `uri` (the record names the place by its location or table, without a digest: a join by name, weaker than one by digest; `coverage` lists it under `artifacts_joined_by_name` and `audit` marks it), `name` (the record names it otherwise). An open list: lowercase letters, digits and `_`; an unknown value reads as `name`. |
-| `source` | string | yes | The kind of record: `intoto`, `openlineage`, `id` (an earlier ID), `graph_v0` ([format v0](#format-v0)). An open list. |
+| `source` | string | yes | The kind of record: `intoto`, `openlineage`, `id` (an earlier ID), `name` (since v0.27.3: an earlier `name` that no other entry keeps), `graph_v0` ([format v0](#format-v0)). An open list. |
 | `uri` | string | for basis `uri` | The location or table both share. It must be the artifact's `uri` or a place the artifact is a version of → else error. |
 
 **Membership** (`series[]`):
@@ -70,13 +70,15 @@ An edge states that `to` was derived, at least in part, from `from`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `from`, `to` | string | yes | Artifact IDs. An unknown ID, a self-edge or a cycle in `edges` is an error. |
+| `from`, `to` | string | yes | Artifact IDs. An unknown ID, or a self-edge or a cycle in `edges`, is an error. |
 | `relation` | string | yes | Free text, e.g. `trained_on`, `merged_from`. in-toto imports use `built_from`; OpenLineage imports use `<job namespace>/<job name>`. The relation is a label: `impact` never reads it to decide how an event propagates (that comes from the evidence). Empty or missing → error. |
 | `evidence` | Evidence[] | no | Empty or missing is a warning. Descendants reached only through such an edge become `needs_review`. |
 
 **Edge key.** Output names an edge by its key, `from -[relation]-> to`: the `edge` of each hop in `impact` and `audit`, coverage items, provenance conflicts, `verify` findings and validation messages. When `from`, `relation` or `to` contains ` -[`, `]-> ` or `"`, all three parts are written as Go-quoted strings instead, as in `"x -[r]-> y" -["r"]-> "z"`. A key in the plain form never starts with `"`, so each key stands for exactly one `(from, relation, to)`. Two edges with the same `from`, `relation` and `to` have the same key.
 
 **Edges left out for a cycle.** `left_out_edges` holds the edges that import keeps out of `edges` because they lie on a cycle and every record on them names the input without a digest or is of a run that did not complete ([importing](importing.md#uncertain-edges-on-a-cycle)). They have the same fields. They are recorded lineage: `impact` follows them, needs review at most ([propagation](propagation.md#edges-left-out-for-a-cycle)), `key_revoked` and `verify` read their evidence, and `coverage` lists them. Absent when there is none. *Added in v0.27.1;* earlier releases refuse a graph that has the field.
+
+Since v0.27.3, `left_out_edges` also holds the self-edges (`from` equal to `to`): an edge whose two ends later records joined into one artifact, whatever its evidence ([identity](identity.md#a-join-can-be-wrong)). Earlier releases refuse a graph that has one (`self-derivation`).
 
 ## Evidence
 
@@ -167,7 +169,7 @@ The types are independent. Execution (the input was read) does not imply influen
 
 ## Events (`impact -e <type>:<target>`)
 
-A target is an artifact ID, a place (it applies to the place and every version of it), `place@version`, a full digest `<alg>:<hex>`, or a name a record knows the artifact by (`names`); a name of a place applies as the place does. A Postgres target that names nothing as typed is also tried with its scheme and host lowercased.
+A target is an artifact ID, a place (it applies to the place and every version of it), `place@version`, a full digest `<alg>:<hex>`, or a name a record knows the artifact by (`names`); a name of a place applies as the place does. A Postgres target typed with an uppercase scheme or host means the lowercase table, and also what a record gave the text as typed as a name.
 
 | Type | Target | Rule |
 |---|---|---|
@@ -193,9 +195,9 @@ An artifact's status is the best path from the source, where each path is as str
 | Check | Severity |
 |---|---|
 | Artifact `id` empty or duplicate | error |
-| Edge with an unknown `from` / `to`, a self-edge, or an empty `relation` | error |
+| Edge with an unknown `from` / `to`, a self-edge outside `left_out_edges`, or an empty `relation` | error |
 | Cycle in `edges` | error |
-| An edge of `left_out_edges` that is sure, that is also in `edges` or listed twice, or that lies on no cycle of the recorded edges; or that fails a check for edges | error |
+| An edge of `left_out_edges` that is sure and not a self-edge, that is also in `edges` or listed twice, or that lies on no cycle of the recorded edges; or that fails a check for edges | error |
 | Unknown evidence `type` or `verification`; `claimed_at` or `signed_at` not RFC 3339 | error |
 | `checks.signature` not one of its values; `checks.identity` missing when the signature is `valid`, or set when it is not; `identity_mismatch` or `valid_at_signing_revoked_now` without `checks`; `valid_at_signing_revoked_now` without `signed_at` | error |
 | `influence` evidence without `score`; `score` or `stderr` outside [0,1] | error |
@@ -222,7 +224,7 @@ An artifact's status is the best path from the source, where each path is as str
 | `version` | yes | `origin-trace/influence-report/v0` |
 | `method` | yes | Measurement method → `evidence.method` |
 | `measured_at` | yes | RFC 3339 → `evidence.claimed_at` (self-reported) |
-| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version` or any name the artifact keeps: a record's name for it (an in-toto subject's name, the ID a graph in format v0 gave it) or an ID it was declared with before artifacts were joined. An ID made from a digest is not kept: when a record adds a digest of a preferred algorithm, the ID changes, and a report that uses the old one is refused. A full digest does not change. A name two artifacts keep is an error, unless it is the ID of one. A full digest means the artifact that has it, whatever other artifact has that text as its ID or a name ([importing](importing.md#importing-influence-measurements)). The edge `from → to` must exist. |
+| `results[].from`, `results[].to` | yes | Artifact ID or full digest `<alg>:<hex>` (any digest of the artifact); also a version `place@version`, or an ID it had before (in a graph in format v0, or before artifacts were joined). Of the OpenLineage names that differ from the ID, those of a file (`file//data/a.csv` for `file:///data/a.csv`, `hdfs://h:8020//d/x` for `hdfs://h:8020/d/x`) are accepted when a record gave exactly one artifact that name, and the path has no character that a uri encodes and no `%`. Others are not: `s3://b//k` and `s3://b/k/` are not `s3://b/k`, since S3 keys `/k`, `k/` and `k` are three objects. Since v0.27.3 any other name that a record gave (an in-toto subject's name, or the `namespace/name` of content) is refused: any record can give that name to something else, and the measurement would go there. An ID made from a digest is not kept: when a record adds a digest of a preferred algorithm, the ID changes, and a report that uses the old one is refused. A full digest does not change. An earlier ID that two artifacts had is an error, unless it is the ID of one. A full digest means the artifact that has it, whatever other artifact has that text as its ID or a name ([importing](importing.md#importing-influence-measurements)). The edge `from → to` must exist. |
 | `results[].relation` | no | Picks the edge when several connect the pair |
 | `results[].score` | yes | In [0,1] → `evidence.score`. Meaning depends on `method`. |
 | `results[].stderr` | no | In [0,1] → `evidence.stderr`: standard error of the score |

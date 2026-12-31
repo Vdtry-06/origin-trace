@@ -492,6 +492,40 @@ func (a Artifact) HasVersion() bool {
 	return false
 }
 
+// KeyCount returns how many keys records or a hand-written graph gave a:
+// its digests, one per algorithm, the versions it is, and the IDs it had
+// before a join (SourceID). An artifact with more than one may be two
+// things that a wrong record joined.
+func (a Artifact) KeyCount() int {
+	n := len(a.Digests)
+	for i, m := range a.Series {
+		if m.Version != "" && !slices.ContainsFunc(a.Series[:i], func(x Membership) bool { return x.Series == m.Series && x.Version == m.Version }) {
+			n++
+		}
+	}
+	for _, x := range a.Names {
+		if x.Source == SourceID {
+			n++
+		}
+	}
+	return n
+}
+
+// HasKey reports whether ref is a's ID or one of its keys (KeyCount): a
+// digest, in full or as the ID it gives, a series@version, or an earlier ID.
+func (a Artifact) HasKey(ref string) bool {
+	if ref == a.ID {
+		return true
+	}
+	for alg, hex := range a.Digests {
+		if d := joinDigest(alg, hex); ref == d || ref == DigestID(d) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(a.Series, func(m Membership) bool { return m.Version != "" && m.Ref() == ref }) ||
+		slices.ContainsFunc(a.Names, func(n Name) bool { return n.Source == SourceID && n.Name == ref })
+}
+
 // InSeries reports whether a is a version of series.
 func (a Artifact) InSeries(series string) bool {
 	for _, m := range a.Series {

@@ -155,7 +155,8 @@ func toGraph(events []Event, existing *lineage.Graph, opt Options) (*lineage.Gra
 	// edges and kept in left_out_edges, from this import or an earlier one,
 	// of any importer.
 	for _, e := range lineage.NewlyLeftOut(lineage.SplitUncertain(g), existing, rename) {
-		m.issue(lineage.CodeCycle, "warning", "openlineage", "%s. %s", lineage.LeftOutMessage(e), versionHint)
+		code, msg := lineage.LeftOutIssue(e, ". "+versionHint)
+		m.issue(code, "warning", "openlineage", "%s", msg)
 	}
 	// m.edges is stale from here on; nothing below attaches edges.
 	m.warnTwoVersions(existing, runs, imported, rename)
@@ -579,9 +580,6 @@ func attachNotComplete(g *lineage.Graph, pending []pendingEdge, edgeAt func(edge
 	}
 	for _, p := range pending {
 		from, to := p.from, p.to
-		if from == to {
-			continue // one artifact, joined after the run named both
-		}
 		if completed(from, to, p) {
 			continue
 		}

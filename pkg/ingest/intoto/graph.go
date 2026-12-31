@@ -110,7 +110,8 @@ func toGraph(stmts []Statement, existing *lineage.Graph, opt Options) (*lineage.
 	// so that the import does not fail where v0.19.1, which did not record
 	// it, succeeded.
 	for _, e := range lineage.NewlyLeftOut(lineage.SplitUncertain(g), existing, rename) {
-		m.issue(lineage.CodeCycle, "warning", Statement{}, "%s", lineage.LeftOutMessage(e))
+		code, msg := lineage.LeftOutIssue(e, "")
+		m.issue(code, "warning", Statement{}, "%s", msg)
 	}
 	m.issues = append(m.issues, lineage.MixedTableIssues(existing, g)...)
 	m.issues = append(m.issues, lineage.DigestAlgorithmIssues(existing, g)...)

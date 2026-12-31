@@ -1,10 +1,14 @@
 package lineage
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // TablesWithAndWithoutVersion returns, in graph order, the artifacts that
 // are a table in the graph without a version (no series, no version) while
-// other artifacts are versions of it (series equal to its ID). Lineage
+// other artifacts are versions of it (series equal to its ID, or to one it
+// had before a record joined it to another artifact). Lineage
 // recorded on the table and lineage recorded on a version do not meet: what
 // derives from the table may have used any of the versions.
 func TablesWithAndWithoutVersion(g *Graph) []string {
@@ -19,7 +23,8 @@ func TablesWithAndWithoutVersion(g *Graph) []string {
 	}
 	var out []string
 	for _, a := range g.Artifacts {
-		if len(a.Series) == 0 && versioned[a.ID] {
+		earlier := slices.ContainsFunc(a.Names, func(n Name) bool { return n.Source == SourceID && versioned[n.Name] })
+		if len(a.Series) == 0 && versioned[a.ID] || earlier {
 			out = append(out, a.ID)
 		}
 	}

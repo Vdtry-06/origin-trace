@@ -63,6 +63,7 @@ var issueCodeDocs = map[IssueCode]issueCodeDoc{
 	CodeInvalidArtifact:            {"all", "Error: a subject, dataset or measured artifact that cannot be recorded, for example with an invalid digest."},
 	CodeInvalidEdge:                {"influence", "Error: a measurement names no edge, or several, in the graph. Influence is evidence for an existing derivation and never creates one."},
 	CodeSelfEdge:                   {"openlineage", "A dataset that is both an input and an output of one run. That edge is left out."},
+	CodeSelfEdgeKept:               {"both", "Records give the two ends of an edge one digest, version or name, so they are one artifact now. The edge is kept in `left_out_edges`, and `impact` counts it `needs_review` at most."},
 	CodeClaimedAtNotRFC3339:        {"intoto, openlineage", "`finishedOn` or the COMPLETE `eventTime` is not RFC 3339. `claimed_at` is not recorded."},
 	CodeURICredentialRemoved:       {"openlineage", "A namespace with user information (possibly a credential). It is removed before IDs are built."},
 	CodeURICredentialDropped:       {"openlineage", "A dataset location with user information (possibly a credential). No `uri` is recorded and the dataset is not joined by URI."},

@@ -62,7 +62,7 @@ func (e *gapEval) filled(S []*Gap) (n int, ok bool) {
 	}
 	st, ok := e.a.statusesUnder(S)
 	for _, f := range e.a.nr {
-		if st[e.a.order[f]] == Affected {
+		if st[e.a.statusKey(f)] == Affected {
 			n++
 		}
 	}

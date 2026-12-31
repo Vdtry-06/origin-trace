@@ -76,6 +76,10 @@ type Index struct {
 	versions        map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
 	names           map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
 	digests         map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
+	digestIDs       map[string][]string // the ID a digest gives -> artifact IDs
+	// joined: series -> IDs of the artifacts that had it as an earlier ID;
+	// joinedVersions: the versions of those (joinTables). Mostly empty.
+	joined, joinedVersions map[string][]string
 	// twoVersions: RunTwoVersions of Graph, by run, side and dataset,
 	// computed on first use (Index.TwoVersions).
 	twoVersions *twoVersionsOnce
@@ -154,7 +158,7 @@ func Build(g *Graph) (*Index, []Issue) {
 	}
 
 	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: map[string]Artifact{}, out: map[string][]int{}, in: map[string][]int{},
-		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}}
+		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: map[string][]string{}, digestIDs: map[string][]string{}}
 	for _, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
@@ -218,15 +222,21 @@ func Build(g *Graph) (*Index, []Issue) {
 		for _, alg := range sortedKeys(a.Digests) {
 			d := joinDigest(alg, a.Digests[alg])
 			ix.digests[d] = append(ix.digests[d], a.ID)
+			// The ID that the digest gives names the artifact too, when a
+			// record gave it a digest of a preferred algorithm since.
+			if id := DigestID(d); id != d {
+				ix.digestIDs[id] = append(ix.digestIDs[id], a.ID)
+			}
 		}
 	}
+	ix.joinTables()
 	for id, as := range ix.series {
 		if _, ok := ix.versions[id]; ok {
 			errf("artifact "+as[0], "series %q is also a version", id)
 		}
 	}
 
-	checkEdge := func(e Edge) bool {
+	checkEdge := func(e Edge, leftOut bool) bool {
 		where := "edge " + e.Key()
 		okFrom, okTo := ix.has(e.From), ix.has(e.To)
 		if !okFrom {
@@ -235,7 +245,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		if !okTo {
 			errf(where, "unknown artifact %q", e.To)
 		}
-		if e.From == e.To {
+		if SelfEdge(e) && !leftOut {
 			errf(where, "self-derivation")
 		}
 		if e.Relation == "" {
@@ -346,7 +356,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		return okFrom && okTo
 	}
 	for i, e := range g.Edges {
-		if checkEdge(e) {
+		if checkEdge(e, false) {
 			ix.out[e.From] = append(ix.out[e.From], i)
 			ix.in[e.To] = append(ix.in[e.To], i)
 		}
@@ -360,7 +370,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		comp := components(slices.Concat(g.Edges, g.LeftOutEdges))
 		for i, e := range g.LeftOutEdges {
 			where := "left out edge " + e.Key()
-			if checkEdge(e) {
+			if checkEdge(e, true) {
 				ix.leftOut[e.From] = append(ix.leftOut[e.From], len(g.Edges)+i)
 				ix.leftIn[e.To] = append(ix.leftIn[e.To], len(g.Edges)+i)
 			}
@@ -369,8 +379,8 @@ func Build(g *Graph) (*Index, []Issue) {
 				errf(where, "the edge is recorded twice")
 			}
 			keys[k] = true
-			if !Uncertain(e) {
-				errf(where, "only an edge whose every record names the input without a digest (by_name) or is of a run that did not complete (outcome) can be left out")
+			if !SelfEdge(e) && !Uncertain(e) {
+				errf(where, "only an edge whose every record names the input without a digest (by_name) or is of a run that did not complete (outcome), or whose two ends are one artifact, can be left out")
 			}
 			if comp[e.From] != comp[e.To] {
 				errf(where, "the edge is not on a cycle of the recorded edges, so it belongs in edges")
@@ -460,7 +470,7 @@ func (ix *Index) Order() []string { return ix.order }
 // of the ways it can name one, together: every artifact that is the
 // version target (series@version); the artifact with ID target; every
 // version whose series is target; every artifact with the full digest
-// target ("<alg>:<hex>"); and every artifact a record named target, with
+// target ("<alg>:<hex>"), or one that gives the ID target; and every artifact a record named target, with
 // the versions of each (a name of a place, such as an OpenLineage
 // namespace/name, resolves as the place's ID does). Each artifact comes
 // once, in that order. It is empty when target names nothing.
@@ -485,17 +495,98 @@ func (ix *Index) Resolve(target string) []string {
 	for _, id := range ix.digests[target] {
 		add(id)
 	}
+	// Not another artifact with the very content of the one with ID target:
+	// a hand-written graph can hold one content twice, and target is one of
+	// the two.
+	owner := ix.artifacts[target]
+	for _, id := range ix.digestIDs[target] {
+		if !shareKey(owner, ix.artifacts[id]) {
+			add(id)
+		}
+	}
 	for _, id := range ix.names[target] {
 		add(id)
-		for _, v := range ix.series[id] {
+		for _, v := range ix.Versions(id) {
 			add(v)
 		}
 	}
 	return out
 }
 
-// Versions returns the IDs of the versions of series, in graph order.
-func (ix *Index) Versions(series string) []string { return ix.series[series] }
+// joinTables finds the series that are an earlier ID of an artifact: a
+// table that a record joined to something else since, so that its ID
+// changed. Its versions still name it by the ID it had.
+func (ix *Index) joinTables() {
+	var maybe []string
+	for series := range ix.series {
+		if len(ix.names[series]) > 0 || len(ix.digestIDs[series]) > 0 {
+			maybe = append(maybe, series)
+		}
+	}
+	slices.Sort(maybe)
+	for _, series := range maybe {
+		now, isID := ix.artifacts[series]
+		var tables []string
+		for _, id := range ix.names[series] {
+			if id != series && slices.ContainsFunc(ix.artifacts[id].Names, func(n Name) bool { return n.Source == SourceID && n.Name == series }) {
+				tables = append(tables, id)
+			}
+		}
+		for _, id := range ix.digestIDs[series] {
+			if id != series && !slices.Contains(tables, id) && !(isID && shareKey(now, ix.artifacts[id])) {
+				tables = append(tables, id)
+			}
+		}
+		if len(tables) == 0 {
+			continue
+		}
+		if ix.joined == nil {
+			ix.joined, ix.joinedVersions = map[string][]string{}, map[string][]string{}
+		}
+		ix.joined[series] = tables
+		for _, t := range tables {
+			if _, ok := ix.joinedVersions[t]; !ok {
+				ix.joinedVersions[t] = slices.Clone(ix.series[t])
+			}
+			for _, v := range ix.series[series] {
+				if v != t && !slices.Contains(ix.joinedVersions[t], v) {
+					ix.joinedVersions[t] = append(ix.joinedVersions[t], v)
+				}
+			}
+		}
+	}
+}
+
+// Versions returns the IDs of the versions of the artifact with ID id: those
+// whose series is id, in graph order, then those whose series is an ID it
+// had before a record joined it to another artifact.
+func (ix *Index) Versions(id string) []string {
+	if vs, ok := ix.joinedVersions[id]; ok {
+		return vs
+	}
+	return ix.series[id]
+}
+
+// Tables returns the IDs of the artifacts that are the series of a, each
+// once: the one whose ID the series is, or that had that ID before (see
+// Versions). It is empty when the graph has only versions of the series.
+func (ix *Index) Tables(a Artifact) []string {
+	var out []string
+	add := func(id string) {
+		if id != a.ID && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	for _, m := range a.Series {
+		if ix.has(m.Series) {
+			add(m.Series)
+		}
+		for _, id := range ix.joined[m.Series] {
+			add(id)
+		}
+	}
+	return out
+}
 
 // VersionNames returns every name a version of series can be addressed by:
 // for each version in graph order, its ID, then each series@version it is
@@ -666,13 +757,19 @@ func (e Edge) DeclaredOnly() bool {
 	return true
 }
 
+// fromAnother reports whether recorded edge j is not a self-edge.
+func (ix *Index) fromAnother(j int) bool {
+	e, _ := ix.Graph.RecordedEdge(j)
+	return !SelfEdge(*e)
+}
+
 // ModelsWithoutInputs returns the IDs of artifacts of kind "model" with no
 // incoming recorded edge, in graph order. Their inputs are not recorded, so no
 // revocation can be traced to them.
 func (ix *Index) ModelsWithoutInputs() []string {
 	var out []string
 	for _, a := range ix.Graph.Artifacts {
-		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && len(ix.leftIn[a.ID]) == 0 {
+		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && !slices.ContainsFunc(ix.leftIn[a.ID], ix.fromAnother) {
 			out = append(out, a.ID)
 		}
 	}

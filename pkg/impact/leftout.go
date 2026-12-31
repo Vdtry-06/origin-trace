@@ -3,7 +3,9 @@ package impact
 // Propagation over a graph with edges left out for a cycle
 // (lineage.Graph.LeftOutEdges). Such edges are recorded lineage that import
 // is not sure of, so they carry needs_review at most; with them the graph
-// has cycles, and no topological pass exists.
+// has cycles, and no topological pass exists. A self-edge (lineage.SelfEdge)
+// is there too: it leads to nothing new, and matters only for a source
+// (sourceFindings).
 
 import (
 	"slices"
@@ -13,6 +15,17 @@ import (
 
 // leftOutNote ends the note of a hop over an edge left out for a cycle.
 const leftOutNote = "the edge is left out of edges for a cycle (left_out_edges)"
+
+// selfEdgeNote is leftOutNote for an edge whose two ends became one artifact.
+const selfEdgeNote = "records now say that its two ends are one artifact (left_out_edges)"
+
+// leftOutOrJoined is the note on why e is in left_out_edges.
+func leftOutOrJoined(e lineage.Edge) string {
+	if lineage.SelfEdge(e) {
+		return selfEdgeNote
+	}
+	return leftOutNote
+}
 
 // leftOutCap follows leftOutNote where the edge does not give cleared.
 const leftOutCap = ", so needs_review at most"
@@ -56,7 +69,7 @@ type via struct {
 // path never comes back to an artifact on it, except that one that starts
 // at a scope root may end there. Every edge is followed a bounded number of
 // times, so the work is linear.
-func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, init map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]bool, map[string]scopeRoot, map[string]Status, map[string]*pathNode) {
+func propagateCyclic(ix *lineage.Index, srcs []string, isSrc, sure map[string]bool, init map[string]scopeRoot, p lineage.Policy, opt Options) (map[string]bool, map[string]scopeRoot, map[string]Status, map[string]*pathNode) {
 	status := map[string]Status{}
 	for _, s := range srcs {
 		status[s] = Affected
@@ -107,7 +120,7 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 	scope := map[string]string{}
 	var scoped []string // artifacts in scope, their edges not followed yet
 	enter := func(id, root string) {
-		if _, in := scope[id]; !in && !isSrc[id] {
+		if _, in := scope[id]; !in && !sure[id] {
 			scope[id] = root
 			scoped = append(scoped, id)
 		}
@@ -120,25 +133,34 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 	// raised: an artifact that is needs_review or affected can bring in
 	// scope roots, as reachedRoots says.
 	raised := func(id string) {
-		if isSrc[id] {
-			return
-		}
 		a, _ := ix.Artifact(id)
-		if len(a.Series) == 0 {
-			for _, v := range ix.Versions(id) {
-				enter(v, v)
-			}
-			return
+		for _, v := range ix.Versions(id) {
+			enter(v, v)
 		}
-		for _, series := range seriesOf(a) {
-			if t, ok := ix.Artifact(series); ok && len(t.Series) == 0 {
-				enter(series, series)
-			}
+		for _, table := range ix.Tables(a) {
+			enter(table, table)
 		}
 	}
-	for i, si := 0, 0; i < len(queue) || si < len(scoped); {
+	inSources := 0 // how many sources are findings so far
+	for i, si := 0, 0; ; {
+		if i == len(queue) && si == len(scoped) {
+			// Nothing left to follow: a source reached since is a finding.
+			found := reachedSources(ix, isSrc, sure, scope, status)
+			if len(found) == inSources {
+				break
+			}
+			inSources = len(found)
+			for _, id := range srcs {
+				if found[id] > 0 {
+					raised(id)
+				}
+			}
+			continue
+		}
 		if i < len(queue) {
-			raised(queue[i])
+			if !isSrc[queue[i]] {
+				raised(queue[i])
+			}
 			queue = append(queue, follow(queue[i], NeedsReview)...)
 			i++
 			continue
@@ -147,9 +169,6 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 		si++
 		for _, j := range out(id) {
 			e, _ := ix.Graph.RecordedEdge(j)
-			if isSrc[e.To] {
-				continue
-			}
 			enter(e.To, scope[id])
 			if _, done := status[e.To]; !done {
 				status[e.To] = NeedsReview
@@ -166,7 +185,12 @@ func propagateCyclic(ix *lineage.Index, srcs []string, isSrc map[string]bool, in
 
 	// The roots, and what each is on, from the final statuses; then the
 	// paths, whose notes name them.
-	roots := reachedRoots(ix, isSrc, init, status)
+	roots := reachedRoots(ix, isSrc, sure, init, status)
+	for next := roots; ; roots = next { // a root can make a source a finding
+		if next = reachedRoots(ix, isSrc, sure, roots, status); sameRoots(next, roots) {
+			break
+		}
+	}
 	nodes := map[string]*pathNode{}
 	for _, id := range order {
 		v := reached[id]
@@ -208,6 +232,9 @@ func leftOutCaveats(ix *lineage.Index, isSrc map[string]bool, status map[string]
 		}
 	}
 	for _, e := range ix.Graph.LeftOutEdges {
+		if lineage.SelfEdge(e) {
+			continue // it leads nowhere else
+		}
 		if _, ok := status[e.From]; ok || isSrc[e.From] {
 			enter(e.To)
 		}

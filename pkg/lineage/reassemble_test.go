@@ -113,8 +113,8 @@ func TestReassembleErrors(t *testing.T) {
 	}
 }
 
-// TestReassembleEdges: an edge whose ends become one is dropped with a
-// warning; two edges that become one keep the evidence of both, equal
+// TestReassembleEdges: an edge whose ends become one stays, as a self-edge
+// that SplitUncertain leaves out, whatever its evidence; two edges that become one keep the evidence of both, equal
 // evidence once.
 func TestReassembleEdges(t *testing.T) {
 	g := &Graph{Version: Version, Artifacts: []Artifact{
@@ -127,8 +127,20 @@ func TestReassembleEdges(t *testing.T) {
 		{From: "src", To: "t@2", Relation: "r", Evidence: []Evidence{execEv("y", Unverified), execEv("w", InvalidSignature)}},
 	}}
 	_, issues := Reassemble(g, 0)
-	if len(issues) != 1 || issues[0].Code != CodeSelfEdge || len(g.Edges) != 1 {
-		t.Fatalf("issues %v\nedges %+v", issues, g.Edges)
+	out := SplitUncertain(g)
+	if len(issues) != 0 || len(g.Edges) != 1 || len(out) != 1 || len(g.LeftOutEdges) != 1 || !SelfEdge(out[0]) || out[0].Evidence[0].Ref != "x" {
+		t.Fatalf("issues %v\nedges %+v\nleft out %+v", issues, g.Edges, out)
+	}
+	if code, msg := LeftOutIssue(out[0], "hint"); code != CodeSelfEdgeKept || strings.Contains(msg, "cycle") || strings.Contains(msg, "hint") {
+		t.Errorf("issue %s: %s", code, msg)
+	}
+	if _, issues := Build(g); HasErrors(issues) {
+		t.Errorf("the graph is not valid: %v", issues)
+	}
+	sure := *g
+	sure.Edges, sure.LeftOutEdges = append(slices.Clone(g.Edges), out...), nil
+	if _, issues := Build(&sure); !HasErrors(issues) {
+		t.Error("a self-edge in edges is accepted")
 	}
 	if ev := g.Edges[0].Evidence; len(ev) != 3 || ev[0].Verification != SignatureValid || ev[1].Ref != "w" || ev[2].Verification != Unverified {
 		t.Errorf("evidence %+v", ev)

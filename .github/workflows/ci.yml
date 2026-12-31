@@ -232,6 +232,22 @@ jobs:
           # Same seed, same bytes on every OS. Timing is machine-dependent and not compared.
           go run ./cmd/origin-bench -seed 1 -graphs 20 -queries 5 -out bin/bench -timing=false
           diff -u docs/bench/results.csv bin/bench/bench/results.csv
+  released:
+    # On the same records this code is never less cautious than v0.27.2, but
+    # for the intended changes (cmd/origin-trace/released_test.go).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: compare with v0.27.2
+        run: |
+          GOBIN="$RUNNER_TEMP/released" go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@v0.27.2
+          ORIGIN_TRACE_RELEASED="$RUNNER_TEMP/released/origin-trace" ORIGIN_TRACE_RELEASED_CASES=400 go test -v -run Released ./cmd/origin-trace > released.txt || { grep -v '^=== ' released.txt; exit 1; }
+          if grep -q SKIP released.txt; then echo "::error::the comparison was skipped"; exit 1; fi
+          for t in TestReleasedCases TestReleasedRandom TestReleasedPolicyByAnotherName; do grep -q "^--- PASS: $t " released.txt || { echo "::error::$t did not run"; exit 1; }; done
+          rm released.txt
   keyless:
     # origin-trace-keyless: its own module, with sigstore-go.
     strategy:

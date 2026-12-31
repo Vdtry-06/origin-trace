@@ -83,6 +83,9 @@ type Report struct {
 	// edges_without_valid_signed_evidence metrics do not count. Absent when
 	// there is none.
 	LeftOutEdges []string `json:"left_out_edges,omitempty"`
+	// SelfEdges is how many of LeftOutEdges are there because their two
+	// ends are one artifact (lineage.SelfEdge), for text reports.
+	SelfEdges int `json:"-"`
 }
 
 // ProvenanceConflict is an input of an artifact that some source records and
@@ -231,6 +234,9 @@ func Compute(ix *lineage.Index, opt Options) Report {
 	r := Report{Schema: Schema, Artifacts: len(g.Artifacts), Edges: len(g.Edges), Verification: verificationStored}
 	for _, e := range g.LeftOutEdges {
 		r.LeftOutEdges = append(r.LeftOutEdges, e.Key())
+		if lineage.SelfEdge(e) {
+			r.SelfEdges++
+		}
 	}
 	switch {
 	case opt.Reverified:
