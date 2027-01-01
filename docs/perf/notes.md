@@ -454,3 +454,14 @@ At 100,000 nodes, run [53074174627](https://github.com/Vdtry-06/origin-trace/act
 | ImportNotComplete | 576 ms | 561 ms | 0.973 | 552 MB → 552 MB |
 
 Every round of B was slower than every round of A for RankGaps with trigger `use` (1.215–1.231 s against 1.135–1.167 s) and for Coverage (119–124 ms against 103–116 ms); in the other rows the rounds overlap. The difference for Coverage did not repeat: with 10 rounds each, run [53076957854](https://github.com/Vdtry-06/origin-trace/actions/runs/53076957854) (Intel Xeon Platinum 8573C), it took 126 ms in A and 125 ms in B, and the rounds overlap. On B the ranking takes 3.3 times `impact` with trigger `use` and 8.5 times with both policies. Times are not comparable between the runs, most of which are from different CPUs. The analysis of graphs with measurements, or with artifacts that have several keys, was not measured here, nor was the exact count (`BenchmarkRankGapsExact`).
+
+After these runs, [#192](https://github.com/Vdtry-06/origin-trace/pull/192) changed how `import influence` and `verify` find an artifact. Both were measured again, v0.27.2 (A) and `daffbfc` (B), 3 rounds each: `verify` in run [53085523015](https://github.com/Vdtry-06/origin-trace/actions/runs/53085523015) (AMD EPYC 9V45), the import of influence reports in run [53085520020](https://github.com/Vdtry-06/origin-trace/actions/runs/53085520020) (AMD EPYC 7763):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Verify, 1,000,000 nodes | 29.94 s | 29.94 s | 1.000 | 13.8 GB → 13.8 GB |
+| Verify, 100,000 nodes | 2.647 s | 2.636 s | 0.996 | 1.31 GB → 1.31 GB |
+| Import, influence reports, n=50,000 | 304 ms | 310 ms | 1.022 | 218 MB → 218 MB |
+| Import, influence reports, n=5,000 | 29.9 ms | 29.1 ms | 0.974 | 22.2 MB → 22.2 MB |
+
+For `verify` the rounds overlap at both sizes, so the faster `verify` of the first run at 1,000,000 nodes did not repeat. At n=50,000 every round of the import was slower in B (307–327 ms against 293–305 ms); at n=5,000 the rounds overlap. That difference does not show a cost of the change: in the same run the import as it was before #34, which the benchmark keeps as a copy, was also slower in every round of B (62.72–62.85 s against 60.67–61.00 s, 1.032). The reports name both ends by ID, so a search by version, earlier ID or short digest was not measured. The graphs of `verify` have no influence measurement, so the search for an artifact is not part of its time. The other rows above do not run the changed code and were not measured again.
