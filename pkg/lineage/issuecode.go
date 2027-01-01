@@ -89,8 +89,8 @@ var skipCodes = map[IssueCode]bool{
 	CodeOLStaticDatasetEvent: true, CodeOLStaticJobEvent: true, CodeOLRunStreaming: true,
 	CodeOLRunConflictingEnd: true, CodeOLRunNoEnd: true, CodeOLRunFailed: true, CodeOLRunAborted: true,
 	CodeOLRunNoInputsOrOutputs: true,
-	CodeNotProvenance:          true, CodeProvenanceInvalid: true, CodeDependencySkipped: true, CodeDependencyIsSubject: true,
-	CodeInvalidArtifact: true, CodeInvalidEdge: true, CodeSelfEdge: true,
+	CodeNotProvenance:          true, CodeProvenanceInvalid: true, CodeDependencySkipped: true,
+	CodeInvalidArtifact: true, CodeInvalidEdge: true,
 }
 
 // IssueCodes lists every code, in the order above.

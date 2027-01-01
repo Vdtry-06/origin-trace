@@ -22,7 +22,7 @@ import (
 // release. Exit code 3 stays 3, and what the release lists as affected or
 // needs_review is still listed, not cleared.
 //
-//	go install github.com/Vdtry-06/origin-trace/cmd/origin-trace@v0.27.2
+//	go install -ldflags "-X main.version=v0.27.2" github.com/Vdtry-06/origin-trace/cmd/origin-trace@v0.27.2
 //	ORIGIN_TRACE_RELEASED=<path of that binary> go test -run Released ./cmd/origin-trace
 //
 // ORIGIN_TRACE_RELEASED_CASES sets how many random record sets are tried, and
@@ -31,8 +31,9 @@ import (
 //
 // One change since v0.27.2 is less cautious on purpose, and has a test of its
 // own: a policy is found by every name of its artifact
-// (TestReleasedPolicyByAnotherName). In the comparison the release gets each
-// policy with the ID of its artifact as source, so that both find it.
+// (TestReleasedPolicyByAnotherName). In the comparison v0.27.2 gets each
+// policy with the ID of its artifact as source, so that both find it. CI
+// compares with v0.27.3 too, which finds a policy as this code does.
 
 func releasedBinary(t *testing.T) string {
 	t.Helper()
@@ -41,6 +42,21 @@ func releasedBinary(t *testing.T) string {
 		t.Skip("ORIGIN_TRACE_RELEASED is not set")
 	}
 	return bin
+}
+
+// releasedPolicyByID reports whether bin finds a policy only by what the event
+// names, as releases before v0.27.3 do.
+func releasedPolicyByID(t *testing.T, bin string) bool {
+	t.Helper()
+	code, out := releasedRun(t, bin, "version")
+	if code != 0 {
+		t.Fatalf("version: exit %d", code)
+	}
+	v := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(v, "v") {
+		t.Fatalf("ORIGIN_TRACE_RELEASED says it is version %q: build it with its version (see above)", v)
+	}
+	return v == "v0.27.2"
 }
 
 func releasedNumber(t *testing.T, name string, def int) int {
@@ -168,6 +184,7 @@ func (c *e2e) compareReleased(bin, what, old, now, event string, flags ...string
 // the extra record, before and after the others.
 func TestReleasedCases(t *testing.T) {
 	bin := releasedBinary(t)
+	byID := releasedPolicyByID(t, bin)
 	for _, k := range joinCases() {
 		for _, kind := range k.kinds {
 			t.Run(k.name+"/"+kind, func(t *testing.T) {
@@ -188,7 +205,7 @@ func TestReleasedCases(t *testing.T) {
 					if !ok {
 						continue
 					}
-					releasedPolicies(t, old, k.pol, true)
+					releasedPolicies(t, old, k.pol, byID)
 					releasedPolicies(t, now, k.pol, false)
 					c.compareReleased(bin, what, old, now, k.event, flags...)
 				}
@@ -223,6 +240,7 @@ func TestReleasedRandom(t *testing.T) {
 }
 
 func releasedRandom(t *testing.T, bin string, seed uint64) (built, kept int) {
+	byID := releasedPolicyByID(t, bin)
 	r := mrand.New(mrand.NewPCG(seed, 27))
 	c := newE2E(t)
 	set := c.joinRecords(r, seed)
@@ -243,7 +261,7 @@ func releasedRandom(t *testing.T, bin string, seed uint64) (built, kept int) {
 			continue
 		}
 		built++
-		releasedPolicies(t, old, set.pols, true)
+		releasedPolicies(t, old, set.pols, byID)
 		releasedPolicies(t, now, set.pols, false)
 		for _, ev := range events {
 			kept += c.compareReleased(bin, what, old, now, ev, "-trust", c.root)
@@ -343,7 +361,7 @@ func TestReleasedPolicyByAnotherName(t *testing.T) {
 		if code, st := c.joinImpact(g, event); code != 0 || st[m] != 1 {
 			t.Errorf("policy on %s, event on %s: exit %d, %v, want the model cleared", k.policy, k.event, code, st)
 		}
-		if bin := os.Getenv("ORIGIN_TRACE_RELEASED"); bin != "" && k.policy == d && k.event != d {
+		if bin := os.Getenv("ORIGIN_TRACE_RELEASED"); bin != "" && k.policy == d && k.event != d && releasedPolicyByID(t, bin) {
 			if code, _ := releasedRun(t, bin, "impact", "-g", g, "-e", event); code != 3 {
 				t.Errorf("policy on %s, event on %s: the release gives exit %d: no change any more", k.policy, k.event, code)
 			}

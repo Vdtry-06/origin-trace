@@ -533,8 +533,10 @@ func (m *merger) add(r *run, st *Stats) bool {
 			ev := lineage.Evidence{Type: lineage.Execution, Ref: r.id, Verification: lineage.Unsigned, ClaimedAt: claimedAt, Outcome: outcome,
 				FromDatasets: []string{place(r.inputs[i])}, ToDatasets: []string{place(r.outputs[j])}}
 			if in == out {
-				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output; self-edge ignored", in)
-				continue
+				// Two things with one content (a copy), or one that the run
+				// updated in place: a step all the same
+				// (lineage.SplitUncertain keeps it, in left_out_edges).
+				m.issue(lineage.CodeSelfEdge, "warning", r.where, "%s is both input and output", in)
 			}
 			if outcome != "" {
 				m.pending = append(m.pending, pendingEdge{in, out, relation, ev, r.where})

@@ -680,7 +680,8 @@ type Graph struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Edges     []Edge     `json:"edges"`
 	// LeftOutEdges are the uncertain edges (Uncertain) that import leaves
-	// out of Edges because they lie on a cycle (SplitUncertain). They are
+	// out of Edges because they lie on a cycle, and the edges with one
+	// artifact at both ends (SelfEdge, SplitUncertain). They are
 	// recorded, with their evidence, so that the graph does not depend on
 	// the order of import; impact counts them needs_review at most.
 	LeftOutEdges []Edge   `json:"left_out_edges,omitempty"`

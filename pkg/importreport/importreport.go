@@ -141,7 +141,8 @@ type Edges struct {
 	// ExistingWithNewEvidence counts edges that were already there and
 	// gained evidence.
 	ExistingWithNewEvidence int `json:"existing_with_new_evidence"`
-	// LeftOut counts the edges left out for a cycle after the import, which
+	// LeftOut counts left_out_edges after the import (edges left out for a
+	// cycle, or with one artifact at both ends), which
 	// Before and After do not count. Created and ExistingWithNewEvidence do:
 	// an edge that moves in or out of left_out_edges is not a new one.
 	// Absent when 0.

@@ -866,6 +866,19 @@ func (c *e2e) joinRecords(r *mrand.Rand, seed uint64) joinSet {
 			}
 		}
 	}
+	// Some content is also copied to another name by one record. Drawn apart,
+	// so that the rest of a seed's records does not depend on it.
+	copies := mrand.New(mrand.NewPCG(seed, 274))
+	for i, x := range nodes {
+		if x.digest == "" || copies.IntN(4) > 0 {
+			continue
+		}
+		if copies.IntN(2) == 0 {
+			steps = append(steps, c.joinAtt(joinDesc("copy", "", x.digest), joinDesc("i", "", x.digest), copies.IntN(5) == 0))
+		} else {
+			steps = append(steps, c.joinRun(40+i, []string{"COMPLETE", "FAIL"}[copies.IntN(2)], joinDS("c"+x.digest[len(x.digest)-8:], "", x.digest), joinDS("copy", "", x.digest)))
+		}
+	}
 	var extra [][]string
 	want := 1 + r.IntN(2) // two can join three artifacts
 	for try := 0; try < 20 && len(extra) < want; try++ {
