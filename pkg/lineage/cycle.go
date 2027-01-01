@@ -27,9 +27,10 @@ func Uncertain(e Edge) bool {
 	return found
 }
 
-// SelfEdge reports whether e joins an artifact to itself: records gave its
-// two ends one digest, version or ID after a step was recorded between them
-// (Reassemble). It is kept, in LeftOutEdges: the join may be wrong.
+// SelfEdge reports whether e joins an artifact to itself: records, one or
+// several, give its two ends one digest, version or name (Reassemble). It is
+// kept, in LeftOutEdges: the two can be different things, such as a file and
+// its copy, and a record that joins them may be wrong.
 func SelfEdge(e Edge) bool { return e.From == e.To }
 
 // LeftOutWhy says why n edges are left out, self of them self-edges, after

@@ -129,7 +129,7 @@ Import keeps an edge apart, in `left_out_edges`, when it lies on a cycle and no 
 - a cleared artifact that such an edge leads to from the event has a caveat that says so;
 - a run that names two versions of a dataset is found also when one of the versions is only on such an edge.
 
-An edge from an artifact to itself is in `left_out_edges` too ([importing](importing.md#uncertain-edges-on-a-cycle)). It leads nowhere else, and matters when the event is on that artifact ([artifacts with several keys](#artifacts-with-several-keys)).
+An edge from an artifact to itself is in `left_out_edges` too ([importing](importing.md#uncertain-edges-on-a-cycle)). It leads to no other artifact. It matters when the event is on that artifact and the artifact has a digest: the step can lead to a copy, so the artifact is **needs review** itself ([a join can be wrong](identity.md#a-join-can-be-wrong)). It matters too for a table that a run updates in place without naming a version: an event on one version of the table then reaches what derives from its other versions ([paths that reach a version or a table](#paths-that-reach-a-version-or-a-table)).
 
 With these edges the graph has cycles, and a status is still the best path over all recorded edges, each as strong as its weakest edge. A path names no artifact twice, except that one that starts at a table or a version whose use is not known can end there. *Added in v0.27.1.*
 

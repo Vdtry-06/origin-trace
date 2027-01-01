@@ -3,6 +3,7 @@ package impact
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Vdtry-06/origin-trace/pkg/lineage"
 )
@@ -21,10 +22,13 @@ import (
 // uncertainSource reports whether source id may be something else than what
 // target names: it has more than one key (Artifact.KeyCount), or target
 // names it only by a name, a uri, or a dataset it is no labelled version of,
-// or an edge leads from it to itself, which only a join leaves.
+// or it has a digest and an edge leads from it to itself: the two ends of that
+// step can be different things with one content, such as a file and its copy.
+// Without a digest the two ends are one by name: what was updated in place is
+// what the event is on.
 func uncertainSource(ix *lineage.Index, target, id string) bool {
 	a, _ := ix.Artifact(id)
-	return a.KeyCount() > 1 || !namedByKey(a, target) || slices.ContainsFunc(ix.LeftOutInEdges(id), func(j int) bool {
+	return a.KeyCount() > 1 || !namedByKey(a, target) || len(a.Digests) > 0 && slices.ContainsFunc(ix.LeftOutInEdges(id), func(j int) bool {
 		e, _ := ix.Graph.RecordedEdge(j)
 		return lineage.SelfEdge(*e)
 	})
@@ -176,7 +180,7 @@ func sourceFindings(ix *lineage.Index, srcs []string, isSrc map[string]bool, roo
 		}
 		e, leftOut := ix.Graph.RecordedEdge(st.edge)
 		if lineage.SelfEdge(*e) {
-			note = "a step recorded from one thing to another, which records now say are one artifact; " + note
+			note = "a step recorded from one thing to another" + writtenTo(*e) + ", which are one artifact here; " + note
 		} else if leftOut && opt.Mode != ModeAncestry {
 			note += "; " + leftOutNote + leftOutCap
 		}
@@ -203,14 +207,40 @@ func uncertainSourceNote(ix *lineage.Index, opt Options, id string, st sourceSte
 		return fmt.Sprintf("%s, and %s derives from what the event reaches, so %s", opt.looseSources, id, s)
 	}
 	a, _ := ix.Artifact(id)
+	self := false
+	if st.edge >= 0 {
+		e, _ := ix.Graph.RecordedEdge(st.edge)
+		self = lineage.SelfEdge(*e)
+	}
+	if self && len(a.Digests) > 0 || a.KeyCount() <= 1 && namedByKey(a, target) {
+		// No record has to be wrong for this.
+		return fmt.Sprintf("the event names %s as %s, and a recorded step has %s at both ends: these can be two things with one content, such as a file and its copy, and then the second derives from what the event is on, so %s", id, target, id, s)
+	}
 	why := "is not a key of it"
-	if a.KeyCount() <= 1 && namedByKey(a, target) {
-		why = "is the key of two things that records made one"
-	} else if a.KeyCount() > 1 {
+	if a.KeyCount() > 1 {
 		why = "is one of its several digests, versions or earlier IDs"
 		if !namedByKey(a, target) {
 			why = "is not a key of it, and it has several"
 		}
 	}
 	return fmt.Sprintf("the event names %s as %s, which %s: if a record that says so is wrong, %s is something else, derived from what the event is on, so %s", id, target, why, id, s)
+}
+
+// writtenTo names the datasets that the runs on self-edge e wrote, when its
+// records say so (Evidence.ToDatasets): " (to a, b)", up to three.
+func writtenTo(e lineage.Edge) string {
+	var ds []string
+	for _, ev := range e.Evidence {
+		ds = append(ds, ev.ToDatasets...)
+	}
+	slices.Sort(ds)
+	ds = slices.Compact(ds)
+	if len(ds) == 0 {
+		return ""
+	}
+	more := ""
+	if n := len(ds) - 3; n > 0 {
+		ds, more = ds[:3], fmt.Sprintf(" and %d more", n)
+	}
+	return " (to " + strings.Join(ds, ", ") + more + ")"
 }

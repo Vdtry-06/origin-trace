@@ -72,9 +72,11 @@ Both caps apply **per edge**. An edge between the same two artifacts with anothe
 Records are joined by what they say, and any record can say that two digests, or a version and a digest, are one content: one that is not signed, one whose signature fails, or one that is signed and mistaken. Import does not decide which record to believe, so the join is made in every case, whatever the order of import. `impact` then relies on a join only to be more careful, never less. An artifact's *keys* are its digests (one per algorithm), its labelled versions, and the IDs it had before a join (`names` with source `id`). With more than one key:
 
 - **no edge into or out of it clears.** A measurement does not say which of the keys it was of ([propagation](propagation.md#artifacts-with-several-keys));
-- **a step between its parts stays.** An edge whose two ends became one artifact is kept in `left_out_edges`;
+- **a step between its parts stays.** An edge whose two ends are one artifact is kept in `left_out_edges`, whether one record or several made them one. Two things can have one content, such as a file and its copy;
 - **as a source of an event, it is also a finding,** `needs_review`, when a recorded step would reach it. The same holds for an artifact that the event's target names only by a name, a uri, or a dataset it is no labelled version of: any record can give an artifact such a name;
 - **a policy that is on another of its keys** than the one the event names clears nothing. Nor does a policy that is on a name, a uri or a dataset that says no version of the artifact, unless the event names the same.
+
+With one key only, an artifact that has a digest and a recorded step to itself is a finding too when the event is on it: the step can lead to a copy, which may need the same action. Without a digest, the two ends of such a step are one by name, a table updated in place, and the step adds no finding on the table itself. *Since v0.27.4* this holds also when one record gives both ends.
 
 A wrong record can still lower `affected` to `needs_review`, add findings, or make an import fail. *Changed in v0.27.3.*
 

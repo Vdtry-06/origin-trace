@@ -78,7 +78,7 @@ An edge states that `to` was derived, at least in part, from `from`.
 
 **Edges left out for a cycle.** `left_out_edges` holds the edges that import keeps out of `edges` because they lie on a cycle and every record on them names the input without a digest or is of a run that did not complete ([importing](importing.md#uncertain-edges-on-a-cycle)). They have the same fields. They are recorded lineage: `impact` follows them, needs review at most ([propagation](propagation.md#edges-left-out-for-a-cycle)), `key_revoked` and `verify` read their evidence, and `coverage` lists them. Absent when there is none. *Added in v0.27.1;* earlier releases refuse a graph that has the field.
 
-Since v0.27.3, `left_out_edges` also holds the self-edges (`from` equal to `to`): an edge whose two ends later records joined into one artifact, whatever its evidence ([identity](identity.md#a-join-can-be-wrong)). Earlier releases refuse a graph that has one (`self-derivation`).
+Since v0.27.3, `left_out_edges` also holds the self-edges (`from` equal to `to`): an edge whose two ends are one artifact, whatever its evidence ([identity](identity.md#a-join-can-be-wrong)). In v0.27.3, import wrote one only when later records joined the two ends; since v0.27.4, also when one record gives both ends the same digest, version or name. Earlier releases refuse a graph that has one (`self-derivation`).
 
 ## Evidence
 

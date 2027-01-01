@@ -89,7 +89,8 @@ type Edges struct {
 	OtherRelations Other          `json:"other_relations"`
 	// WithoutEvidence counts edges with no evidence at all.
 	WithoutEvidence int `json:"without_evidence"`
-	// LeftOut counts the edges left out for a cycle (left_out_edges); the
+	// LeftOut counts left_out_edges: the edges left out for a cycle, and those
+	// with one artifact at both ends; the
 	// other edge and evidence counts do not include them. Absent when 0.
 	LeftOut int `json:"left_out,omitempty"`
 }

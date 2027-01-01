@@ -189,17 +189,23 @@ func TestSkippedRuns(t *testing.T) {
 			t.Errorf("missing warning %q in:\n%s", want, msgs)
 		}
 	}
-	// Only run-self, which completed, gives an edge: B -> A (A -> A is
-	// dropped). run-open (no end), run-stream and run-both (conflicting
+	// Only run-self, which completed, gives an edge: B -> A. Its A -> A is
+	// kept in left_out_edges, with a warning of its own. run-open (no end), run-stream and run-both (conflicting
 	// ends) give A -> B, on a cycle with B -> A: left out of edges, with a
 	// warning each, and recorded in left_out_edges.
 	if len(g.Edges) != 1 || g.Edges[0].From != idB || g.Edges[0].To != idA {
 		t.Fatalf("edges %+v", g.Edges)
 	}
-	if len(g.LeftOutEdges) != 3 {
+	if len(g.LeftOutEdges) != 4 || countCode(issues, lineage.CodeSelfEdge) != 1 || countCode(issues, lineage.CodeSelfEdgeKept) != 1 {
 		t.Fatalf("left out edges %+v", g.LeftOutEdges)
 	}
 	for _, e := range g.LeftOutEdges {
+		if lineage.SelfEdge(e) {
+			if e.From != idA || len(e.Evidence) != 1 || e.Evidence[0].Ref != "run-self" {
+				t.Errorf("self-edge %+v", e)
+			}
+			continue
+		}
 		if e.From != idA || e.To != idB || len(e.Evidence) != 1 {
 			t.Errorf("left out edge %+v", e)
 		}
@@ -260,15 +266,16 @@ func TestDigestFacetMatchesExistingArtifact(t *testing.T) {
 }
 
 // TestSameIDSamePlace: two datasets whose namespace and name give the
-// same ID (s3://a/b + c, s3://a + b/c) name the same place: one artifact.
+// same ID (s3://a/b + c, s3://a + b/c) name the same place: one artifact,
+// and a run from one to the other is a step from it to itself.
 func TestSameIDSamePlace(t *testing.T) {
 	events := []Event{{EventType: Complete, EventTime: "2026-11-07T00:00:00Z", Run: &Run{RunID: "r"},
 		Job:     &Job{Namespace: "j", Name: "n"},
 		Inputs:  []Dataset{{Namespace: "s3://a/b", Name: "c"}},
 		Outputs: []Dataset{{Namespace: "s3://a", Name: "b/c"}}}}
 	g, issues, _ := ToGraph(events, nil)
-	if len(g.Artifacts) != 1 || !strings.Contains(messages(issues), "s3://a/b/c is both input and output; self-edge ignored") {
-		t.Fatalf("%+v %v", g.Artifacts, issues)
+	if len(g.Artifacts) != 1 || !strings.Contains(messages(issues), "s3://a/b/c is both input and output") || len(g.Edges) != 0 || len(g.LeftOutEdges) != 1 {
+		t.Fatalf("%+v %+v %v", g.Artifacts, g.LeftOutEdges, issues)
 	}
 }
 

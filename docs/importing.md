@@ -22,7 +22,7 @@ These hold for every importer and are checked in CI (`cmd/origin-trace/determini
   - **an OpenLineage run has one record on an edge:** importing its events again replaces that record with what they say now;
   - **`from_datasets` and `to_datasets` are filled in:** when an import makes an end of an edge a version of a second dataset (a table copied into another, or a file an attestation names at that content), an OpenLineage record already on the edge that has none gets the one dataset that end was a version of **in the graph before that import**: before, it had only that name, so the run named it so. Only an empty field is filled, never one with a value; a later record of the same run keeps the datasets of both. An end that was already a version of two datasets, in a graph written before v0.27.0, gets no field: which one the run named is not recorded ([dataset versions](#dataset-versions));
   - **an uncertain edge moves** between `edges` and `left_out_edges`, with all its evidence, when the import closes or ends a cycle it lies on, or makes it sure ([uncertain edges on a cycle](#uncertain-edges-on-a-cycle)). *Since v0.27.1;* v0.20.0 to v0.27.0 dropped such an edge;
-  - **edges follow a join:** when a record says that two artifacts are one, their edges are put on that one artifact, edges that become the same are merged, and an edge between the two is kept in `left_out_edges`, from the artifact to itself, with a `self_edge_kept` warning. The record that joined them may be wrong, and the edge is then a step from one thing to another. *Changed in v0.27.3;* before, that edge was dropped.
+  - **edges follow a join:** when a record says that two artifacts are one, their edges are put on that one artifact, edges that become the same are merged, and an edge between the two is kept in `left_out_edges`, from the artifact to itself, with a `self_edge_kept` warning. The record that joined them may be wrong, and the edge is then a step from one thing to another. *Changed in v0.27.3;* before, that edge was dropped. Since v0.27.4 a step whose two ends one record gives the same digest, version or name (a copy, a table updated in place) is kept in the same way.
 - See [identity and joins](identity.md) for every rule that decides when two records name one artifact, and how the order of import affects event targets.
 - **The order of importers does not change kinds.** OpenLineage has no notion of a model, so `import openlineage` gives its datasets the kind `dataset` *by assumption*, recorded as `"kind_assumed": true`. A kind declared with `-subject-kind` or `-dependency-kind` goes before an assumed one, whichever was imported first ([kinds](#importing-in-toto--slsa-provenance)). Before this, importing OpenLineage first left a signed model as a `dataset`, and the model metrics silently counted no model ([#56](https://github.com/Vdtry-06/origin-trace/issues/56)).
 - All events of one OpenLineage run must be in the same import: a run is only imported once its events include a terminal event.
@@ -245,7 +245,7 @@ After every import, each uncertain edge that lies on a cycle of the recorded edg
 
 [`impact`](propagation.md#edges-left-out-for-a-cycle) follows the edges left out, and counts them needs review at most. A cycle whose edges are all sure is still an error, and nothing is written. An influence report can measure an edge that is left out; a report without a `relation` is refused when two edges, one of them left out, join the same ends.
 
-An edge whose two ends records join into one artifact is written there too, sure or not, for as long as they are one ([identity](identity.md#a-join-can-be-wrong)). *Since v0.27.3.*
+An edge whose two ends are one artifact is written there too, sure or not, for as long as they are one ([identity](identity.md#a-join-can-be-wrong)): later records joined the two (*since v0.27.3*), or one record gives both the same digest, version or name (*since v0.27.4*): a file and its copy, a table that a run updates in place, a file that a build lists unchanged on both sides.
 
 *Changed in v0.27.1.* Before, one uncertain edge of each cycle was dropped, and the graph kept no trace of it: which one could depend on the order of the imports. A graph written by v0.20.0 to v0.27.0 can lack such edges, and no command can find them in it.
 
@@ -346,7 +346,7 @@ An [import report](#import-reports) counts every warning and error of an import 
 | `intoto_provenance_invalid` | intoto | yes | Error: a provenance predicate that cannot be read. |
 | `intoto_no_resolved_dependencies` | intoto | no | Provenance without `resolvedDependencies`. No edges. |
 | `intoto_dependency_skipped` | intoto | yes | A `resolvedDependencies` entry left out: one without a digest in an accepted algorithm whose uri cannot be recorded, or any without a digest under `-join-by-uri=false`. |
-| `intoto_dependency_is_subject` | intoto | yes | A `resolvedDependencies` entry that is also a subject. |
+| `intoto_dependency_is_subject` | intoto | no | A `resolvedDependencies` entry that is also a subject: a copy, or a file the build kept as it was. The step is recorded (`self_edge_kept`). |
 | `intoto_dataset_version_annotation_invalid` | intoto | no | An `originTrace_datasetVersion` annotation that is not a non-empty string. The table is treated as having no version. |
 | `intoto_assumed_kind_changed` | intoto | no | An artifact's kind, assumed by an earlier import, is replaced by the kind declared with `-subject-kind` or `-dependency-kind`. |
 | `intoto_declared_kind_kept` | intoto | no | An artifact already has another declared kind. It is kept. |
@@ -361,8 +361,8 @@ An [import report](#import-reports) counts every warning and error of an import 
 | `existing_graph_invalid` | all | no | Error: the graph to merge into is not valid. |
 | `invalid_artifact` | all | yes | Error: a subject, dataset or measured artifact that cannot be recorded, for example with an invalid digest. |
 | `invalid_edge` | influence | yes | Error: a measurement names no edge, or several, in the graph. Influence is evidence for an existing derivation and never creates one. |
-| `self_edge_ignored` | openlineage | yes | A dataset that is both an input and an output of one run. That edge is left out. |
-| `self_edge_kept` | both | no | Records give the two ends of an edge one digest, version or name, so they are one artifact now. The edge is kept in `left_out_edges`, and `impact` counts it `needs_review` at most. |
+| `self_edge_ignored` | openlineage | no | A dataset that is both an input and an output of one run: two datasets with one content, or one that the run updated in place. Since v0.27.4 the step is not ignored but recorded (`self_edge_kept`). |
+| `self_edge_kept` | both | no | Records give the two ends of an edge one digest, version or name, so they are one artifact. The edge is kept in `left_out_edges`, and `impact` counts it `needs_review` at most. |
 | `claimed_at_not_rfc3339` | intoto, openlineage | no | `finishedOn` or the COMPLETE `eventTime` is not RFC 3339. `claimed_at` is not recorded. |
 | `uri_credentials_removed` | openlineage | no | A namespace with user information (possibly a credential). It is removed before IDs are built. |
 | `uri_with_credentials_not_recorded` | openlineage | no | A dataset location with user information (possibly a credential). No `uri` is recorded and the dataset is not joined by URI. |

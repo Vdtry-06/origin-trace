@@ -198,8 +198,9 @@ func (m *merger) add(st Statement) {
 		}
 		for _, to := range subjects {
 			if from.id == to.id {
-				m.issue(lineage.CodeDependencyIsSubject, "warning", st, "resolvedDependencies[%d] is also a subject; ignored", i)
-				continue
+				// A copy, or a file kept as it was: a step all the same
+				// (lineage.SplitUncertain keeps it, in left_out_edges).
+				m.issue(lineage.CodeDependencyIsSubject, "warning", st, "resolvedDependencies[%d] is also a subject", i)
 			}
 			m.attach(from, to, st, prov.BuilderID, claimedAt)
 		}

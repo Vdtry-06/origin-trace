@@ -883,9 +883,9 @@ func printCoverage(stdout io.Writer, rep coverage.Report) {
 		switch rep.SelfEdges {
 		case 0:
 		case len(rep.LeftOutEdges):
-			why = "their two ends are one artifact now"
+			why = "their two ends are one artifact"
 		default:
-			why += ", or their two ends are one artifact now"
+			why += ", or their two ends are one artifact"
 		}
 		fmt.Fprintf(stdout, "\nleft_out_edges (%s):\n", why)
 		for _, e := range rep.LeftOutEdges {
