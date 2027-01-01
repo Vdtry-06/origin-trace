@@ -340,7 +340,7 @@ Measured on 2026-12-22, after the corrections above; measured again after the co
 | 3 | 2,317 | 97.1% | 0.983 | 1.00 | 0 of 2 | 95 of 7,522 | 99.7% |
 | 4 | 1,943 | 95.9% | 0.979 | 1.00 | 0 of 2 | 121 of 7,246 | 99.9% |
 
-*Measured again on 2027-01-01*, at `f9f45fc` (for v0.27.3). The rows of the pipelines are the same. On the random graphs, 1,641 of the 6,000 have no `needs_review` finding, 1,702 before, and a few more have a combination to choose; as before, 75 of the 6,000 have more than 20 gaps and were left out:
+*Measured again on 2027-01-01*, at `f9f45fc` (for v0.27.3). The rows of the pipelines are the same. On the random graphs, 1,641 of the 6,000 have no `needs_review` finding, 1,702 before, and a few more have more gaps than k; as before, 75 of the 6,000 have more than 20 gaps and were left out:
 
 | Random, 2 to 13 artifacts, k | Cases | Greedy is best | Mean ratio | 5th percentile | Worst | Findings missed | Pairs are best |
 |---:|---:|---:|---:|---:|---:|---:|---:|
