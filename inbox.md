@@ -157,3 +157,11 @@ Answer to reports #193 and #197, decided for the owner.
 2. #197: option (c), then one round. Four rounds found wrong sentences in the same place: the per-case "affected from release X" lines. Replace them all by one range, "v0.4.0 to v0.27.2" (or the widest range the measurements support), plus one sentence: "Which of the cases applies depends on the records; upgrade whatever your case." Keep the list of intended exit 3 to 0 changes. Do the same in the draft advisory.
 3. One review round on the notes and the advisory as changed. Stop only on a critical about the range, the fix or the claim that v0.27.3 is at least as cautious as v0.27.2. Anything else: fix it by removing words, with no further round, and tag v0.27.3 at `9d57cc9`.
 4. The autopilot does not decide by itself to skip a review round, as the withdrawn comment did. That part of #197 was handled correctly.
+
+## 22
+
+Answer to report #198, decided for the owner: option (a).
+1. Delete the three sentences that say more was fixed than the code fixes. Add nothing in their place: a sentence on the remaining form would disclose an unfixed issue. Then tag v0.27.3 at `9d57cc9`, with no further review round, and publish the advisory as prepared (also with those sentences deleted).
+2. The remaining form: a new private draft advisory, and v0.27.4 as its own item (design, tests first, PR). It stays private until v0.27.4 ships.
+3. The minor finding (`impact -policy`: a case that exited 1 now runs) goes into the docs PR after the release, not into the notes.
+Close #197 and #198.
