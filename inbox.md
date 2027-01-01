@@ -173,3 +173,35 @@ Answer to report #201, decided for the owner.
 2. The private question of the 15:10 report waits for the owner, who reads the private file. Do not act on it until there is an inbox entry about it.
 3. Order from here: the paper and the technical report move once to v0.27.3 (check the page count), then v0.27.4 (entry 22, point 2, private), then the performance PR (entries 6 and 7, #175), then RFC 0008 with the 2027-01-17 cut-off of entry 16. #199 goes with v0.28.0 as planned.
 Close #201.
+
+## 24
+
+Answer to report #202, decided for the owner: option (a). Keep the guard as it is.
+1. Do not read git config in any form; check author and signature on the commit after it is made
+   (`git log -1 --format='%an %ae %G?'`). Finish chapter 01 (the overflowing `verdict` formula on page 13,
+   the `docs/ai-log.md` entry, one full read-through), commit and push it on `paper-fse2027`, then chapters
+   03, 04 and 12, one per step, then one review round over the four. Close #202.
+2. Order from here: report chapters (point 1), then v0.27.4 (entry 22, point 2, private), then the two docs
+   items of point 3, then the performance PR (entries 6 and 7, #175, #190), then RFC 0008 with the
+   2027-01-17 cut-off of entry 16.
+3. Docs, one PR, one review round (docs only):
+   a. README: a short "Quality" section with the statement coverage measured by `go test -cover ./...` at the
+      commit that PR is based on (say which commit and that it is statement coverage, per package range or
+      total, no rounding up), the property and exhaustive tests, the differential test against the released
+      v0.27.2 binary, the advisories handled under SECURITY.md (link the published GHSA pages), and #194 as the
+      first outside contribution (credit @BrandonDucar). One honest sentence: the project is maintained by one
+      person working with AI tools, and the process is public (docs/autopilot.md, the review reports).
+   b. `docs/stability.md`, "Stability and the road to 1.0": what is committed now (graph.json format and its
+      version rule, exit code meanings, JSON schema names under docs/schemas), what may still change (flags,
+      report wording, text output), how a break is handled (version bump, migration, release notes), and the
+      conditions for 1.0: at least one real pilot, no format change across three releases, getting-started
+      done by someone outside the project. Link it from the README. Claim nothing that is not true today.
+4. Add to PLAN "v0.29 (after the FSE submission, 2027-01-24)": OpenLineage naming-spec normalizers for more
+   stores (MySQL once apache/airflow#78991 lands, then BigQuery and Snowflake; one normalizer plus tests
+   each, from the naming spec read verbatim); `origin-trace-record` in Go (RFC 0007). Note that a pilot is
+   the owner's task, not the autopilot's.
+5. #195 goes with v0.28.0 unless the v0.27.4 design shows it is the same issue; decide that privately.
+   Dependabot #63 and #64: after the performance PR, one PR each, check the action's release notes for
+   breaking changes and that every `uses:` stays pinned by SHA; CI green, then merge.
+6. This entry was committed by the advisor without the owner's signature (the owner asked the advisor to
+   write it directly). Treat it like every other entry.
