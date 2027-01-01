@@ -60,6 +60,9 @@ func TestResolver(t *testing.T) {
 		{ID: "s3://b/a%20b", Names: ol("s3://b/a b")},
 		{ID: "file:///p%20q", Names: append(ol("file//p%20q"), ol("file//p q")...)},
 		{ID: "file:///v@1", Series: []Membership{{Series: "file:///v", Version: "1"}}, Names: ol("file//v@1")},
+		{ID: "holder", Series: []Membership{{Series: "h", Version: "1"}}, Names: append(name("held"), ol("h@1")...), Digests: DigestSet("sha256:78ab")},
+		{ID: "other", Names: append(append(ol("h@1"), ol("held")...), ol("sha256:78ab")...)},
+		{ID: "held too", Names: ol("x")},
 	})
 	for _, k := range []struct {
 		text, digest string
@@ -102,6 +105,9 @@ func TestResolver(t *testing.T) {
 		{text: "hdfs://h:8020//d/x", want: 17},
 		{text: "hdfs://h:8020///d/x", err: "matches no artifact"},
 		{text: "file//b", err: "only a name that a record gave content"},
+		{text: "h@1", err: "names several artifacts (holder, other)"}, // as before v0.27.3: a version, and a name a record gave
+		{text: "held", err: "names several artifacts (holder, other)"},
+		{text: "sha256:78ab", err: "a name of other and the digest of holder"},
 		{text: "", err: "matches no artifact"},
 	} {
 		i, d, err := r.Find(k.text)
