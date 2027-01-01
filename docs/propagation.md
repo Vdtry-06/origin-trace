@@ -90,7 +90,7 @@ An artifact can have several keys: digests in two algorithms, a version label an
 
 A policy is on an artifact, whichever of its keys, names or uris the policy's `source` uses, and applies to an event that names the artifact in another way. A policy on a full digest, for example, also applies when the event uses the short ID, and can then clear what it clears for an event on the digest. A policy on a table, when the event is on several artifacts and only some of them are versions of that table, starts from all of them, and clears nothing.
 
-*Changed in v0.27.3.* Before, such an edge could clear, a source was never a finding, and a policy could be ignored, and the default `use` policy taken, when its `source` and the event named the artifact differently.
+*Changed in v0.27.3.* Before, such an edge could clear, a source was never a finding, and a policy could be ignored, and the default `use` policy taken, when its `source` and the event named the artifact differently. With `-policy`, `impact` then exited 1 (`policy "p" is not attached to …`); now it runs, and can exit 0.
 
 ### Inputs named without a digest
 

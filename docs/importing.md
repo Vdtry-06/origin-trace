@@ -178,7 +178,11 @@ An event on the place reaches the place and every version of it; what derives fr
 
   One rule goes beyond RFC 3986: one trailing `/` is removed, because object stores and OpenLineage name `bucket/prefix` and `bucket/prefix/` alike. A path ending in `//` is kept as is (`prefix//` has an empty last segment; it is not `prefix`). A URI with a query or a fragment is not a place.
 
-  When in doubt, two locations are kept apart: a missed join shows in `coverage`, a wrong one would not.
+  When in doubt, two locations are kept apart: a missed join shows in `coverage`, a wrong one would not. Two rules do not follow this, and can record different objects as one artifact ([#199](https://github.com/Vdtry-06/origin-trace/issues/199)):
+  - one trailing `/` is removed, as said above, though `k` and `k/` are two keys of an object store;
+  - `import openlineage` puts exactly one `/` between namespace and name, and reads the name as a path that may already be percent-encoded. So in `s3`, `gs`, `wasbs` and `hdfs` the names `k` and `/k` are one artifact, and there and in `file` so are `a b` and `a%20b`. Names with one more slash (`//k`, `k//`) stay apart, and so do names in `abfss` and `wasb`, which are not read as uris.
+
+  An influence report on such an artifact counts for every object it stands for, and can clear there.
 
   *Changed after v0.13.0 ([#32](https://github.com/Vdtry-06/origin-trace/issues/32)).* Earlier versions decoded every escape, so `a%2Fb` joined `a/b`; removed more than one trailing `/` over repeated imports (`a//` became `a`); removed dot segments for object stores; and treated an escaped reserved character as its literal form (`%28` as `(`). Each of these now joins less, never more.
 - **Credentials.** User information in a URI can be a token (`https://<token>@github.com/…`). It is kept only for Azure's `wasbs`, `wasb`, `abfs` and `abfss`, where it is the container name, and never with a password. For any other scheme, a URI with user information is not recorded, with a warning that names the location with the user information removed. When a descriptor has no `name`, its URI becomes the artifact's `name` only in that redacted form (no user information, query or fragment). The import never writes the credential to `graph.json` or prints it, and so it never reaches an audit report.
