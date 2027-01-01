@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,7 +24,8 @@ import (
 //
 // Two artifacts in one step are an error: nothing is chosen. So is a text
 // that is only a name a record gave: any record can give any artifact that
-// name, and the measurement would go where the record says.
+// name, and the measurement would go where the record says. So is a text
+// that is not an ID and that a record gave another artifact as a name.
 type Resolver struct {
 	artifacts []Artifact
 	byID      map[string]int
@@ -130,11 +132,15 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 		other = r.byDigest[d]
 	}
 	named := r.byName[text]
-	if isID {
+	switch {
+	case isID:
 		named = []int{byID}
-	}
-	if len(named) == 0 && len(other) == 0 {
+	case len(named) == 0 && len(other) == 0:
 		named = r.recordedPlace(text)
+	default:
+		// A name a record gave finds nothing, but one that another artifact
+		// has keeps the text ambiguous, as in releases before v0.27.3.
+		named = union(named, r.byRecord[text])
 	}
 	switch {
 	case len(named) > 1:
@@ -152,6 +158,13 @@ func (r *Resolver) Find(text string) (i int, digest string, err error) {
 		return 0, "", fmt.Errorf("%q is only a name that a record gave %s: use its full digest or its ID", text, r.ids(l))
 	}
 	return 0, "", fmt.Errorf("%q matches no artifact ID or digest", text)
+}
+
+// union returns the indexes in a or b, in ascending order.
+func union(a, b []int) []int {
+	l := slices.Concat(a, b)
+	slices.Sort(l)
+	return slices.Compact(l)
 }
 
 func (r *Resolver) ids(l []int) string {

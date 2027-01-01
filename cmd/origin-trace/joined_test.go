@@ -760,6 +760,30 @@ func TestInfluenceFileNameNeedsRecord(t *testing.T) {
 	}
 }
 
+// TestInfluenceNameOfTwoArtifacts: a report that names an end by a version is
+// refused when a record gave another artifact that text as its name, as in
+// v0.27.2, whichever record is imported first. The full digest still works.
+func TestInfluenceNameOfTwoArtifacts(t *testing.T) {
+	m, x := joinSHA("b"), joinSHA("c")
+	c := newE2E(t)
+	base := c.joinRun(1, "COMPLETE", joinDS("t", "v1", x), joinDS("m", "", m))
+	byVersion, byDigest := c.joinInfluence(joinScore{"ns/t@v1", m, 0.001}), c.joinInfluence(joinScore{x, m, 0.001})
+	if _, ok := c.joinBuild("g.json", base, byVersion); !ok {
+		t.Error("the report on the version is refused without another record")
+	}
+	for _, kind := range joinAll {
+		extra := joinSubjects(joinDesc("ns/t@v1", "", joinSHA("9")))(c, kind)
+		for i, steps := range [][][]string{{base, extra}, {extra, base}} {
+			if _, ok := c.joinBuild("g.json", append(slices.Clone(steps), byVersion)...); ok {
+				t.Errorf("%s, order %d: the report on a text that names two artifacts is accepted", kind, i)
+			}
+			if _, ok := c.joinBuild("g.json", append(slices.Clone(steps), byDigest)...); !ok {
+				t.Errorf("%s, order %d: the report on the full digest is refused", kind, i)
+			}
+		}
+	}
+}
+
 // TestPropertyExtraRecordKeepsFindings: on random sets of records, one or two
 // more that join artifacts either are refused, or leave every event its exit
 // code 3 and every artifact that needs review or is affected in the list,
