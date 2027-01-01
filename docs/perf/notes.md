@@ -425,3 +425,32 @@ At 100,000 nodes, run [52544019831](https://github.com/Vdtry-06/origin-trace/act
 | ImportNotComplete | 683 ms | 683 ms | 1.000 | 548 MB → 552 MB |
 
 In every row the rounds overlap. On B the ranking takes 3.5 times `impact` with trigger `use` and 9.1 times with both policies. Times are not comparable between the runs, which are from different CPUs. The analysis of graphs with measurements was not measured here.
+
+## v0.27.2 against main before v0.27.3
+
+Measured with the perf-compare workflow, v0.27.2 (A) and `f9f45fc` (B) in turn, 3 rounds each, 4 CPUs, go1.27.5; medians. The graphs of the analysis rows have no influence measurement and no artifact with several keys: this is the cost of the change for graphs it does not concern. At 1,000,000 nodes, run [53074160841](https://github.com/Vdtry-06/origin-trace/actions/runs/53074160841) (AMD EPYC 7763):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Coverage | 1.439 s | 1.437 s | 0.998 | 1.20 GB → 1.20 GB |
+| Impact | 5.858 s | 6.112 s | 1.043 | 807 MB → 807 MB |
+| RankGaps, trigger=use | 18.63 s | 19.60 s | 1.052 | 5.86 GB → 6.10 GB |
+| RankGaps, trigger=influence (both policies) | 43.16 s | 45.45 s | 1.053 | 17.2 GB → 17.7 GB |
+| Verify | 48.25 s | 46.24 s | 0.958 | 13.8 GB → 13.8 GB |
+
+Every round of B was slower than every round of A for RankGaps with both policies (45.15–45.45 s against 42.75–43.56 s), and faster for Verify (46.11–46.54 s against 48.16–48.79 s); in the other rows the rounds overlap. On B the ranking takes 3.2 times `impact` with trigger `use` and 7.4 times with both policies.
+
+At 100,000 nodes, run [53074174627](https://github.com/Vdtry-06/origin-trace/actions/runs/53074174627) (AMD EPYC 9V74); the import of influence reports, run [53074186853](https://github.com/Vdtry-06/origin-trace/actions/runs/53074186853), and of in-toto attestations, run [53074198139](https://github.com/Vdtry-06/origin-trace/actions/runs/53074198139) (both Intel Xeon 6975P-C), both the benchmark's n=50,000; and the import of 1,000 failed OpenLineage runs into 100,000 edges, run [53074209481](https://github.com/Vdtry-06/origin-trace/actions/runs/53074209481) (AMD EPYC 9V45):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Coverage | 108 ms | 123 ms | 1.141 | 116 MB → 116 MB |
+| Impact | 348 ms | 369 ms | 1.060 | 73.7 MB → 73.7 MB |
+| RankGaps, trigger=use | 1.139 s | 1.225 s | 1.076 | 537 MB → 554 MB |
+| RankGaps, trigger=influence (both policies) | 2.973 s | 3.150 s | 1.059 | 1.62 GB → 1.66 GB |
+| Verify | 4.594 s | 4.623 s | 1.006 | 1.31 GB → 1.31 GB |
+| Import, influence reports | 226 ms | 227 ms | 1.006 | 218 MB → 218 MB |
+| Import, in-toto attestations | 983 ms | 983 ms | 1.000 | 657 MB → 657 MB |
+| ImportNotComplete | 576 ms | 561 ms | 0.973 | 552 MB → 552 MB |
+
+Every round of B was slower than every round of A for RankGaps with trigger `use` (1.215–1.231 s against 1.135–1.167 s) and for Coverage (119–124 ms against 103–116 ms); in the other rows the rounds overlap. The difference for Coverage did not repeat: with 10 rounds each, run [53076957854](https://github.com/Vdtry-06/origin-trace/actions/runs/53076957854) (Intel Xeon Platinum 8573C), it took 126 ms in A and 125 ms in B, and the rounds overlap. On B the ranking takes 3.3 times `impact` with trigger `use` and 8.5 times with both policies. Times are not comparable between the runs, most of which are from different CPUs. The analysis of graphs with measurements, or with artifacts that have several keys, was not measured here, nor was the exact count (`BenchmarkRankGapsExact`).
