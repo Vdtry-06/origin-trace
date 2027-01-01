@@ -149,3 +149,11 @@ PR #187 (outside contributor BrandonDucar, for #177) is fixed (`0051ea0`), appro
 2. Commit signed, with the contributor as author: `git commit -S --author="Brandon Ducar <220308276+BrandonDucar@users.noreply.github.com>"`, subject `ci: set shell: bash on the two steps that pipe into tee`, body `Fixes #177. From #187 by @BrandonDucar, committed again with a signature because main requires signed commits.` Push (a command of its own), open a PR with that body, merge (squash) when CI is green. No review round: it is the reviewed change of #187.
 3. Close #187 with: "Thanks @BrandonDucar! Merged in #<new PR> as one signed commit, with you as the author, because main requires signed commits." Remove the worktree and the local `pr187` branch.
 Note for the docs (next docs PR): the `keyless` job in ci.yml already has `defaults: run: shell: bash`, so only the `bench.yml` change alters behavior; #177 described the ci.yml step wrongly. Do not say this on #187.
+
+## 21
+
+Answer to reports #193 and #197, decided for the owner.
+1. #193 is answered by what was done after it (#192 merged, the guard kept): close it.
+2. #197: option (c), then one round. Four rounds found wrong sentences in the same place: the per-case "affected from release X" lines. Replace them all by one range, "v0.4.0 to v0.27.2" (or the widest range the measurements support), plus one sentence: "Which of the cases applies depends on the records; upgrade whatever your case." Keep the list of intended exit 3 to 0 changes. Do the same in the draft advisory.
+3. One review round on the notes and the advisory as changed. Stop only on a critical about the range, the fix or the claim that v0.27.3 is at least as cautious as v0.27.2. Anything else: fix it by removing words, with no further round, and tag v0.27.3 at `9d57cc9`.
+4. The autopilot does not decide by itself to skip a review round, as the withdrawn comment did. That part of #197 was handled correctly.
