@@ -76,7 +76,7 @@ Records are joined by what they say, and any record can say that two digests, or
 - **as a source of an event, it is also a finding,** `needs_review`, when a recorded step would reach it. The same holds for an artifact that the event's target names only by a name, a uri, or a dataset it is no labelled version of: any record can give an artifact such a name;
 - **a policy that is on another of its keys** than the one the event names clears nothing. Nor does a policy that is on a name, a uri or a dataset that says no version of the artifact, unless the event names the same.
 
-With one key only, an artifact that has a digest and a recorded step to itself is a finding too when the event is on it: the step can lead to a copy, which may need the same action. Without a digest, the two ends of such a step are one by name, a table updated in place, and the step adds no finding on the table itself. *Since v0.27.4* this holds also when one record gives both ends.
+With one key only, an artifact that has a digest and a recorded step to itself is a finding too when the event is on it: the step can lead to a copy, which may need the same action. Without a digest, the two ends of such a step are one by name or version. Most often that is a table updated in place, and the step adds no finding on the artifact when the event names it by its key. It can also be two objects whose names import writes as one ([limits](limits.md)). *Since v0.27.4* this holds also when one record gives both ends.
 
 A wrong record can still lower `affected` to `needs_review`, add findings, or make an import fail. *Changed in v0.27.3.*
 

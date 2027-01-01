@@ -626,7 +626,7 @@ func limitations(r *Report) []string {
 		case n:
 			why = "Records give the two ends of such an edge one digest, version or name, so they are one artifact here; they can still be two things, such as a file and its copy"
 		default:
-			why = "Every record on an edge left out for a cycle names its input without a digest, or is of a run that did not complete; records give the two ends of each other one one digest, version or name, so they are one artifact here, and can still be two things, such as a file and its copy"
+			why = "Every record on an edge left out for a cycle names its input without a digest, or is of a run that did not complete; records give the two ends of every other left-out edge one digest, version or name, so they are one artifact here, and can still be two things, such as a file and its copy"
 		}
 		out = append(out, fmt.Sprintf("The graph holds %d %s left out of edges %s (coverage: left_out_edges). %s. %s. The gap ranking gives no numbers on such a graph: what an import would give there is not predicted.",
 			n, plural(n, "edge", "edges"), lineage.LeftOutWhy(n, self), why, leftOutRule(r.Settings.Mode)))

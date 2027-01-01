@@ -146,9 +146,9 @@ func TestStepBetweenSameContent(t *testing.T) {
 	}
 }
 
-// TestInPlaceUpdateIsNotCleared: a measurement on another edge does not clear
-// what an update in place leads to.
-func TestInPlaceUpdateIsNotCleared(t *testing.T) {
+// TestInPlaceUpdateKeepsNeedsReview: what an update in place leads to is
+// needs_review, also with a measurement on another edge.
+func TestInPlaceUpdateKeepsNeedsReview(t *testing.T) {
 	m := joinSHA("b")
 	c := newE2E(t)
 	g, ok := c.joinBuild("g.json",
@@ -278,4 +278,45 @@ func TestSameContentIsSaid(t *testing.T) {
 	}
 	runOK(t, 0, "verify", "-g", g, "-trust", c.root)
 	runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+joinSHA("a"), "-trust", c.root, "-reverify")
+}
+
+// TestSameContentReason: the reason says what can make the two ends of the
+// step two things: one content, one name, or a record that joined them.
+func TestSameContentReason(t *testing.T) {
+	d, d512 := joinSHA("d"), "sha512:"+strings.Repeat("d", 128)
+	s3 := func(key string) string {
+		return strings.Replace(joinDS(key, ""), `"namespace":"ns"`, `"namespace":"s3://b"`, 1)
+	}
+	const joined, wrong = "two contents that a wrong record joined", "if a record that says so is wrong"
+	for _, k := range []struct {
+		name, event string
+		steps       func(c *e2e) [][]string
+		want        string
+		not         []string
+	}{
+		{"one content", "ns/t", func(c *e2e) [][]string {
+			return [][]string{c.joinRun(1, "COMPLETE", joinDS("t", "", d), joinDS("t2", "", d))}
+		}, "two things with one content", []string{joined, wrong}},
+		{"joined by another record", "ns/t", func(c *e2e) [][]string {
+			return [][]string{c.joinRun(1, "COMPLETE", joinDS("t", "", d), joinDS("t2", "", d512)), c.joinRun(2, "COMPLETE", joinDS("src", ""), joinDS("u", "", d, d512))}
+		}, joined, []string{wrong}},
+		{"one name", "s3://b/x/", func(c *e2e) [][]string {
+			return [][]string{c.joinRun(1, "COMPLETE", s3("x"), s3("x/"))}
+		}, "two things that have one name here", []string{"one content", wrong}},
+	} {
+		c := newE2E(t)
+		g, ok := c.joinBuild("g.json", k.steps(c)...)
+		if !ok {
+			t.Fatalf("%s: import refused", k.name)
+		}
+		out := runOK(t, 3, "impact", "-g", g, "-e", "dataset_right_revoked:"+k.event)
+		if !strings.Contains(out, k.want) {
+			t.Errorf("%s: impact does not say %q:\n%s", k.name, k.want, out)
+		}
+		for _, bad := range k.not {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: impact says %q:\n%s", k.name, bad, out)
+			}
+		}
+	}
 }

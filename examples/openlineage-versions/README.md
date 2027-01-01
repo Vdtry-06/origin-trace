@@ -11,7 +11,7 @@ sales.orders (no version facet) ─▶ s3://reports/weekly/2026-w48.parquet     
 
 `events.jsonl` holds six events from five runs:
 
-- Three nightly runs of `orders.daily_merge`. Snapshot 101 is read by the run that writes 102, and so on, so the table updates itself **without a cycle**: without versions, the table would be one artifact that is both input and output, and the import would fail.
+- Three nightly runs of `orders.daily_merge`. Snapshot 101 is read by the run that writes 102, and so on, so the table updates itself **without a cycle**: without versions, the table would be one artifact that is both input and output, and import would keep its updates apart, in `left_out_edges`, as one step from the table to itself.
 - On day 2, `START` lists the table without the facet and `COMPLETE` carries it; events of one run are merged, so the input is snapshot 101.
 - `ml.train_churn` trains a model on snapshot 102.
 - An older job, `bi.weekly_report`, sends no version facet. Its input is the unversioned artifact `sales.orders`.

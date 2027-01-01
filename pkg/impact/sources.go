@@ -214,7 +214,14 @@ func uncertainSourceNote(ix *lineage.Index, opt Options, id string, st sourceSte
 	}
 	if self && len(a.Digests) > 0 || a.KeyCount() <= 1 && namedByKey(a, target) {
 		// No record has to be wrong for this.
-		return fmt.Sprintf("the event names %s as %s, and a recorded step has %s at both ends: these can be two things with one content, such as a file and its copy, and then the second derives from what the event is on, so %s", id, target, id, s)
+		or := ""
+		if a.KeyCount() > 1 {
+			or = ", or two contents that a wrong record joined"
+		}
+		return fmt.Sprintf("the event names %s as %s, and a recorded step has %s at both ends: these can be two things with one content, such as a file and its copy%s, and then the second derives from what the event is on, so %s", id, target, id, or, s)
+	}
+	if self && a.KeyCount() <= 1 {
+		return fmt.Sprintf("the event names %s as %s, which is not its key, and a recorded step has %s at both ends, without a digest: these can be two things that have one name here, and then one derives from the other, so %s", id, target, id, s)
 	}
 	why := "is not a key of it"
 	if a.KeyCount() > 1 {
