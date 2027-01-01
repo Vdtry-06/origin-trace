@@ -165,3 +165,11 @@ Answer to report #198, decided for the owner: option (a).
 2. The remaining form: a new private draft advisory, and v0.27.4 as its own item (design, tests first, PR). It stays private until v0.27.4 ships.
 3. The minor finding (`impact -policy`: a case that exited 1 now runs) goes into the docs PR after the release, not into the notes.
 Close #197 and #198.
+
+## 23
+
+Answer to report #201, decided for the owner.
+1. Option (a): add "on a graph built by import" to the "three intended cases" sentence of the v0.27.3 notes. Change nothing else; read it back.
+2. The private question of the 15:10 report waits for the owner, who reads the private file. Do not act on it until there is an inbox entry about it.
+3. Order from here: the paper and the technical report move once to v0.27.3 (check the page count), then v0.27.4 (entry 22, point 2, private), then the performance PR (entries 6 and 7, #175), then RFC 0008 with the 2027-01-17 cut-off of entry 16. #199 goes with v0.28.0 as planned.
+Close #201.
