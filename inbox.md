@@ -141,3 +141,11 @@ Answer to report #189, decided for the owner: option (a), round 4, and no furthe
 3. After round 4: whatever still makes a result less cautious than v0.27.2, put that part back to v0.27.2 behavior, write it as a limit (in the docs and, in general words, in the advisory), and go to the release gate. Other findings: fix if small, otherwise an issue for v0.27.4. Do not stop for #186 again unless the differential test fails on the final commit.
 3. The release notes name the intended exit 3 to 0 change (a policy found through another name of the same artifact).
 Close #189.
+
+## 20
+
+PR #187 (outside contributor BrandonDucar, for #177) is fixed (`0051ea0`), approved by the owner, and all 18 checks are green, but merging is blocked: `0051ea0` is not signed. Do this first, before the v0.27.3 release gate:
+1. In a separate worktree (not the main working tree), branch `fix/177-tee-pipefail` from `origin/main`; `git merge --squash` the PR head (`git fetch origin pull/187/head:pr187`). Check `git diff --cached --stat` is exactly two files, one line added in each (`shell: bash`, at the level of `name:`), and nothing else.
+2. Commit signed, with the contributor as author: `git commit -S --author="Brandon Ducar <220308276+BrandonDucar@users.noreply.github.com>"`, subject `ci: set shell: bash on the two steps that pipe into tee`, body `Fixes #177. From #187 by @BrandonDucar, committed again with a signature because main requires signed commits.` Push (a command of its own), open a PR with that body, merge (squash) when CI is green. No review round: it is the reviewed change of #187.
+3. Close #187 with: "Thanks @BrandonDucar! Merged in #<new PR> as one signed commit, with you as the author, because main requires signed commits." Remove the worktree and the local `pr187` branch.
+Note for the docs (next docs PR): the `keyless` job in ci.yml already has `defaults: run: shell: bash`, so only the `bench.yml` change alters behavior; #177 described the ci.yml step wrongly. Do not say this on #187.
