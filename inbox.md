@@ -256,3 +256,17 @@ design is reviewed by 2027-01-08; otherwise after RFC 0008.
 7. Paper: include it only if its results are merged by 2027-01-20, in one paragraph, with the limits; otherwise
    the paper keeps case study 1 and names case study 2 as future work. No dependency is added to the Go module;
    Python or Docker tools stay under `case-study-2/` or `e2e/` with pinned versions.
+
+## 28
+
+Answers to report #212, decided for the owner.
+1. Continue (a): the owner removes `STOP`; go on from the review round of #211, merge it, close #64.
+2. Guard hook (b): the advisor wrote the fix on branch `advisor/guard-home-claude` (`0250044`): the home
+   `.claude` folder is blocked in any spelling and case (`~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`,
+   `C:\Users\<name>`, `/c/Users/<name>`), Read, Grep and Glob are all checked, and a gh command passes when it
+   only names the folder in a comment body (blocked only when told to send a file from it). Test:
+   `python .claude/hooks/test_guard.py`. The owner lands it as a signed commit; the autopilot does not touch
+   that branch or `.claude/`. Until it is on `main`, keep the folder's name out of commands, as before.
+3. Dependabot #106 (`github/codeql-action` upload-sarif): after #211, the same way as #210 and #211 (one PR,
+   pin by SHA, one review round, then merge).
+4. Then case study 2 (entry 27) or RFC 0008, by the 2027-01-08 rule of entry 27. Close #212.
