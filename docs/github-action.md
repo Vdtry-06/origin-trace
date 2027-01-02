@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: Vdtry-06/origin-trace@9d57cc95b3fe0134a34695b5ffd8aca1f8bbf6c1 # v0.27.3
+      - uses: Vdtry-06/origin-trace@1282ca69f625b8acd301be19c23d5f4827cc2d95 # v0.27.4
         with:
-          version: v0.27.3
+          version: v0.27.4
           graph: lineage/graph.json
           event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
           trust: lineage/trust.json
@@ -23,7 +23,7 @@ jobs:
 **Pin the action to a commit SHA, with the tag as a comment, and always set `version`.** A tag can be moved; a commit SHA cannot. The commit of a release tag is the `^{}` line of the following, or its only line when the tag has no annotation:
 
 ```sh
-git ls-remote https://github.com/Vdtry-06/origin-trace 'refs/tags/v0.27.3*'
+git ls-remote https://github.com/Vdtry-06/origin-trace 'refs/tags/v0.27.4*'
 ```
 
 `version` picks the binaries; set it to the same release as the action. It is required unless `binary-path` is set, and must be v0.18.0 or later.
@@ -94,9 +94,9 @@ GitHub artifact attestations are signed keyless, and `origin-trace` alone record
 The copy is saved as `graph.keyless.json` in the report directory, and your `graph.json` is left as it was. See [keyless signatures](verification.md#keyless-signatures).
 
 ```yaml
-      - uses: Vdtry-06/origin-trace@9d57cc95b3fe0134a34695b5ffd8aca1f8bbf6c1 # v0.27.3
+      - uses: Vdtry-06/origin-trace@1282ca69f625b8acd301be19c23d5f4827cc2d95 # v0.27.4
         with:
-          version: v0.27.3
+          version: v0.27.4
           graph: lineage/graph.json
           event: key_revoked:release-workflow
           trust: lineage/trust.json
