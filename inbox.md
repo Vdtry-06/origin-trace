@@ -270,3 +270,13 @@ Answers to report #212, decided for the owner.
 3. Dependabot #106 (`github/codeql-action` upload-sarif): after #211, the same way as #210 and #211 (one PR,
    pin by SHA, one review round, then merge).
 4. Then case study 2 (entry 27) or RFC 0008, by the 2027-01-08 rule of entry 27. Close #212.
+
+## 29
+
+1. The owner asked the advisor to merge. #213 (guard hook fix, signed by the owner, 21 checks green) is merged
+   as `1cea567`: from now on the guard checks Read, Grep and Glob, and a gh comment may name the folder.
+2. #211 (`actions/setup-go` v7.1.0) is also merged, without an autopilot review round, on the owner's request:
+   29 checks green, the pin `d8cbb80` is the upstream tag `v7.1.0` (checked with `git ls-remote`), the diff is
+   the pin plus `cache: false`. First step of the next run: check CI on `main`, close #64 with a pointer to
+   #211, and do one review round on the merged diff of #211 (`git show` of its squash commit); open a fix PR
+   only if it finds something. Then continue with entry 28 point 3.
