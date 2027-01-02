@@ -96,16 +96,25 @@ def with_digests(events, fills):
 
 # --- the tool's reports ------------------------------------------------------
 
-def _only(items, what):
+def _only(out, key):
+    """The one entry of a list in a JSON report. The tool writes an empty list as null."""
+    try:
+        items = json.loads(out)[key] or []
+    except ValueError:
+        raise graph.ToolError("the output is not JSON") from None
     if len(items) != 1:
-        raise graph.ToolError("the report has %d %s, want 1 (the default policy)" % (len(items), what))
+        raise graph.ToolError("the report has %d %s, want 1 (the default policy)" % (len(items), key))
     return items[0]
+
+
+def cleared(statuses):
+    return sorted(a for a, s in statuses.items() if s == "cleared")
 
 
 def impact(w, event, name=graph.GRAPH):
     """({artifact: status}, exit code) of `impact` on a graph."""
     rc, out = w.run(["impact", "-g", name, "-e", event, "-trust", graph.TRUST, "-format", "json"], allowed=(0, 3))
-    findings = _only(json.loads(out)["results"], "policy results")["findings"]
+    findings = _only(out, "results")["findings"] or []
     unknown = sorted({str(f["status"]) for f in findings} - {"cleared", "needs_review", "affected"})
     if unknown:
         raise graph.ToolError("impact gives a status the study does not know: %s" % ", ".join(unknown))
@@ -120,13 +129,14 @@ def no_gaps(error):
 def audit_gaps(w, event, statuses):
     """The gap report of `audit`, which must list the findings impact lists."""
     _, out = w.run(["audit", "-g", graph.GRAPH, "-e", event, "-trust", graph.TRUST, "-format", "json"], allowed=(0, 3))
-    policy = _only(json.loads(out)["policies"], "policies")
-    if {f["artifact"]: f["status"] for f in policy["findings"]} != statuses:
+    policy = _only(out, "policies")
+    if {f["artifact"]: f["status"] for f in policy["findings"] or []} != statuses:
         raise graph.ToolError("audit and impact give different findings for %s" % event)
     gaps = policy.get("gaps") or {}
     ranked = gaps.get("ranked") or []
     for g in ranked:
         # The list is cut at 20; a cut list could not be checked.
+        g["findings"] = g["findings"] or []
         if len(g["findings"]) != g["settles_if_confirmed"]:
             raise graph.ToolError("a gap lists %d findings of %s" % (len(g["findings"]), g["settles_if_confirmed"]))
     return {"ranked": ranked, "no_leverage": gaps.get("no_leverage", 0),
@@ -308,7 +318,8 @@ def fill(w, name, event, before, fills, producer_events, unit_status):
     units = unit_status(filled, after)
     old = unit_status(w.graph(), before)
     return {
-        "changed": changed, "new": new, "verify": w.verify(g), "left_out_edges": graph.left_out(filled),
+        "changed": changed, "new": new, "cleared": cleared(after), "verify": w.verify(g),
+        "left_out_edges": graph.left_out(filled),
         "units_settled": [u for u in UNITS if (old[u]["status"], units[u]["status"]) == ("needs_review", "affected")],
     }
 
@@ -326,7 +337,7 @@ def measure_withdrawal(w, withdrawal, original, truth, producer_events, missing,
     event = "dataset_right_revoked:sha256:" + original["deliveries"][withdrawal]["sha256"]
     before, rc = try_impact(w, event, errors, withdrawal)
     result = {"event": event, "impact_exit": rc, "truth": [u for u in UNITS if truth[u]],
-              "units": unit_status(w.graph(), before), "fills": []}
+              "units": unit_status(w.graph(), before), "fills": [], "cleared": {"main arm": cleared(before)}}
     if rc is None:
         result["gaps"] = no_gaps("not run, because impact failed")
         return before, result
@@ -362,7 +373,7 @@ def measure_withdrawal(w, withdrawal, original, truth, producer_events, missing,
         why = None if all(chosen) else "one of its gaps cannot be filled"
         add("suggestion", sorted({m for c in chosen for m in c}), why, True, suggestion["settles"],
             settles=suggestion["settles"])
-    if withdrawal in FILL_LEFT_OUT:
+    if withdrawal in FILL_LEFT_OUT and "error" not in gaps:
         # A gap the audit counts under no_leverage, without naming it, lists nothing: no status may change.
         # One under not_ranked carries no prediction, so it is not filled either.
         named = {digest_of.get(g["at"].get("version")) for g in gaps["ranked"] + gaps["not_ranked"]}
@@ -403,12 +414,14 @@ def measure(binary, directory):
         other = workspace(binary, directory, "no-uri", other_dir)
         for arm, space in (("main", w), ("no-uri", other)):
             result["errors"][arm] = [str(space.error)] if isinstance(space, graph.Broken) else [
-                p for p in graph.check(space.graph(), original, arm) if "left_out_edges" not in p]
+                p for p in graph.check(space.graph(), original, arm)
+                # In the main arm they belong to question 2.
+                if arm != "main" or "left_out_edges" not in p]
             result["verify"][arm] = space.verify()
         result["left_out_edges"] = graph.left_out(w.graph())
         names = Names(original, places, graph.by_digest(w.graph()))
         everything = result["all_digests"] = {"records": len(missing), "verify": None, "left_out_edges": 0,
-                                              "errors": [], "units_settled": {d: [] for d in WITHDRAWALS}}
+                                              "errors": [], "units_settled": {d: None for d in WITHDRAWALS}}
         try:
             all_graph = w.fill(with_digests(producer_events, missing), "all")
             everything.update(verify=w.verify(all_graph), left_out_edges=graph.left_out(w.graph(all_graph)))
@@ -423,14 +436,17 @@ def measure(binary, directory):
             e["digest_only"] = score(e["units"], affected, "by_digest")
             e["by_place_only"] = [u for u in UNITS if e["units"][u]["by"] == "place"]
             e["criteria_differ"] = truth["withdrawals"][d]["criteria_differ"]
-            found, _ = try_impact(other, e["event"], result["errors"]["no-uri"], d)
+            found, e["no_uri_exit"] = try_impact(other, e["event"], result["errors"]["no-uri"], d)
+            e["cleared"]["no-uri arm"] = cleared(found)
             e["no_uri_units"] = unit_status(other.graph(), found)
             e["no_uri"] = score(e["no_uri_units"], affected)
             if all_graph:
-                found, _ = try_impact(w, e["event"], everything["errors"], d, all_graph)
+                found, rc = try_impact(w, e["event"], everything["errors"], d, all_graph)
+                e["cleared"]["every digest added"] = cleared(found)
                 after = unit_status(w.graph(all_graph), found)
-                everything["units_settled"][d] = [
-                    u for u in UNITS if (e["units"][u]["status"], after[u]["status"]) == ("needs_review", "affected")]
+                if None not in (rc, e["impact_exit"]):
+                    everything["units_settled"][d] = [u for u in UNITS if (
+                        e["units"][u]["status"], after[u]["status"]) == ("needs_review", "affected")]
             # Names for the report: the artifacts that are neither a unit nor a delivery keep their ID.
             shown = set(before) | {a for f in e["fills"] for a in f.get("new", {})}
             shown |= {g["at"][k] for g in e["gaps"]["ranked"] + e["gaps"]["not_ranked"]

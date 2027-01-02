@@ -48,13 +48,18 @@ class Workspace:
             f.write(json.dumps(value, indent=1) + "\n")
 
     def run(self, args, allowed=(0,)):
-        """(exit code, output); allowed=None takes any exit code."""
+        """(exit code, output); allowed=None takes any exit code but that of a wrong command line."""
         r = subprocess.run([self.binary] + args, cwd=self.path, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # One line, because it may end up in a table of the report. Warnings can come before the error.
+        lines = r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no message"]
+        crashed = [line for line in lines if line.startswith(("panic:", "fatal error:"))]
+        why = (crashed + [line for line in lines if line.startswith("error:")] + lines)[0]
+        said = "origin-trace %s: exit %d: %s" % (
+            " ".join(args[:2 if args[0] == "import" else 1]), r.returncode, why.replace("|", "/"))
+        if r.returncode == 2 and not crashed:  # a Go panic exits with 2 as well
+            raise RuntimeError("the study uses the tool wrongly: " + said)
         if allowed is not None and r.returncode not in allowed:
-            # One line, because it may end up in a table of the report.
-            why = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no message"])[0]
-            raise ToolError("origin-trace %s: exit %d: %s" % (
-                " ".join(args[:2 if args[0] == "import" else 1]), r.returncode, why.replace("|", "/")))
+            raise ToolError(said)
         return r.returncode, r.stdout.decode("utf-8")
 
     def graph(self, name=GRAPH):

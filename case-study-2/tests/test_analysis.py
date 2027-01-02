@@ -358,9 +358,11 @@ class Measure(unittest.TestCase):
         none, everything = frozenset(), frozenset([sha("F2"), sha("W")] + list(DAY_SHA.values()))
         for change, answers, why, says in (
                 # An import that refuses the record a gap asks for.
-                (fails("fill", "main", {sha("F2")}), ("yes", "no"), "F2, gap 1: %s" % boom, "failed: %s" % boom),
+                (fails("fill", "main", {sha("F2")}), ("yes", "no"), "F2, gap 1: %s" % boom,
+                 "failed: %s | - | - | **miss** |" % boom),
                 (fails("fill", "main", everything), ("yes", "no"), "every digest added: %s" % boom, "**no**: every"),
-                (fails("impact", "W", {sha("W")}), ("yes", "no"), "W, gap 1: %s" % boom, "failed: %s" % boom),
+                (fails("impact", "W", {sha("W")}), ("yes", "no"), "W, gap 1: %s" % boom,
+                 "failed: %s | - | - | **miss** |" % boom),
                 (fails("impact", "W", everything), ("yes", "no"), "every digest added: W: %s" % boom, "**no**: every"),
                 (fails("gaps", "P", None), ("yes", "no"), "P, audit: %s" % boom, "no count under P"),
                 (fails("impact", "P", none), ("no", "no"), "P, audit: not run, because impact failed",
@@ -390,6 +392,100 @@ class Measure(unittest.TestCase):
             self.assertIn("exit 1: boom", text)
             self.assertIn("| exit code of verify, %s arm | 0 | not run |" % broken, text)
             self.assertEqual("Errors in this arm: origin-trace import" in text, broken == "no-uri")
+            if broken == "no-uri":
+                self.assertIn("had errors, so it does not show what the uri is worth. Counting", text)
+                self.assertNotIn("the tool misses", text)
+                self.assertIn("| F1 | not run | - | - | - |", text)
+                self.assertIn("| no-uri arm, needs review in total | 18 | not run for every withdrawal |", text)
+            else:
+                self.assertIn("**`impact` gave no usable answer** under F1, F2, P, W, X.", text)
+                self.assertIn("(4 records), nothing could be measured. Errors: origin-trace import", text)
+
+    def test_no_findings_at_all_is_an_answer(self):
+        # The tool writes an empty list as null (RealTool has the proof).
+        for arm, answer, missed in (("main", "no", 9), ("no-uri", "yes", 0)):
+            def run(self, args, allowed=(0,), arm=arm):
+                rc, out = FakeTool.run(self, args, allowed)
+                if self.arm != arm or sha("P") not in args[args.index("-e") + 1]:
+                    return rc, out
+                return 0, json.dumps({"results": [{"findings": None}], "policies": [{"findings": None}]})
+            original, truth, events = fake_records()
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(graph, "Workspace", type("Tool", (FakeTool,), {"run": run})):
+                write_records(d, original, truth, events)
+                r = analysis.measure("unused", d)
+            self.assertEqual((r["question_1"][0], r["question_2"][0]), (answer, "yes"))
+            self.assertEqual(len(r["withdrawals"]["P"]["main"]["missed"]), missed)
+            self.assertEqual(r["errors"], {"main": [], "no-uri": []})
+
+    def test_output_that_is_not_json_is_an_error_of_the_tool(self):
+        w = mock.Mock(run=mock.Mock(return_value=(3, "not json")))
+        for ask in (lambda: analysis.impact(w, "e"), lambda: analysis.audit_gaps(w, "e", {})):
+            with self.assertRaisesRegex(graph.ToolError, "not JSON"):
+                ask()
+
+    def test_a_failed_audit_predicts_nothing(self):
+        def change(kind, w, filled, value):
+            if kind == "gaps" and w == "F2":
+                raise graph.ToolError("boom")
+            return value
+        r, original = measure(change)
+        self.assertEqual((r["question_2"], r["withdrawals"]["F2"]["fills"]), (["no", ["F2, audit: boom"]], []))
+        self.assertIn("Hits: 8 of 8.", evaluate.report(r, original))
+
+    def test_only_ranked_gaps_answer_question_2(self):
+        def change(kind, w, filled, value):
+            if kind == "gaps" and w == "F2":
+                for g in value["ranked"]:
+                    g["at"]["artifact"] = "file:///elsewhere"
+            return value
+        r, original = measure(change)
+        self.assertTrue(any(f.get("hit") for f in r["withdrawals"]["F2"]["fills"]))  # not named by the audit
+        self.assertEqual(r["question_2"], ["not answered", ["F2: no ranked gap could be filled"]])
+        self.assertIn("| F2 | gap 2 (at file:///elsewhere) | 0 | not filled: ", evaluate.report(r, original))
+
+    def test_left_out_edges_belong_to_their_arm(self):
+        def no_uri(kind, w, filled, value):
+            if kind == "graph" and not any("series" in a for a in value["artifacts"]):
+                value["left_out_edges"] = [{}]
+            return value
+
+        def everything(kind, w, filled, value):
+            return dict(value, left_out_edges=[{}]) if kind == "graph" and len(filled) == 4 else value
+        r, original = measure(no_uri)
+        self.assertEqual((r["question_1"][0], r["question_2"][0]), ("yes", "yes"))
+        self.assertIn("Errors in this arm: 1 edges are in left_out_edges.", evaluate.report(r, original))
+        self.assertEqual(measure(everything)[0]["question_2"],
+                         ["not answered", ["every digest added: 1 edges are in left_out_edges"]])
+
+    def test_every_digest_is_reported_as_far_as_measured(self):
+        def refused(kind, w, filled, value):
+            if kind == "fill" and len(filled) == 4:
+                raise graph.ToolError("boom")
+            return value
+
+        def one(kind, w, filled, value):
+            if kind == "impact" and w == "F2" and len(filled) == 4:
+                raise graph.ToolError("boom")
+            return value
+        r, original = measure(refused)
+        text = evaluate.report(r, original)
+        self.assertIn("(4 records), nothing could be measured. Errors: boom.", text)
+        self.assertIn("| F2, units settled with every digest added | 15 | not run |", text)
+        text = evaluate.report(*measure(one))
+        self.assertIn("2 under F1, not measured under F2, 0 under P, 9 under W, 2 under X. Errors: F2: boom.", text)
+
+    def test_a_finding_cleared_by_a_fill_is_reported(self):
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "F2" and filled == {sha("F2")}:
+                value[PREFIX + "raw.flights"] = "cleared"
+            return value
+        r, original = measure(change)
+        text = evaluate.report(r, original)
+        self.assertEqual(r["question_2"][0], "no")
+        self.assertIn("**Wrongly cleared: 0** of the units above", text)
+        self.assertIn("any run of `impact`: F2, gap 1: 1. ", text)
+        self.assertNotIn("nothing can be cleared", text)
 
     def test_a_lost_edge_is_a_failure_of_question_1(self):
         def change(kind, w, filled, value):
@@ -421,7 +517,9 @@ class Measure(unittest.TestCase):
                 return value
             text = evaluate.report(*measure(change))
             self.assertNotIn("nothing can be cleared", text)
-            self.assertIn("**Wrongly cleared: %d**, also counted as missed. In all, 1 unit is reported" % wrong, text)
+            self.assertIn("**Wrongly cleared: %d** of the units above%s. " % (
+                wrong, ", also counted as missed" if wrong else ""), text)
+            self.assertIn("any run of `impact`: P, main arm: 1; P, no-uri arm: 1; P, every digest added: 1. ", text)
 
     def test_every_withdrawal_with_a_predicted_gap_needs_one(self):
         for name in ("F1", "F2", "W", "X"):
@@ -615,6 +713,27 @@ class Parts(unittest.TestCase):
         self.assertEqual(graph.check(tool.graph(), original, "no-uri"),
                          ["no-uri: the input of train weather of day %d is linked to its place" % d for d in (1, 2)])
 
+    def test_exit_codes_and_messages_of_the_tool(self):
+        w = object.__new__(graph.Workspace)
+        w.binary, w.path = "unused", "."
+
+        def run(code, err, args=("import", "openlineage", "x"), allowed=(0,)):
+            ran = mock.Mock(returncode=code, stdout=b"out", stderr=err)
+            with mock.patch.object(graph.subprocess, "run", return_value=ran):
+                return w.verify() if args is None else w.run(list(args), allowed)
+        for code, err, want in (
+                (1, b"warning: a\nerror: b | c\nerror: nothing written\n", "exit 1: error: b / c"),
+                (1, b"x [issue]\ny\n", r"exit 1: x \[issue\]"), (1, b"", "exit 1: no message"),
+                (2, b"warning: a\npanic: nil\n\ngoroutine 1", "exit 2: panic: nil")):
+            with self.assertRaisesRegex(graph.ToolError, r"\Aorigin-trace import openlineage: %s\Z" % want):
+                run(code, err)
+        self.assertEqual(run(3, b"", allowed=(0, 3)), (3, "out"))
+        # A wrong command line is a fault of the study, not of the tool.
+        for args in (("impact", "-x"), None):
+            with self.assertRaisesRegex(RuntimeError, "the study uses the tool wrongly"):
+                run(2, b"usage: x", args)
+        self.assertEqual([run(code, b"error: x", None) for code in (0, 1, 3, 4)], [0, 1, 3, 4])
+
     def test_the_import_step_fails_on_a_problem(self):
         def run(change):
             attrs = {"change": staticmethod(change)}
@@ -631,11 +750,16 @@ class Parts(unittest.TestCase):
 
     def test_the_build_information_of_a_binary(self):
         for modified, want in (("false", ("abc", False)), ("true", ("abc", True))):
-            lines = ["x: go1.27.5", "\tpath\tp", "\tbuild\t-ldflags=\"-X a=b\"", "\tbuild\tvcs.revision=abc",
+            lines = ["x: go1.27.5", "\tpath\t" + evaluate.COMMAND,
+                     "\tbuild\t-ldflags=\"-X a=b\"", "\tbuild\tvcs.revision=abc",
                      "\tbuild\tvcs.modified=" + modified, ""]
             ran = mock.Mock(stdout="\n".join(lines).encode())
             with mock.patch.object(evaluate.subprocess, "run", return_value=ran):
                 self.assertEqual(evaluate.built_from("x"), want)
+            # Another command of the same commit.
+            ran.stdout = ran.stdout.replace(b"cmd/origin-trace", b"cmd/origin-trace-x")
+            with mock.patch.object(evaluate.subprocess, "run", return_value=ran):
+                self.assertEqual(evaluate.built_from("x"), (None, True))
         with mock.patch.object(evaluate.subprocess, "run", return_value=mock.Mock(stdout=b"x: go1.27.5\n")):
             self.assertEqual(evaluate.built_from("x"), (None, True))
 
@@ -696,7 +820,7 @@ class CommandLine(unittest.TestCase):
             for built in (("other", False), ("abc", True), (None, True)):
                 rc, out = self.run_main(root, "--commit", "abc", built=built)
                 self.assertEqual(rc, 1)
-                self.assertIn("not a clean build of abc", out)
+                self.assertIn("not a clean build of origin-trace at abc", out)
             self.assertEqual(self.run_main(root, "--commit", "abc")[0], 0)
             rc, out = self.run_main(root, "--commit", "abc")
             self.assertEqual(rc, 1)
@@ -776,6 +900,10 @@ class RealTool(unittest.TestCase):
             self.assertEqual((len(got["changed"]), got["verify"], got["left_out_edges"]), (2, 0, 0))
             # The version the fill records is a finding that was not there before.
             self.assertEqual(got["new"], {g["at"]["version"]: "affected"})
+            # Nothing is built from the trained model: the tool writes no findings as null.
+            last = "dataset_right_revoked:sha256:a3bc7702f692"
+            self.assertEqual(analysis.impact(w, last), ({}, 0))
+            self.assertEqual(analysis.audit_gaps(w, last, {})["ranked"], [])
             # The copy was filled, not the graph.
             self.assertEqual(analysis.impact(w, event)[0], before)
 

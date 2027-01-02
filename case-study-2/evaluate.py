@@ -83,7 +83,8 @@ def wrong_predictions(r, manifest):
         compare("%s, exit code of impact" % w, 3, e["impact_exit"])
         compare("%s, units found only by their place" % w, [] if w == "P" else PREDICTED_BY_PLACE, e["by_place_only"])
         compare("%s, missed with digests alone" % w, PREDICTED_DIGEST_ONLY_MISSED[w], len(e["digest_only"]["missed"]))
-        compare("%s, missed in the no-uri arm" % w, sorted(PREDICTED_NO_URI_MISSED[w]), sorted(e["no_uri"]["missed"]))
+        compare("%s, missed in the no-uri arm" % w, sorted(PREDICTED_NO_URI_MISSED[w]),
+                "not run" if e["no_uri_exit"] is None else sorted(e["no_uri"]["missed"]))
         compare("%s, gaps that settle nothing (no_leverage)" % w, PREDICTED_NO_LEVERAGE[w], e["gaps"]["no_leverage"])
         alone, suggestion = {}, None
         for f in e["fills"]:
@@ -110,11 +111,13 @@ def wrong_predictions(r, manifest):
                 wrong.append(("%s, suggestion (units, findings)" % w, "the %s and one weather_features.csv, %s" % (
                     want[0], want[1:]), suggestion))
         if w in PREDICTED_ALL_DIGESTS:
+            settled = r["all_digests"]["units_settled"][w]
             compare("%s, units settled with every digest added" % w, PREDICTED_ALL_DIGESTS[w],
-                    len(r["all_digests"]["units_settled"][w]))
+                    "not run" if settled is None else len(settled))
     for column, n in PREDICTED_NO_URI_TOTALS.items():
         compare("no-uri arm, %s in total" % column.replace("_", " "), n,
-                sum(count(e["no_uri"][column]) for e in r["withdrawals"].values()))
+                "not run for every withdrawal" if any(e["no_uri_exit"] is None for e in r["withdrawals"].values())
+                else total(r, "no_uri", column))
     codes = [("main arm", r["verify"]["main"]), ("no-uri arm", r["verify"]["no-uri"]),
              ("every digest added", r["all_digests"]["verify"])]
     codes += [("%s, %s" % (w, f["what"]), f["verify"]) for w, e in r["withdrawals"].items() for f in e["fills"]
@@ -167,6 +170,10 @@ def fill_rows(r, manifest):
         for f in e["fills"]:
             what = {"suggestion": "the suggestion: "}.get(f["what"], "")
             what += " and ".join(filled(f, manifest)) or f["what"]
+            if f["what"].startswith("gap ") and not f["records"]:
+                at = e["gaps"]["ranked"][int(f["what"][4:]) - 1]["at"]
+                place = at.get("artifact") or at.get("input")
+                what += " (at %s)" % e["names"].get(place, place)
             if not f["ranked"]:
                 what += " (not named by the audit)"
             if "hit" not in f:
@@ -183,12 +190,16 @@ def fill_rows(r, manifest):
 
 def cleared_note(r):
     wrong = total(r, "main", "wrong_cleared")
-    every = sum(m["status"] == "cleared" for e in r["withdrawals"].values() for m in e["units"].values())
-    if not every:
+    found = []
+    for w, e in r["withdrawals"].items():
+        found += ["%s, %s: %d" % (w, where, len(ids)) for where, ids in e["cleared"].items() if ids]
+        found += ["%s, %s: %d" % (w, f["what"], len(f["cleared"])) for f in e["fills"] if f.get("cleared")]
+    if not found:
         return ("Wrongly cleared: 0. This is not evidence: no influence is measured in this study, so nothing can be "
                 "cleared.")
-    return ("**Wrongly cleared: %d**, also counted as missed. In all, %s reported as `cleared`. The design expected "
-            "none, because no influence is measured in this study." % (wrong, plural(every, "unit is", "units are")))
+    return ("**Wrongly cleared: %d** of the units above%s. Findings reported as `cleared` in "
+            "any run of `impact`: %s. The design expected none, because no influence is measured in this study." % (
+                wrong, ", also counted as missed" if wrong else "", "; ".join(found)))
 
 
 def newly_wrong(r):
@@ -199,6 +210,32 @@ def newly_wrong(r):
         if moved:
             out[w] = [u for u in analysis.UNITS if u in moved]
     return out
+
+
+def without_uri(r):
+    """The sentences on the two weaker ways to measure, under the answers."""
+    if r["errors"]["no-uri"]:
+        other = ("The [no-uri arm](#without-the-uri), where the signed attestations lack the uri of the input, had "
+                 "errors, so it does not show what the uri is worth.")
+    else:
+        other = ("Without the uri of the input in the signed attestations (the [no-uri arm](#without-the-uri)), the "
+                 "tool misses %s." % plural(total(r, "no_uri", "missed"), "truly affected unit"))
+    return "%s Counting files by digest alone, the main arm misses %d." % (other, total(r, "digest_only", "missed"))
+
+
+def all_digests(r):
+    """The sentences on the graph with every missing digest."""
+    got = r["all_digests"]
+    what = "every missing digest added at once (%s)" % plural(got["records"], "record")
+    if all(u is None for u in got["units_settled"].values()):
+        out = "With %s, nothing could be measured." % what
+    else:
+        out = "With %s, the units that become affected are: %s." % (what, ", ".join(
+            "%s under %s" % ("not measured" if u is None else len(u), w) for w, u in got["units_settled"].items()))
+    if got["errors"]:
+        out += " Errors: %s." % "; ".join(got["errors"])
+    return out + (" The audit gives no number for this, so the units are not scored; an error, or a `verify` that does "
+                  "not exit 0, still counts as a failure.")
 
 
 def report(r, manifest):
@@ -221,10 +258,7 @@ def report(r, manifest):
            + answer(r["question_1"]),
            "2. When the record a gap names is added, does the next run settle exactly the findings the gap listed? "
            + answer(r["question_2"]), "",
-           "Both answers are about the main arm of this one pipeline. Without the uri of the input in the signed "
-           "attestations (the [no-uri arm](#without-the-uri)), the tool misses %s. Counting files by digest alone, "
-           "it misses %d." % (plural(total(r, "no_uri", "missed"), "truly affected unit"),
-                              total(r, "digest_only", "missed")), "",
+           "Both answers are about the main arm of this one pipeline. " + without_uri(r), "",
            "%s from the predictions; see [wrong predictions](#wrong-predictions)." % (
                "Nothing differs" if not wrong else "%s" % plural(len(wrong), "result differs", "results differ")), "",
            "## What was reported", "",
@@ -238,6 +272,10 @@ def report(r, manifest):
                                                             sum(p[i] for p in PREDICTED_UNITS.values()))
                                                 for i, c in enumerate(COLUMNS)])
     out += table(["Withdrawn", "Truly affected", "Tool: affected", "Tool: needs review", "Over-marked", "Missed"], rows)
+    failed = [w for w, e in w_all.items() if e["impact_exit"] is None]
+    if failed:
+        out += ["**`impact` gave no usable answer** under %s. By the design, every truly affected unit then counts as "
+                "missed, also by digest alone." % ", ".join(failed), ""]
     out += [cleared_note(r), ""]
     out += ["**Over-marked** units are not truly affected, but the tool lists them:", ""]
     notes = [line for w, e in w_all.items() for line in over_marked(w, e)]
@@ -278,19 +316,15 @@ def report(r, manifest):
                 "adds records. These units are not truly affected, and a fill moved them from needs review to "
                 "affected:", ""]
         out += ["- **%s**: %s." % (w, units(u)) for w, u in worse.items()] + [""]
-    settled = r["all_digests"]["units_settled"]
-    out += ["With every missing digest added at once (%s), the units that become affected are: %s. The audit gives "
-            "no number for this, so the units are not scored; an error, or a `verify` that does not exit 0, still "
-            "counts as a failure." % (
-                plural(r["all_digests"]["records"], "record"),
-                ", ".join("%d under %s" % (len(u), w) for w, u in settled.items())), ""]
+    out += [all_digests(r), ""]
 
     out += ["## Without the uri", "",
             "The same records, but the signed attestations name their input by file name and digest only "
-            "(`predicate slsa -dep-file`). Nothing then links the exported file, recorded by its path alone, to the "
-            "content the model was trained on. This arm does not decide the answers.", ""]
+            "(`predicate slsa -dep-file`). No attestation then links the exported file, recorded by its path alone, "
+            "to the content the model was trained on. This arm does not decide the answers.", ""]
     out += table(["Withdrawn", "Affected", "Needs review", "Over-marked", "Missed"],
-                 [(w, e["no_uri"]["affected"], e["no_uri"]["needs_review"], len(e["no_uri"]["over_marked"]),
+                 [(w, "not run", "-", "-", "-") if e["no_uri_exit"] is None else
+                  (w, e["no_uri"]["affected"], e["no_uri"]["needs_review"], len(e["no_uri"]["over_marked"]),
                    "%d%s" % (len(e["no_uri"]["missed"]),
                              ": " + units(e["no_uri"]["missed"]) if e["no_uri"]["missed"] else ""))
                   for w, e in w_all.items()])
@@ -315,8 +349,8 @@ def report(r, manifest):
             "pipeline." % pairs,
             "- The ground truth says what changes in this pipeline. It is not a legal judgement on what a withdrawal "
             "requires.",
-            "- Lineage that no step recorded is outside the question, except for the no-uri arm, which shows one such "
-            "case.", "",
+            "- Lineage that no step recorded is outside the question, except for the no-uri arm, which leaves one such "
+            "link out on purpose.", "",
             "The [design](../case-study-2/DESIGN.md#limits) has the full list, and any change of plan.", ""]
     return "\n".join(out)
 
@@ -335,10 +369,17 @@ def dump(value):
     return json.dumps(value, indent=1, sort_keys=True) + "\n"
 
 
+COMMAND = "github.com/Vdtry-06/origin-trace/cmd/origin-trace"
+
+
 def built_from(binary):
-    """(commit, were there local changes) from the build information Go puts into a binary."""
+    """(commit, were there local changes) from the build information Go puts into a binary.
+
+    The commit is None if the binary is not the origin-trace command."""
     out = subprocess.run(["go", "version", "-m", binary], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
     info = dict(line.split("\t")[2].split("=", 1) for line in out.splitlines() if line.startswith("\tbuild\t"))
+    if "\tpath\t" + COMMAND not in out.splitlines():
+        return None, True
     return info.get("vcs.revision"), info.get("vcs.modified") != "false"
 
 
@@ -372,8 +413,8 @@ def main(argv):
         print("case study 2: already measured; the design measures once", file=sys.stderr)
         return 1
     if not a.check and built_from(a.bin) != (a.commit, False):
-        print("not measured: by its build information, the binary is not a clean build of %s" % a.commit,
-              file=sys.stderr)
+        print("not measured: by its build information, the binary is not a clean build of origin-trace "
+              "at %s" % a.commit, file=sys.stderr)
         return 1
     directory = os.path.join(RESULTS, "records")
     try:
