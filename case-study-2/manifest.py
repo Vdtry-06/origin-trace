@@ -93,8 +93,9 @@ def _in(delivery_cols, table, table_cols=None):
 def _queries(table):
     """delivery -> the condition under which a delivered row d went into the table."""
     flights = _in(_FLIGHT_KEY, "analytics.stg_flights")
-    # An excluded tail number counts as used if it dropped at least one flight.
-    dropped = _in(["tailnum"], "raw.flights")
+    # An excluded tail number counts as used if it dropped at least one flight. A flight
+    # without an arrival delay is dropped for that, whatever its tail number.
+    dropped = _in(["tailnum"], "(SELECT tailnum FROM raw.flights WHERE arr_delay IS NOT NULL)")
     if table == "analytics.stg_flights":
         return {"F1": flights, "F2": flights, "X": dropped}
     if table == "analytics.plane_features":
@@ -110,16 +111,19 @@ def _queries(table):
 
 def _check_count(table, used):
     """Stop if the queries and the output disagree on how many delivered rows it holds."""
-    if table.endswith("_features"):
-        want, names = "coalesce(sum(n_flights), 0)", ("F1", "F2")
+    if table.endswith("_features"):  # one row per plane or hour, which counts its flights
+        counts = [("coalesce(sum(n_flights), 0)", ("F1", "F2")),
+                  ("count(*)", ("P",) if table == "analytics.plane_features" else ("W",))]
     elif table == "analytics.stg_flights":
-        want, names = "count(*)", ("F1", "F2")
+        counts = [("count(*)", ("F1", "F2"))]
     else:  # landing and raw tables hold delivered rows and nothing else
-        want, names = "count(*)", tuple(_LANDING)
-    holds = int(psql("SELECT %s FROM %s" % (want, table)))
-    found = sum(len(used.get(d, ())) for d in names)
-    if holds != found:
-        raise RuntimeError("%s holds %d delivered rows, the manifest queries found %d" % (table, holds, found))
+        counts = [("count(*)", tuple(_LANDING))]
+    for want, names in counts:
+        holds = int(psql("SELECT %s FROM %s" % (want, table)))
+        found = sum(len(used.get(d, ())) for d in names)
+        if holds != found:
+            raise RuntimeError("%s holds %d delivered rows of %s, the manifest queries found %d" % (
+                table, holds, " and ".join(names), found))
 
 
 def table_entry(table):

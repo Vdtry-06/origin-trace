@@ -26,6 +26,7 @@ import groundtruth  # noqa: E402
 import manifest  # noqa: E402
 import model  # noqa: E402
 import producer  # noqa: E402
+import run  # noqa: E402
 
 
 def imports(name):
@@ -63,16 +64,21 @@ class Independence(unittest.TestCase):
                                                     + [os.path.join(out, "ground-truth.json")]))
 
 
+def first(unit):
+    return min(groundtruth.reaches(unit))
+
+
 def make_runs():
-    """Seven manifests in which every unit is built from F1 and nothing depends on F2, P, W or X."""
+    """Seven manifests in which every unit is built from one delivery, the first that can reach it."""
     runs = {}
     for name in ["original", "control"] + groundtruth.WITHDRAWALS:
-        content = "b" if name == "F1" else "a"
         runs[name] = {
             "run": name, "period": "dev", "complete": True,
             "withdrawn": name if name in groundtruth.WITHDRAWALS else None,
-            "deliveries": {w: {"sha256": w} for w in groundtruth.WITHDRAWALS},
-            "units": {u: {"sha256": content, "deliveries": {"F1": {"rows": 1, "rows_sha256": "r"}}}
+            "deliveries": {w: {"sha256": "empty" if w == name else w, "rows": 0 if w == name else 3}
+                           for w in groundtruth.WITHDRAWALS},
+            "units": {u: {"sha256": "b" if name == first(u) else "a",
+                          "deliveries": {first(u): {"rows": 1, "rows_sha256": "r"}}}
                       for u in groundtruth.UNITS},
         }
     return runs
@@ -92,23 +98,31 @@ class GroundTruth(unittest.TestCase):
 
     def test_either_criterion_is_enough(self):
         runs = make_runs()
+        before = {w: r["affected"] for w, r in groundtruth.compute(runs)["withdrawals"].items()}
+        self.assertEqual(before, {"F1": 15, "F2": 0, "P": 2, "W": 2, "X": 2})
         runs["P"]["units"]["day1/plane.model"] = None  # no longer produced
-        runs["W"]["units"]["raw.weather"]["sha256"] = "c"  # other content, not named
-        runs["original"]["units"]["raw.planes"]["deliveries"]["X"] = {"rows": 2}  # named, same content
-        runs["control"]["units"]["raw.planes"]["deliveries"]["X"] = {"rows": 2}
+        runs["W"]["units"]["day1/weather.model"]["sha256"] = "c"  # other content, not named
+        runs["original"]["units"]["analytics.stg_flights"]["deliveries"]["X"] = {"rows": 2}  # named, same content
+        runs["control"]["units"]["analytics.stg_flights"]["deliveries"]["X"] = {"rows": 2}
         got = groundtruth.compute(runs)["withdrawals"]
-        self.assertEqual({w: r["affected"] for w, r in got.items()}, {"F1": 21, "F2": 0, "P": 1, "W": 1, "X": 1})
+        self.assertEqual({w: r["affected"] for w, r in got.items()}, {"F1": 15, "F2": 0, "P": 3, "W": 3, "X": 3})
         self.assertEqual(got["F1"]["criteria_differ"], [])
-        self.assertEqual(got["X"]["criteria_differ"], ["raw.planes"])
-        self.assertEqual(got["X"]["units"]["raw.planes"],
+        self.assertEqual(got["X"]["criteria_differ"], ["analytics.stg_flights"])
+        self.assertEqual(got["X"]["units"]["analytics.stg_flights"],
                          {"content_changes": False, "names_source": True, "affected": True})
         self.assertTrue(got["P"]["units"]["day1/plane.model"]["content_changes"])
 
     def test_a_delivery_with_no_row_used_is_not_named(self):
         runs = make_runs()
         for r in ("original", "control"):
-            runs[r]["units"]["raw.planes"]["deliveries"]["X"] = {"rows": 0}
-        self.assertEqual(groundtruth.compute(runs)["withdrawals"]["X"]["affected"], 0)
+            runs[r]["units"]["analytics.stg_flights"]["deliveries"]["X"] = {"rows": 0}
+        self.assertEqual(groundtruth.compute(runs)["withdrawals"]["X"]["affected"], 2)
+
+    def test_what_reaches_a_unit(self):
+        for unit, want in (("raw.planes", "P"), ("analytics.weather_features", "F1 F2 W X"),
+                           ("day1/plane_features.csv", "F1 P X"), ("day2/plane.model", "F1 F2 P X"),
+                           ("day1/scores.csv", "F1 P W X")):
+            self.assertEqual(groundtruth.reaches(unit), set(want.split()), unit)
 
     def test_invalid_runs(self):
         def control(r):
@@ -132,11 +146,39 @@ class GroundTruth(unittest.TestCase):
         def not_produced(r):
             r["original"]["units"]["day1/scores.csv"] = r["control"]["units"]["day1/scores.csv"] = None
 
-        for change in (control, control_rows, incomplete, other, unit, period, not_produced):
+        def not_withdrawn(r):
+            r["F2"]["deliveries"]["F2"] = copy.deepcopy(r["original"]["deliveries"]["F2"])
+
+        def another_withdrawn(r):
+            r["X"] = dict(copy.deepcopy(r["W"]), run="X", withdrawn="X")
+
+        def another_delivery(r):
+            r["P"]["deliveries"]["W"]["sha256"] = "z"
+
+        def delivery_missing(r):
+            del r["P"]["deliveries"]["W"]
+
+        def nothing_to_withdraw(r):
+            for m in r.values():
+                m["deliveries"]["X"]["rows"] = 0
+
+        def names_of_the_other_model(r):
+            for n in ("original", "control"):
+                r[n]["units"]["day1/weather.model"]["deliveries"]["P"] = {"rows": 1}
+
+        def names_day_2_on_day_1(r):
+            for n in ("original", "control"):
+                r[n]["units"]["day1/plane.model"]["deliveries"]["F2"] = {"rows": 1}
+
+        for change in (control, control_rows, incomplete, other, unit, period, not_produced, not_withdrawn,
+                       another_withdrawn, another_delivery, delivery_missing, nothing_to_withdraw,
+                       names_of_the_other_model, names_day_2_on_day_1):
             with self.subTest(change.__name__), tempfile.TemporaryDirectory() as out:
                 runs = copy.deepcopy(make_runs())
                 change(runs)
                 write_runs(out, runs)
+                with open(os.path.join(out, "ground-truth.json"), "w", encoding="utf-8") as f:
+                    f.write("of an earlier call")
                 with contextlib.redirect_stderr(io.StringIO()) as err:
                     self.assertEqual(groundtruth.main([out]), 1)
                 self.assertIn("no ground truth", err.getvalue())
@@ -234,56 +276,111 @@ class Manifest(unittest.TestCase):
             with self.subTest(table):
                 self.assertEqual({d: len(h) for d, h in self.entry(table, 5, 5)[1].items()},
                                  {{"weather": "W", "planes": "P", "exclusions": "X"}[table.split(".")[1]]: 5})
-                with self.assertRaisesRegex(RuntimeError, "holds 5 delivered rows, .* found 4"):
+                with self.assertRaisesRegex(RuntimeError, "holds 5 delivered rows .* found 4"):
                     self.entry(table, 5, 4)
+
+    def test_every_count_of_a_feature_table_is_checked(self):
+        for table, source in (("analytics.plane_features", "P"), ("analytics.weather_features", "W")):
+            good = {"F1": {1, 2, 3}, "F2": {4}, source: {1, 2}, "X": {1}}
+            for change, ok in (({}, True), ({"F1": {1}}, False), ({source: {1}}, False), ({source: set()}, False)):
+                with self.subTest(table, change=change), mock.patch.object(
+                        manifest, "psql", lambda command: b"4\n" if "n_flights" in command else b"2\n"):
+                    if ok:
+                        manifest._check_count(table, good)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            manifest._check_count(table, dict(good, **change))
 
     def test_union_counts_a_shared_row_once(self):
         got = manifest.union([{"F1": {"r1", "r2"}, "P": {"p"}}, {"F1": {"r2", "r3"}}])
         self.assertEqual(got, {"F1": {"r1", "r2", "r3"}, "P": {"p"}})
 
 
+class Runs(unittest.TestCase):
+    def test_only_the_named_delivery_is_withdrawn(self):
+        full = {n: data.Delivery("a", ["1", "2"]) for n in data.DELIVERIES}
+        for name in ["original", "control"] + list(data.DELIVERIES):
+            got = run.Run(name, "dev", full, "out")
+            self.assertEqual({n: len(d.rows) for n, d in got.deliveries.items()},
+                             {n: 0 if n == name else 2 for n in data.DELIVERIES}, name)
+            self.assertEqual(got.recording, name == "original")
+
+
+DATABASE = "postgres://h:5432"
+
+
 def designed_events(work):
-    """The events the pipeline should give, built from the table check_events expects."""
+    """The events the pipeline should give, built from the table check_events expects, and their digests."""
     def dataset(end):
         name, digest = end
-        facets = {check_events.FACET: {}} if digest else {}
-        if name.startswith("shop."):
-            return {"namespace": "postgres://h:5432", "name": name, "facets": facets}
+        facets = {check_events.FACET: {"sha256": "of " + name.split("/")[-1]}} if digest else {}
+        if name.startswith(check_events.DATABASE):
+            return {"namespace": DATABASE, "name": name[len(check_events.DATABASE):], "facets": facets}
         return {"namespace": "file", "name": work + "/" + name, "facets": facets}
 
-    events = []
+    events, digests = [], {}
     for (inputs, output), n in check_events.expected().items():
         for _ in range(n):
-            run = {"runId": str(len(events))}
-            events.append({"run": run, "inputs": [dataset(i) for i in inputs], "outputs": []})
-            events.append({"run": run, "inputs": [], "outputs": [dataset(output)]})
-    return events
+            r = {"runId": str(len(events))}
+            events.append({"eventType": "START", "run": r, "inputs": [dataset(i) for i in inputs], "outputs": []})
+            events.append({"eventType": "COMPLETE", "run": r, "inputs": [], "outputs": [dataset(output)]})
+            names = [end[0].split("/")[-1] for end in list(inputs) + [output]]
+            digests[r["runId"]] = {name: "of " + name for name in names}
+    return events, digests
 
 
 class Events(unittest.TestCase):
     def setUp(self):
-        self.events = designed_events("/w")
+        self.events, self.digests = designed_events("/w")
+
+    def check(self):
+        return check_events.check(self.events, "/w", DATABASE, self.digests)
 
     def find(self, suffix, side):
         return next(e for e in self.events if any(d["name"].endswith(suffix) for d in e[side]))
 
     def test_as_designed(self):
-        self.assertEqual(check_events.check(self.events, "/w"), [])
+        self.assertEqual(self.check(), [])
         # 4 receives, 5 loads, and per day 4 rebuilds, 3 models, 2 exports, 1 score
         self.assertEqual(sum(check_events.expected().values()), 4 + 5 + 2 * (4 + 3 + 2 + 1))
 
     def test_one_dataset_at_both_ends(self):
         e = self.find("raw.flights", "outputs")
         e["inputs"].append(copy.deepcopy(e["outputs"][0]))
-        self.assertTrue(any("both ends" in p for p in check_events.check(self.events, "/w")))
+        self.assertTrue(any("both ends" in p for p in self.check()))
 
     def test_a_missing_run(self):
         self.events.remove(self.find("scores.csv", "outputs"))
-        self.assertTrue(any("missing" in p for p in check_events.check(self.events, "/w")))
+        self.assertTrue(any("missing" in p for p in self.check()))
 
     def test_a_digest_that_should_not_be_there(self):
         self.find("weather_features.csv", "outputs")["outputs"][0]["facets"][check_events.FACET] = {}
-        self.assertTrue(any("not expected" in p for p in check_events.check(self.events, "/w")))
+        self.assertTrue(any("not expected" in p for p in self.check()))
+
+    def test_a_run_that_did_not_complete_once(self):
+        complete = self.find("scores.csv", "outputs")
+        for change in ("FAIL", "ABORT", "START"):
+            complete["eventType"] = change
+            self.assertTrue(any("did not complete once" in p for p in self.check()), change)
+        complete["eventType"] = "COMPLETE"
+        self.events.append(copy.deepcopy(complete))
+        self.assertTrue(any("did not complete once" in p for p in self.check()))
+
+    def test_a_table_of_another_database(self):
+        self.find("raw.flights", "outputs")["outputs"][0]["namespace"] = "postgres://other:5432"
+        self.assertTrue(any("not expected" in p for p in self.check()))
+
+    def test_a_digest_the_manifest_does_not_have(self):
+        facets = self.find("scores.csv", "outputs")["outputs"][0]["facets"]
+        for facet in ({}, {"sha256": "other"}):
+            facets[check_events.FACET] = facet
+            self.assertTrue(any("the manifest has" in p for p in self.check()), facet)
+
+    def test_step_digests(self):
+        steps = [{"run_id": "r", "inputs": [{"path": "/w/models/plane.model", "sha256": "1"}],
+                  "outputs": [{"unit": "day1/scores.csv", "sha256": "2"}]},
+                 {"run_id": None, "inputs": [], "outputs": []}]
+        self.assertEqual(check_events.step_digests({"steps": steps}), {"r": {"plane.model": "1", "scores.csv": "2"}})
 
     def test_producer_writes_the_facet_only_when_asked(self):
         with tempfile.TemporaryDirectory() as d:

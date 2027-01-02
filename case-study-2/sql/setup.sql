@@ -7,7 +7,7 @@ CREATE SCHEMA analytics;
 CREATE SCHEMA truth;
 
 -- Columns in the order of the delivered files. Numbers that are not whole are
--- numeric, which keeps the digits as written.
+-- numeric, which is exact and keeps the decimals as written (1e3 becomes 1000).
 CREATE TABLE landing.flights (
     year integer, month integer, day integer,
     dep_time integer, sched_dep_time integer, dep_delay integer,

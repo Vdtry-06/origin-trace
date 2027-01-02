@@ -9,6 +9,10 @@ on:
   pull_request:
     paths:
       - "case-study-2/**"
+      # What the pipeline takes from elsewhere: the locked installs and the digest facet.
+      - "e2e/all.sh"
+      - "e2e/requirements-*.txt"
+      - "integrations/python/origin_trace_facet.py"
       - ".github/workflows/case-study-2.yml"
 permissions:
   contents: read

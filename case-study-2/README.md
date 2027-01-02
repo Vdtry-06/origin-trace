@@ -9,9 +9,9 @@ The question, the rules and the limits are in [DESIGN.md](DESIGN.md), and the ex
 | `sql/`, `dags/`, `dbt/` | the database, the Airflow step and the dbt models |
 | `model.py` | the training and scoring steps, in exact arithmetic |
 | `producer.py` | the OpenLineage events of the steps no integration reports |
-| `manifest.py` | what each output was built from: content hashes, and the delivered rows used |
-| `check_events.py` | checks that the records are the ones the design describes |
-| `groundtruth.py` | compares the seven runs and writes which units each withdrawal truly affects |
+| `manifest.py` | what each output was built from: content hashes, and the delivered rows used (an excluded tail number counts as used if it matches a flight that has an arrival delay) |
+| `check_events.py` | checks that the records are the ones the design describes, with the digests of the manifest |
+| `groundtruth.py` | compares the seven runs and writes which units each withdrawal truly affects; refuses runs that did not withdraw exactly one delivery |
 | `tests/` | tests that need no database; CI runs them on every commit |
 
 The workflow [case-study-2.yml](../.github/workflows/case-study-2.yml) runs the pipeline on the development months, March and April. It builds no origin-trace binary.

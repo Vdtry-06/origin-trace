@@ -6,7 +6,10 @@ It reads events only, runs no analysis and is not part of the ground truth.
 Every run that writes something must have exactly the inputs and the output
 the pipeline has, the digest facet must be on exactly the files the design
 says, and no run may have one dataset at both ends: origin-trace would keep
-such a step in left_out_edges, and the audit would then rank no gap.
+such a step in left_out_edges, and the audit would then rank no gap. Every run
+must complete once and not fail, every table must be in the database of
+CS2_PG_HOST, and every digest must be the one manifest.json has for that file
+at that step.
 Exit 1 if anything differs. Standard library only.
 """
 
@@ -17,6 +20,7 @@ import sys
 
 FACET = "originTrace_digest"
 ARCHIVE = "nycflights13-0.0.3.tar.gz"
+DATABASE = "db:"  # stands for the namespace of the study's database
 
 
 def _file(name, digest=True):
@@ -24,7 +28,7 @@ def _file(name, digest=True):
 
 
 def _table(name):
-    return ("shop." + name, False)
+    return (DATABASE + "shop." + name, False)
 
 
 def expected():
@@ -48,22 +52,49 @@ def expected():
     return collections.Counter((frozenset(i), o) for i, o in runs)
 
 
-def _end(dataset, work):
-    name = dataset["name"]
-    if dataset["namespace"] == "file" and name.startswith(work + "/"):
+def _end(dataset, work, database):
+    namespace, name = dataset["namespace"], dataset["name"]
+    if namespace == "file" and name.startswith(work + "/"):
         name = name[len(work) + 1:]
+    elif namespace == database:
+        name = DATABASE + name
+    else:
+        name = "%s %s" % (namespace, name)  # matches nothing expected
     return (name, FACET in (dataset.get("facets") or {}))
 
 
-def check(events, work):
-    """Return the list of problems, empty if the records are as designed."""
+def step_digests(manifest):
+    """{run ID: {file name: sha256}} for the steps of a manifest that have a record."""
+    out = {}
+    for s in manifest["steps"]:
+        if s["run_id"]:
+            out[s["run_id"]] = {(e.get("path") or e["unit"]).split("/")[-1]: e["sha256"]
+                                for e in s["inputs"] + s["outputs"]}
+    return out
+
+
+def check(events, work, database, digests):
+    """Return the list of problems, empty if the records are as designed.
+
+    database is the namespace of the tables; digests is from step_digests.
+    """
     problems, seen = [], collections.Counter()
-    runs = collections.OrderedDict()
+    runs, kinds = collections.OrderedDict(), collections.OrderedDict()
     # Import merges the events of a run, so an input named only in START counts too.
     for ev in events:
         ends = runs.setdefault(ev["run"]["runId"], (set(), set()))
-        ends[0].update(_end(d, work) for d in ev.get("inputs") or [])
-        ends[1].update(_end(d, work) for d in ev.get("outputs") or [])
+        ends[0].update(_end(d, work, database) for d in ev.get("inputs") or [])
+        ends[1].update(_end(d, work, database) for d in ev.get("outputs") or [])
+        kinds.setdefault(ev["run"]["runId"], collections.Counter())[ev["eventType"]] += 1
+        for d in (ev.get("inputs") or []) + (ev.get("outputs") or []):
+            facet = (d.get("facets") or {}).get(FACET)
+            want = digests.get(ev["run"]["runId"], {}).get(d["name"].split("/")[-1])
+            if facet is not None and (want is None or facet.get("sha256") != want):
+                problems.append("run %s gives %s the digest %s, the manifest has %s" % (
+                    ev["run"]["runId"], d["name"], facet.get("sha256"), want))
+    for run_id, kind in kinds.items():
+        if kind["COMPLETE"] != 1 or set(kind) - {"START", "RUNNING", "COMPLETE"}:
+            problems.append("run %s did not complete once: %s" % (run_id, dict(kind)))
     for run_id, (inputs, outputs) in runs.items():
         both = {n for n, _ in inputs} & {n for n, _ in outputs}
         if both:
@@ -89,7 +120,10 @@ def main(argv):
     for who in ("producer", "airflow", "dbt"):
         with open(os.path.join(argv[0], "events-%s.jsonl" % who), encoding="utf-8") as f:
             events += [json.loads(line) for line in f if line.strip()]
-    problems = check(events, os.environ.get("CS2_WORK", "/tmp/cs2"))
+    with open(os.path.join(argv[0], "manifest.json"), encoding="utf-8") as f:
+        digests = step_digests(json.load(f))
+    problems = check(events, os.environ.get("CS2_WORK", "/tmp/cs2"),
+                     "postgres://%s:5432" % os.environ["CS2_PG_HOST"], digests)
     for p in problems:
         print(p, file=sys.stderr)
     if not problems:
