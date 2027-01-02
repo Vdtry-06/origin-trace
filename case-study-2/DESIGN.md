@@ -30,9 +30,11 @@ The pipeline runs twice, as two days would:
 
 `raw.*` tables and dbt models are rebuilt on each day. The run keeps a copy of every file of each day outside the recorded paths.
 
+**Steps with nothing to work on.** Exports, models and scores of the day before are removed before a day starts, so no step can read an old file. An export of an empty table writes the header only. Training on no rows writes no model, and `score` writes no file unless it has both models. Every other step still runs, and so does the next day.
+
 **Training** is a linear regression of the arrival delay, one on plane features (age, seats) and one on weather features (wind, visibility, precipitation). `score` writes the two predictions side by side for a fixed list of inputs. All of it is standard-library Python on sorted rows, so that two runs on one machine give the same bytes. The accuracy of the models does not matter here and is not reported as a result.
 
-**Postgres, not DuckDB.** The end-to-end stack runs on Postgres, so nothing new has to be locked. Postgres tables are also the only warehouse tables origin-trace joins by name.
+**Postgres, not DuckDB.** The end-to-end stack runs on Postgres, so nothing new has to be locked.
 
 ## Data
 
@@ -48,7 +50,7 @@ The exclusion list is **constructed**: 20 tail numbers that occur nowhere in the
 
 | Step | Recorded by | Digest facet on its files |
 |---|---|---|
-| receive (archive or committed file to `inbox/`) | a producer written for the study | on everything |
+| receive (archive to `inbox/`); not recorded for the exclusion list | a producer written for the study | on everything |
 | load, January flights, planes, exclusions | the same producer | yes |
 | load, **February flights** and **weather** | the same producer | **no, on purpose** |
 | landing to raw | Airflow's OpenLineage provider | tables only |
@@ -58,17 +60,23 @@ The exclusion list is **constructed**: 20 tail numbers that occur nowhere in the
 | train | a signed SLSA predicate (Ed25519 test key, generated in memory) | input and output by digest, the input with its `file:` uri |
 | score | the producer | yes |
 
+Each table or file is written by a run of its own, because import links every input of a run to every output of that run.
+
+**No step may have one artifact at both ends.** Such a step is kept in `left_out_edges`, and the audit then ranks no gap of the graph. This is why the exclusion list, which is copied unchanged from a committed file, has no receive record, and why the February load does not list `landing.flights` as an input. Whether Airflow's provider reports such a step for the rebuild of `raw.*` is checked in step 2 by reading its events. If it does, the rebuild is written in another way.
+
+**Signing comes after the run.** The predicates are made and signed in a second job, from the files of the original run, for both arms in one process with one test key. The pipeline job therefore needs no origin-trace binary.
+
 The three missing facets are the gaps the study needs. They were placed by the author, and a real pipeline may have others.
 
-**The uri in the signed predicate matters.** It is written with `predicate slsa -dep file:///...=sha256:...`. `-dep-file` records a file name and a digest, but no uri. Nothing would then link the signed input to the export step that recorded only a path. The study runs the analysis a second time with `-dep-file` predicates. This is the **no-uri arm**: its result is reported next to the main one, and it is expected to miss outputs.
+**The uri in the signed predicate matters.** It is written with `predicate slsa -dep file:///...=sha256:...`. `-dep-file` records a file name and a digest, but no uri. Nothing would then link the signed input to the export step that recorded only a path. The study runs the analysis a second time with `-dep-file` predicates. This is the **no-uri arm**: its result is reported next to the main one, and it is expected to miss outputs. It does not decide the answer to question 1.
 
 ## Ground truth
 
-The ground truth does not use origin-trace, its graph, or any max-min or gap code. `groundtruth.py` runs in a job that has no origin-trace binary, and a test fails if it imports from outside the standard library or opens a graph or event file.
+The ground truth does not use origin-trace, its graph, or any max-min or gap code. `groundtruth.py` runs in the pipeline job, which has no origin-trace binary, and a test fails if it imports from outside the standard library or opens a graph or event file.
 
 **Units.** There are 21: the 11 tables (4 landing, 4 raw, 3 dbt) and 10 files (5 per day: two exports, two models, one score file). A table is judged at the end of both days. A file is judged for its own day.
 
-**Withdrawals.** Each one runs both days again with that delivery empty (header only):
+**Withdrawals.** Each one runs both days again with that delivery empty (header only), on the same machine as the original run and the control, and without writing records:
 
 | Name | Withdrawn delivery |
 |---|---|
@@ -83,7 +91,7 @@ A unit is **truly affected** by a withdrawal when at least one of these holds:
 - **its content changes**: the sha256 of the file, or of the table's rows in sorted order, differs from the original run, or the unit is no longer produced;
 - **its manifest names the source**: at least one row of the withdrawn delivery went into it.
 
-The pipeline writes the manifest at each step: the sha256 of the output, the sha256 of each input file, and for each delivery the number of rows used and one hash over their sorted row hashes. A row used only to drop others counts as used if it dropped at least one. The two criteria are also reported separately, with every unit on which they differ.
+The pipeline writes the manifest at each step: the sha256 of the output, the sha256 of each input file, and for each delivery the number of rows used and one hash over their sorted row hashes. A row used only to drop others counts as used if it dropped at least one. For tables, which Airflow and dbt write, the study computes this after each step, with a query of its own that joins the output to the delivered rows. An export has the deliveries of its table, and a model or score file has those of its input files. The two criteria are also reported separately, with every unit on which they differ.
 
 **Control.** The pipeline also runs again with nothing withdrawn. Every unit must have the same hash as in the original run. If not, the study is invalid until the cause is fixed, and the fix is listed under deviations.
 
@@ -91,9 +99,14 @@ The pipeline writes the manifest at each step: the sha256 of the output, the sha
 
 All records go into one graph, with the trust file of the test key. For each withdrawal, `impact` and `audit` run on `dataset_right_revoked:sha256:<digest of the delivery>`, with the default policy.
 
-**Matching units to findings.** The digests come from the manifests, never from the tool's output. A table matches the artifact of its name. A file matches the artifact with its digest or the place it was written to, and takes the stronger status of the two, because a reader of the report would look for either. A file that matches nothing counts as missed. The count with digests alone is reported as well.
+**Matching units to findings.** The digests come from the manifests, never from the tool's output. A table matches the artifact of its name. A file matches the artifact with its digest, or the artifact whose ID is the place it was written to, and never another version of that place. It takes the stronger status of the two, because a reader of the report would look for either. The report names every unit found only by its place. We expect these to be the two `weather_features.csv`, which share one place, so the tool cannot tell their days apart. A file that matches nothing counts as missed. The count with digests alone is reported as well.
 
-**Filling gaps.** For each gap the audit ranks, the record its action asks for is made from the manifest: the original event again, same run, with the digest facet added. It is imported into a copy of the graph, and `impact` runs again. This is done for each gap alone, and for the set the audit suggests.
+**Filling gaps.** For each gap the audit ranks, the record its action asks for is made from the manifest: the original event again, same run, with the digest facet added. It is imported into a copy of the graph, and `impact` runs again. This is done for each gap alone, and for the set the audit suggests, if it suggests one.
+
+- A gap is about one version of a place, and its action can name several runs. Only the event of the run that wrote or read **that version**, according to the manifests, is imported again. If no run did, the gap is not filled, and the report lists it with this reason.
+- A gap counted under `no_leverage` is filled in the same way. Its prediction is that no earlier finding changes.
+- A gap under `not_ranked` carries no prediction. It is listed with the audit's reason and not scored.
+- Last, every missing facet is added at once. The audit gives no number for this, so it is reported but not scored.
 
 ## Metrics and failure
 
@@ -103,10 +116,16 @@ Fixed here, before measuring:
 |---|---|---|
 | missed affected | truly affected, and not `affected` or `needs_review` | **any** |
 | wrong cleared | truly affected and `cleared` (also counted as missed) | **any** |
-| gap prediction hits | after the fill, the findings that became `affected` are exactly those the gap listed, and no other finding changed | **any miss** |
+| gap prediction hits | of the findings that were `needs_review` before the fill, those now `affected` are exactly the ones the gap (or the suggestion) lists, and no other earlier finding changed status | **any miss** |
 | `verify` | exit code on the graph, before and after each fill | **not 0** |
 | needs_review count | units the tool leaves to a person | none, reported |
 | over-marked | not truly affected, but `affected` or `needs_review` | none, reported with its cause |
+
+The failure column applies to the **main arm**, with files matched by digest or place. Misses of the no-uri arm, and of the count with digests alone, are stated in the summary of the report but do not decide the answer.
+
+- **New findings after a fill.** The version that a fill records can itself become a finding. It was not one before, so it is counted and reported separately.
+- **Question 2 not answered.** If `left_out_edges` is not empty, or the audit ranks no gap for F1, F2, W or X, the report says that question 2 was not answered. It does not say that the predictions held.
+- **Wrong predictions.** A count that differs from [PREDICTIONS.md](PREDICTIONS.md) is listed as a wrong prediction. It is a failure of the tool only if the table above says so.
 
 One failure is enough for the study to report that the answer to its question is no. A failure caused by a bug is reported as a failure first. The bug is then fixed in a pull request of its own, and both results stay in the report. A bug that could be used against untrusted input goes through a private advisory instead, before anything is published.
 
@@ -117,16 +136,18 @@ Precision is a count over 105 pairs (21 units, 5 withdrawals) that depend on eac
 1. This page and the predictions are reviewed and merged.
 2. The pipeline, the ground truth and the analysis are written and tested on the **March and April** flights. Until the code is frozen, `impact` and `audit` are not run on any graph of this pipeline; the analysis code is tested on the graphs in `examples/`.
 3. The code is frozen in a commit. The measurement runs once on that commit, on a GitHub Actions runner, in a workflow started by hand.
-4. `evaluate.py` writes `docs/case-study-2.md` from the committed results. With `--check`, CI rebuilds the graph from the committed records, runs every analysis and fill again, and fails on any difference. CI does not repeat the ground truth, as in case study 1.
+4. `evaluate.py` writes `docs/case-study-2.md` from the committed results. With `--check`, CI rebuilds the graph from the committed records, runs every analysis and fill again, and fails on any difference. CI does not repeat the ground truth, as in case study 1. The report names the version that was measured. If a later version gives other results, they are added in a section of their own, and the measured ones stay.
 
-After step 1, this page and the predictions change only by adding to a **Deviations** section, with the date and the reason.
+After step 1, the predictions are not edited. This page changes only by adding to a **Deviations** section, with the date and the reason.
 
 All Python stays in `case-study-2/`. The Go module gets no new dependency. The data rows are not committed; the events, attestations, manifests and hashes are.
 
 ## Limits
 
 - One small pipeline on example-scale data, on one machine. It is not a pilot, and no real user took part.
-- The same author wrote the pipeline, the producer for five of the seven kinds of step, and the tool. Only the Airflow and dbt records come from integrations the author did not write.
+- The same author wrote the pipeline, the producer for four of the seven kinds of step, the signed attestation of a fifth, and the tool. Only the Airflow and dbt records come from integrations the author did not write.
 - The gaps and the exclusion list were placed on purpose. The study does not say how often they occur in practice.
+- Nothing can be `cleared` in this study: no influence is measured, and the default policy has a `use` trigger. The "wrong cleared" metric cannot fail here and is not evidence. A miss can only be an output that the tool does not list.
+- The ground truth shares no code with the tool, but it has the same author and one assumption in common: a model uses everything that its input file was built from.
 - The ground truth says what changes in this pipeline. It is not a legal judgement on what a withdrawal requires.
 - Lineage that no step recorded is outside the question, except for the no-uri arm, which shows one such case.
