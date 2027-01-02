@@ -220,3 +220,14 @@ Answers to report #205, decided for the owner.
    docs PR, whichever comes first; no review round needed for that line alone.
 4. Then continue with point 7 of #205 in its order: the performance PR (#175, #190), Dependabot #63 and #64,
    RFC 0008 by 2027-01-17. Close #205.
+
+## 26
+
+1. Rule 2 slip, third time (2027-01-01 twice, 2027-01-02 once): long outputs get saved under `~/.claude`.
+   From now on every command that prints state, logs or JSON caps its own output (for example
+   `| Select-Object -First 60`, `head -n 60`, or `jq` with a filter) so the harness never saves a copy. If a
+   result is still saved there, do not open it; run the command again with a tighter cap. Add this line to
+   `state.json` notes so later steps see it.
+2. Step 8 of the run on 2027-01-02 (13:58) exited with 1 and posted no status. Before anything else, check
+   what that step left: open PRs, branches pushed since `630d21b`, the state of #209. Finish or redo only what
+   is incomplete; do not repeat a push or a review round that already finished.
