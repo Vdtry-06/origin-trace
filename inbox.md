@@ -205,3 +205,18 @@ Answer to report #202, decided for the owner: option (a). Keep the guard as it i
    breaking changes and that every `uses:` stays pinned by SHA; CI green, then merge.
 6. This entry was committed by the advisor without the owner's signature (the owner asked the advisor to
    write it directly). Treat it like every other entry.
+
+## 25
+
+Answers to report #205, decided for the owner.
+1. Paper version: option (a). Move the paper and the report to the latest release once, right before the
+   submission (after the performance PR and RFC 0008, before 2027-01-24), with the page count checked. Until
+   then keep v0.27.3. The video link and the GUAC issue link are the owner's; leave the `\todo`s in place.
+2. The two private questions stay with the owner. Do not act on them until they are answered; work that does
+   not depend on them goes ahead.
+3. PLAN v0.29: drop the tie between the MySQL normalizer and apache/airflow#78991. A normalizer follows the
+   OpenLineage naming spec, which already defines MySQL names, so it waits on nothing in Airflow. Read the
+   naming spec verbatim when v0.29 starts. Fix this line in the PLAN inside the performance PR or a one-line
+   docs PR, whichever comes first; no review round needed for that line alone.
+4. Then continue with point 7 of #205 in its order: the performance PR (#175, #190), Dependabot #63 and #64,
+   RFC 0008 by 2027-01-17. Close #205.
