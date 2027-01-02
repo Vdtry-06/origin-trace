@@ -10,6 +10,8 @@ import io
 import json
 import os
 import random
+import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -78,7 +80,7 @@ def make_runs():
             "deliveries": {w: {"sha256": "empty" if w == name else w, "rows": 0 if w == name else 3}
                            for w in groundtruth.WITHDRAWALS},
             "units": {u: {"sha256": "b" if name == first(u) else "a",
-                          "deliveries": {first(u): {"rows": 1, "rows_sha256": "r"}}}
+                          "deliveries": {} if name == first(u) else {first(u): {"rows": 1, "rows_sha256": "r"}}}
                       for u in groundtruth.UNITS},
         }
     return runs
@@ -119,10 +121,17 @@ class GroundTruth(unittest.TestCase):
         self.assertEqual(groundtruth.compute(runs)["withdrawals"]["X"]["affected"], 2)
 
     def test_what_reaches_a_unit(self):
-        for unit, want in (("raw.planes", "P"), ("analytics.weather_features", "F1 F2 W X"),
-                           ("day1/plane_features.csv", "F1 P X"), ("day2/plane.model", "F1 F2 P X"),
-                           ("day1/scores.csv", "F1 P W X")):
-            self.assertEqual(groundtruth.reaches(unit), set(want.split()), unit)
+        want = {"analytics.stg_flights": "F1 F2 X", "analytics.plane_features": "F1 F2 P X",
+                "analytics.weather_features": "F1 F2 W X"}
+        for schema in ("landing", "raw"):
+            want.update({schema + ".flights": "F1 F2", schema + ".planes": "P", schema + ".weather": "W",
+                         schema + ".exclusions": "X"})
+        for day, flights in (("day1/", "F1"), ("day2/", "F1 F2")):
+            for name, rest in (("plane_features.csv", " P X"), ("plane.model", " P X"), ("scores.csv", " P W X"),
+                               ("weather_features.csv", " W X"), ("weather.model", " W X")):
+                want[day + name] = flights + rest
+        self.assertEqual({u: groundtruth.reaches(u) for u in groundtruth.UNITS},
+                         {u: set(w.split()) for u, w in want.items()})
 
     def test_invalid_runs(self):
         def control(r):
@@ -166,13 +175,16 @@ class GroundTruth(unittest.TestCase):
             for n in ("original", "control"):
                 r[n]["units"]["day1/weather.model"]["deliveries"]["P"] = {"rows": 1}
 
+        def still_named(r):
+            r["F1"]["units"] = copy.deepcopy(r["original"]["units"])
+
         def names_day_2_on_day_1(r):
             for n in ("original", "control"):
                 r[n]["units"]["day1/plane.model"]["deliveries"]["F2"] = {"rows": 1}
 
         for change in (control, control_rows, incomplete, other, unit, period, not_produced, not_withdrawn,
                        another_withdrawn, another_delivery, delivery_missing, nothing_to_withdraw,
-                       names_of_the_other_model, names_day_2_on_day_1):
+                       names_of_the_other_model, still_named, names_day_2_on_day_1):
             with self.subTest(change.__name__), tempfile.TemporaryDirectory() as out:
                 runs = copy.deepcopy(make_runs())
                 change(runs)
@@ -291,6 +303,20 @@ class Manifest(unittest.TestCase):
                         with self.assertRaises(RuntimeError):
                             manifest._check_count(table, dict(good, **change))
 
+    def test_an_exclusion_counts_if_it_dropped_a_flight(self):
+        # SQLite runs the condition; only the text form of a row differs from Postgres.
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("ATTACH ':memory:' AS raw; ATTACH ':memory:' AS truth;"
+                         "CREATE TABLE raw.flights (tailnum text, arr_delay integer);"
+                         "CREATE TABLE truth.x (tailnum text);"
+                         "INSERT INTO raw.flights VALUES ('late', 5), ('cancelled', NULL), ('both', NULL), ('both', 0);"
+                         "INSERT INTO truth.x VALUES ('late'), ('cancelled'), ('both'), ('absent');")
+        for table in ("analytics.stg_flights", "analytics.plane_features", "analytics.weather_features"):
+            condition = re.sub(r"ROW\((\w+\.\w+)\)::text", r"\1", manifest._queries(table)["X"])
+            got = db.execute("SELECT d.tailnum FROM truth.x d WHERE %s ORDER BY 1" % condition).fetchall()
+            self.assertEqual(got, [("both",), ("late",)], table)
+
     def test_union_counts_a_shared_row_once(self):
         got = manifest.union([{"F1": {"r1", "r2"}, "P": {"p"}}, {"F1": {"r2", "r3"}}])
         self.assertEqual(got, {"F1": {"r1", "r2", "r3"}, "P": {"p"}})
@@ -363,8 +389,10 @@ class Events(unittest.TestCase):
             complete["eventType"] = change
             self.assertTrue(any("did not complete once" in p for p in self.check()), change)
         complete["eventType"] = "COMPLETE"
-        self.events.append(copy.deepcopy(complete))
-        self.assertTrue(any("did not complete once" in p for p in self.check()))
+        for also in ("COMPLETE", "FAIL", "ABORT", "OTHER"):
+            self.events.append(dict(copy.deepcopy(complete), eventType=also))
+            self.assertTrue(any("did not complete once" in p for p in self.check()), also)
+            self.events.pop()
 
     def test_a_table_of_another_database(self):
         self.find("raw.flights", "outputs")["outputs"][0]["namespace"] = "postgres://other:5432"
@@ -372,9 +400,24 @@ class Events(unittest.TestCase):
 
     def test_a_digest_the_manifest_does_not_have(self):
         facets = self.find("scores.csv", "outputs")["outputs"][0]["facets"]
-        for facet in ({}, {"sha256": "other"}):
+        good = facets[check_events.FACET]
+        for facet in (None, {}, {"sha256": "other"}):
             facets[check_events.FACET] = facet
             self.assertTrue(any("the manifest has" in p for p in self.check()), facet)
+        facets[check_events.FACET] = good
+        self.digests.clear()  # no step of the manifest has these runs
+        facets[check_events.FACET] = None
+        self.assertTrue(any("the digest None, the manifest has None" in p for p in self.check()))
+
+    def test_the_manifest_and_the_producer_have_the_same_runs(self):
+        self.assertEqual(check_events.check_producer_runs(self.events, self.digests), [])
+        gone = self.events[0]["run"]["runId"]
+        entry = self.digests.pop(gone)
+        self.assertEqual(check_events.check_producer_runs(self.events, self.digests),
+                         ["run %s is in no step of the manifest" % gone])
+        self.digests.update({gone: entry, "other": {}})
+        self.assertEqual(check_events.check_producer_runs(self.events, self.digests),
+                         ["run other of the manifest has no event"])
 
     def test_step_digests(self):
         steps = [{"run_id": "r", "inputs": [{"path": "/w/models/plane.model", "sha256": "1"}],

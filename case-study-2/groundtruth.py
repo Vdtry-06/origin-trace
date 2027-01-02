@@ -10,9 +10,10 @@ when its manifest in the original run names a row of the withdrawn delivery
 differ.
 
 Exit 1, and no ground truth, if a run is incomplete, if the control differs
-from the original, if a run did not withdraw exactly its own delivery, or if a
-manifest names a delivery that no step brings to that unit (REACHES). These
-checks only refuse; none of them decides whether a unit is affected.
+from the original, if a run did not withdraw exactly its own delivery or still
+names a row of it, or if a manifest names a delivery that no step brings to
+that unit (REACHES). These checks only refuse; none of them decides whether a
+unit is affected.
 Standard library only, and no module of this study: a test checks the imports
 and the files opened.
 """
@@ -90,9 +91,11 @@ def compute(runs):
     for name, run in runs.items():
         check_withdrawal(original, run, None if name in ("original", "control") else name)
         for u in UNITS:
-            extra = set((run["units"][u] or {}).get("deliveries", {})) - reaches(u)
-            if extra:
-                raise Invalid("run %s: %s names %s, which cannot reach it" % (name, u, sorted(extra)))
+            named = set((run["units"][u] or {}).get("deliveries", {}))
+            if named - reaches(u):
+                raise Invalid("run %s: %s names %s, which cannot reach it" % (name, u, sorted(named - reaches(u))))
+            if name in named:
+                raise Invalid("run %s: %s still names the withdrawn delivery" % (name, u))
     result = {"period": original["period"], "units": UNITS, "withdrawals": {}}
     for w in WITHDRAWALS:
         if runs[w]["period"] != original["period"]:

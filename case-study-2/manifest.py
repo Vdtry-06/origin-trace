@@ -94,7 +94,9 @@ def _queries(table):
     """delivery -> the condition under which a delivered row d went into the table."""
     flights = _in(_FLIGHT_KEY, "analytics.stg_flights")
     # An excluded tail number counts as used if it dropped at least one flight. A flight
-    # without an arrival delay is dropped for that, whatever its tail number.
+    # without an arrival delay is dropped for that, whatever its tail number. One whose
+    # plane or hour has no data still counts for the feature table, on purpose: the
+    # exclusion removed it first.
     dropped = _in(["tailnum"], "(SELECT tailnum FROM raw.flights WHERE arr_delay IS NOT NULL)")
     if table == "analytics.stg_flights":
         return {"F1": flights, "F2": flights, "X": dropped}
