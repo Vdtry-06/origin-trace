@@ -16,6 +16,10 @@ TABLES = ["landing.flights", "landing.exclusions", "landing.planes", "landing.we
           "raw.flights", "raw.exclusions", "raw.planes", "raw.weather",
           "analytics.stg_flights", "analytics.plane_features", "analytics.weather_features"]
 
+# The landing table of each delivery.
+_LANDING = {"F1": "landing.flights", "F2": "landing.flights", "P": "landing.planes",
+            "W": "landing.weather", "X": "landing.exclusions"}
+
 _FLIGHT_KEY = ["year", "month", "day", "hour", "carrier", "flight", "origin"]
 _HOUR_KEY = ["origin", "year", "month", "day", "hour"]
 
@@ -56,11 +60,14 @@ def _truth(delivery):
     return "truth." + delivery.lower()
 
 
-def keep_delivery(name, header, rows, tmp):
-    """Put the delivered rows, with their hashes, where the queries find them."""
-    cols = header.split(",")
-    psql("DROP TABLE IF EXISTS %s; CREATE TABLE %s (%s, row_hash text NOT NULL)"
-         % (_truth(name), _truth(name), ", ".join(c + " text" for c in cols)))
+def keep_delivery(name, rows, tmp):
+    """Put the delivered rows, with their hashes, where the queries find them.
+
+    The columns have the types of the landing table: the data writes the same
+    number in two ways (a pressure of 1e3), and the database stores one.
+    """
+    psql("DROP TABLE IF EXISTS %s; CREATE TABLE %s (LIKE %s); ALTER TABLE %s ADD COLUMN row_hash text NOT NULL"
+         % (_truth(name), _truth(name), _LANDING[name], _truth(name)))
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         for r in rows:
             f.write("%s,%s\n" % (r, row_hash(r)))
@@ -79,7 +86,7 @@ def _key(alias, cols):
 
 
 def _in(delivery_cols, table, table_cols=None):
-    """SQL: the delivered row d has its key in the table. A text comparison, so types do not matter."""
+    """SQL: the delivered row d has its key in the table. Compared as text, in which two nulls are equal."""
     return "%s IN (SELECT %s FROM %s t)" % (_key("d", delivery_cols), _key("t", table_cols or delivery_cols), table)
 
 
@@ -97,18 +104,22 @@ def _queries(table):
         used = "%s AND %s" % (flights, _in(_HOUR_KEY, table))
         return {"F1": used, "F2": used, "W": _in(_HOUR_KEY, table), "X": dropped}
     # A landing or raw table holds the delivered rows themselves: whole rows.
-    names = {"flights": ["F1", "F2"], "planes": ["P"], "weather": ["W"], "exclusions": ["X"]}[table.split(".")[1]]
     whole = _in(_columns(table), table)
-    return {n: whole for n in names}
+    return {n: whole for n, landing in _LANDING.items() if landing.split(".")[1] == table.split(".")[1]}
 
 
-def _flights_counted(table):
-    """How many flights the output says it holds, where it says so."""
+def _check_count(table, used):
+    """Stop if the queries and the output disagree on how many delivered rows it holds."""
     if table.endswith("_features"):
-        return int(psql("SELECT coalesce(sum(n_flights), 0) FROM " + table))
-    if table.endswith("flights"):
-        return int(psql("SELECT count(*) FROM " + table))
-    return None
+        want, names = "coalesce(sum(n_flights), 0)", ("F1", "F2")
+    elif table == "analytics.stg_flights":
+        want, names = "count(*)", ("F1", "F2")
+    else:  # landing and raw tables hold delivered rows and nothing else
+        want, names = "count(*)", tuple(_LANDING)
+    holds = int(psql("SELECT %s FROM %s" % (want, table)))
+    found = sum(len(used.get(d, ())) for d in names)
+    if holds != found:
+        raise RuntimeError("%s holds %d delivered rows, the manifest queries found %d" % (table, holds, found))
 
 
 def table_entry(table):
@@ -120,11 +131,7 @@ def table_entry(table):
             raise RuntimeError("%s: a delivered row of %s was counted twice" % (table, delivery))
         if out:
             used[delivery] = set(out)
-    # The queries and the output must agree on the number of flights.
-    want = _flights_counted(table)
-    got = sum(len(used.get(d, ())) for d in ("F1", "F2"))
-    if want is not None and want != got:
-        raise RuntimeError("%s holds %d flights, the manifest query found %d" % (table, want, got))
+    _check_count(table, used)
     sha, rows = table_sha256(table)
     return {"sha256": sha, "rows": rows}, used
 

@@ -47,7 +47,12 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "127.0.0.1 db.e2e.internal" | sudo tee -a /etc/hosts
       - name: install Airflow and dbt (the locked versions of the end-to-end test)
-        run: bash e2e/all.sh airflow dbt
+        run: |
+          # Two separate virtualenvs: installed at the same time, and both must succeed.
+          bash e2e/all.sh airflow & airflow=$!
+          bash e2e/all.sh dbt & dbt=$!
+          wait "$airflow"
+          wait "$dbt"
       - name: run the pipeline seven times
         run: python3 case-study-2/run.py dev "$OUT"
       - name: records are as designed

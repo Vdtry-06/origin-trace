@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDY = os.path.dirname(HERE)
@@ -215,6 +216,26 @@ class Manifest(unittest.TestCase):
         a, b = manifest.row_hash("a"), manifest.row_hash("b")
         self.assertEqual(manifest.rows_digest([a, b]), manifest.rows_digest({b, a}))
         self.assertNotEqual(manifest.rows_digest([a]), manifest.rows_digest([b]))
+
+    def entry(self, table, holds, found):
+        """table_entry on a database that holds `holds` rows, of which the queries find `found`."""
+        def psql(command):
+            if command.startswith("SELECT d.row_hash"):
+                return "".join("h%d\n" % i for i in range(found)).encode()
+            if "count(*)" in command or "n_flights" in command:
+                return b"%d\n" % holds
+            return b"a\nb\n"
+        with mock.patch.object(manifest, "psql", psql):
+            return manifest.table_entry(table)
+
+    def test_a_row_of_no_delivery_stops_the_run(self):
+        # The weather data writes five pressures as 1e3; a text join lost them (26,110 of 26,115 rows).
+        for table in ("landing.weather", "raw.weather", "raw.planes", "landing.exclusions"):
+            with self.subTest(table):
+                self.assertEqual({d: len(h) for d, h in self.entry(table, 5, 5)[1].items()},
+                                 {{"weather": "W", "planes": "P", "exclusions": "X"}[table.split(".")[1]]: 5})
+                with self.assertRaisesRegex(RuntimeError, "holds 5 delivered rows, .* found 4"):
+                    self.entry(table, 5, 4)
 
     def test_union_counts_a_shared_row_once(self):
         got = manifest.union([{"F1": {"r1", "r2"}, "P": {"p"}}, {"F1": {"r2", "r3"}}])

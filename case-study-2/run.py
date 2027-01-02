@@ -94,7 +94,7 @@ class Run:
         path = work("inbox/" + data.DELIVERIES[name][0])
         with open(path, "wb") as f:
             f.write(d.content())
-        manifest.keep_delivery(name, d.header, d.rows, os.path.join(self.dir, "delivery.tmp"))
+        manifest.keep_delivery(name, d.rows, os.path.join(self.dir, "delivery.tmp"))
         digest = manifest.file_sha256(path)
         self.received[name] = dict(
             manifest.rows_digest([manifest.row_hash(r) for r in d.rows]), file=path, day=day, sha256=digest)
@@ -212,7 +212,7 @@ class Run:
         with open(os.path.join(HERE, "sql", "setup.sql"), encoding="utf-8") as f:
             manifest.psql(f.read())
         # F2 has not arrived on day 1: no row of it can be in any output.
-        manifest.keep_delivery("F2", self.deliveries["F2"].header, [], os.path.join(self.dir, "delivery.tmp"))
+        manifest.keep_delivery("F2", [], os.path.join(self.dir, "delivery.tmp"))
         for day in (1, 2):
             self.day(day)
         # A table is judged at the end of both days: nothing may have changed it since its last step.
