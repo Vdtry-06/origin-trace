@@ -223,6 +223,13 @@ jobs:
           "$PY" --version
           # Also compares the facets with `origin-trace facet digest` (all but _producer).
           ORIGIN_TRACE_BIN="bin/origin-trace${EXE}" "$PY" -m unittest discover -s integrations/python -v
+      - name: case study 2 (tests without a database)
+        shell: bash
+        env:
+          PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+        run: |
+          # The pipeline itself runs in case-study-2.yml.
+          "$PY" -m unittest discover -s case-study-2/tests -v
       - name: case study (re-evaluate the committed results)
         if: matrix.os == 'ubuntu-latest'
         shell: bash

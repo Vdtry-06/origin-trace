@@ -1,0 +1,13 @@
+# The Postgres service of .github/workflows/case-study-2.yml.
+cs2:
+  target: main
+  outputs:
+    main:
+      type: postgres
+      host: "{{ env_var('CS2_PG_HOST') }}"
+      port: 5432
+      user: e2e
+      password: e2e # a throwaway database on the runner; not a secret
+      dbname: shop
+      schema: analytics
+      threads: 1

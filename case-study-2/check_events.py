@@ -1,0 +1,101 @@
+"""Check the records of the original run against the table in DESIGN.md.
+
+Usage: python3 case-study-2/check_events.py <directory of the original run>
+
+It reads events only, runs no analysis and is not part of the ground truth.
+Every run that writes something must have exactly the inputs and the output
+the pipeline has, the digest facet must be on exactly the files the design
+says, and no run may have one dataset at both ends: origin-trace would keep
+such a step in left_out_edges, and the audit would then rank no gap.
+Exit 1 if anything differs. Standard library only.
+"""
+
+import collections
+import json
+import os
+import sys
+
+FACET = "originTrace_digest"
+ARCHIVE = "nycflights13-0.0.3.tar.gz"
+
+
+def _file(name, digest=True):
+    return (name, digest)
+
+
+def _table(name):
+    return ("shop." + name, False)
+
+
+def expected():
+    """Counter of (inputs, output); an end is (name, has a digest facet)."""
+    runs = []
+    for f in ("flights", "planes", "weather", "flights"):
+        runs.append(([_file(ARCHIVE)], _file("inbox/%s.csv" % f)))
+    for f, digest in (("flights", True), ("planes", True), ("weather", False), ("exclusions", True),
+                      ("flights", False)):
+        runs.append(([_file("inbox/%s.csv" % f, digest)], _table("landing." + f)))
+    for _ in (1, 2):
+        for t in ("flights", "exclusions", "planes", "weather"):
+            runs.append(([_table("landing." + t)], _table("raw." + t)))
+        runs.append(([_table("raw.flights"), _table("raw.exclusions")], _table("analytics.stg_flights")))
+        for k in ("plane", "weather"):
+            features = "analytics.%s_features" % k
+            runs.append(([_table("raw.%ss" % k if k == "plane" else "raw.weather"),
+                          _table("analytics.stg_flights")], _table(features)))
+            runs.append(([_table(features)], _file("exports/%s_features.csv" % k, k == "plane")))
+        runs.append(([_file("models/plane.model"), _file("models/weather.model")], _file("scores/scores.csv")))
+    return collections.Counter((frozenset(i), o) for i, o in runs)
+
+
+def _end(dataset, work):
+    name = dataset["name"]
+    if dataset["namespace"] == "file" and name.startswith(work + "/"):
+        name = name[len(work) + 1:]
+    return (name, FACET in (dataset.get("facets") or {}))
+
+
+def check(events, work):
+    """Return the list of problems, empty if the records are as designed."""
+    problems, seen = [], collections.Counter()
+    runs = collections.OrderedDict()
+    # Import merges the events of a run, so an input named only in START counts too.
+    for ev in events:
+        ends = runs.setdefault(ev["run"]["runId"], (set(), set()))
+        ends[0].update(_end(d, work) for d in ev.get("inputs") or [])
+        ends[1].update(_end(d, work) for d in ev.get("outputs") or [])
+    for run_id, (inputs, outputs) in runs.items():
+        both = {n for n, _ in inputs} & {n for n, _ in outputs}
+        if both:
+            problems.append("run %s has %s at both ends" % (run_id, sorted(both)))
+        if inputs and not outputs:
+            problems.append("run %s has inputs and no output: %s" % (run_id, sorted(inputs)))
+        if len(outputs) > 1:
+            problems.append("run %s writes more than one dataset: %s" % (run_id, sorted(outputs)))
+        for o in outputs:
+            seen[(frozenset(inputs), o)] += 1
+    want = expected()
+    for what, diff in (("missing", want - seen), ("not expected", seen - want)):
+        for (inputs, output), n in sorted(diff.items(), key=str):
+            problems.append("%s (%d): %s -> %s" % (what, n, sorted(inputs), output))
+    return problems
+
+
+def main(argv):
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    events = []
+    for who in ("producer", "airflow", "dbt"):
+        with open(os.path.join(argv[0], "events-%s.jsonl" % who), encoding="utf-8") as f:
+            events += [json.loads(line) for line in f if line.strip()]
+    problems = check(events, os.environ.get("CS2_WORK", "/tmp/cs2"))
+    for p in problems:
+        print(p, file=sys.stderr)
+    if not problems:
+        print("records: %d events, as designed" % len(events))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
