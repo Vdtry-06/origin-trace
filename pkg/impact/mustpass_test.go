@@ -169,6 +169,7 @@ func TestCandidates(t *testing.T) {
 	many := newCandidates(a)
 	many.add([]int32{5}, 1)
 	many.add(make([]int32, len(a.nr)/8+1), 2)
+	many.add([]int32{5}, 1) // a later pass over few nodes does not narrow it
 	if got := many.findings(); !slices.Equal(got, a.nr) {
 		t.Errorf("many touched: %d findings, want all %d", len(got), len(a.nr))
 	}

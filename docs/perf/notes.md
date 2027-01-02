@@ -551,4 +551,4 @@ The passes take time in the number of artifacts a gap's labels reach, for every 
 | one chain, 20,000 nodes, one run | 2.22 s | 1.79 s | 622 → 403 MB |
 | one chain, 40,000 nodes, one run | 8.81 s | 7.06 s | 1,855 → 1,008 MB |
 
-So on one large cycle the ranking is about 10% slower than before, with the same output. `impact` on the same chains took 40 and 94 ms in B. At first B was slower still (9.73 s on the cycle of 40,000 nodes, medians as above): it collected and sorted the artifacts a pass touched even when they were most of the graph. Above one eighth of the `needs_review` findings it now visits them all.
+So on one large cycle the ranking is about 10% slower than before, with the same output. `impact` on the same chains took 40 and 94 ms in B. At first B was slower still (9.73 s on the cycle of 40,000 nodes, medians as above): it collected and sorted the artifacts a pass touched even when they were most of the graph. When a pass touches more nodes than one eighth of the number of `needs_review` findings (and more than 16), it now visits all those findings.
