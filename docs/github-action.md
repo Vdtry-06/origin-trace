@@ -9,7 +9,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Vdtry-06/origin-trace@1282ca69f625b8acd301be19c23d5f4827cc2d95 # v0.27.4
         with:
           version: v0.27.4
@@ -37,7 +37,7 @@ For each binary it downloads (`origin-trace`, and `origin-trace-keyless` with `k
 
 If either check fails, the step fails and nothing runs. The provenance is checked offline against the attached bundle (`--bundle`), so no token is needed for it; `gh` fetches Sigstore's public trusted root. See [verifying a release binary](verification.md#verifying-a-release-binary).
 
-**Requirements.** The runner needs `bash`, `curl` and the GitHub CLI (`gh`). GitHub-hosted runners (Linux, macOS, Windows; x64 and arm64) have all three. Without `gh` the action stops with an error: it never skips the provenance check. On a self-hosted runner, install `gh` first.
+**Requirements.** The runner needs `bash`, `curl` and the GitHub CLI (`gh`). GitHub-hosted runners (Linux, macOS, Windows; x64 and arm64) have all three. Without `gh` the action stops with an error: it never skips the provenance check. On a self-hosted runner, install `gh` first. The workflow examples here also need Actions Runner v2.327.1 or newer, because `actions/checkout` runs on Node.js 24.
 
 `binary-path` uses a binary you provide instead, and checks nothing about it.
 
