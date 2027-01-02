@@ -1,7 +1,6 @@
 package lineage
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -62,12 +61,19 @@ func digestForm(d string) bool {
 	return true
 }
 
-// Index is a validated, queryable view of a Graph.
+// Index is a validated, queryable view of a Graph. It reads the artifacts
+// and edges from the graph, without copying them: while an index is in use,
+// Graph.Artifacts and Graph.Edges must not be changed, reordered or appended
+// to.
+//
+// Inside, an artifact is a number: its position in Graph.Artifacts.
 type Index struct {
-	Graph     *Graph
-	artifacts map[string]Artifact
-	out       map[string][]int // artifact ID -> indices into Graph.Edges
-	in        map[string][]int
+	Graph *Graph
+	// num is the number of the artifact with an ID: the last one, when an ID
+	// occurs twice (an error). It has no empty ID. Read it with number.
+	num map[string]int32
+	// out, in: the edges out of and into each artifact.
+	out, in adjacency
 	// leftOut, leftIn: the edges left out for a cycle, by their ends, as
 	// numbers of recorded edges (Graph.RecordedEdge); nil when there is none.
 	leftOut, leftIn map[string][]int
@@ -75,8 +81,8 @@ type Index struct {
 	series          map[string][]string // series -> IDs of its versions, in graph order
 	versions        map[string][]string // series@version -> IDs of the artifacts that are it, in graph order
 	names           map[string][]string // Name.Name -> IDs of the artifacts it names, in graph order
-	digests         map[string][]string // "<alg>:<hex>" -> IDs of the artifacts with it
-	digestIDs       map[string][]string // the ID a digest gives -> artifact IDs
+	digests         numbers             // "<alg>:<hex>" -> the artifacts with it
+	digestIDs       numbers             // the ID a digest gives -> the artifacts
 	// joined: series -> IDs of the artifacts that had it as an earlier ID;
 	// joinedVersions: the versions of those (joinTables). Mostly empty.
 	joined, joinedVersions map[string][]string
@@ -106,9 +112,7 @@ func Load(path string) (*Graph, error) {
 // as probing first, without reading a current graph twice.
 func Parse(b []byte) (*Graph, error) {
 	var g Graph
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&g)
+	err := decodeGraph(b, &g)
 	if err == nil && g.Version != VersionV0 && g.Version != "" {
 		return &g, nil
 	}
@@ -160,14 +164,14 @@ func Build(g *Graph) (*Index, []Issue) {
 	// The maps keyed by artifact are sized for every artifact: grown one
 	// split at a time, they rehash each entry several times.
 	n := len(g.Artifacts)
-	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, artifacts: make(map[string]Artifact, n), out: make(map[string][]int, n), in: make(map[string][]int, n),
-		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: make(map[string][]string, n), digestIDs: map[string][]string{}}
-	for _, a := range g.Artifacts {
+	ix := &Index{Graph: g, twoVersions: &twoVersionsOnce{}, num: make(map[string]int32, n),
+		series: map[string][]string{}, versions: map[string][]string{}, names: map[string][]string{}, digests: numbers{first: make(map[string]int32, n)}, digestIDs: numbers{first: map[string]int32{}}}
+	for i, a := range g.Artifacts {
 		if a.ID == "" {
 			errf("artifacts", "artifact with empty id")
 			continue
 		}
-		if _, dup := ix.artifacts[a.ID]; dup {
+		if ix.has(a.ID) {
 			errf("artifact "+a.ID, "duplicate id")
 		}
 		for _, alg := range sortedKeys(a.Digests) {
@@ -175,9 +179,9 @@ func Build(g *Graph) (*Index, []Issue) {
 				warnf("artifact "+a.ID, "digest %q is not <alg>:<lowercase hex>", d)
 			}
 		}
-		ix.artifacts[a.ID] = a
+		ix.num[a.ID] = int32(i)
 	}
-	for _, a := range g.Artifacts {
+	for i, a := range g.Artifacts {
 		where := "artifact " + a.ID
 		for _, m := range a.Series {
 			switch {
@@ -187,7 +191,7 @@ func Build(g *Graph) (*Index, []Issue) {
 			case !openEnum(m.Basis) || m.Source == "":
 				errf(where, "membership of %q needs a basis (lowercase letters, digits, _) and a source: %+v", m.Series, m)
 			}
-			if s, ok := ix.artifacts[m.Series]; ok && len(s.Series) > 0 {
+			if s, ok := ix.Artifact(m.Series); ok && len(s.Series) > 0 {
 				errf(where, "series %q is itself the ID of a version (of series %q)", m.Series, s.Series[0].Series)
 			}
 			if !slices.Contains(ix.series[m.Series], a.ID) {
@@ -224,11 +228,11 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 		for _, alg := range sortedKeys(a.Digests) {
 			d := joinDigest(alg, a.Digests[alg])
-			ix.digests[d] = append(ix.digests[d], a.ID)
+			ix.digests.add(d, int32(i))
 			// The ID that the digest gives names the artifact too, when a
 			// record gave it a digest of a preferred algorithm since.
 			if id := DigestID(d); id != d {
-				ix.digestIDs[id] = append(ix.digestIDs[id], a.ID)
+				ix.digestIDs.add(id, int32(i))
 			}
 		}
 	}
@@ -239,9 +243,12 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 	}
 
-	checkEdge := func(e Edge, leftOut bool) bool {
+	// checkEdge returns the numbers of the edge's ends, and whether both are
+	// known.
+	checkEdge := func(e Edge, leftOut bool) (from, to int32, ok bool) {
 		where := "edge " + e.Key()
-		okFrom, okTo := ix.has(e.From), ix.has(e.To)
+		from, okFrom := ix.number(e.From)
+		to, okTo := ix.number(e.To)
 		if !okFrom {
 			errf(where, "unknown artifact %q", e.From)
 		}
@@ -330,7 +337,7 @@ func Build(g *Graph) (*Index, []Issue) {
 				// A dataset that is not one of the end's would hide which
 				// dataset the run named the end as.
 				for _, n := range end.names {
-					if a, ok := ix.artifacts[end.id]; ok && !a.InSeries(n) {
+					if a, ok := ix.Artifact(end.id); ok && !a.InSeries(n) {
 						errf(where, "%s names %q, which %s is not a version of", end.field, n, end.id)
 					}
 				}
@@ -356,14 +363,17 @@ func Build(g *Graph) (*Index, []Issue) {
 				}
 			}
 		}
-		return okFrom && okTo
+		return from, to, okFrom && okTo
 	}
+	// The ends of each edge, by number; -1 for an edge with an unknown end.
+	from, to := make([]int32, len(g.Edges)), make([]int32, len(g.Edges))
 	for i, e := range g.Edges {
-		if checkEdge(e, false) {
-			ix.out[e.From] = append(ix.out[e.From], i)
-			ix.in[e.To] = append(ix.in[e.To], i)
+		var ok bool
+		if from[i], to[i], ok = checkEdge(e, false); !ok {
+			from[i], to[i] = -1, -1
 		}
 	}
+	ix.out, ix.in = groupEdges(n, from), groupEdges(n, to)
 	if len(g.LeftOutEdges) > 0 {
 		ix.leftOut, ix.leftIn = map[string][]int{}, map[string][]int{}
 		keys := make(map[EdgeKey]bool, g.NumRecorded())
@@ -373,7 +383,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		comp := components(slices.Concat(g.Edges, g.LeftOutEdges))
 		for i, e := range g.LeftOutEdges {
 			where := "left out edge " + e.Key()
-			if checkEdge(e, true) {
+			if _, _, ok := checkEdge(e, true); ok {
 				ix.leftOut[e.From] = append(ix.leftOut[e.From], len(g.Edges)+i)
 				ix.leftIn[e.To] = append(ix.leftIn[e.To], len(g.Edges)+i)
 			}
@@ -439,7 +449,7 @@ func Build(g *Graph) (*Index, []Issue) {
 		}
 	}
 
-	if cyc := ix.topo(); cyc != "" {
+	if cyc := ix.topo(to); cyc != "" {
 		errf("graph", "cycle through %q; lineage must be acyclic", cyc)
 	}
 	return ix, issues
@@ -455,16 +465,30 @@ func HasErrors(issues []Issue) bool {
 	return false
 }
 
-func (ix *Index) has(id string) bool { _, ok := ix.artifacts[id]; return ok }
+// number returns the number of the artifact with ID id, and whether there is
+// one: an unknown ID must never be read as artifact 0.
+func (ix *Index) number(id string) (int32, bool) { i, ok := ix.num[id]; return i, ok }
+
+func (ix *Index) has(id string) bool { _, ok := ix.number(id); return ok }
 
 // Artifact returns the artifact with the given ID.
-func (ix *Index) Artifact(id string) (Artifact, bool) { a, ok := ix.artifacts[id]; return a, ok }
+func (ix *Index) Artifact(id string) (Artifact, bool) {
+	i, ok := ix.number(id)
+	if !ok {
+		return Artifact{}, false
+	}
+	return ix.Graph.Artifacts[i], true
+}
+
+// artifact returns the artifact with the given ID, the zero Artifact when
+// there is none.
+func (ix *Index) artifact(id string) Artifact { a, _ := ix.Artifact(id); return a }
 
 // Out returns the edges leaving id.
-func (ix *Index) Out(id string) []Edge { return ix.edges(ix.out[id]) }
+func (ix *Index) Out(id string) []Edge { return ix.edges(ix.OutEdgeIndices(id)) }
 
 // In returns the edges entering id.
-func (ix *Index) In(id string) []Edge { return ix.edges(ix.in[id]) }
+func (ix *Index) In(id string) []Edge { return ix.edges(ix.InEdgeIndices(id)) }
 
 // Order returns artifact IDs in topological order (sources first).
 func (ix *Index) Order() []string { return ix.order }
@@ -489,21 +513,21 @@ func (ix *Index) Resolve(target string) []string {
 	for _, id := range ix.versions[target] {
 		add(id)
 	}
-	if a, ok := ix.artifacts[target]; ok && !a.InSeries(target) {
+	if a, ok := ix.Artifact(target); ok && !a.InSeries(target) {
 		add(target)
 	}
 	for _, id := range ix.series[target] {
 		add(id)
 	}
-	for _, id := range ix.digests[target] {
+	for _, id := range ix.digests.ids(ix.Graph, target) {
 		add(id)
 	}
 	// Not another artifact with the very content of the one with ID target:
 	// a hand-written graph can hold one content twice, and target is one of
 	// the two.
-	owner := ix.artifacts[target]
-	for _, id := range ix.digestIDs[target] {
-		if !shareKey(owner, ix.artifacts[id]) {
+	owner := ix.artifact(target)
+	for _, id := range ix.digestIDs.ids(ix.Graph, target) {
+		if !shareKey(owner, ix.artifact(id)) {
 			add(id)
 		}
 	}
@@ -522,21 +546,21 @@ func (ix *Index) Resolve(target string) []string {
 func (ix *Index) joinTables() {
 	var maybe []string
 	for series := range ix.series {
-		if len(ix.names[series]) > 0 || len(ix.digestIDs[series]) > 0 {
+		if len(ix.names[series]) > 0 || ix.digestIDs.has(series) {
 			maybe = append(maybe, series)
 		}
 	}
 	slices.Sort(maybe)
 	for _, series := range maybe {
-		now, isID := ix.artifacts[series]
+		now, isID := ix.Artifact(series)
 		var tables []string
 		for _, id := range ix.names[series] {
-			if id != series && slices.ContainsFunc(ix.artifacts[id].Names, func(n Name) bool { return n.Source == SourceID && n.Name == series }) {
+			if id != series && slices.ContainsFunc(ix.artifact(id).Names, func(n Name) bool { return n.Source == SourceID && n.Name == series }) {
 				tables = append(tables, id)
 			}
 		}
-		for _, id := range ix.digestIDs[series] {
-			if id != series && !slices.Contains(tables, id) && !(isID && shareKey(now, ix.artifacts[id])) {
+		for _, id := range ix.digestIDs.ids(ix.Graph, series) {
+			if id != series && !slices.Contains(tables, id) && !(isID && shareKey(now, ix.artifact(id))) {
 				tables = append(tables, id)
 			}
 		}
@@ -598,7 +622,7 @@ func (ix *Index) VersionNames(series string) []string {
 	var out []string
 	for _, id := range ix.series[series] {
 		out = append(out, id)
-		for _, m := range ix.artifacts[id].Series {
+		for _, m := range ix.artifact(id).Series {
 			if m.Series == series && m.Version != "" && m.Ref() != id {
 				out = append(out, m.Ref())
 			}
@@ -631,20 +655,30 @@ func (ix *Index) PoliciesFor(source string) []Policy {
 
 // InEdgeIndices returns the indices into Graph.Edges of the edges into id,
 // in graph order. The slice must not be modified.
-func (ix *Index) InEdgeIndices(id string) []int { return ix.in[id] }
+func (ix *Index) InEdgeIndices(id string) []int {
+	if i, ok := ix.number(id); ok {
+		return ix.in.of(i)
+	}
+	return nil
+}
 
 // OutEdgeIndices returns the indices into Graph.Edges of the edges out of
 // id, in graph order. The slice must not be modified.
-func (ix *Index) OutEdgeIndices(id string) []int { return ix.out[id] }
+func (ix *Index) OutEdgeIndices(id string) []int {
+	if i, ok := ix.number(id); ok {
+		return ix.out.of(i)
+	}
+	return nil
+}
 
 // InEdges yields each edge into id, in graph order, without copying the
 // edges as In does: for hot loops over the whole graph. The edges must not
 // be modified.
-func (ix *Index) InEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.in[id]) }
+func (ix *Index) InEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.InEdgeIndices(id)) }
 
 // OutEdges yields each edge out of id, in graph order, without copying.
 // The edges must not be modified.
-func (ix *Index) OutEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.out[id]) }
+func (ix *Index) OutEdges(id string) iter.Seq[*Edge] { return ix.edgeRefs(ix.OutEdgeIndices(id)) }
 
 // LeftOutInEdges and LeftOutOutEdges return the edges into and out of id
 // that are left out for a cycle, as numbers of recorded edges
@@ -688,57 +722,62 @@ func (ix *Index) integrityMismatch(e Edge, ev Evidence) string {
 	if ev.FromDigest == "" && ev.ToDigest == "" {
 		return "integrity evidence commits to no digest"
 	}
-	if ev.FromDigest != "" && !ix.artifacts[e.From].HasDigest(ev.FromDigest) {
+	if ev.FromDigest != "" && !ix.artifact(e.From).HasDigest(ev.FromDigest) {
 		return fmt.Sprintf("from_digest does not match artifact %s", e.From)
 	}
-	if ev.ToDigest != "" && !ix.artifacts[e.To].HasDigest(ev.ToDigest) {
+	if ev.ToDigest != "" && !ix.artifact(e.To).HasDigest(ev.ToDigest) {
 		return fmt.Sprintf("to_digest does not match artifact %s", e.To)
 	}
 	return ""
 }
 
 // topo computes a deterministic topological order (Kahn). It returns the ID
-// of a node on a cycle, or "" if the graph is acyclic.
-func (ix *Index) topo() string {
-	// Kahn's algorithm over positions in the sorted IDs: sorting positions
-	// orders as sorting the IDs does, and each edge is read by index, without
-	// copying it (Index.Out copies edges).
-	ids := make([]string, 0, len(ix.artifacts))
-	for id := range ix.artifacts {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	pos := make(map[string]int32, len(ids))
-	indeg := make([]int32, len(ids))
-	var queue []int32
-	for i, id := range ids {
-		pos[id] = int32(i)
-		indeg[i] = int32(len(ix.in[id]))
-		if indeg[i] == 0 {
-			queue = append(queue, int32(i))
+// of a node on a cycle, or "" if the graph is acyclic. to is the number of
+// the artifact each edge goes to.
+func (ix *Index) topo(to []int32) string {
+	// Kahn's algorithm over ranks, the positions in the artifacts sorted by
+	// ID: sorting ranks orders as sorting the IDs does.
+	arts := ix.Graph.Artifacts
+	sorted := make([]int32, 0, len(ix.num)) // rank -> artifact
+	for i := range arts {
+		// Only the last artifact of an ID counts.
+		if j, ok := ix.number(arts[i].ID); ok && j == int32(i) {
+			sorted = append(sorted, j)
 		}
 	}
-	ix.order = ix.order[:0]
-	var next []int32
+	slices.SortFunc(sorted, func(a, b int32) int { return strings.Compare(arts[a].ID, arts[b].ID) })
+	rank := make([]int32, len(arts))
+	indeg := make([]int32, len(sorted)) // by rank
+	var queue, next []int32
+	for r, i := range sorted {
+		rank[i] = int32(r)
+		indeg[r] = int32(len(ix.in.of(i)))
+		if indeg[r] == 0 {
+			queue = append(queue, int32(r))
+		}
+	}
+	if len(queue) > 0 {
+		ix.order = make([]string, 0, len(sorted))
+	}
 	for len(queue) > 0 {
-		i := queue[0]
+		i := sorted[queue[0]]
 		queue = queue[1:]
-		ix.order = append(ix.order, ids[i])
+		ix.order = append(ix.order, arts[i].ID)
 		next = next[:0]
-		for _, k := range ix.out[ids[i]] {
-			j := pos[ix.Graph.Edges[k].To]
-			indeg[j]--
-			if indeg[j] == 0 {
-				next = append(next, j)
+		for _, k := range ix.out.of(i) {
+			r := rank[to[k]]
+			indeg[r]--
+			if indeg[r] == 0 {
+				next = append(next, r)
 			}
 		}
 		slices.Sort(next)
 		queue = append(queue, next...)
 	}
-	if len(ix.order) != len(ids) {
-		for i, id := range ids {
-			if indeg[i] > 0 {
-				return id
+	if len(ix.order) != len(sorted) {
+		for r, i := range sorted {
+			if indeg[r] > 0 {
+				return arts[i].ID
 			}
 		}
 	}
@@ -779,7 +818,7 @@ func (ix *Index) fromAnother(j int) bool {
 func (ix *Index) ModelsWithoutInputs() []string {
 	var out []string
 	for _, a := range ix.Graph.Artifacts {
-		if a.Kind == KindModel && len(ix.in[a.ID]) == 0 && !slices.ContainsFunc(ix.leftIn[a.ID], ix.fromAnother) {
+		if a.Kind == KindModel && len(ix.InEdgeIndices(a.ID)) == 0 && !slices.ContainsFunc(ix.leftIn[a.ID], ix.fromAnother) {
 			out = append(out, a.ID)
 		}
 	}

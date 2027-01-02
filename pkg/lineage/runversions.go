@@ -113,7 +113,7 @@ func (ix *Index) TwoVersions(e Edge, ev Evidence) []RunVersions {
 	}
 	var out []RunVersions
 	at := func(side, id string, field []string) {
-		a := ix.artifacts[id]
+		a := ix.artifact(id)
 		var series []string
 		for _, m := range a.Series {
 			if !slices.Contains(series, m.Series) {
