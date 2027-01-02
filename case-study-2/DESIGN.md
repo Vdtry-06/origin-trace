@@ -158,3 +158,10 @@ All Python stays in `case-study-2/`. The Go module gets no new dependency. The d
 - The ground truth shares no code with the tool, but it has the same author and one assumption in common: a model uses everything that its input file was built from.
 - The ground truth says what changes in this pipeline. It is not a legal judgement on what a withdrawal requires.
 - Lineage that no step recorded is outside the question, except for the no-uri arm, which shows one such case.
+
+## Deviations
+
+- **2027-01-02, before any measurement.** Rules for cases the text above leaves open:
+  - Question 2 is also "not answered" when the audit ranks gaps for one of F1, F2, W and X but none of them can be filled, because then no prediction was tested there. A ranked gap that cannot be filled is listed with the reason.
+  - A version of `weather_features.csv` that the audit lists under `not_ranked` is not filled: such a gap carries no prediction.
+  - Each attestation is a file of its own, and the public key is kept as `public-key.pem`. The analysis writes the trust file from it.

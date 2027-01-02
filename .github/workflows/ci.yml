@@ -229,7 +229,13 @@ jobs:
           PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
         run: |
           # The pipeline itself runs in case-study-2.yml.
-          "$PY" -m unittest discover -s case-study-2/tests -v
+          ORIGIN_TRACE_BIN="bin/origin-trace${EXE}" "$PY" -m unittest discover -s case-study-2/tests -v
+      - name: case study 2 (repeat the analysis of the committed results)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          # Until the study is measured there are no results, and this says so.
+          python3 case-study-2/evaluate.py --bin bin/origin-trace --check
       - name: case study (re-evaluate the committed results)
         if: matrix.os == 'ubuntu-latest'
         shell: bash

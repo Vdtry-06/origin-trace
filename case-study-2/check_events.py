@@ -68,6 +68,8 @@ def step_digests(manifest):
     out = {}
     for s in manifest["steps"]:
         if s["run_id"]:
+            if s["run_id"] in out:
+                raise ValueError("two steps of the manifest have the run ID %s" % s["run_id"])
             out[s["run_id"]] = {(e.get("path") or e["unit"]).split("/")[-1]: e["sha256"]
                                 for e in s["inputs"] + s["outputs"]}
     return out
@@ -90,7 +92,7 @@ def check(events, work, database, digests):
             facets = d.get("facets") or {}
             if FACET not in facets:
                 continue
-            got = (facets[FACET] or {}).get("sha256")
+            got = facets[FACET].get("sha256") if isinstance(facets[FACET], dict) else None
             want = digests.get(ev["run"]["runId"], {}).get(d["name"].split("/")[-1])
             if want is None or got != want:
                 problems.append("run %s gives %s the digest %s, the manifest has %s" % (
@@ -132,7 +134,11 @@ def main(argv):
             by[who] = [json.loads(line) for line in f if line.strip()]
     events = by["producer"] + by["airflow"] + by["dbt"]
     with open(os.path.join(argv[0], "manifest.json"), encoding="utf-8") as f:
-        digests = step_digests(json.load(f))
+        try:
+            digests = step_digests(json.load(f))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
     problems = check(events, os.environ.get("CS2_WORK", "/tmp/cs2"),
                      "postgres://%s:5432" % os.environ["CS2_PG_HOST"], digests)
     problems += check_producer_runs(by["producer"], digests)

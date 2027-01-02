@@ -304,7 +304,8 @@ class Manifest(unittest.TestCase):
                             manifest._check_count(table, dict(good, **change))
 
     def test_an_exclusion_counts_if_it_dropped_a_flight(self):
-        # SQLite runs the condition; only the text form of a row differs from Postgres.
+        # SQLite runs the condition; only the text form of a row differs from Postgres,
+        # and the test has no null tail number.
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.executescript("ATTACH ':memory:' AS raw; ATTACH ':memory:' AS truth;"
@@ -401,7 +402,7 @@ class Events(unittest.TestCase):
     def test_a_digest_the_manifest_does_not_have(self):
         facets = self.find("scores.csv", "outputs")["outputs"][0]["facets"]
         good = facets[check_events.FACET]
-        for facet in (None, {}, {"sha256": "other"}):
+        for facet in (None, {}, "text", {"sha256": "other"}):
             facets[check_events.FACET] = facet
             self.assertTrue(any("the manifest has" in p for p in self.check()), facet)
         facets[check_events.FACET] = good
@@ -424,6 +425,42 @@ class Events(unittest.TestCase):
                   "outputs": [{"unit": "day1/scores.csv", "sha256": "2"}]},
                  {"run_id": None, "inputs": [], "outputs": []}]
         self.assertEqual(check_events.step_digests({"steps": steps}), {"r": {"plane.model": "1", "scores.csv": "2"}})
+        with self.assertRaisesRegex(ValueError, "two steps of the manifest have the run ID r"):
+            check_events.step_digests({"steps": steps + steps[:1]})
+
+    def test_command(self):
+        # By the table of the design, one run per step; "producer" wrote the runs that touch a file.
+        by = {"producer": [], "airflow": [], "dbt": []}
+        files = {e["run"]["runId"] for e in self.events for d in e["inputs"] + e["outputs"] if d["namespace"] == "file"}
+        for e in self.events:
+            by["producer" if e["run"]["runId"] in files else "dbt"].append(e)
+        steps = [{"run_id": r, "inputs": [{"path": "/w/" + n, "sha256": s} for n, s in names.items()], "outputs": []}
+                 for r, names in self.digests.items() if r in files]
+
+        def command():
+            with tempfile.TemporaryDirectory() as d:
+                for who, events in by.items():
+                    with open(os.path.join(d, "events-%s.jsonl" % who), "w", encoding="utf-8") as f:
+                        f.writelines(json.dumps(e) + "\n" for e in events)
+                with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump({"steps": steps}, f)
+                with mock.patch.dict(os.environ, {"CS2_WORK": "/w", "CS2_PG_HOST": "h"}), \
+                        contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    return check_events.main([d]), out.getvalue() + err.getvalue()
+
+        self.assertEqual(command(), (0, "records: %d events, as designed\n" % len(self.events)))
+        # A run without a digest facet (the load of February, say), where only the run ID can tell.
+        plain = next(r for r in files if not any(d["facets"] for e in self.events if e["run"]["runId"] == r
+                                                 for d in e["inputs"] + e["outputs"]))
+        entry = next(s for s in steps if s["run_id"] == plain)
+        entry["run_id"] = "other"
+        rc, text = command()
+        self.assertEqual(rc, 1)
+        self.assertEqual(sorted(text.splitlines()), ["run %s is in no step of the manifest" % plain,
+                                                     "run other of the manifest has no event"])
+        entry["run_id"] = next(s["run_id"] for s in steps if s is not entry)
+        self.assertEqual(command()[0], 1)
 
     def test_producer_writes_the_facet_only_when_asked(self):
         with tempfile.TemporaryDirectory() as d:
