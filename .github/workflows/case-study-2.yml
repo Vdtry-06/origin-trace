@@ -1,0 +1,77 @@
+name: case-study-2
+# The pipeline and the ground truth of case study 2 on real tools (Airflow,
+# dbt, Postgres), on the development months (March and April). It runs by hand
+# and on pull requests that change the study. Nothing here measures: no
+# origin-trace binary is built, so no impact or audit can run
+# (case-study-2/DESIGN.md, "Order of work").
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "case-study-2/**"
+      # What the pipeline takes from elsewhere: the locked installs and the digest facet.
+      - "e2e/all.sh"
+      - "e2e/requirements-*.txt"
+      - "integrations/python/origin_trace_facet.py"
+      - ".github/workflows/case-study-2.yml"
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        # postgres:18.7, pinned by the digest of its multi-architecture index, as in e2e.yml.
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e # a throwaway database on the runner; not a secret
+          POSTGRES_DB: shop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d shop"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      OUT: ${{ github.workspace }}/cs2-out
+      CS2_PG_HOST: db.e2e.internal
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/case-study-2/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__OPENLINEAGE__NAMESPACE: cs2_airflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: paths and host name
+        run: |
+          # The runner context is not available in job-level env.
+          {
+            echo "AIRFLOW_VENV=$RUNNER_TEMP/airflow-venv"
+            echo "DBT_VENV=$RUNNER_TEMP/dbt-venv"
+            echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow-home"
+          } >> "$GITHUB_ENV"
+          echo "127.0.0.1 db.e2e.internal" | sudo tee -a /etc/hosts
+      - name: install Airflow and dbt (the locked versions of the end-to-end test)
+        run: |
+          # Two separate virtualenvs: installed at the same time, and both must succeed.
+          bash e2e/all.sh airflow & airflow=$!
+          bash e2e/all.sh dbt & dbt=$!
+          wait "$airflow"
+          wait "$dbt"
+      - name: run the pipeline seven times
+        run: python3 case-study-2/run.py dev "$OUT"
+      - name: records are as designed
+        run: python3 case-study-2/check_events.py "$OUT/original"
+      - name: ground truth
+        run: python3 case-study-2/groundtruth.py "$OUT"
+      - name: logs of a failed run
+        if: failure()
+        run: find "$OUT" -name '*.log' -newer case-study-2/run.py -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \;
+      - name: keep the output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cs2-out
+          path: |
+            cs2-out
+            !cs2-out/*/files/*/inbox
+          retention-days: 30

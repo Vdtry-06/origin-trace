@@ -26,3 +26,6 @@ dist/
 # End-to-end test output and virtualenvs (make e2e).
 e2e-out/
 .e2e/
+
+# Case study 2: output of run.py.
+cs2-out/

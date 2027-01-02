@@ -1,0 +1,10 @@
+# dbt project of case study 2: raw tables -> stg_flights -> two feature tables,
+# all in schema analytics. dbt-ol reports one OpenLineage job per model.
+name: cs2
+version: "1.0"
+config-version: 2
+profile: cs2
+model-paths: ["models"]
+models:
+  cs2:
+    +materialized: table
