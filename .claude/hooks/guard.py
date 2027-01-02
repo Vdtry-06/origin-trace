@@ -20,10 +20,18 @@ BASH_BLOCKS = [
     (r"\bgit\s+config\b[^\n]*\buser\.(name|email|signingkey)\b", "changing the git identity"),
     (r"\bgh\s+(repo|release)\s+delete\b", "deleting a repository or release"),
     (r"(?i)co-authored-by|generated with claude|🤖", "AI attribution in a commit or PR"),
-    (r"(~|\$HOME|%USERPROFILE%|C:\\Users\\[^\\]+)[/\\]\.claude\b", "reading or changing ~/.claude"),
     (r"\.(pem|key)\b[^\n]*(cat|type|less|more|head|tail)\b|\b(cat|type|less|more|head|tail)\b[^\n]*\.(pem|key)\b",
      "reading a key file"),
 ]
+
+# The user's own Claude folder (settings, sessions, saved tool outputs), in any spelling: ~, $HOME, $env:USERPROFILE,
+# %USERPROFILE%, or an absolute path under a home directory, any case. The repository's own .claude/ is not it.
+HOME_CLAUDE = re.compile(
+    r"(?i)(~|\$home|\$env:(userprofile|home)|%userprofile%|%home%|[a-z]:[/\\]users[/\\][^/\\\s\"']+|/(home|users)/[^/\\\s\"']+|/root)"
+    r"[/\\]\.claude\b")
+
+# gh options that make gh read a local file and send it to GitHub.
+GH_FILE_ARG = re.compile(r"(?:--body-file|--input|-F|--field|-f)[\s=]+[\"']?@?([^\s\"']+)")
 
 PROTECTED_PATHS = [r"(^|[/\\])\.claude([/\\]|$)", r"(^|[/\\])docs[/\\]autopilot\.md$"]
 
@@ -45,6 +53,18 @@ def check_gh_repo(cmd: str) -> None:
             block(f"writing to another repository ({t})")
 
 
+def check_home_claude_bash(cmd: str) -> None:
+    # A gh command only sends text, so the folder's name inside a comment or PR body is harmless; block gh only
+    # when it is told to read a file from that folder. Every other command is blocked if it names the folder.
+    if re.match(r"\s*gh\s", cmd):
+        for arg in GH_FILE_ARG.findall(cmd):
+            if HOME_CLAUDE.search(arg):
+                block("sending a file from ~/.claude")
+        return
+    if HOME_CLAUDE.search(cmd):
+        block("reading or changing ~/.claude")
+
+
 def main() -> None:
     try:
         call = json.load(sys.stdin)
@@ -59,6 +79,7 @@ def main() -> None:
             if re.search(pattern, cmd):
                 block(reason)
         check_gh_repo(cmd)
+        check_home_claude_bash(cmd)
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = inp.get("file_path", "") or inp.get("notebook_path", "")
         for pattern in PROTECTED_PATHS:
@@ -67,12 +88,13 @@ def main() -> None:
         text = json.dumps(inp)
         if re.search(r"(?i)co-authored-by:|generated with claude", text):
             block("AI attribution in a file")
-    elif tool == "Read":
-        path = inp.get("file_path", "")
-        if re.search(r"[/\\]\.claude[/\\](?!agents|hooks|settings\.json)", path) and re.search(r"(Users|home)[/\\][^/\\]+[/\\]\.claude", path):
-            block("reading ~/.claude")
-        if re.search(r"\.(pem|key)$", path):
-            block("reading a key file")
+    elif tool in ("Read", "Grep", "Glob"):
+        paths = [inp.get("file_path", ""), inp.get("path", ""), inp.get("pattern", "") if tool == "Glob" else ""]
+        for path in paths:
+            if path and HOME_CLAUDE.search(path):
+                block(f"reading ~/.claude ({tool})")
+            if path and re.search(r"(?i)\.(pem|key)$", path):
+                block("reading a key file")
     sys.exit(0)
 
 

@@ -2,12 +2,27 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "defaultMode": "acceptEdits",
-    "additionalDirectories": ["../origin-trace-thesis", "../autopilot-reports"],
-    "allow": ["Bash", "Edit", "Write", "Read", "Glob", "Grep", "WebFetch", "WebSearch", "Agent"],
+    "additionalDirectories": [
+      "../origin-trace-thesis",
+      "../autopilot-reports"
+    ],
+    "allow": [
+      "Bash",
+      "Edit",
+      "Write",
+      "Read",
+      "Glob",
+      "Grep",
+      "WebFetch",
+      "WebSearch",
+      "Agent"
+    ],
     "deny": [
       "Edit(./.claude/**)",
       "Edit(./docs/autopilot.md)",
       "Read(~/.claude/**)",
+      "Grep(~/.claude/**)",
+      "Glob(~/.claude/**)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
       "Read(**/.env)",
@@ -24,9 +39,12 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read",
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob",
         "hooks": [
-          { "type": "command", "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py\"" }
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py\""
+          }
         ]
       }
     ]
