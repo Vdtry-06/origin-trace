@@ -285,14 +285,10 @@ func TestExactGraph(t *testing.T) {
 // kind (exactGraph). exact=all analyses every one (no limit); exact=8 and
 // exact=default(N) (audit -gaps-exact's default for the graph's size, when
 // it is not 8) run only when L is above them.
-// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40). Above exactMaxNodes the
-// default skips lifts > 0: one such gap makes the ranking at least quadratic
-// in the nodes, whatever the limit (#175), so at 1,000,000 nodes each case
-// would take more than an hour.
+// OT_BENCH_LIFTS sets the lifts (default 0,1,10,40). exact=all grows with the
+// lifts times the size of the graph: at 1,000,000 nodes, set fewer of them.
 func BenchmarkRankGapsExact(b *testing.B) {
-	const exactMaxNodes = 100_000
 	lifts := []int{0, 1, 10, 40}
-	chosen := os.Getenv("OT_BENCH_LIFTS") != ""
 	if s := os.Getenv("OT_BENCH_LIFTS"); s != "" {
 		lifts = nil
 		for _, f := range strings.Split(s, ",") {
@@ -306,12 +302,6 @@ func BenchmarkRankGapsExact(b *testing.B) {
 	eachSize(b, func(b *testing.B, n int) {
 		base := benchIndex(b, Shape{Nodes: n, Density: benchDensity, Seed: 1})
 		for _, l := range lifts {
-			if l > 0 && n > exactMaxNodes && !chosen {
-				b.Run(fmt.Sprintf("lifts=%d", l), func(b *testing.B) {
-					b.Skipf("%d nodes: too slow until #175 is fixed; set OT_BENCH_LIFTS to run it", n)
-				})
-				continue
-			}
 			def := impact.DefaultGapsExact(base)
 			limits := []int{-1}
 			if l > impact.GapsExactMax {

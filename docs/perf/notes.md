@@ -276,7 +276,7 @@ lifts=1 at 1,000,000 nodes with the default (N=0) took 10.7 s. Each such gap, fr
 | lifts=40, exact=all | 85.127 s | 94.155 s |
 | lifts=40, exact=default(4) | 53.796 s | 53.119 s |
 
-The two do not differ beyond the spread of the rounds (39 s to 52 s for one lift in B). In this graph the first lift costs about 46 s, before and after the change, and the default limit does not bound it: the time is in a pass over all gaps, not in the exact count ([#175](https://github.com/Vdtry-06/origin-trace/issues/175)). So with such a gap the section can take longer than the 30 s the default was chosen for. The default stays as it was set. The extra time grows at least with the square of the nodes (one run each on the development machine: 0.14 s at 10,000 nodes, 0.62 s at 20,000, 4.4 s at 40,000), so above 100,000 nodes the benchmark skips the cases with lifts unless `OT_BENCH_LIFTS` is set.
+The two do not differ beyond the spread of the rounds (39 s to 52 s for one lift in B). In this graph the first lift costs about 46 s, before and after the change, and the default limit does not bound it: the time is in a pass over all gaps, not in the exact count ([#175](https://github.com/Vdtry-06/origin-trace/issues/175)). So with such a gap the section can take longer than the 30 s the default was chosen for. The default stays as it was set. The extra time grows at least with the square of the nodes (one run each on the development machine: 0.14 s at 10,000 nodes, 0.62 s at 20,000, 4.4 s at 40,000), so above 100,000 nodes the benchmark skipped the cases with lifts unless `OT_BENCH_LIFTS` was set. Fixed after v0.27.4, and the benchmark no longer skips them: [measured below](#main-after-v0274-against-faster-impact-and-gap-ranking).
 
 **Before 6e6e4ba**, each copy went through JSON and was indexed again, and the analysis computed the caveats of every cleared finding, here the X_i. Measured once at a129855 in the same WSL, but on battery: `impact` took 45 ms and 477 ms there, so compare ratios. A gap cost about 18 times `impact` at 1 lift, and more as the lifts grew (0.81 s, 0.96 s and 3.0 s per gap at 10,000 nodes for 1, 10 and 100 lifts; 301 s in all for 100), since each copy had more cleared findings. At 2,000 nodes on the Windows host, 40 lifts took 10.7 s before and 1.23 s after.
 
@@ -465,3 +465,90 @@ After these runs, [#192](https://github.com/Vdtry-06/origin-trace/pull/192) chan
 | Import, influence reports, n=5,000 | 29.9 ms | 29.1 ms | 0.974 | 22.2 MB → 22.2 MB |
 
 For `verify` the rounds overlap at both sizes, so the faster `verify` of the first run at 1,000,000 nodes did not repeat. At n=50,000 every round of the import was slower in B (307–327 ms against 293–305 ms); at n=5,000 the rounds overlap. That difference does not show a cost of the change: in the same run the import as it was before #34, which the benchmark keeps as a copy, was also slower in every round of B (62.72–62.85 s against 60.67–61.00 s, 1.032). The reports name both ends by ID, so a search by version, earlier ID or short digest was not measured. The graphs of `verify` have no influence measurement, so the search for an artifact is not part of its time. The other rows above do not run the changed code and were not measured again.
+
+## impact -format json: each hop encoded once
+
+`impact -format json` at 1,000,000 nodes (density 1.5, no evidence, the graph of [performance.md](../performance.md)) writes 2.52 GB, and its profile showed where the time went: `Report.WriteJSON` took 47% of the CPU and loading the graph 24%, while the analysis itself took 13%. Each finding repeats its whole path in the JSON, and each path was marshalled again for every finding, then indented a second time (`json.MarshalIndent`): the work grew with the size of the output times the cost of encoding.
+
+Paths share their prefixes: the report already holds one node per reached artifact, each pointing to the one it was reached from (#35). The writer now encodes each node's hop once, the first time a path holds it, and copies those bytes for every later finding whose path goes through it; the rest of a finding is written field by field. The output is the same byte for byte: `TestFindingWriterMatchesMarshal` compares it with `json.MarshalIndent` on 3,000 generated findings at two indents, with escaped and invalid UTF-8 text, and the output of `impact` was compared with main on the 1M and 100K graphs and on 108 runs over the repository's example graphs, in both modes.
+
+Sorting the findings used `sort.SliceStable`, which merges in O(n log² n) moves; it now sorts positions with a tie-break on the original position, the same order, and moves each finding once.
+
+Measured on one machine (Intel Xeon @ 2.10 GHz, 2 CPUs, 7.8 GiB, Linux; go1.27.5), alternating, wall-clock time and peak RSS of the process:
+
+| impact -format json, 1M nodes | main (0c873cc) | this change |
+|---|---:|---:|
+| round 1 | 44.73 s, 3.49 GiB | 25.82 s, 3.43 GiB |
+| round 2 | 44.99 s, 3.30 GiB | 29.06 s, 3.41 GiB |
+| round 3 | 44.87 s, 3.49 GiB | 27.00 s, 3.45 GiB |
+
+These are three runs each on a shared machine, against an older main; the ratios against main after v0.27.4 are [below](#main-after-v0274-against-faster-impact-and-gap-ranking). Peak memory does not change: it is set by loading the graph (the file, the decoder's copy of it and the decoded graph at once) and by the index, which together hold about twice the decoded graph.
+
+### The index: maps sized up front, topo by position
+
+`lineage.Build` took 7-8 s of that run. Its maps keyed by artifact (the artifacts, the edges out and in, the digests) grew one split at a time and rehashed their entries several times; they are now sized for every artifact. `Index.topo` kept the in-degree of each artifact in a map and read the edges through `Index.Out`, which copies every edge; it now keeps the in-degrees in a slice by position in the sorted IDs, reads each edge's target by index, and sorts positions, which orders as sorting the IDs does. The order is the same.
+
+With both changes and those above, the same graph, alternating on the same machine (slower that hour than in the table above):
+
+| impact -format json, 1M nodes | main (0c873cc) | this branch |
+|---|---:|---:|
+| round 1 | 49.69 s, 3.48 GiB | 24.13 s, 3.02 GiB |
+| round 2 | 48.44 s, 3.48 GiB | 25.89 s, 3.03 GiB |
+| round 3 | 49.61 s, 3.48 GiB | 25.70 s, 3.03 GiB |
+
+The output was compared with main: the same bytes for `impact` at 1M, and for `validate`, `coverage`, `stats`, `impact` and `audit` on the example and testdata graphs (407 commands) and on the 100K graph, except `generated_at` in `audit`, which differs between two runs of the same binary.
+
+## main after v0.27.4 against faster impact and gap ranking
+
+The changes of the two sections above and the sparse pass for [#175](https://github.com/Vdtry-06/origin-trace/issues/175), measured together with the perf-compare workflow: main at `7638255` (A) and `508ffb9` (B) in turn, 3 rounds each, 4 CPUs, AMD EPYC 9V45, go1.27.5; medians. At 100,000 nodes, run [53248132730](https://github.com/Vdtry-06/origin-trace/actions/runs/53248132730) ([output](gaps/by-name-100k-sparse.md)):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Impact | 212 ms | 128 ms | 0.606 | 73.7 MB → 84.9 MB |
+| RankGaps, trigger=influence (both policies) | 2.09 s | 2.01 s | 0.963 | 1.66 GB → 1.54 GB |
+| RankGaps, trigger=use | 774 ms | 775 ms | 1.001 | 554 MB → 497 MB |
+| RankGapsExact, lifts=0, exact=all | 1.24 s | 1.20 s | 0.968 | 1.10 GB → 1.04 GB |
+| RankGapsExact, lifts=1, exact=all | 14.87 s | 1.84 s | 0.124 | 5.24 GB → 1.38 GB |
+| RankGapsExact, lifts=10, exact=8 | 18.89 s | 5.25 s | 0.278 | 7.60 GB → 3.36 GB |
+| RankGapsExact, lifts=10, exact=all | 19.62 s | 6.16 s | 0.314 | 8.27 GB → 3.92 GB |
+| RankGapsExact, lifts=10, exact=default(4) | 18.76 s | 3.27 s | 0.174 | 6.25 GB → 2.23 GB |
+| RankGapsExact, lifts=40, exact=8 | 20.10 s | 5.18 s | 0.258 | 7.61 GB → 3.37 GB |
+| RankGapsExact, lifts=40, exact=all | 35.68 s | 20.61 s | 0.578 | 18.4 GB → 12.4 GB |
+| RankGapsExact, lifts=40, exact=default(4) | 18.84 s | 3.24 s | 0.172 | 6.26 GB → 2.24 GB |
+
+At 1,000,000 nodes, run [53248135784](https://github.com/Vdtry-06/origin-trace/actions/runs/53248135784):
+
+| Benchmark | A | B | B / A | B/op A → B |
+|---|---:|---:|---:|---:|
+| Impact | 4.66 s | 2.90 s | 0.623 | 807 MB → 919 MB |
+| RankGaps, trigger=influence (both policies) | 35.45 s | 32.22 s | 0.909 | 17.7 GB → 16.2 GB |
+| RankGaps, trigger=use | 14.88 s | 12.87 s | 0.865 | 6.11 GB → 5.37 GB |
+
+At 100,000 nodes the first round of A was the slowest of its three in every row, by far with one lift (14.28–37.01 s, against 1.84–1.96 s in B); the medians do not rest on it. There the rounds of `RankGaps` and of lifts=0 overlap: the gap ranking without such a gap is not shown to be faster at that size. In every other row, and in all three at 1,000,000 nodes, every round of B was faster than every round of A. `Impact` allocates 15% more at 100,000 nodes and 14% more at 1,000,000. Part of it is the second slice that sorting by position moves the findings through; the rest was not traced. Since `Impact` gained more than the ranking, the ranking now takes more times `Impact`: on B 6.0 times with trigger `use` and 15.7 with both policies at 100,000 nodes (3.7 and 9.9 on A), 4.4 and 11.1 at 1,000,000 (3.2 and 7.6 on A). On B each further lift with no limit costs about 0.48 s, 3.7 times `Impact`.
+
+**[#175](https://github.com/Vdtry-06/origin-trace/issues/175).** Table scope can add a support edge that points back in the topological order, as the `by_name` gaps of this benchmark do. One such edge sent every chunk of 64 gaps through a pass over the whole graph. The pass now visits the strongly connected components of the support graph in order and repeats only inside a component, and only where a gap's labels reach. This graph shows the gain for edges that point back without closing large cycles; long cycles and chains are [below](#long-cycles-and-chains). `BenchmarkRankGapsExact` above 100,000 nodes was run once, on B, on the development machine (Ryzen 7 6800H, Windows), not in perf-compare: at 1,000,000 nodes 23.4 s with lifts=0, 41.2 s with lifts=1 and 30.6 s with one lift and the default limit (N=0).
+
+**Whole processes.** The Go benchmarks do not cover the JSON writer. Binaries built from the same two commits, on the development machine (Ryzen 7 6800H, 16 threads, Windows, go1.27.5), in turn, 3 rounds; the graphs are those of the benchmarks. The first three rows discard the output; the last writes its 345 MB to a file, and one of its rounds of B took 18 s, which was not explained:
+
+| Command | A, rounds | B, rounds | B / A, medians | Peak memory, medians A → B |
+|---|---:|---:|---:|---:|
+| `impact -format json`, 100,000 nodes | 2.13, 2.02, 2.09 s | 1.16, 1.35, 1.14 s | 0.56 | 0.31 → 0.29 GiB |
+| `impact -format json`, 1,000,000 nodes | 28.95, 28.76, 29.82 s | 16.10, 16.30, 17.50 s | 0.56 | 3.68 → 3.63 GiB |
+| `audit -format json`, 100,000 nodes | 4.60, 4.52, 4.49 s | 4.21, 4.41, 4.21 s | 0.93 | 0.98 → 0.96 GiB |
+| `audit -format json`, 100,000 nodes, one `by_name` gap as above | 67.31, 68.29, 69.50 s | 7.25, 7.09, 18.10 s | 0.11 | 1.25 → 1.28 GiB |
+
+A and B wrote the same bytes in every case, except `generated_at` in `audit`. The gain of `impact` is smaller in `audit`, which spends most of its time elsewhere.
+
+### Long cycles and chains
+
+The passes take time in the number of artifacts a gap's labels reach, for every chunk of 64 gaps, so on a graph that is one long path or one long cycle they grow with the square of its length. Measured on the development machine (Ryzen 7 6800H, Windows, go1.27.5) on generated graphs where every edge is a gap of influence evidence, one influence policy, N = 0; A is main at `7638255`, B is this change with the last paragraph's fix. The cycle is closed by one table whose version is the last artifact of the chain it starts.
+
+| Graph | A | B | Allocated, A → B |
+|---|---:|---:|---:|
+| one cycle, 20,000 nodes, medians of 3 rounds in turn | 1.86 s | 2.06 s | 441 → 335 MB |
+| one cycle, 40,000 nodes, medians of 3 rounds in turn | 7.12 s | 8.00 s | 1,079 → 676 MB |
+| one cycle, 100,000 nodes, one run each, not in turn | 42.8 s | 47.3 s | 4.09 → 1.67 GB |
+| one chain, 20,000 nodes, one run | 2.22 s | 1.79 s | 622 → 403 MB |
+| one chain, 40,000 nodes, one run | 8.81 s | 7.06 s | 1,855 → 1,008 MB |
+
+So on one large cycle the ranking is about 10% slower than before, with the same output. `impact` on the same chains took 40 and 94 ms in B. At first B was slower still (9.73 s on the cycle of 40,000 nodes, medians as above): it collected and sorted the artifacts a pass touched even when they were most of the graph. When a pass touches more nodes than one eighth of the number of `needs_review` findings (and more than 16), it now visits all those findings.

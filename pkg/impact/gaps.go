@@ -372,6 +372,7 @@ type gapAnalysis struct {
 	// The must pass, built on first use (prepareMust).
 	supOut  [][]int32   // per support node: the nodes it has support edges to
 	supBack bool        // some support edge does not go forward (n → m, m <= n)
+	comps   *components // the order of the must pass when supBack; nil when nodes go in order
 	labelAt [][]int32   // per gap: the support nodes with an in-edge it labels
 	blockAt [][]int32   // per gap: the support nodes with an in-edge it blocks
 	mustBuf [2][]uint64 // must, block
@@ -2419,19 +2420,107 @@ func (a *gapAnalysis) prepareMust() {
 		}
 	}
 	a.mustBuf = [2][]uint64{make([]uint64, len(a.sup)), make([]uint64, len(a.sup))}
+	a.mustT = [2][]int32{{}, {}}
+	if a.supBack {
+		a.comps = findComponents(a.supOut)
+	}
+}
+
+// components are the strongly connected components of the support graph,
+// numbered so that every edge between two of them goes to the higher number.
+type components struct {
+	of    []int32 // per node: its component
+	nodes []int32 // the nodes, grouped by component
+	start []int32 // per component: its first place in nodes; one more at the end
+}
+
+func (c *components) members(k int32) []int32 { return c.nodes[c.start[k]:c.start[k+1]] }
+
+// findComponents is Tarjan's algorithm with its own stack, since a support
+// path can be as long as the graph.
+func findComponents(out [][]int32) *components {
+	n := len(out)
+	c := &components{of: make([]int32, n), nodes: make([]int32, 0, n)}
+	num := make([]int32, n) // order of discovery, from 1; 0 is not seen
+	low := make([]int32, n)
+	next := make([]int32, n) // per node: the out-edges already followed
+	for i := range c.of {
+		c.of[i] = -1
+	}
+	var path, open []int32
+	var seen, done int32
+	visit := func(v int32) {
+		seen++
+		num[v], low[v] = seen, seen
+		path, open = append(path, v), append(open, v)
+	}
+	for root := range out {
+		if num[root] != 0 {
+			continue
+		}
+		visit(int32(root))
+		for len(path) > 0 {
+			v := path[len(path)-1]
+			if int(next[v]) < len(out[v]) {
+				w := out[v][next[v]]
+				next[v]++
+				if num[w] == 0 {
+					visit(w)
+				} else if c.of[w] < 0 {
+					low[v] = min(low[v], num[w])
+				}
+				continue
+			}
+			path = path[:len(path)-1]
+			if len(path) > 0 {
+				p := path[len(path)-1]
+				low[p] = min(low[p], low[v])
+			}
+			if low[v] != num[v] {
+				continue
+			}
+			for {
+				w := open[len(open)-1]
+				open = open[:len(open)-1]
+				c.of[w] = done
+				if w == v {
+					break
+				}
+			}
+			done++
+		}
+	}
+	// A component is done after every one it leads to: count from the end.
+	c.start = make([]int32, done+1)
+	for v := range c.of {
+		c.of[v] = done - 1 - c.of[v]
+		c.start[c.of[v]+1]++
+	}
+	for k := range done {
+		c.start[k+1] += c.start[k]
+	}
+	c.nodes = c.nodes[:n]
+	at := slices.Clone(c.start)
+	for v, k := range c.of {
+		c.nodes[at[k]] = int32(v)
+		at[k]++
+	}
+	return c
 }
 
 // mustPass computes must(v) for each support node, restricted to the gaps
 // of chunk: bit c set when every support path to v passes a label of
 // chunk[c] (blocks: a block). It returns the nodes whose must is not 0, or
-// nil when it visited every node; both are reused by the next call with
+// nil from the dense pass; both are reused by the next call with
 // the same blocks.
 //
 // must is the greatest fixed point, from all-ones, which is exact on a
-// support graph with cycles too (table scope can point back); that is the
-// dense pass. When every support edge goes forward, must(v) is 0 unless v
-// is reached from an edge a gap of chunk labels, and the nodes can be
-// visited once each, in order, from those edges: the sparse pass.
+// support graph with cycles too; the dense pass computes it over every node
+// (tests compare). must(v) is 0 unless v is reached from an edge a gap of
+// chunk labels, so the sparse pass visits only what those edges reach. When
+// every support edge goes forward, it visits the nodes once each, in order.
+// Table scope can point back: then it visits the components of the support
+// graph in order, and takes the fixed point inside each one.
 func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
 	a.prepareMust()
 	all := ^uint64(0) >> (64 - len(chunk))
@@ -2467,7 +2556,7 @@ func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
 		}
 		return w
 	}
-	if a.supBack || denseGapPasses {
+	if denseGapPasses {
 		must := make([]uint64, len(a.sup))
 		for i := range must {
 			must[i] = all
@@ -2502,9 +2591,14 @@ func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
 	}
 	touched = touched[:0]
 	defer func() { a.mustT[k] = touched }()
+	// The heap holds nodes, or components when comps is set.
+	comps := a.comps
 	var h nodeHeap
 	queued := map[int32]bool{}
 	enqueue := func(n int32) {
+		if comps != nil {
+			n = comps.of[n]
+		}
 		if !queued[n] {
 			queued[n] = true
 			h.push(n)
@@ -2519,16 +2613,46 @@ func (a *gapAnalysis) mustPass(chunk []*Gap, blocks bool) ([]uint64, []int32) {
 			enqueue(n)
 		}
 	}
+	fixed := func(n int32) bool { return n%2 == 0 && a.isSrc[n/2] } // must is 0
+	var one [1]int32
 	for h.len() > 0 {
-		n := h.pop()
-		if n%2 == 0 && a.isSrc[n/2] {
-			continue
+		one[0] = h.pop()
+		nodes := one[:]
+		if comps != nil {
+			nodes = comps.members(one[0])
 		}
-		if w := meet(must, int(n)); w != 0 {
-			must[n] = w
+		if len(nodes) == 1 {
+			if n := nodes[0]; !fixed(n) {
+				must[n] = all // an edge to itself does not count
+				must[n] = meet(must, int(n))
+			}
+		} else {
+			for _, n := range nodes {
+				if !fixed(n) {
+					must[n] = all
+				}
+			}
+			for changed := true; changed; {
+				changed = false
+				for _, n := range nodes {
+					if fixed(n) {
+						continue
+					}
+					if w := meet(must, int(n)); w != must[n] {
+						must[n], changed = w, true
+					}
+				}
+			}
+		}
+		for _, n := range nodes {
+			if must[n] == 0 {
+				continue
+			}
 			touched = append(touched, n)
 			for _, m := range a.supOut[n] {
-				enqueue(m)
+				if comps == nil || comps.of[m] != comps.of[n] {
+					enqueue(m)
+				}
 			}
 		}
 	}
@@ -2707,9 +2831,15 @@ func newCandidates(a *gapAnalysis) *candidates {
 }
 
 // add adds the touched nodes: artifacts (step 1) or support nodes, whose
-// "reached" layer is the artifact's (step 2). nil means every node.
+// "reached" layer is the artifact's (step 2). nil means every node. So does
+// a large share of the graph, as labels on a large cycle reach: visiting
+// every finding then costs less than collecting and sorting those touched,
+// and a finding no pass touched adds nothing.
 func (c *candidates) add(touched []int32, step int) {
-	if touched == nil {
+	if c.all {
+		return
+	}
+	if touched == nil || len(touched) > max(16, len(c.a.nr)/8) {
 		c.all = true
 		return
 	}

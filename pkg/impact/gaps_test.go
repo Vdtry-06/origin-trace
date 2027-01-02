@@ -469,8 +469,9 @@ func checkLeverage(t *testing.T, stats *[3]int, c *propCase) string {
 }
 
 // The sparse passes give what the dense ones give: every number, finding
-// and the suggestion. Most generated support graphs only go forward, where
-// the sparse must pass runs; the others check the dense one against itself.
+// and the suggestion. Most generated support graphs only go forward; in the
+// others the sparse must pass goes by components (TestMustPassSparseDense
+// has more of them, with cycles).
 func TestPropertyGapPassesSparseDense(t *testing.T) {
 	forward := 0
 	forEachCase(t, func(t *testing.T, r *rand.Rand, c0 *propCase) string {
