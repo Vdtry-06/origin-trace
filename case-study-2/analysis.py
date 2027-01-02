@@ -128,7 +128,9 @@ def no_gaps(error):
 
 def audit_gaps(w, event, statuses):
     """The gap report of `audit`, which must list the findings impact lists."""
-    _, out = w.run(["audit", "-g", graph.GRAPH, "-e", event, "-trust", graph.TRUST, "-format", "json"], allowed=(0, 3))
+    # It exits 4, with a whole report, when its own verify finds a discrepancy. That verify is scored on its own.
+    _, out = w.run(["audit", "-g", graph.GRAPH, "-e", event, "-trust", graph.TRUST, "-format", "json"],
+                   allowed=(0, 3, 4))
     policy = _only(out, "policies")
     if {f["artifact"]: f["status"] for f in policy["findings"] or []} != statuses:
         raise graph.ToolError("audit and impact give different findings for %s" % event)

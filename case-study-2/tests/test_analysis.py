@@ -199,7 +199,10 @@ class FakeTool:
         findings = [{"artifact": a, "status": s} for a, s in before.items()]
         if args[0] == "impact":
             return 3, json.dumps({"results": [{"findings": findings}]})
-        return 3, json.dumps({"policies": [{"findings": findings, "gaps": self.gaps(w)}]})
+        rc = 4 if self.verify(options["-g"]) == 4 else 3  # as the real audit, which runs verify itself
+        if rc not in allowed:
+            raise graph.ToolError("origin-trace audit: exit %d: no message" % rc)
+        return rc, json.dumps({"policies": [{"findings": findings, "gaps": self.gaps(w)}]})
 
     def gaps(self, w):
         def settles(*digests):
@@ -242,7 +245,8 @@ class Measure(unittest.TestCase):
                           ["gap 1", "gap 2", "suggestion", "not named by the audit"], ["gap 1", "gap 2"]])
         self.assertTrue(all(f["hit"] for e in r["withdrawals"].values() for f in e["fills"]))
         text = evaluate.report(r, original)
-        self.assertIn("Nothing differs from the predictions", text)
+        self.assertIn("Nothing that the report compares differs from the predictions", text)
+        self.assertIn("**Filling a gap does not remove over-marking", text)
         self.assertIn("| F2 February flights | 10 (10) | 0 (0) | 15 (15) | 5 (5) | 0 (0) |", text)
         self.assertIn("**F2**: `day1/plane_features.csv`, `day1/weather_features.csv`, `day1/plane.model`, "
                       "`day1/weather.model`, `day1/scores.csv`", text)
@@ -289,7 +293,11 @@ class Measure(unittest.TestCase):
                              (not_named, ["W, not named by the audit"])):
             r, original = measure(change)
             self.assertEqual(r["question_2"], ["no", [w + ": the prediction does not hold" for w in want]])
-            self.assertIn("**miss**", evaluate.report(r, original))
+            text = evaluate.report(r, original)
+            self.assertIn("**miss**", text)
+            self.assertNotIn("Nothing that the report compares differs", text)
+            self.assertEqual([what.split(":")[0] for what, _, _ in evaluate.wrong_predictions(r, original)
+                              if "exactly the findings" in what], want)
             self.assertEqual("F2, suggestion (units, findings)" in [
                 what for what, _, _ in evaluate.wrong_predictions(r, original)], change is one_less)
 
@@ -399,7 +407,7 @@ class Measure(unittest.TestCase):
                 self.assertIn("| no-uri arm, needs review in total | 18 | not run for every withdrawal |", text)
             else:
                 self.assertIn("**`impact` gave no usable answer** under F1, F2, P, W, X.", text)
-                self.assertIn("(4 records), nothing could be measured. Errors: origin-trace import", text)
+                self.assertIn("(4 records), no unit counts could be measured. Errors: origin-trace import", text)
 
     def test_no_findings_at_all_is_an_answer(self):
         # The tool writes an empty list as null (RealTool has the proof).
@@ -431,7 +439,59 @@ class Measure(unittest.TestCase):
             return value
         r, original = measure(change)
         self.assertEqual((r["question_2"], r["withdrawals"]["F2"]["fills"]), (["no", ["F2, audit: boom"]], []))
-        self.assertIn("Hits: 8 of 8.", evaluate.report(r, original))
+        text = evaluate.report(r, original)
+        self.assertIn("Hits: 8 of 8.", text)
+        wrong = {what: got for what, _, got in evaluate.wrong_predictions(r, original)}
+        self.assertEqual((len(wrong), set(wrong.values())), (5, {"not run"}))  # 3 fills, suggestion, no_leverage
+        self.assertNotIn("no such gap", text)
+
+    def test_a_failed_impact_measures_no_counts(self):
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "P":
+                raise graph.ToolError("boom")
+            return value
+        r, original = measure(change)
+        wrong = {what: got for what, _, got in evaluate.wrong_predictions(r, original) if what.startswith("P, ")}
+        self.assertEqual(wrong.pop("P, exit code of impact"), "no usable answer")
+        self.assertEqual(wrong.pop("P, missed"), 9)
+        self.assertEqual(wrong.pop("P, missed with digests alone"), 9)
+        self.assertEqual(set(wrong.values()), {"not run"})
+        self.assertLessEqual({"P, affected", "P, needs review", "P, over marked", "P, suggestion",
+                              "P, units found only by their place"}, set(wrong))
+
+    def test_a_fill_that_failed_is_listed_once(self):
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "X" and filled == {DAY_SHA[1]}:
+                raise graph.ToolError("boom")
+            return value
+        r, original = measure(change)
+        self.assertEqual(evaluate.wrong_predictions(r, original),
+                         [("X, filling %s alone (units, findings)" % evaluate.DAY1, (1, 1), "failed: boom")])
+
+    def test_other_over_marked_units_than_foreseen_are_a_wrong_prediction(self):
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "X":
+                value[PREFIX + "raw.planes"] = value.pop(PREFIX + "analytics.stg_flights")
+            return value
+        r, original = measure(change)
+        self.assertEqual((r["question_1"][0], r["question_2"][0]), ("yes", "yes"))
+        self.assertEqual([what for what, _, _ in evaluate.wrong_predictions(r, original)],
+                         ["X, which units are over-marked"])
+
+    def test_a_finding_a_fill_takes_away_is_reported(self):
+        for status in (None, "cleared"):
+            def change(kind, w, filled, value, status=status):
+                if kind == "impact" and w == "F2" and filled == {sha("F2")}:
+                    value[short(sha("day1/scores.csv"))] = status
+                    if status is None:
+                        del value[short(sha("day1/scores.csv"))]
+                return value
+            r, original = measure(change)
+            text = evaluate.report(r, original)
+            self.assertIn("**A fill took findings away**", text)
+            self.assertIn("- **F2**, gap 1: `day1/scores.csv`.", text)
+            self.assertNotIn("does not remove over-marking", text)
+            self.assertIn("These units are not truly affected", text)
 
     def test_only_ranked_gaps_answer_question_2(self):
         def change(kind, w, filled, value):
@@ -470,7 +530,7 @@ class Measure(unittest.TestCase):
             return value
         r, original = measure(refused)
         text = evaluate.report(r, original)
-        self.assertIn("(4 records), nothing could be measured. Errors: boom.", text)
+        self.assertIn("(4 records), no unit counts could be measured. Errors: boom.", text)
         self.assertIn("| F2, units settled with every digest added | 15 | not run |", text)
         text = evaluate.report(*measure(one))
         self.assertIn("2 under F1, not measured under F2, 0 under P, 9 under W, 2 under X. Errors: F2: boom.", text)
@@ -914,6 +974,17 @@ class RealTool(unittest.TestCase):
                 analysis.impact(w, "dataset_right_revoked:nowhere")
             os.remove(os.path.join(tmp, "train.intoto.jsonl"))
             self.assertNotEqual(w.verify(), 0)  # the real exit code, not an assumed one
+
+    def test_an_audit_that_exits_4_still_has_its_report(self):
+        event = "dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads"
+        with tempfile.TemporaryDirectory() as tmp:
+            w = ExampleTool(tmp)
+            before, _ = analysis.impact(w, event)
+            os.remove(os.path.join(tmp, "train.intoto.jsonl"))
+            self.assertEqual(w.verify(), 4)
+            self.assertEqual(w.run(["audit", "-g", graph.GRAPH, "-e", event, "-trust", graph.TRUST, "-format", "json"],
+                                   allowed=None)[0], 4)
+            self.assertEqual(len(analysis.audit_gaps(w, event, before)["ranked"]), 1)
 
     @unittest.skipUnless(shutil.which("go"), "signing needs Go")
     def test_both_arms_are_signed_with_one_key(self):

@@ -78,15 +78,25 @@ def wrong_predictions(r, manifest):
             wrong.append((what, predicted, measured))
 
     for w, e in r["withdrawals"].items():
+        no_answer = e["impact_exit"] is None
         for column, n in zip(COLUMNS, PREDICTED_UNITS[w]):
-            compare("%s, %s" % (w, column.replace("_", " ")), n, count(e["main"][column]))
-        compare("%s, exit code of impact" % w, 3, e["impact_exit"])
-        compare("%s, units found only by their place" % w, [] if w == "P" else PREDICTED_BY_PLACE, e["by_place_only"])
+            # Without an answer every truly affected unit counts as missed, by the design; the rest was not measured.
+            compare("%s, %s" % (w, column.replace("_", " ")), n,
+                    "not run" if no_answer and column not in ("truly_affected", "missed") else
+                    count(e["main"][column]))
+        expected = sorted(CAUSES.get(w, ([], ""))[0])
+        if len(e["main"]["over_marked"]) == len(expected):  # another number is listed above
+            compare("%s, which units are over-marked" % w, expected, sorted(e["main"]["over_marked"]))
+        compare("%s, exit code of impact" % w, 3, "no usable answer" if no_answer else e["impact_exit"])
+        compare("%s, units found only by their place" % w, [] if w == "P" else PREDICTED_BY_PLACE,
+                "not run" if no_answer else e["by_place_only"])
         compare("%s, missed with digests alone" % w, PREDICTED_DIGEST_ONLY_MISSED[w], len(e["digest_only"]["missed"]))
         compare("%s, missed in the no-uri arm" % w, sorted(PREDICTED_NO_URI_MISSED[w]),
                 "not run" if e["no_uri_exit"] is None else sorted(e["no_uri"]["missed"]))
-        compare("%s, gaps that settle nothing (no_leverage)" % w, PREDICTED_NO_LEVERAGE[w], e["gaps"]["no_leverage"])
-        alone, suggestion = {}, None
+        no_audit = "error" in e["gaps"]
+        compare("%s, gaps that settle nothing (no_leverage)" % w, PREDICTED_NO_LEVERAGE[w],
+                "not run" if no_audit else e["gaps"]["no_leverage"])
+        alone, suggestion = {}, "not run" if no_audit else None
         for f in e["fills"]:
             what = filled(f, manifest)
             if "not_filled" in f:
@@ -99,17 +109,21 @@ def wrong_predictions(r, manifest):
                 alone.setdefault(" and ".join(what) or f["what"], []).append(got)
         for what in sorted(set(alone) | set(PREDICTED_ALONE[w])):
             # Two gaps may ask for the same record: both are listed, and that is not as predicted.
-            got = alone.get(what, ["no such gap"])
+            got = alone.get(what, ["not run" if no_audit else "no such gap"])
             compare("%s, filling %s alone (units, findings)" % (w, what), PREDICTED_ALONE[w].get(what, "no such gap"),
                     got[0] if len(got) == 1 else "%d gaps: %s" % (len(got), "; ".join(show(g) for g in got)))
         want = PREDICTED_SUGGESTION[w]
         if want is None:
             compare("%s, suggestion" % w, None, suggestion)
         else:
-            ok = suggestion is not None and suggestion[0] in (sorted([want[0], DAY1]), sorted([want[0], DAY2]))
+            ok = isinstance(suggestion, tuple) and suggestion[0] in (sorted([want[0], DAY1]), sorted([want[0], DAY2]))
             if not ok or suggestion[1] != want[1:]:
                 wrong.append(("%s, suggestion (units, findings)" % w, "the %s and one weather_features.csv, %s" % (
                     want[0], want[1:]), suggestion))
+        for f in e["fills"]:
+            if f.get("hit") is False and "error" not in f:  # the numbers can be right and the findings wrong
+                compare("%s, %s: exactly the findings the audit counts, and no other change" % (w, f["what"]),
+                        "yes", "no")
         if w in PREDICTED_ALL_DIGESTS:
             settled = r["all_digests"]["units_settled"][w]
             compare("%s, units settled with every digest added" % w, PREDICTED_ALL_DIGESTS[w],
@@ -212,6 +226,18 @@ def newly_wrong(r):
     return out
 
 
+def removed(r):
+    """["withdrawal, fill: findings"] for findings that a fill made disappear or cleared."""
+    out = []
+    for w, e in r["withdrawals"].items():
+        for f in e["fills"]:
+            gone = [e["names"].get(a, a) for a, (_, after) in f.get("changed", {}).items()
+                    if after in (None, "cleared")]
+            if gone:
+                out.append("- **%s**, %s: %s." % (w, f["what"], units(gone)))
+    return out
+
+
 def without_uri(r):
     """The sentences on the two weaker ways to measure, under the answers."""
     if r["errors"]["no-uri"]:
@@ -228,7 +254,7 @@ def all_digests(r):
     got = r["all_digests"]
     what = "every missing digest added at once (%s)" % plural(got["records"], "record")
     if all(u is None for u in got["units_settled"].values()):
-        out = "With %s, nothing could be measured." % what
+        out = "With %s, no unit counts could be measured." % what
     else:
         out = "With %s, the units that become affected are: %s." % (what, ", ".join(
             "%s under %s" % ("not measured" if u is None else len(u), w) for w, u in got["units_settled"].items()))
@@ -260,7 +286,8 @@ def report(r, manifest):
            + answer(r["question_2"]), "",
            "Both answers are about the main arm of this one pipeline. " + without_uri(r), "",
            "%s from the predictions; see [wrong predictions](#wrong-predictions)." % (
-               "Nothing differs" if not wrong else "%s" % plural(len(wrong), "result differs", "results differ")), "",
+               "Nothing that the report compares differs" if not wrong else
+               plural(len(wrong), "result differs", "results differ")), "",
            "## What was reported", "",
            "Counts are over the 21 units of the design: 11 tables and 10 files. The predicted number is in "
            "parentheses.", ""]
@@ -310,11 +337,15 @@ def report(r, manifest):
     if unranked:
         out += ["Not ranked by the audit, so without a prediction and not scored:", ""]
         out += table(["Withdrawn", "At", "Gap", "Reason given"], unranked)
+    gone = removed(r)
+    if gone:
+        out += ["**A fill took findings away**, which no prediction foresaw. They are no longer listed, or are "
+                "`cleared`:", ""] + gone + [""]
     worse = newly_wrong(r)
     if worse:
-        out += ["**Filling a gap does not remove over-marking, and can make it look more certain.** An import only "
-                "adds records. These units are not truly affected, and a fill moved them from needs review to "
-                "affected:", ""]
+        out += [("" if gone else "**Filling a gap does not remove over-marking, and can make it look more certain.** "
+                 "An import only adds records. ") + "These units are not truly affected, and a fill moved them from "
+                "needs review to affected:", ""]
         out += ["- **%s**: %s." % (w, units(u)) for w, u in worse.items()] + [""]
     out += [all_digests(r), ""]
 
