@@ -96,12 +96,32 @@ def with_digests(events, fills):
 
 # --- the tool's reports ------------------------------------------------------
 
+def _get(part, key):
+    """part[key] of a JSON report. A report without it cannot be used."""
+    if not isinstance(part, dict) or key not in part:
+        raise graph.ToolError("the report has no %s where the study reads it" % key)
+    return part[key]
+
+
+def _list(part, key):
+    """A list in a JSON report. The tool writes an empty one as null."""
+    items = _get(part, key)
+    if not isinstance(items, (list, type(None))):
+        raise graph.ToolError("%s in the report is not a list" % key)
+    return items or []
+
+
+def _statuses(result):
+    return {_get(f, "artifact"): _get(f, "status") for f in _list(result, "findings")}
+
+
 def _only(out, key):
-    """The one entry of a list in a JSON report. The tool writes an empty list as null."""
+    """The one entry of a list in a JSON report."""
     try:
-        items = json.loads(out)[key] or []
+        report = json.loads(out)
     except ValueError:
         raise graph.ToolError("the output is not JSON") from None
+    items = _list(report, key)
     if len(items) != 1:
         raise graph.ToolError("the report has %d %s, want 1 (the default policy)" % (len(items), key))
     return items[0]
@@ -114,11 +134,11 @@ def cleared(statuses):
 def impact(w, event, name=graph.GRAPH):
     """({artifact: status}, exit code) of `impact` on a graph."""
     rc, out = w.run(["impact", "-g", name, "-e", event, "-trust", graph.TRUST, "-format", "json"], allowed=(0, 3))
-    findings = _only(out, "results")["findings"] or []
-    unknown = sorted({str(f["status"]) for f in findings} - {"cleared", "needs_review", "affected"})
+    statuses = _statuses(_only(out, "results"))
+    unknown = sorted({str(s) for s in statuses.values()} - {"cleared", "needs_review", "affected"})
     if unknown:
         raise graph.ToolError("impact gives a status the study does not know: %s" % ", ".join(unknown))
-    return {f["artifact"]: f["status"] for f in findings}, rc
+    return statuses, rc
 
 
 def no_gaps(error):
@@ -132,17 +152,25 @@ def audit_gaps(w, event, statuses):
     _, out = w.run(["audit", "-g", graph.GRAPH, "-e", event, "-trust", graph.TRUST, "-format", "json"],
                    allowed=(0, 3, 4))
     policy = _only(out, "policies")
-    if {f["artifact"]: f["status"] for f in policy["findings"] or []} != statuses:
+    if _statuses(policy) != statuses:
         raise graph.ToolError("audit and impact give different findings for %s" % event)
-    gaps = policy.get("gaps") or {}
-    ranked = gaps.get("ranked") or []
+    # The tool leaves out "gaps", and in it "not_ranked" and "suggestion", when there is nothing to say.
+    gaps = policy.get("gaps", {"ranked": None, "no_leverage": 0})
+    ranked = _list(gaps, "ranked")
     for g in ranked:
+        _get(g, "gap"), _get(g, "at")
         # The list is cut at 20; a cut list could not be checked.
-        g["findings"] = g["findings"] or []
-        if len(g["findings"]) != g["settles_if_confirmed"]:
+        g["findings"] = _list(g, "findings")
+        if len(g["findings"]) != _get(g, "settles_if_confirmed"):
             raise graph.ToolError("a gap lists %d findings of %s" % (len(g["findings"]), g["settles_if_confirmed"]))
-    return {"ranked": ranked, "no_leverage": gaps.get("no_leverage", 0),
-            "not_ranked": gaps.get("not_ranked") or [], "suggestion": gaps.get("suggestion")}
+    not_ranked = _list(gaps, "not_ranked") if "not_ranked" in gaps else []
+    for g in not_ranked:
+        _get(g, "gap"), _get(g, "at"), _get(g, "reason")
+    suggestion = gaps.get("suggestion")
+    if suggestion is not None:
+        _list(suggestion, "gaps"), _get(suggestion, "settles")
+    return {"ranked": ranked, "no_leverage": _get(gaps, "no_leverage"), "not_ranked": not_ranked,
+            "suggestion": suggestion}
 
 
 # --- units -------------------------------------------------------------------
@@ -225,6 +253,11 @@ def changes(before, after):
     """({finding: [before, after]} for the findings there before, {new finding: status})."""
     return ({a: [s, after.get(a)] for a, s in sorted(before.items()) if after.get(a) != s},
             {a: s for a, s in sorted(after.items()) if a not in before})
+
+
+def taken_away(changed):
+    """The findings that are no longer listed, or are cleared."""
+    return [a for a, (_, after) in changed.items() if after in (None, "cleared")]
 
 
 def settled(changed):
@@ -423,7 +456,8 @@ def measure(binary, directory):
         result["left_out_edges"] = graph.left_out(w.graph())
         names = Names(original, places, graph.by_digest(w.graph()))
         everything = result["all_digests"] = {"records": len(missing), "verify": None, "left_out_edges": 0,
-                                              "errors": [], "units_settled": {d: None for d in WITHDRAWALS}}
+                                              "errors": [], "units_settled": {d: None for d in WITHDRAWALS},
+                                              "taken_away": {d: [] for d in WITHDRAWALS}}
         try:
             all_graph = w.fill(with_digests(producer_events, missing), "all")
             everything.update(verify=w.verify(all_graph), left_out_edges=graph.left_out(w.graph(all_graph)))
@@ -449,6 +483,8 @@ def measure(binary, directory):
                 if None not in (rc, e["impact_exit"]):
                     everything["units_settled"][d] = [u for u in UNITS if (
                         e["units"][u]["status"], after[u]["status"]) == ("needs_review", "affected")]
+                    # Not scored, but a sentence of the report would be false without it.
+                    everything["taken_away"][d] = taken_away(changes(before, found)[0])
             # Names for the report: the artifacts that are neither a unit nor a delivery keep their ID.
             shown = set(before) | {a for f in e["fills"] for a in f.get("new", {})}
             shown |= {g["at"][k] for g in e["gaps"]["ranked"] + e["gaps"]["not_ranked"]

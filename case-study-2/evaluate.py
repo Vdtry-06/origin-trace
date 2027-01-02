@@ -95,7 +95,7 @@ def wrong_predictions(r, manifest):
                 "not run" if e["no_uri_exit"] is None else sorted(e["no_uri"]["missed"]))
         no_audit = "error" in e["gaps"]
         compare("%s, gaps that settle nothing (no_leverage)" % w, PREDICTED_NO_LEVERAGE[w],
-                "not run" if no_audit else e["gaps"]["no_leverage"])
+                e["gaps"]["no_leverage"] if not no_audit else "not run" if no_answer else "no usable answer")
         alone, suggestion = {}, "not run" if no_audit else None
         for f in e["fills"]:
             what = filled(f, manifest)
@@ -124,9 +124,9 @@ def wrong_predictions(r, manifest):
             if f.get("hit") is False and "error" not in f:  # the numbers can be right and the findings wrong
                 compare("%s, %s: exactly the findings the audit counts, and no other change" % (w, f["what"]),
                         "yes", "no")
-        if w in PREDICTED_ALL_DIGESTS:
-            settled = r["all_digests"]["units_settled"][w]
-            compare("%s, units settled with every digest added" % w, PREDICTED_ALL_DIGESTS[w],
+        settled = r["all_digests"]["units_settled"][w]
+        if settled is None or w in PREDICTED_ALL_DIGESTS:
+            compare("%s, units settled with every digest added" % w, PREDICTED_ALL_DIGESTS.get(w, "no number given"),
                     "not run" if settled is None else len(settled))
     for column, n in PREDICTED_NO_URI_TOTALS.items():
         compare("no-uri arm, %s in total" % column.replace("_", " "), n,
@@ -230,11 +230,10 @@ def removed(r):
     """["withdrawal, fill: findings"] for findings that a fill made disappear or cleared."""
     out = []
     for w, e in r["withdrawals"].items():
-        for f in e["fills"]:
-            gone = [e["names"].get(a, a) for a, (_, after) in f.get("changed", {}).items()
-                    if after in (None, "cleared")]
-            if gone:
-                out.append("- **%s**, %s: %s." % (w, f["what"], units(gone)))
+        gone = [(f["what"], analysis.taken_away(f.get("changed", {}))) for f in e["fills"]]
+        gone.append(("every digest added", r["all_digests"]["taken_away"][w]))
+        out += ["- **%s**, %s: %s." % (w, what, units(e["names"].get(a, a) for a in found))
+                for what, found in gone if found]
     return out
 
 

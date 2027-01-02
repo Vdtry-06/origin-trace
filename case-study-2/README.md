@@ -1,6 +1,6 @@
 # Case study 2: how the code is laid out
 
-The question, the rules and the limits are in [DESIGN.md](DESIGN.md), and the expected results in [PREDICTIONS.md](PREDICTIONS.md). Both were fixed before this code was written. **Nothing has been measured yet.** The code is written and tested, but not frozen: until it is, no `impact` and no `audit` runs on a graph of this pipeline, and `analysis.py` refuses records of any months but the ones the design measures.
+The question, the rules and the limits are in [DESIGN.md](DESIGN.md), and the expected results in [PREDICTIONS.md](PREDICTIONS.md). Both were fixed before this code was written. **Nothing has been measured yet.** The code is frozen in the commit that adds the `study` period to the workflow; the measurement runs once, on that commit. Until then no `impact` and no `audit` runs on a graph of this pipeline, and `analysis.py` refuses records of any months but the ones the design measures.
 
 | File | What it does |
 |---|---|
@@ -18,9 +18,12 @@ The question, the rules and the limits are in [DESIGN.md](DESIGN.md), and the ex
 | `evaluate.py` | measures once, compares with the predictions and writes `docs/case-study-2.md`; `--check` repeats the analysis on the committed records |
 | `tests/` | tests that need no database; CI runs them on every commit. The tool runs on `examples/` only, and the whole measurement runs against a stand-in that answers what the predictions say |
 
-The workflow [case-study-2.yml](../.github/workflows/case-study-2.yml) runs the pipeline on the development months, March and April, in a job without an origin-trace binary. A second job signs, imports and verifies the records.
+The workflow [case-study-2.yml](../.github/workflows/case-study-2.yml) runs the pipeline in a job without an origin-trace binary. A second job signs the records. What follows depends on the period:
 
-To run it by hand, you need what the [end-to-end test](../e2e/README.md) needs, with its two virtualenvs, and the settings in the workflow's `env`:
+- `dev` (every pull request that changes the study, and the default by hand): the development months, March and April. The second job imports and verifies the records and runs no analysis.
+- `study` (by hand, on `main` only): January and February. **This is the measurement.** The second job runs `evaluate.py` and keeps the records, the results and the report as an artifact. They are committed in a pull request of their own.
+
+To run the development months on your own machine, you need what the [end-to-end test](../e2e/README.md) needs, with its two virtualenvs, and the settings in the workflow's `env`:
 
 ```sh
 python3 case-study-2/run.py dev cs2-out
