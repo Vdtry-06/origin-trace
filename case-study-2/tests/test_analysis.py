@@ -434,7 +434,9 @@ class Measure(unittest.TestCase):
 
     def test_json_without_the_expected_keys_is_an_error_of_the_tool(self):
         finding = {"artifact": "a", "status": "affected"}
-        gap = {"gap": "version_unknown", "at": {}, "findings": ["a"], "settles_if_confirmed": 1}
+        gap = {"gap": "version_unknown", "at": {"artifact": "p", "version": "v"}, "findings": ["a"],
+               "settles_if_confirmed": 1}
+        by_name = dict(gap, gap="by_name", at={"run": "r", "input": "i"})
 
         def without(d, key):
             return {k: v for k, v in d.items() if k != key}
@@ -446,7 +448,10 @@ class Measure(unittest.TestCase):
             w = mock.Mock(run=mock.Mock(return_value=(3, json.dumps(out))))
             return analysis.impact(w, "e") if of == "impact" else analysis.audit_gaps(w, "e", {"a": "affected"})
         self.assertEqual(ask({"results": [{"findings": [finding]}]}, "impact"), ({"a": "affected"}, 3))
+        good = audit(ranked=[gap, by_name], suggestion={"gaps": [0, 1], "settles": 1},
+                     not_ranked=[{"gap": "by_name", "at": {"input": "i"}, "reason": "why"}])
         self.assertEqual(ask(audit(), "audit")["ranked"], [gap])
+        self.assertEqual(ask(good, "audit")["ranked"], [gap, by_name])
         bad = [("impact", out) for out in (
             None, [], {}, {"results": {}}, {"results": [None]}, {"results": [{}]}, {"results": [{"findings": {}}]},
             {"results": [{"findings": [without(finding, "artifact")]}]},
@@ -456,7 +461,14 @@ class Measure(unittest.TestCase):
             audit(ranked=[without(gap, "gap")]), audit(ranked=[without(gap, "at")]),
             audit(ranked=[without(gap, "findings")]), audit(ranked=[without(gap, "settles_if_confirmed")]),
             audit(not_ranked=[{"gap": "g", "at": {}}]), audit(suggestion={"gaps": [0]}),
-            audit(suggestion={"settles": 1}))]
+            audit(suggestion={"settles": 1}), audit(no_leverage=None), audit(ranked=[dict(gap, findings=[None])]))]
+        bad += [("audit", audit(ranked=[dict(gap, at=at)])) for at in (
+            None, {}, {"artifact": "p"}, {"version": "v"}, {"artifact": "p", "version": None})]
+        bad += [("audit", audit(ranked=[dict(by_name, at=at)])) for at in ({"run": "r"}, {"input": "i"})]
+        bad += [("audit", audit(ranked=[dict(gap, gap=None)])), ("audit", audit(not_ranked=[
+            {"gap": "by_name", "at": None, "reason": "why"}]))]
+        bad += [("audit", audit(suggestion={"gaps": gaps, "settles": 1})) for gaps in (None, [], [1], [-1], ["0"])]
+        bad += [("audit", audit(suggestion={"gaps": [0], "settles": None}))]
         for of, out in bad:
             with self.subTest(of=of, out=out), self.assertRaises(graph.ToolError):
                 ask(out, of)
@@ -961,6 +973,18 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_main(root, "--check")[0], 1)
             os.remove(report)
             self.assertEqual(self.run_main(root, "--check")[0], 1)
+
+    def test_a_crash_of_the_report_keeps_the_results(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "results", "records"))
+            write_records(os.path.join(root, "results", "records"), *fake_records())
+            with mock.patch.object(evaluate, "report", side_effect=KeyError("bug")), self.assertRaises(KeyError):
+                self.run_main(root, "--commit", "abc")
+            with open(os.path.join(root, "results", "results.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["measured_with"], {"version": "v1", "commit": "abc", "run": ""})
+            rc, out = self.run_main(root, "--commit", "abc")
+            self.assertEqual(rc, 1)
+            self.assertIn("measures once", out)
 
     def test_dev_records_are_refused(self):
         original, truth, events = fake_records()

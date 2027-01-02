@@ -413,6 +413,11 @@ def built_from(binary):
     return info.get("vcs.revision"), info.get("vcs.modified") != "false"
 
 
+def write(path, content):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content)
+
+
 def compare_file(path, new):
     with open(path, encoding="utf-8", newline="") as f:
         old = f.read()
@@ -446,6 +451,8 @@ def main(argv):
         print("not measured: by its build information, the binary is not a clean build of origin-trace "
               "at %s" % a.commit, file=sys.stderr)
         return 1
+    if not a.check:  # before the analysis: nothing that can fail comes between it and its results
+        version = subprocess.run([a.bin, "version"], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
     directory = os.path.join(RESULTS, "records")
     try:
         r = analysis.measure(a.bin, directory)
@@ -456,17 +463,15 @@ def main(argv):
         with open(results, encoding="utf-8") as f:
             r["measured_with"] = json.load(f)["measured_with"]
     else:
-        version = subprocess.run([a.bin, "version"], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
         r["measured_with"] = {"version": version.strip(), "commit": a.commit, "run": a.run}
+        write(results, dump(r))  # before the report: a crash there must not cost the measurement
     with open(os.path.join(directory, "manifest.json"), encoding="utf-8") as f:
         text = report(r, json.load(f))
     if a.check:
         same = [compare_file(results, dump(r)), compare_file(REPORT, text)]
         print("case study 2: %s" % ("reproduced" if all(same) else "DIFFERENT from the committed results"))
         return 0 if all(same) else 1
-    for path, content in ((results, dump(r)), (REPORT, text)):
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
+    write(REPORT, text)
     print("question 1: %s; question 2: %s" % (r["question_1"][0], r["question_2"][0]))
     return 0
 

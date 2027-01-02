@@ -96,23 +96,35 @@ def with_digests(events, fills):
 
 # --- the tool's reports ------------------------------------------------------
 
-def _get(part, key):
-    """part[key] of a JSON report. A report without it cannot be used."""
+def _get(part, key, kind=object):
+    """part[key] of a JSON report. A report without it, or with another type there, cannot be used."""
     if not isinstance(part, dict) or key not in part:
         raise graph.ToolError("the report has no %s where the study reads it" % key)
+    if not isinstance(part[key], kind):
+        raise graph.ToolError("%s in the report has the wrong type" % key)
     return part[key]
 
 
-def _list(part, key):
+def _list(part, key, of=object):
     """A list in a JSON report. The tool writes an empty one as null."""
-    items = _get(part, key)
-    if not isinstance(items, (list, type(None))):
-        raise graph.ToolError("%s in the report is not a list" % key)
-    return items or []
+    items = _get(part, key, (list, type(None))) or []
+    if not all(isinstance(i, of) for i in items):
+        raise graph.ToolError("%s in the report has an entry of the wrong type" % key)
+    return items
 
 
 def _statuses(result):
-    return {_get(f, "artifact"): _get(f, "status") for f in _list(result, "findings")}
+    return {_get(f, "artifact", str): _get(f, "status") for f in _list(result, "findings")}
+
+
+# Where a gap sits: the keys records_for reads, by kind of gap. The tool leaves out the empty ones.
+GAP_AT = {"version_unknown": ("artifact", "version"), "by_name": ("run", "input")}
+
+
+def _gap(gap, ranked):
+    kind, at = _get(gap, "gap", str), _get(gap, "at", dict)
+    for key in set(at) | set(GAP_AT.get(kind, ()) if ranked else ()):
+        _get(at, key, str)
 
 
 def _only(out, key):
@@ -158,18 +170,22 @@ def audit_gaps(w, event, statuses):
     gaps = policy.get("gaps", {"ranked": None, "no_leverage": 0})
     ranked = _list(gaps, "ranked")
     for g in ranked:
-        _get(g, "gap"), _get(g, "at")
+        _gap(g, ranked=True)
         # The list is cut at 20; a cut list could not be checked.
-        g["findings"] = _list(g, "findings")
+        g["findings"] = _list(g, "findings", str)
         if len(g["findings"]) != _get(g, "settles_if_confirmed"):
             raise graph.ToolError("a gap lists %d findings of %s" % (len(g["findings"]), g["settles_if_confirmed"]))
     not_ranked = _list(gaps, "not_ranked") if "not_ranked" in gaps else []
     for g in not_ranked:
-        _get(g, "gap"), _get(g, "at"), _get(g, "reason")
+        _gap(g, ranked=False)
+        _get(g, "reason", str)
     suggestion = gaps.get("suggestion")
     if suggestion is not None:
-        _list(suggestion, "gaps"), _get(suggestion, "settles")
-    return {"ranked": ranked, "no_leverage": _get(gaps, "no_leverage"), "not_ranked": not_ranked,
+        _get(suggestion, "settles", int)
+        chosen = _list(suggestion, "gaps", int)
+        if not chosen or not all(0 <= i < len(ranked) for i in chosen):
+            raise graph.ToolError("the suggestion names no gap, or one that is not in the list")
+    return {"ranked": ranked, "no_leverage": _get(gaps, "no_leverage", int), "not_ranked": not_ranked,
             "suggestion": suggestion}
 
 

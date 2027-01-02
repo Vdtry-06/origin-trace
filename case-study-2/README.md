@@ -21,7 +21,7 @@ The question, the rules and the limits are in [DESIGN.md](DESIGN.md), and the ex
 The workflow [case-study-2.yml](../.github/workflows/case-study-2.yml) runs the pipeline in a job without an origin-trace binary. A second job signs the records. What follows depends on the period:
 
 - `dev` (every pull request that changes the study, and the default by hand): the development months, March and April. The second job imports and verifies the records and runs no analysis.
-- `study` (by hand, on `main` only): January and February. **This is the measurement.** The second job runs `evaluate.py` and keeps the records, the results and the report as an artifact. They are committed in a pull request of their own.
+- `study` (by hand, on `main` only): January and February. **This is the measurement.** The second job runs `evaluate.py` and keeps the records, the results and the report as an artifact. They are committed in a pull request of their own. The first attempt that writes `results.json` is the measurement: the workflow is not started again after it, and its jobs are not run again, whatever the answers are.
 
 To run the development months on your own machine, you need what the [end-to-end test](../e2e/README.md) needs, with its two virtualenvs, and the settings in the workflow's `env`:
 
