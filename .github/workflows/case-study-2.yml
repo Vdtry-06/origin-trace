@@ -1,12 +1,27 @@
 name: case-study-2
 # The pipeline and the ground truth of case study 2 on real tools (Airflow,
-# dbt, Postgres), on the development months (March and April). It runs by hand
-# and on pull requests that change the study. Nothing here measures: the
-# pipeline job has no origin-trace binary, and the records job signs, imports
-# and verifies, but runs no impact and no audit (case-study-2/DESIGN.md,
-# "Order of work").
+# dbt, Postgres). The pipeline job has no origin-trace binary.
+#
+# On pull requests that change the study, and by hand with the period "dev", it
+# uses the development months (March and April) and measures nothing: the
+# records job signs, imports and verifies, but runs no impact and no audit
+# (case-study-2/DESIGN.md, "Order of work").
+#
+# By hand with the period "study", on main only, it is the measurement: the
+# records job signs the records of January and February and runs evaluate.py.
+# It commits nothing: the results are an artifact of the run. It is meant to run
+# once, on the frozen commit; the report links to the run and its attempt.
+# GitHub does not enforce "once": the first attempt that writes results.json is
+# the measurement. Do not dispatch again or re-run its jobs, whatever the
+# answers are. Only an attempt that gave no results may be followed by another.
 on:
   workflow_dispatch:
+    inputs:
+      period:
+        description: "dev: March and April, no analysis. study: January and February, THE MEASUREMENT (once)."
+        type: choice
+        options: [dev, study]
+        default: dev
   pull_request:
     paths:
       - "case-study-2/**"
@@ -18,6 +33,8 @@ on:
       - ".github/workflows/case-study-2.yml"
 permissions:
   contents: read
+env:
+  PERIOD: ${{ inputs.period || 'dev' }} # a pull request has no inputs
 jobs:
   pipeline:
     runs-on: ubuntu-24.04
@@ -42,6 +59,11 @@ jobs:
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       AIRFLOW__OPENLINEAGE__NAMESPACE: cs2_airflow
     steps:
+      - name: the measurement runs on main only
+        if: env.PERIOD == 'study' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::the period study is the measurement; it runs on main only"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: paths and host name
         run: |
@@ -60,7 +82,7 @@ jobs:
           wait "$airflow"
           wait "$dbt"
       - name: run the pipeline seven times
-        run: python3 case-study-2/run.py dev "$OUT"
+        run: python3 case-study-2/run.py "$PERIOD" "$OUT"
       - name: records are as designed
         run: python3 case-study-2/check_events.py "$OUT/original"
       - name: ground truth
@@ -83,21 +105,51 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with the tags: the report names the version that was measured
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
+      - name: build
+        # Before any file is added to the checkout: evaluate.py accepts only a clean build of the commit.
+        run: |
+          version=$(git describe --tags --match 'v*')
+          go build -buildvcs=true -ldflags "-X main.version=$version" -o bin/origin-trace ./cmd/origin-trace
+          bin/origin-trace version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cs2-out
           path: cs2-out
       - name: sign the training steps
         run: |
-          go build -o bin/origin-trace ./cmd/origin-trace
-          python3 case-study-2/records.py bin/origin-trace cs2-out cs2-records
+          records=cs2-records
+          if [ "$PERIOD" = study ]; then records=case-study-2/results/records; fi
+          python3 case-study-2/records.py bin/origin-trace cs2-out "$records"
       - name: import and verify
+        # Not in the measurement: there, an error of the tool is a result, and evaluate.py keeps it.
+        if: env.PERIOD == 'dev'
         run: python3 case-study-2/graph.py bin/origin-trace cs2-records
+      - name: measure
+        if: env.PERIOD == 'study'
+        env:
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: python3 case-study-2/evaluate.py --bin bin/origin-trace --commit "$GITHUB_SHA" --run "$RUN"
+      - name: keep the results
+        # Before the check below, and also after a crash: the records are needed to find its cause.
+        if: always() && env.PERIOD == 'study'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cs2-results
+          path: |
+            case-study-2/results
+            docs/case-study-2.md
+          retention-days: 90
+      - name: the analysis gives the same again
+        if: env.PERIOD == 'study'
+        run: python3 case-study-2/evaluate.py --bin bin/origin-trace --check
       - name: keep the records
+        if: env.PERIOD == 'dev'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cs2-records

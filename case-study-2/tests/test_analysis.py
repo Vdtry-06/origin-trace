@@ -432,6 +432,47 @@ class Measure(unittest.TestCase):
             with self.assertRaisesRegex(graph.ToolError, "not JSON"):
                 ask()
 
+    def test_json_without_the_expected_keys_is_an_error_of_the_tool(self):
+        finding = {"artifact": "a", "status": "affected"}
+        gap = {"gap": "version_unknown", "at": {"artifact": "p", "version": "v"}, "findings": ["a"],
+               "settles_if_confirmed": 1}
+        by_name = dict(gap, gap="by_name", at={"run": "r", "input": "i"})
+
+        def without(d, key):
+            return {k: v for k, v in d.items() if k != key}
+
+        def audit(**gaps):
+            return {"policies": [{"findings": [finding], "gaps": dict({"ranked": [gap], "no_leverage": 0}, **gaps)}]}
+
+        def ask(out, of):
+            w = mock.Mock(run=mock.Mock(return_value=(3, json.dumps(out))))
+            return analysis.impact(w, "e") if of == "impact" else analysis.audit_gaps(w, "e", {"a": "affected"})
+        self.assertEqual(ask({"results": [{"findings": [finding]}]}, "impact"), ({"a": "affected"}, 3))
+        good = audit(ranked=[gap, by_name], suggestion={"gaps": [0, 1], "settles": 1},
+                     not_ranked=[{"gap": "by_name", "at": {"input": "i"}, "reason": "why"}])
+        self.assertEqual(ask(audit(), "audit")["ranked"], [gap])
+        self.assertEqual(ask(good, "audit")["ranked"], [gap, by_name])
+        bad = [("impact", out) for out in (
+            None, [], {}, {"results": {}}, {"results": [None]}, {"results": [{}]}, {"results": [{"findings": {}}]},
+            {"results": [{"findings": [without(finding, "artifact")]}]},
+            {"results": [{"findings": [without(finding, "status")]}]})]
+        bad += [("audit", out) for out in (
+            None, {}, {"policies": [{}]}, {"policies": [{"findings": [finding], "gaps": {}}]},
+            audit(ranked=[without(gap, "gap")]), audit(ranked=[without(gap, "at")]),
+            audit(ranked=[without(gap, "findings")]), audit(ranked=[without(gap, "settles_if_confirmed")]),
+            audit(not_ranked=[{"gap": "g", "at": {}}]), audit(suggestion={"gaps": [0]}),
+            audit(suggestion={"settles": 1}), audit(no_leverage=None), audit(ranked=[dict(gap, findings=[None])]))]
+        bad += [("audit", audit(ranked=[dict(gap, at=at)])) for at in (
+            None, {}, {"artifact": "p"}, {"version": "v"}, {"artifact": "p", "version": None})]
+        bad += [("audit", audit(ranked=[dict(by_name, at=at)])) for at in ({"run": "r"}, {"input": "i"})]
+        bad += [("audit", audit(ranked=[dict(gap, gap=None)])), ("audit", audit(not_ranked=[
+            {"gap": "by_name", "at": None, "reason": "why"}]))]
+        bad += [("audit", audit(suggestion={"gaps": gaps, "settles": 1})) for gaps in (None, [], [1], [-1], ["0"])]
+        bad += [("audit", audit(suggestion={"gaps": [0], "settles": None}))]
+        for of, out in bad:
+            with self.subTest(of=of, out=out), self.assertRaises(graph.ToolError):
+                ask(out, of)
+
     def test_a_failed_audit_predicts_nothing(self):
         def change(kind, w, filled, value):
             if kind == "gaps" and w == "F2":
@@ -442,7 +483,9 @@ class Measure(unittest.TestCase):
         text = evaluate.report(r, original)
         self.assertIn("Hits: 8 of 8.", text)
         wrong = {what: got for what, _, got in evaluate.wrong_predictions(r, original)}
-        self.assertEqual((len(wrong), set(wrong.values())), (5, {"not run"}))  # 3 fills, suggestion, no_leverage
+        # The audit ran, so its own count is not "not run"; the 3 fills and the suggestion are.
+        self.assertEqual(wrong.pop("F2, gaps that settle nothing (no_leverage)"), "no usable answer")
+        self.assertEqual((len(wrong), set(wrong.values())), (4, {"not run"}))
         self.assertNotIn("no such gap", text)
 
     def test_a_failed_impact_measures_no_counts(self):
@@ -534,6 +577,32 @@ class Measure(unittest.TestCase):
         self.assertIn("| F2, units settled with every digest added | 15 | not run |", text)
         text = evaluate.report(*measure(one))
         self.assertIn("2 under F1, not measured under F2, 0 under P, 9 under W, 2 under X. Errors: F2: boom.", text)
+
+    def test_an_error_with_every_digest_is_a_wrong_prediction_under_p_too(self):
+        # P has no predicted number there, but the error alone answers question 2 with no.
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "P" and len(filled) == 4:
+                raise graph.ToolError("boom")
+            return value
+        r, original = measure(change)
+        self.assertEqual(r["question_2"], ["no", ["every digest added: P: boom"]])
+        self.assertEqual(evaluate.wrong_predictions(r, original),
+                         [("P, units settled with every digest added", "no number given", "not run")])
+
+    def test_a_finding_that_every_digest_takes_away_is_reported(self):
+        for status in (None, "cleared"):
+            def change(kind, w, filled, value, status=status):
+                if kind == "impact" and w == "F2" and len(filled) == 4:
+                    value[short(sha("day1/scores.csv"))] = status
+                    if status is None:
+                        del value[short(sha("day1/scores.csv"))]
+                return value
+            r, original = measure(change)
+            self.assertEqual(r["question_2"][0], "yes")  # reported, not scored
+            text = evaluate.report(r, original)
+            self.assertIn("**A fill took findings away**", text)
+            self.assertIn("- **F2**, every digest added: `day1/scores.csv`.", text)
+            self.assertNotIn("does not remove over-marking", text)
 
     def test_a_finding_cleared_by_a_fill_is_reported(self):
         def change(kind, w, filled, value):
@@ -904,6 +973,18 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_main(root, "--check")[0], 1)
             os.remove(report)
             self.assertEqual(self.run_main(root, "--check")[0], 1)
+
+    def test_a_crash_of_the_report_keeps_the_results(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "results", "records"))
+            write_records(os.path.join(root, "results", "records"), *fake_records())
+            with mock.patch.object(evaluate, "report", side_effect=KeyError("bug")), self.assertRaises(KeyError):
+                self.run_main(root, "--commit", "abc")
+            with open(os.path.join(root, "results", "results.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["measured_with"], {"version": "v1", "commit": "abc", "run": ""})
+            rc, out = self.run_main(root, "--commit", "abc")
+            self.assertEqual(rc, 1)
+            self.assertIn("measures once", out)
 
     def test_dev_records_are_refused(self):
         original, truth, events = fake_records()
