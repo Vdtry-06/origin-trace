@@ -19,7 +19,6 @@ import subprocess
 import sys
 
 import analysis
-import graph
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
@@ -89,14 +88,19 @@ def wrong_predictions(r, manifest):
         alone, suggestion = {}, None
         for f in e["fills"]:
             what = filled(f, manifest)
-            got = (len(f["units_settled"]), f["predicted"]) if "hit" in f else "not filled: " + f["not_filled"]
+            if "not_filled" in f:
+                got = "not filled: " + f["not_filled"]
+            else:
+                got = "failed: " + f["error"] if "error" in f else (len(f["units_settled"]), f["predicted"])
             if f["what"] == "suggestion":
                 suggestion = (what, got)
             else:
-                alone[" and ".join(what) or f["what"]] = got
+                alone.setdefault(" and ".join(what) or f["what"], []).append(got)
         for what in sorted(set(alone) | set(PREDICTED_ALONE[w])):
+            # Two gaps may ask for the same record: both are listed, and that is not as predicted.
+            got = alone.get(what, ["no such gap"])
             compare("%s, filling %s alone (units, findings)" % (w, what), PREDICTED_ALONE[w].get(what, "no such gap"),
-                    alone.get(what, "no such gap"))
+                    got[0] if len(got) == 1 else "%d gaps: %s" % (len(got), "; ".join(show(g) for g in got)))
         want = PREDICTED_SUGGESTION[w]
         if want is None:
             compare("%s, suggestion" % w, None, suggestion)
@@ -116,7 +120,7 @@ def wrong_predictions(r, manifest):
     codes += [("%s, %s" % (w, f["what"]), f["verify"]) for w, e in r["withdrawals"].items() for f in e["fills"]
               if "verify" in f]
     for what, code in codes:
-        compare("exit code of verify, " + what, 0, code)
+        compare("exit code of verify, " + what, 0, "not run" if code is None else code)
     return wrong
 
 
@@ -168,10 +172,23 @@ def fill_rows(r, manifest):
             if "hit" not in f:
                 rows.append((w, what, f["predicted"], "not filled: " + f["not_filled"], "-", "-", "not scored"))
                 continue
+            if "error" in f:
+                rows.append((w, what, f["predicted"], "failed: " + f["error"], "-", "-", "**miss**"))
+                continue
             rows.append((w, what, f["predicted"], len([c for c in f["changed"].values()
                                                        if c == ["needs_review", "affected"]]),
                          len(f["units_settled"]), len(f["new"]), "hit" if f["hit"] else "**miss**"))
     return rows
+
+
+def cleared_note(r):
+    wrong = total(r, "main", "wrong_cleared")
+    every = sum(m["status"] == "cleared" for e in r["withdrawals"].values() for m in e["units"].values())
+    if not every:
+        return ("Wrongly cleared: 0. This is not evidence: no influence is measured in this study, so nothing can be "
+                "cleared.")
+    return ("**Wrongly cleared: %d**, also counted as missed. In all, %s reported as `cleared`. The design expected "
+            "none, because no influence is measured in this study." % (wrong, plural(every, "unit is", "units are")))
 
 
 def newly_wrong(r):
@@ -196,7 +213,8 @@ def report(r, manifest):
            "predictions were reviewed and committed before the pipeline was built: "
            "[design](../case-study-2/DESIGN.md), [predictions](../case-study-2/PREDICTIONS.md).", "",
            "Measured with origin-trace `%s`, commit `%s`%s. CI runs the analysis again on the committed records and "
-           "fails on any difference; it does not repeat the pipeline or the ground truth." % (
+           "fails on any difference. It does not repeat the pipeline or the ground truth, and it does not check the "
+           "version and the commit given here." % (
                tool["version"], tool["commit"], ", in [this run](%s)" % tool["run"] if tool.get("run") else ""), "",
            "## Answers", "",
            "1. When a source is withdrawn, is every truly affected output reported as `affected` or `needs_review`? "
@@ -220,9 +238,7 @@ def report(r, manifest):
                                                             sum(p[i] for p in PREDICTED_UNITS.values()))
                                                 for i, c in enumerate(COLUMNS)])
     out += table(["Withdrawn", "Truly affected", "Tool: affected", "Tool: needs review", "Over-marked", "Missed"], rows)
-    cleared = total(r, "main", "wrong_cleared")
-    out += ["Wrongly cleared: %d. This is not evidence: no influence is measured in this study, so nothing can be "
-            "cleared." % cleared, ""]
+    out += [cleared_note(r), ""]
     out += ["**Over-marked** units are not truly affected, but the tool lists them:", ""]
     notes = [line for w, e in w_all.items() for line in over_marked(w, e)]
     out += (notes or ["- none"]) + [""]
@@ -237,8 +253,9 @@ def report(r, manifest):
         "agree on every unit" if not differ else "differ on " + "; ".join(differ)), ""]
 
     out += ["## Gaps", "",
-            "Each gap the audit ranks is filled alone, in a copy of the graph, by importing the original event again "
-            "with the digest added. So is the combination the audit suggests. \"Predicted\" and \"settled\" count "
+            "To fill a gap, the original event is imported again into a copy of the graph, with the digest added. This "
+            "is tried for each gap the audit ranks, alone, and for the combination the audit suggests. A gap that no "
+            "record of the study fills is listed with the reason. \"Predicted\" and \"settled\" count "
             "findings that go from needs review to affected. A hit needs exactly the predicted findings (for the "
             "suggestion, their number) and no other change.", ""]
     rows = fill_rows(r, manifest)
@@ -248,7 +265,8 @@ def report(r, manifest):
     scored = sum("hit" in f for e in w_all.values() for f in e["fills"])
     out += ["Hits: %d of %d." % (hits, scored), ""]
     out += ["Counted by the audit as settling nothing on their own (`no_leverage`): %s." % ", ".join(
-        "%d under %s" % (e["gaps"]["no_leverage"], w) for w, e in w_all.items()), ""]
+        "%s under %s" % ("no count" if e["gaps"]["no_leverage"] is None else e["gaps"]["no_leverage"], w)
+        for w, e in w_all.items()), ""]
     unranked = [(w, e["names"].get(g["at"].get("artifact", ""), g["at"].get("artifact", "-")), g["gap"], g["reason"])
                 for w, e in w_all.items() for g in e["gaps"]["not_ranked"]]
     if unranked:
@@ -261,8 +279,9 @@ def report(r, manifest):
                 "affected:", ""]
         out += ["- **%s**: %s." % (w, units(u)) for w, u in worse.items()] + [""]
     settled = r["all_digests"]["units_settled"]
-    out += ["With every missing digest added at once (%s), the units that become affected are: %s. The audit gives no "
-            "number for this, so it is not scored." % (
+    out += ["With every missing digest added at once (%s), the units that become affected are: %s. The audit gives "
+            "no number for this, so the units are not scored; an error, or a `verify` that does not exit 0, still "
+            "counts as a failure." % (
                 plural(r["all_digests"]["records"], "record"),
                 ", ".join("%d under %s" % (len(u), w) for w, u in settled.items())), ""]
 
@@ -275,6 +294,8 @@ def report(r, manifest):
                    "%d%s" % (len(e["no_uri"]["missed"]),
                              ": " + units(e["no_uri"]["missed"]) if e["no_uri"]["missed"] else ""))
                   for w, e in w_all.items()])
+    if r["errors"]["no-uri"]:
+        out += ["Errors in this arm: %s." % "; ".join(r["errors"]["no-uri"]), ""]
     out += ["## Wrong predictions", ""]
     if wrong:
         out += table(["What", "Predicted", "Measured"], [(a, show(b), show(c)) for a, b, c in wrong])
@@ -314,6 +335,13 @@ def dump(value):
     return json.dumps(value, indent=1, sort_keys=True) + "\n"
 
 
+def built_from(binary):
+    """(commit, were there local changes) from the build information Go puts into a binary."""
+    out = subprocess.run(["go", "version", "-m", binary], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+    info = dict(line.split("\t")[2].split("=", 1) for line in out.splitlines() if line.startswith("\tbuild\t"))
+    return info.get("vcs.revision"), info.get("vcs.modified") != "false"
+
+
 def compare_file(path, new):
     with open(path, encoding="utf-8", newline="") as f:
         old = f.read()
@@ -327,7 +355,7 @@ def main(argv):
     p = argparse.ArgumentParser(description="Measure case study 2 and write its report.")
     p.add_argument("--bin", required=True, help="the origin-trace binary")
     p.add_argument("--check", action="store_true", help="fail if the committed results or report would change")
-    p.add_argument("--commit", help="the commit the binary was built from (needed to measure)")
+    p.add_argument("--commit", help="the full SHA of the commit the binary was built from (needed to measure)")
     p.add_argument("--run", default="", help="where it was measured, as a link")
     a = p.parse_args(argv)
     if a.check == bool(a.commit):
@@ -343,10 +371,14 @@ def main(argv):
     if not a.check and (os.path.exists(results) or there[1]):
         print("case study 2: already measured; the design measures once", file=sys.stderr)
         return 1
+    if not a.check and built_from(a.bin) != (a.commit, False):
+        print("not measured: by its build information, the binary is not a clean build of %s" % a.commit,
+              file=sys.stderr)
+        return 1
     directory = os.path.join(RESULTS, "records")
     try:
         r = analysis.measure(a.bin, directory)
-    except (analysis.Refused, graph.ToolError) as e:
+    except analysis.Refused as e:
         print("not measured: %s" % e, file=sys.stderr)
         return 1
     if a.check:

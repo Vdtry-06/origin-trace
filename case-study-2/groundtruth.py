@@ -18,6 +18,7 @@ Standard library only, and no module of this study: a test checks the imports
 and the files opened.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -80,6 +81,11 @@ def sha(manifest, unit):
     return None if u is None else u["sha256"]
 
 
+def fingerprint(manifest):
+    """Names the original run, so that its records are not scored against the ground truth of another one."""
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def compute(runs):
     original, control = runs["original"], runs["control"]
     missing = [u for u in UNITS if sha(original, u) is None]
@@ -96,7 +102,7 @@ def compute(runs):
                 raise Invalid("run %s: %s names %s, which cannot reach it" % (name, u, sorted(named - reaches(u))))
             if name in named:
                 raise Invalid("run %s: %s still names the withdrawn delivery" % (name, u))
-    result = {"period": original["period"], "units": UNITS, "withdrawals": {}}
+    result = {"period": original["period"], "manifest": fingerprint(original), "units": UNITS, "withdrawals": {}}
     for w in WITHDRAWALS:
         if runs[w]["period"] != original["period"]:
             raise Invalid("run %s is of another period" % w)

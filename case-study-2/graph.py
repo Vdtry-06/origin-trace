@@ -23,7 +23,7 @@ TRUST, GRAPH = "trust-root.json", "lineage-graph.json"
 
 
 class ToolError(Exception):
-    """origin-trace did not exit as expected."""
+    """origin-trace failed, or gave an answer the analysis cannot use."""
 
 
 class Workspace:
@@ -48,10 +48,13 @@ class Workspace:
             f.write(json.dumps(value, indent=1) + "\n")
 
     def run(self, args, allowed=(0,)):
+        """(exit code, output); allowed=None takes any exit code."""
         r = subprocess.run([self.binary] + args, cwd=self.path, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if r.returncode not in allowed:
-            raise ToolError("origin-trace %s: exit %d\n%s" % (
-                " ".join(args[:2]), r.returncode, r.stderr.decode("utf-8", "replace")))
+        if allowed is not None and r.returncode not in allowed:
+            # One line, because it may end up in a table of the report.
+            why = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no message"])[0]
+            raise ToolError("origin-trace %s: exit %d: %s" % (
+                " ".join(args[:2 if args[0] == "import" else 1]), r.returncode, why.replace("|", "/")))
         return r.returncode, r.stdout.decode("utf-8")
 
     def graph(self, name=GRAPH):
@@ -59,8 +62,8 @@ class Workspace:
             return json.load(f)
 
     def verify(self, graph=GRAPH):
-        """The exit code of verify: 0, or 4 when the graph claims more than its records."""
-        return self.run(["verify", "-g", graph, "-trust", TRUST], allowed=(0, 4))[0]
+        """The exit code of verify. Any other than 0 is a failure (DESIGN.md), so none stops the analysis."""
+        return self.run(["verify", "-g", graph, "-trust", TRUST], allowed=None)[0]
 
     def fill(self, events, name):
         """Import events into a copy of the graph; return the copy's name."""
@@ -70,6 +73,25 @@ class Workspace:
                 f.write(json.dumps(ev, sort_keys=True) + "\n")
         self.run(["import", "openlineage", source, "-into", GRAPH, "-o", graph])
         return graph
+
+
+class Broken:
+    """Stands for an arm the tool could not import: it has an empty graph, and nothing can be run on it."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def run(self, args, allowed=(0,)):
+        raise self.error
+
+    def graph(self, name=GRAPH):
+        return {"artifacts": [], "edges": []}
+
+    def verify(self, graph=GRAPH):
+        return None  # not run
+
+    def fill(self, events, name):
+        raise self.error
 
 
 def left_out(graph):
@@ -82,18 +104,24 @@ def by_digest(graph):
 
 
 def check(graph, original, arm):
-    """Problems of a graph that would make the analysis meaningless, as a list."""
+    """What a graph lacks of the records it was made from, as a list."""
     problems = []
     if left_out(graph):
         problems.append("%d edges are in left_out_edges" % left_out(graph))
     ids = by_digest(graph)
     edges = {(e["from"], e["to"]): e for e in graph["edges"]}
+    series = {a["id"]: {s["series"] for s in a.get("series") or []} for a in graph["artifacts"]}
     for day, kind, source, output in records.trainings(original):
         e = edges.get((ids.get(source["sha256"]), ids.get(output["sha256"])))
         if e is None:
             problems.append("%s: no edge for train %s of day %d" % (arm, kind, day))
         elif {ev.get("verification") for ev in e["evidence"]} != {"valid"}:
             problems.append("%s: train %s of day %d has evidence without a valid signature" % (arm, kind, day))
+        # Only the attestation can link the weather export to its place: its own record has no digest.
+        linked = "file://" + source["path"] in series.get(ids.get(source["sha256"]), ())
+        if kind == "weather" and linked != (arm == "main"):
+            problems.append("%s: the input of train %s of day %d is %s its place" % (
+                arm, kind, day, "linked to" if linked else "not linked to"))
     for name, d in sorted(original["deliveries"].items()):
         if d["sha256"] not in ids:
             problems.append("%s: no artifact has the digest of delivery %s" % (arm, name))

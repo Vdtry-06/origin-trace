@@ -165,3 +165,8 @@ All Python stays in `case-study-2/`. The Go module gets no new dependency. The d
   - Question 2 is also "not answered" when the audit ranks gaps for one of F1, F2, W and X but none of them can be filled, because then no prediction was tested there. A ranked gap that cannot be filled is listed with the reason.
   - A version of `weather_features.csv` that the audit lists under `not_ranked` is not filled: such a gap carries no prediction.
   - Each attestation is a file of its own, and the public key is kept as `public-key.pem`. The analysis writes the trust file from it.
+  - An error of the tool does not stop the measurement. It is kept with its message and counts as a failure: of question 1 if, in the main arm, the import or `impact` fails, or an edge, a valid signature or a delivery is missing from the graph; of question 2 if the audit, or the import, `impact` or `verify` of a fill, fails. After a failed `impact`, every truly affected unit counts as missed. Errors of the no-uri arm are reported and decide nothing. A crash of the study's own code gives no result; it is listed here with its fix.
+  - `left_out_edges` must be empty after every fill as well. If it is not, question 2 is "not answered", unless there is a failure.
+  - If some ranked gaps can be filled and others cannot, a "yes" to question 2 says how many predictions were not tested.
+  - The report gives a cause only for the over-marked units the predictions foresaw. Any other is listed as having no cause foreseen.
+  - The first paragraph of this page was true when it was written. The pipeline has been built since (#217); nothing has been measured.

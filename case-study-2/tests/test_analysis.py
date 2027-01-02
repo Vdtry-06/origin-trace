@@ -113,7 +113,7 @@ def fake_records():
               file_ds("scores/scores.csv", path("scores.csv")["sha256"])))
     original = {"period": "study", "deliveries": deliveries, "steps": steps,
                 "units": {u: {"sha256": sha(u)} for u in groundtruth.UNITS}}
-    truth = {"period": "study", "withdrawals": {
+    truth = {"period": "study", "manifest": groundtruth.fingerprint(original), "withdrawals": {
         w: {"delivery_sha256": sha(w), "criteria_differ": [],
             "units": {u: {"affected": u in TRUTH[w]} for u in groundtruth.UNITS}} for w in groundtruth.WITHDRAWALS}}
     return original, truth, events
@@ -173,6 +173,10 @@ class FakeTool:
         edges = [{"from": short(s["sha256"]), "to": short(o["sha256"]), "evidence": [{"verification": "valid"}]}
                  for _, _, s, o in records.trainings(self.original)]
         g = {"artifacts": [{"id": short(d), "digests": {"sha256": d}} for d in digests], "edges": edges}
+        if self.arm == "main":
+            for a in g["artifacts"]:
+                if a["id"] in map(short, DAY_SHA.values()):
+                    a["series"] = [{"series": WEATHER_PLACE}]
         return self.change("graph", None, self.filled[name], g)
 
     def verify(self, name=GRAPH):
@@ -184,6 +188,7 @@ class FakeTool:
         added = {d["facets"][check_events.FACET]["sha256"] for e in events for d in e["inputs"] + e["outputs"]
                  if d["facets"]}
         self.filled[name] = frozenset(added & known)
+        self.change("fill", self.arm, self.filled[name], None)
         return name
 
     def run(self, args, allowed=(0,)):
@@ -310,7 +315,10 @@ class Measure(unittest.TestCase):
             return {"ranked": [], "no_leverage": 2} if kind == "gaps" and w == "F1" else value
 
         def left_out(kind, w, filled, value):
-            return dict(value, left_out_edges=[{}]) if kind == "graph" else value
+            return dict(value, left_out_edges=[{}]) if kind == "graph" and not filled else value
+
+        def left_out_later(kind, w, filled, value):
+            return dict(value, left_out_edges=[{}]) if kind == "graph" and filled == {sha("W")} else value
 
         def no_record(kind, w, filled, value):
             if kind == "gaps" and w == "X":
@@ -318,10 +326,136 @@ class Measure(unittest.TestCase):
                     g["at"]["artifact"] = "file:///elsewhere"
             return value
         for change, why in ((no_gaps, "F1: the audit ranks no gap"), (left_out, "1 edges are in left_out_edges"),
+                            (left_out_later, "W, gap 1: 1 edges are in left_out_edges"),
                             (no_record, "X: no ranked gap could be filled")):
             r, original = measure(change)
             self.assertEqual(r["question_2"], ["not answered", [why]])
             evaluate.report(r, original)
+
+    def test_a_yes_says_what_was_not_tested(self):
+        def change(kind, w, filled, value):
+            if kind == "gaps" and w in ("F1", "F2"):
+                value["ranked"][1]["at"]["artifact"] = "file:///elsewhere"
+            return value
+        r, original = measure(change)
+        # Two gaps, and the suggestion of F2, which needs one of them.
+        self.assertEqual(r["question_2"], ["yes", ["but 3 of the audit's 10 predictions could not be tested"]])
+        self.assertNotIn("units_settled", r["withdrawals"]["F2"]["fills"][2])
+        text = evaluate.report(r, original)
+        self.assertIn("**yes**: but 3 of the audit's 10 predictions could not be tested.", text)
+        self.assertIn("| F2 | the suggestion: ", text)
+        self.assertIn("not filled: one of its gaps cannot be filled", text)
+
+    def test_an_error_of_the_tool_is_a_failure_and_is_kept(self):
+        boom = graph.ToolError("origin-trace x: exit 1: boom")
+
+        def fails(want_kind, want_w, want_filled):
+            def change(kind, w, filled, value):
+                if (kind, w, filled) == (want_kind, want_w, want_filled):
+                    raise boom
+                return value
+            return change
+        none, everything = frozenset(), frozenset([sha("F2"), sha("W")] + list(DAY_SHA.values()))
+        for change, answers, why, says in (
+                # An import that refuses the record a gap asks for.
+                (fails("fill", "main", {sha("F2")}), ("yes", "no"), "F2, gap 1: %s" % boom, "failed: %s" % boom),
+                (fails("fill", "main", everything), ("yes", "no"), "every digest added: %s" % boom, "**no**: every"),
+                (fails("impact", "W", {sha("W")}), ("yes", "no"), "W, gap 1: %s" % boom, "failed: %s" % boom),
+                (fails("impact", "W", everything), ("yes", "no"), "every digest added: W: %s" % boom, "**no**: every"),
+                (fails("gaps", "P", None), ("yes", "no"), "P, audit: %s" % boom, "no count under P"),
+                (fails("impact", "P", none), ("no", "no"), "P, audit: not run, because impact failed",
+                 "**no**: P: %s; P: landing.planes missed" % boom)):
+            r, original = measure(change)
+            self.assertEqual((r["question_1"][0], r["question_2"][0]), answers)
+            self.assertIn(why, r["question_2"][1])
+            self.assertIn(says, evaluate.report(r, original))
+            self.assertTrue(evaluate.wrong_predictions(r, original))
+
+    def test_an_arm_that_cannot_be_imported(self):
+        for broken, answers, missed in (("main", ("no", "no"), 45), ("no-uri", ("yes", "yes"), 0)):
+            def init(self, binary, source, arm, path, broken=broken):
+                if arm == broken:
+                    raise graph.ToolError("origin-trace import intoto: exit 1: boom")
+                FakeTool.__init__(self, binary, source, arm, path)
+            original, truth, events = fake_records()
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(graph, "Workspace", type("Tool", (FakeTool,), {"__init__": init})):
+                write_records(d, original, truth, events)
+                r = analysis.measure("unused", d)
+            r["measured_with"] = {"version": "v", "commit": "c", "run": ""}
+            self.assertEqual((r["question_1"][0], r["question_2"][0]), answers)
+            self.assertEqual(evaluate.total(r, "main", "missed"), missed)
+            self.assertEqual(r["errors"][broken][0], "origin-trace import intoto: exit 1: boom")
+            text = evaluate.report(r, original)
+            self.assertIn("exit 1: boom", text)
+            self.assertIn("| exit code of verify, %s arm | 0 | not run |" % broken, text)
+            self.assertEqual("Errors in this arm: origin-trace import" in text, broken == "no-uri")
+
+    def test_a_lost_edge_is_a_failure_of_question_1(self):
+        def change(kind, w, filled, value):
+            if kind == "graph" and "series" in value["artifacts"][1]:  # the main arm
+                value["edges"].pop()
+            return value
+        r, _ = measure(change)
+        self.assertEqual(r["question_1"], ["no", ["main: no edge for train weather of day 2"]])
+
+    def test_any_exit_code_of_verify_is_kept(self):
+        def change(kind, w, filled, value):
+            return 1 if kind == "verify" and w == "main" and not filled else value
+        self.assertEqual(measure(change)[0]["question_1"], ["no", ["verify exits 1"]])
+
+    def test_an_unknown_status_is_an_error(self):
+        def change(kind, w, filled, value):
+            if kind == "impact" and w == "P":
+                value[PREFIX + "raw.planes"] = "maybe"
+            return value
+        r, _ = measure(change)
+        self.assertEqual(r["question_1"][1][0], "P: impact gives a status the study does not know: maybe")
+
+    def test_what_the_report_says_about_clearing(self):
+        self.assertIn("Wrongly cleared: 0. This is not evidence", evaluate.report(*measure()))
+        for unit, wrong in (("raw.planes", 1), ("raw.weather", 0)):
+            def change(kind, w, filled, value, unit=unit):
+                if kind == "impact" and w == "P":
+                    value[PREFIX + unit] = "cleared"
+                return value
+            text = evaluate.report(*measure(change))
+            self.assertNotIn("nothing can be cleared", text)
+            self.assertIn("**Wrongly cleared: %d**, also counted as missed. In all, 1 unit is reported" % wrong, text)
+
+    def test_every_withdrawal_with_a_predicted_gap_needs_one(self):
+        for name in ("F1", "F2", "W", "X"):
+            def change(kind, w, filled, value, name=name):
+                return {"ranked": [], "no_leverage": 0} if kind == "gaps" and w == name else value
+            self.assertEqual(measure(change)[0]["question_2"], ["not answered", [name + ": the audit ranks no gap"]])
+
+    def test_differences_that_decide_nothing_are_still_wrong_predictions(self):
+        def more_leverage(kind, w, filled, value):
+            return dict(value, no_leverage=7) if kind == "gaps" and w == "F1" else value
+
+        def one_more_place(kind, w, filled, value):
+            if kind == "impact" and w == "F1" and not any(a == short(DAY_SHA[1]) for a in value) \
+                    and short(sha("day1/weather.model")) not in value:  # the no-uri arm
+                value[short(sha("day1/weather.model"))] = "affected"
+            return value
+
+        def same_gap_twice(kind, w, filled, value):
+            if kind == "gaps" and w == "F1":
+                value["ranked"].append(copy.deepcopy(value["ranked"][0]))
+            return value
+        for change, what in ((more_leverage, "F1, gaps that settle nothing (no_leverage)"),
+                             (one_more_place, "F1, missed in the no-uri arm"),
+                             (same_gap_twice, "F1, filling %s alone (units, findings)" % evaluate.DAY1)):
+            r, original = measure(change)
+            self.assertEqual((r["question_1"][0], r["question_2"][0]), ("yes", "yes"))
+            self.assertEqual([w for w, _, _ in evaluate.wrong_predictions(r, original)], [what])
+        self.assertEqual(evaluate.wrong_predictions(r, original)[0][2], "2 gaps: 1, 1; 1, 1")
+
+        r, original = measure()
+        r["withdrawals"]["P"]["impact_exit"] = 0
+        r["withdrawals"]["P"]["criteria_differ"] = ["raw.planes"]
+        self.assertEqual([w for w, _, _ in evaluate.wrong_predictions(r, original)], ["P, exit code of impact"])
+        self.assertIn("differ on P: `raw.planes`.", evaluate.report(r, original))
 
     def test_a_miss_comes_before_not_answered(self):
         def change(kind, w, filled, value):
@@ -370,16 +504,16 @@ class Measure(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(graph, "Workspace", type("Tool", (FakeTool,), {"run": run})):
             write_records(d, original, truth, events)
-            with self.assertRaisesRegex(graph.ToolError, "different findings"):
-                analysis.measure("unused", d)
+            r = analysis.measure("unused", d)
+        self.assertEqual(r["question_2"][0], "no")
+        self.assertIn("audit and impact give different findings", r["question_2"][1][0])
 
-    def test_a_cut_list_of_findings_stops(self):
+    def test_a_cut_list_of_findings_is_an_error(self):
         def change(kind, w, filled, value):
             if kind == "gaps" and w == "W":
                 value["ranked"][0]["findings"].pop()
             return value
-        with self.assertRaisesRegex(graph.ToolError, "a gap lists 3 findings of 4"):
-            measure(change)
+        self.assertEqual(measure(change)[0]["question_2"], ["no", ["W, audit: a gap lists 3 findings of 4"]])
 
     def test_refuses_any_other_period(self):
         for which in (0, 1):
@@ -393,7 +527,7 @@ class Measure(unittest.TestCase):
 
     def test_refuses_records_of_two_runs(self):
         original, truth, events = fake_records()
-        truth["withdrawals"]["W"]["delivery_sha256"] = "other"
+        original["steps"][0]["run_id"] = "of another run"
         with tempfile.TemporaryDirectory() as d:
             write_records(d, original, truth, events)
             with self.assertRaisesRegex(analysis.Refused, "not of one run"):
@@ -437,6 +571,7 @@ class Parts(unittest.TestCase):
         up = ["needs_review", "affected"]
         for changed, findings, want in (({"a": up}, ["a"], True), ({"a": up, "b": up}, ["a"], False),
                                         ({}, ["a"], False), ({}, [], True), ({"a": up}, [], False),
+                                        ({"a": up}, ["b"], False),
                                         ({"a": up, "b": ["needs_review", None]}, ["a"], False),
                                         ({"a": ["affected", "needs_review"]}, ["a"], False)):
             self.assertEqual(analysis.hit(changed, findings=findings), want, (changed, findings))
@@ -472,6 +607,37 @@ class Parts(unittest.TestCase):
         g["edges"].pop()
         g["artifacts"].pop()
         self.assertEqual(len(graph.check(g, original, "main")), 4)
+        # The attestations of one arm in the graph of the other.
+        other = FakeTool(None, None, "no-uri", None).graph()
+        self.assertEqual(graph.check(other, original, "no-uri"), [])
+        self.assertEqual(graph.check(other, original, "main"),
+                         ["main: the input of train weather of day %d is not linked to its place" % d for d in (1, 2)])
+        self.assertEqual(graph.check(tool.graph(), original, "no-uri"),
+                         ["no-uri: the input of train weather of day %d is linked to its place" % d for d in (1, 2)])
+
+    def test_the_import_step_fails_on_a_problem(self):
+        def run(change):
+            attrs = {"change": staticmethod(change)}
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(graph, "Workspace", type("Tool", (FakeTool,), attrs)), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                write_records(d, *fake_records())
+                return graph.main(["unused", d]), err.getvalue()
+        self.assertEqual(run(lambda kind, w, filled, value: value), (0, ""))
+        rc, err = run(lambda kind, w, filled, value: 4 if kind == "verify" and w == "no-uri" else value)
+        self.assertEqual((rc, err), (1, "no-uri: verify exits 4\n"))
+        rc, err = run(lambda kind, w, filled, value: dict(value, edges=[]) if kind == "graph" else value)
+        self.assertEqual((rc, err.count("no edge for train")), (1, 8))
+
+    def test_the_build_information_of_a_binary(self):
+        for modified, want in (("false", ("abc", False)), ("true", ("abc", True))):
+            lines = ["x: go1.27.5", "\tpath\tp", "\tbuild\t-ldflags=\"-X a=b\"", "\tbuild\tvcs.revision=abc",
+                     "\tbuild\tvcs.modified=" + modified, ""]
+            ran = mock.Mock(stdout="\n".join(lines).encode())
+            with mock.patch.object(evaluate.subprocess, "run", return_value=ran):
+                self.assertEqual(evaluate.built_from("x"), want)
+        with mock.patch.object(evaluate.subprocess, "run", return_value=mock.Mock(stdout=b"x: go1.27.5\n")):
+            self.assertEqual(evaluate.built_from("x"), (None, True))
 
 
 class Predictions(unittest.TestCase):
@@ -512,10 +678,11 @@ class Predictions(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
-    def run_main(self, root, *args):
+    def run_main(self, root, *args, built=("abc", False)):
         with mock.patch.object(evaluate, "RESULTS", os.path.join(root, "results")), \
                 mock.patch.object(evaluate, "REPORT", os.path.join(root, "report.md")), \
                 mock.patch.object(graph, "Workspace", FakeTool), \
+                mock.patch.object(evaluate, "built_from", return_value=built), \
                 mock.patch.object(evaluate.subprocess, "run", return_value=mock.Mock(stdout=b"v1\n")), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
             return evaluate.main(["--bin", "unused"] + list(args)), out.getvalue() + err.getvalue()
@@ -526,10 +693,23 @@ class CommandLine(unittest.TestCase):
             os.makedirs(os.path.join(root, "results", "records"))
             self.assertEqual(self.run_main(root, "--check")[0], 1)  # records without results
             write_records(os.path.join(root, "results", "records"), *fake_records())
+            for built in (("other", False), ("abc", True), (None, True)):
+                rc, out = self.run_main(root, "--commit", "abc", built=built)
+                self.assertEqual(rc, 1)
+                self.assertIn("not a clean build of abc", out)
             self.assertEqual(self.run_main(root, "--commit", "abc")[0], 0)
             rc, out = self.run_main(root, "--commit", "abc")
             self.assertEqual(rc, 1)
             self.assertIn("measures once", out)
+            self.assertEqual(self.run_main(root, "--check")[0], 0)
+            results = os.path.join(root, "results", "results.json")
+            with open(results, encoding="utf-8") as f:
+                kept = f.read()
+            with open(results, "w", encoding="utf-8", newline="\n") as f:
+                f.write(kept.replace('"impact_exit": 3', '"impact_exit": 0', 1))
+            self.assertEqual(self.run_main(root, "--check")[0], 1)
+            with open(results, "w", encoding="utf-8", newline="\n") as f:
+                f.write(kept)
             self.assertEqual(self.run_main(root, "--check")[0], 0)
             report = os.path.join(root, "report.md")
             with open(report, encoding="utf-8") as f:
@@ -599,11 +779,13 @@ class RealTool(unittest.TestCase):
             # The copy was filled, not the graph.
             self.assertEqual(analysis.impact(w, event)[0], before)
 
-    def test_an_error_of_the_tool_stops(self):
+    def test_an_error_of_the_tool_is_one_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             w = ExampleTool(tmp)
-            with self.assertRaisesRegex(graph.ToolError, "exit 1"):
+            with self.assertRaisesRegex(graph.ToolError, r"\Aorigin-trace impact: exit 1: [^\n|]+\Z"):
                 analysis.impact(w, "dataset_right_revoked:nowhere")
+            os.remove(os.path.join(tmp, "train.intoto.jsonl"))
+            self.assertNotEqual(w.verify(), 0)  # the real exit code, not an assumed one
 
     @unittest.skipUnless(shutil.which("go"), "signing needs Go")
     def test_both_arms_are_signed_with_one_key(self):
