@@ -93,7 +93,7 @@ A unit is **truly affected** by a withdrawal when at least one of these holds:
 
 The pipeline writes the manifest at each step: the sha256 of the output, the sha256 of each input file, and for each delivery the number of rows used and one hash over their sorted row hashes. A row used only to drop others counts as used if it dropped at least one. For tables, which Airflow and dbt write, the study computes this after each step, with a query of its own that joins the output to the delivered rows. An export has the deliveries of its table, and a model or score file has those of its input files. The two criteria are also reported separately, with every unit on which they differ.
 
-**Failed steps.** A withdrawal run counts only if every step of both days ends successfully. Training on no rows and `score` without both models end successfully and write no file. If a step fails, a file it did not write would look affected, and a table it did not rebuild would look unchanged. Such a run is invalid until the cause is fixed, and the fix is listed under deviations.
+**Failed steps.** A run (the original, the control or a withdrawal) counts only if every step of both days ends successfully. Training on no rows and `score` without both models end successfully and write no file. If a step fails, a file it did not write would look affected, and a table it did not rebuild would look unchanged. Such a run is invalid until the cause is fixed, and the fix is listed under deviations.
 
 **Control.** The pipeline also runs again with nothing withdrawn. Every unit must have the same hash as in the original run. If not, the study is invalid until the cause is fixed, and the fix is listed under deviations.
 
@@ -106,7 +106,7 @@ All records go into one graph, with the trust file of the test key. For each wit
 **Filling gaps.** For each gap the audit ranks, the record its action asks for is made from the manifest: the original event again, same run, with the digest facet added. It is imported into a copy of the graph, and `impact` runs again. This is done for each gap alone, and for the set the audit suggests, if it suggests one.
 
 - A gap is about one version of a place, and its action can name several runs. Only the event of the run that wrote or read **that version**, according to the manifests, is imported again. If no run did, the gap is not filled, and the report lists it with this reason.
-- The audit counts the gaps that settle nothing on their own (`no_leverage`) without naming them, unless the suggestion includes them. The ones to fill are therefore fixed here: under F2 and under W, the version of `weather_features.csv` that the suggestion leaves out. The prediction is that no earlier finding changes. Under F1 we expect the one counted gap to be the February load, which has no record to fill it. If the audit counts another number than [PREDICTIONS.md](PREDICTIONS.md) says, that is a wrong prediction, and no further gap is filled for it.
+- The audit counts the gaps that settle nothing on their own (`no_leverage`) without naming them, unless the suggestion includes them. The ones to fill are therefore fixed here: under F2 and under W, the version of `weather_features.csv` that the suggestion leaves out. If there is no suggestion, or it names neither version or both, that is a wrong prediction, and each version the audit does not name is filled. The prediction is that no earlier finding changes. Under F1 we expect the one counted gap to be the February load, which has no record to fill it. If the audit counts another number than [PREDICTIONS.md](PREDICTIONS.md) says, that is a wrong prediction, and no gap other than those fixed here is filled for it.
 - A gap under `not_ranked` carries no prediction. It is listed with the audit's reason and not scored.
 - Last, every missing facet is added at once. The audit gives no number for this, so it is reported but not scored.
 
@@ -125,13 +125,13 @@ Fixed here, before measuring:
 
 **A hit** is judged on the findings of the report, not on units, and only on findings that were there before the fill:
 
-- **One gap:** the findings that went from `needs_review` to `affected` are exactly the ones the gap lists, and no other finding changed status.
-- **The suggestion:** it gives a number and no list. The number of findings that went from `needs_review` to `affected` equals its `settles`, and no finding changed status in any other way.
+- **One gap:** the findings that went from `needs_review` to `affected` are exactly the ones the gap lists, and no other finding changed status. A gap counted under `no_leverage` lists nothing, so any change of status is a miss.
+- **The suggestion:** it gives a number and no list of findings. The number of findings that went from `needs_review` to `affected` equals its `settles`, and no finding changed status in any other way.
 
 The failure column applies to the **main arm**, with files matched by digest or place. Misses of the no-uri arm, and of the count with digests alone, are stated in the summary of the report but do not decide the answer.
 
 - **New findings after a fill.** The version that a fill records can itself become a finding. It was not one before, so it is counted and reported separately.
-- **Question 2 not answered.** If `left_out_edges` is not empty, or the audit ranks no gap for any one of F1, F2, W and X, the report says that question 2 was not answered. It does not say that the predictions held.
+- **Question 2 not answered.** If `left_out_edges` is not empty, or the audit ranks no gap for at least one of F1, F2, W and X, the report says that question 2 was not answered. It does not say that the predictions held. A failure comes first: if any fill is a miss, or `verify` is not 0 after one, the answer to question 2 is no, whatever else is missing.
 - **Wrong predictions.** A count that differs from [PREDICTIONS.md](PREDICTIONS.md) is listed as a wrong prediction. It is a failure of the tool only if the table above says so.
 
 One failure is enough for the study to report that the answer to the question in that row is no. A failure caused by a bug is reported as a failure first. The bug is then fixed in a pull request of its own, and both results stay in the report. A bug that could be used against untrusted input goes through a private advisory instead, before anything is published.
