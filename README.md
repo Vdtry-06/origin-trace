@@ -134,9 +134,9 @@ For a first run on your own pipeline, follow [getting started](docs/getting-star
 Run the audit in CI. The action downloads the release you name, checks its checksum and signed build provenance before it runs, writes the report to the job summary and uploads it:
 
 ```yaml
-- uses: Vdtry-06/origin-trace@9d57cc95b3fe0134a34695b5ffd8aca1f8bbf6c1 # v0.27.3
+- uses: Vdtry-06/origin-trace@1282ca69f625b8acd301be19c23d5f4827cc2d95 # v0.27.4
   with:
-    version: v0.27.3
+    version: v0.27.4
     graph: lineage/graph.json
     event: dataset_right_revoked:postgres://db.example.com:5432/app.public.photo_uploads
     trust: lineage/trust.json
@@ -176,12 +176,24 @@ Pin the action to a commit SHA and set `version` to the same release ([GitHub Ac
 
 Every command and flag: [commands](docs/commands.md).
 
+## Quality
+
+- **Coverage.** At commit `1282ca6` (v0.27.4), `go test -cover ./...` runs 89.0% of the statements of the main module (9,419 of 10,576). By package with tests it goes from 51.2% (`cmd/origin-perf`, which takes measurements) to 100% (`pkg/facet`). This is statement coverage: it says that a line ran, not that its result was checked.
+- **Property tests.** The [five properties of impact analysis](docs/properties.md) and the order of import are tested on random graphs and records. The gap ranking is compared, on small random graphs, with trying every way to fill the gaps. These tests can miss a case; they are not proofs.
+- **Against released versions.** CI runs the released v0.27.2 and v0.27.3 binaries and the current code on the same random records, and fails when a result becomes less cautious, except for the intended changes that [properties](docs/properties.md#1-not-reached-is-exact-with-respect-to-the-records) lists.
+- **Security advisories.** Bugs that could make a result wrong are fixed and published under the [security policy](SECURITY.md). Five so far: [GHSA-cmwf-vq8p-h8xh](https://github.com/Vdtry-06/origin-trace/security/advisories/GHSA-cmwf-vq8p-h8xh), [GHSA-mxjj-f28x-qf6m](https://github.com/Vdtry-06/origin-trace/security/advisories/GHSA-mxjj-f28x-qf6m), [GHSA-9f5p-vqh3-pf2m](https://github.com/Vdtry-06/origin-trace/security/advisories/GHSA-9f5p-vqh3-pf2m), [GHSA-4w4p-7g7q-frv3](https://github.com/Vdtry-06/origin-trace/security/advisories/GHSA-4w4p-7g7q-frv3) and [GHSA-2rr3-wmq7-v77p](https://github.com/Vdtry-06/origin-trace/security/advisories/GHSA-2rr3-wmq7-v77p). In each, an artifact that needs action could be missed or cleared. All are fixed in v0.27.4.
+- **Contributions.** The first change from outside the project is [#194](https://github.com/Vdtry-06/origin-trace/pull/194), by [@BrandonDucar](https://github.com/BrandonDucar).
+
+The project is maintained by one person working with AI tools, and the process is public: the [playbook](docs/autopilot.md) the tools follow, and the [reports](https://github.com/Vdtry-06/origin-trace/issues?q=label%3Aautopilot-report) of their runs.
+
 ## Stability before 1.0
 
 - A graph written by any release stays readable by every later release. Graphs are in format `origin-trace/v1` since v0.22.0; `origin-trace/v0` is still read, and `origin-trace migrate` converts it before an import writes to it ([format v0](docs/graph-format.md#format-v0)).
 - Every change in behavior is listed in the release notes, under **Behavior changes**.
 - A graph or trust root with a field or value that a release does not know is refused by that release, with a message that says to upgrade.
 - JSON output names its layout in a `schema` field. A release may add fields under the same name; a change that is not compatible gets a new name. Issue codes, coverage metrics and verification statuses are open lists, so a reader should accept values it does not know.
+
+What may still change, how a break is handled, and the conditions for 1.0: [stability and the road to 1.0](docs/stability.md).
 
 ## Documentation
 
@@ -192,6 +204,7 @@ Every command and flag: [commands](docs/commands.md).
 - [Graph format](docs/graph-format.md), [importing](docs/importing.md), [identity and joins](docs/identity.md)
 - [Verification](docs/verification.md), [audit](docs/audit.md), [coverage](docs/coverage.md), [propagation](docs/propagation.md)
 - [Properties of impact analysis](docs/properties.md): five properties, why they hold, and their tests
+- [Stability and the road to 1.0](docs/stability.md)
 - [Comparison](docs/comparison.md) and [what it is, and what it is not](docs/limits.md)
 - [Performance](docs/performance.md), [benchmark](docs/benchmark.md) and its [ablation](docs/bench/ablation.md), [case study](docs/case-study.md), [examples](examples)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md)
