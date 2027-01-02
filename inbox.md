@@ -231,3 +231,28 @@ Answers to report #205, decided for the owner.
 2. Step 8 of the run on 2027-01-02 (13:58) exited with 1 and posted no status. Before anything else, check
    what that step left: open PRs, branches pushed since `630d21b`, the state of #209. Finish or redo only what
    is incomplete; do not repeat a push or a review round that already finished.
+
+## 27
+
+Case study 2, decided for the owner. Queue it after #209 and Dependabot #63/#64, before RFC 0008 only if the
+design is reviewed by 2027-01-08; otherwise after RFC 0008.
+1. Why: case study 1 (Fashion-MNIST) is still re-checked by CI on every commit, but it tests influence, not the
+   parts added since: place/version identity, `needs_review` on an unknown version, gap ranking, verify.
+   Nothing yet shows those on a pipeline built by real tools with an independent ground truth.
+2. Question: on a small pipeline run by real tools, does origin-trace mark every truly affected artifact as
+   `affected` or `needs_review` (never `cleared`, never missing), and when the record a gap names is added,
+   does the next run settle exactly what the gap predicted?
+3. Pipeline: reuse the e2e stack (Airflow + dbt on DuckDB, OpenLineage events from the real integrations) plus
+   one training step and signed in-toto/SLSA attestations, on a public dataset with a published checksum. Some
+   exports emit a digest facet and some do not, on purpose, so gaps exist.
+4. Ground truth, independent of the tool: content-level manifests written by the pipeline itself (which input
+   files and rows each output was built from, by hash), and for each withdrawn source a re-run without it to
+   see which outputs change. The ground truth must not use impact, max-min or gap code.
+5. Pre-registration: design page and `PREDICTIONS.md` committed and reviewed (one round) before any
+   measurement, like case study 1. Fixed in advance: sources to withdraw, metrics (missed affected, wrong
+   cleared, needs_review count, gap prediction hits), and what counts as failure.
+6. Report: `docs/case-study-2.md`, generated, with a `--check` mode added to CI like case study 1. State the
+   limits plainly: one small pipeline, example-scale data, not a pilot with real users.
+7. Paper: include it only if its results are merged by 2027-01-20, in one paragraph, with the limits; otherwise
+   the paper keeps case study 1 and names case study 2 as future work. No dependency is added to the Go module;
+   Python or Docker tools stay under `case-study-2/` or `e2e/` with pinned versions.
