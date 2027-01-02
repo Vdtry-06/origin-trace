@@ -1,42 +1,45 @@
 package lineage
 
-// adjacency holds the edges at one end of each artifact: edges[at[i]:at[i+1]]
-// are those of artifact i, as positions in Graph.Edges, in graph order.
+// adjacency holds the edges at one end of each artifact, grouped by artifact:
+// those of artifact i stop before edges[end[i]], and start where those of
+// artifact i-1 stop. They are positions in Graph.Edges, in graph order.
 type adjacency struct {
-	at    []int32
+	end   []int32
 	edges []int
 }
 
-// groupEdges groups the edges by the artifact at one end, out of n; end is -1
+// groupEdges groups the edges by the artifact at one end, out of n; at is -1
 // for an edge that is not in the index.
-func groupEdges(n int, end []int32) adjacency {
-	at := make([]int32, n+1)
-	for _, i := range end {
+func groupEdges(n int, at []int32) adjacency {
+	next := make([]int32, n) // where the next edge of each artifact goes
+	for _, i := range at {
 		if i >= 0 {
-			at[i+1]++
+			next[i]++
 		}
 	}
-	for i := range n {
-		at[i+1] += at[i]
+	var total int32
+	for i, count := range next {
+		next[i] = total
+		total += count
 	}
-	edges := make([]int, at[n])
-	// Filling moves at[i] from the start of group i to its end, which is the
-	// start of group i+1; the copy below moves them back by one.
-	for k, i := range end {
+	edges := make([]int, total)
+	for k, i := range at {
 		if i >= 0 {
-			edges[at[i]] = k
-			at[i]++
+			edges[next[i]] = k
+			next[i]++
 		}
 	}
-	copy(at[1:], at[:n])
-	at[0] = 0
-	return adjacency{at, edges}
+	return adjacency{next, edges} // each group is full: next is its end
 }
 
 // of returns the edges of artifact i, nil when it has none. An append to the
 // result never writes into the edges of the next artifact.
 func (a *adjacency) of(i int32) []int {
-	from, to := a.at[i], a.at[i+1]
+	var from int32
+	if i > 0 {
+		from = a.end[i-1]
+	}
+	to := a.end[i]
 	if from == to {
 		return nil
 	}

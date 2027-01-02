@@ -289,6 +289,25 @@ func decodeCopying(b []byte, g *Graph) error {
 	return dec.Decode(g)
 }
 
+// sameDecodeError reports whether the message of decodeGraph is that of a
+// json.Decoder. They may differ in the text they quote: a json.Decoder cuts
+// it where its buffer happens to end, so that it quotes one mistake in
+// different ways, depending on the position in the file.
+func sameDecodeError(got, old string) bool {
+	if got == old {
+		return true
+	}
+	if strings.Contains(got, "escape") && strings.Contains(old, "escape") {
+		return true
+	}
+	// A character of several bytes, of which the old message has the first.
+	const invalid = "invalid character '"
+	_, gotAfter, ok := strings.Cut(strings.TrimPrefix(got, invalid), "' ")
+	first, oldAfter, oldOK := strings.Cut(strings.TrimPrefix(old, invalid), "' ")
+	return strings.HasPrefix(got, invalid) && strings.HasPrefix(old, invalid) && ok && oldOK &&
+		strings.HasPrefix(first, `\x`) && gotAfter == oldAfter
+}
+
 // compareDecoders reports whether both decoders accept b, and fails when they
 // do not agree.
 func compareDecoders(t *testing.T, b []byte) bool {
@@ -305,9 +324,7 @@ func compareDecoders(t *testing.T, b []byte) bool {
 	if (err == nil) != (werr == nil) || err == nil && !reflect.DeepEqual(got, want) {
 		t.Fatalf("%.300q: got %v, a json.Decoder gives %v, or the graphs differ", b, err, werr)
 	}
-	if err != nil && err.Error() != werr.Error() &&
-		// json.Decoder cuts the escape it quotes where its buffer ends.
-		!(strings.Contains(err.Error(), "escape") && strings.Contains(werr.Error(), "escape")) {
+	if err != nil && !sameDecodeError(err.Error(), werr.Error()) {
 		t.Fatalf("%.300q: error %q, a json.Decoder gives %q", b, err, werr)
 	}
 	return err == nil
@@ -339,6 +356,23 @@ func TestDecodeAsJSONDecoder(t *testing.T) {
 				}
 			}
 		}
+	}
+	// The same for a character of several bytes in the wrong place.
+	cut := 0
+	for n := range 300 {
+		doc := []byte(`{"version":"` + strings.Repeat("v", n) + `" ` + "\u05dd")
+		if compareDecoders(t, doc) {
+			t.Fatalf("accepted %q", doc)
+		}
+		if err := decodeGraph(doc, new(Graph)); decodesInPlace && !strings.Contains(err.Error(), "'\u05dd'") {
+			t.Fatalf("%q: error %q does not quote the character", doc, err)
+		}
+		if strings.Contains(decodeCopying(doc, new(Graph)).Error(), `\x`) {
+			cut++
+		}
+	}
+	if decodesInPlace && cut == 0 {
+		t.Error("a json.Decoder no longer cuts the character it quotes: sameDecodeError can be stricter")
 	}
 	accepted := 0
 	for _, f := range graphFiles(t) {

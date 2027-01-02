@@ -18,6 +18,10 @@ const decodesInPlace = true
 // fields, as a json.Decoder with DisallowUnknownFields does, but without that
 // decoder's copy of the document: a jsontext.Decoder reads a bytes.Buffer in
 // place. It does not change b, and g keeps no reference to it.
+//
+// Both refuse the same documents. The message can differ in the text it
+// quotes, a broken \u escape or a character of several bytes in the wrong
+// place: a json.Decoder cuts that text where its buffer ends, this never does.
 func decodeGraph(b []byte, g *Graph) error {
 	dec := jsontext.NewDecoder(bytes.NewBuffer(b), json.DefaultOptionsV1())
 	err := jsonv2.UnmarshalDecode(dec, g, jsonv2.RejectUnknownMembers(true))
