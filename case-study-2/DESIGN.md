@@ -68,7 +68,7 @@ Each table or file is written by a run of its own, because import links every in
 
 The three missing facets are the gaps the study needs. They were placed by the author, and a real pipeline may have others.
 
-**The uri in the signed predicate matters.** It is written with `predicate slsa -dep file:///...=sha256:...`. `-dep-file` records a file name and a digest, but no uri. Nothing would then link the signed input to the export step that recorded only a path. The study runs the analysis a second time with `-dep-file` predicates. This is the **no-uri arm**: its result is reported next to the main one, and it is expected to miss outputs. It does not decide the answer to question 1.
+**The uri in the signed predicate matters.** It is written with `predicate slsa -dep file:///...=sha256:...`. `-dep-file` records a file name and a digest, but no uri. Nothing would then link the signed input to the export step that recorded only a path. The study runs `impact` a second time with `-dep-file` predicates. This is the **no-uri arm**: its result is reported next to the main one, and it is expected to miss outputs. It does not decide the answer to question 1. The audit and the fills run on the main arm only.
 
 ## Ground truth
 
@@ -93,18 +93,20 @@ A unit is **truly affected** by a withdrawal when at least one of these holds:
 
 The pipeline writes the manifest at each step: the sha256 of the output, the sha256 of each input file, and for each delivery the number of rows used and one hash over their sorted row hashes. A row used only to drop others counts as used if it dropped at least one. For tables, which Airflow and dbt write, the study computes this after each step, with a query of its own that joins the output to the delivered rows. An export has the deliveries of its table, and a model or score file has those of its input files. The two criteria are also reported separately, with every unit on which they differ.
 
+**Failed steps.** A withdrawal run counts only if every step of both days ends successfully. Training on no rows and `score` without both models end successfully and write no file. If a step fails, a file it did not write would look affected, and a table it did not rebuild would look unchanged. Such a run is invalid until the cause is fixed, and the fix is listed under deviations.
+
 **Control.** The pipeline also runs again with nothing withdrawn. Every unit must have the same hash as in the original run. If not, the study is invalid until the cause is fixed, and the fix is listed under deviations.
 
 ## Analysis
 
-All records go into one graph, with the trust file of the test key. For each withdrawal, `impact` and `audit` run on `dataset_right_revoked:sha256:<digest of the delivery>`, with the default policy.
+All records go into one graph, with the trust file of the test key. For each withdrawal, `impact` and `audit` run on `dataset_right_revoked:sha256:<digest of the delivery>`, with the default policy and the default `-gaps-k 3`. The tool is built from the frozen commit.
 
 **Matching units to findings.** The digests come from the manifests, never from the tool's output. A table matches the artifact of its name. A file matches the artifact with its digest, or the artifact whose ID is the place it was written to, and never another version of that place. It takes the stronger status of the two, because a reader of the report would look for either. The report names every unit found only by its place. We expect these to be the two `weather_features.csv`, which share one place, so the tool cannot tell their days apart. A file that matches nothing counts as missed. The count with digests alone is reported as well.
 
 **Filling gaps.** For each gap the audit ranks, the record its action asks for is made from the manifest: the original event again, same run, with the digest facet added. It is imported into a copy of the graph, and `impact` runs again. This is done for each gap alone, and for the set the audit suggests, if it suggests one.
 
 - A gap is about one version of a place, and its action can name several runs. Only the event of the run that wrote or read **that version**, according to the manifests, is imported again. If no run did, the gap is not filled, and the report lists it with this reason.
-- A gap counted under `no_leverage` is filled in the same way. Its prediction is that no earlier finding changes.
+- The audit counts the gaps that settle nothing on their own (`no_leverage`) without naming them, unless the suggestion includes them. The ones to fill are therefore fixed here: under F2 and under W, the version of `weather_features.csv` that the suggestion leaves out. The prediction is that no earlier finding changes. Under F1 we expect the one counted gap to be the February load, which has no record to fill it. If the audit counts another number than [PREDICTIONS.md](PREDICTIONS.md) says, that is a wrong prediction, and no further gap is filled for it.
 - A gap under `not_ranked` carries no prediction. It is listed with the audit's reason and not scored.
 - Last, every missing facet is added at once. The audit gives no number for this, so it is reported but not scored.
 
@@ -112,22 +114,27 @@ All records go into one graph, with the trust file of the test key. For each wit
 
 Fixed here, before measuring:
 
-| Metric | Meaning | Failure |
-|---|---|---|
-| missed affected | truly affected, and not `affected` or `needs_review` | **any** |
-| wrong cleared | truly affected and `cleared` (also counted as missed) | **any** |
-| gap prediction hits | of the findings that were `needs_review` before the fill, those now `affected` are exactly the ones the gap (or the suggestion) lists, and no other earlier finding changed status | **any miss** |
-| `verify` | exit code on the graph, before and after each fill | **not 0** |
-| needs_review count | units the tool leaves to a person | none, reported |
-| over-marked | not truly affected, but `affected` or `needs_review` | none, reported with its cause |
+| Metric | Question | Meaning | Failure |
+|---|---|---|---|
+| missed affected | 1 | truly affected, and not `affected` or `needs_review` | **any** |
+| wrong cleared | 1 | truly affected and `cleared` (also counted as missed) | **any** |
+| gap prediction hits | 2 | see below | **any miss** |
+| `verify` | 1 before any fill, 2 after one | exit code on the graph | **not 0** |
+| needs_review count | - | units the tool leaves to a person | none, reported |
+| over-marked | - | not truly affected, but `affected` or `needs_review` | none, reported with its cause |
+
+**A hit** is judged on the findings of the report, not on units, and only on findings that were there before the fill:
+
+- **One gap:** the findings that went from `needs_review` to `affected` are exactly the ones the gap lists, and no other finding changed status.
+- **The suggestion:** it gives a number and no list. The number of findings that went from `needs_review` to `affected` equals its `settles`, and no finding changed status in any other way.
 
 The failure column applies to the **main arm**, with files matched by digest or place. Misses of the no-uri arm, and of the count with digests alone, are stated in the summary of the report but do not decide the answer.
 
 - **New findings after a fill.** The version that a fill records can itself become a finding. It was not one before, so it is counted and reported separately.
-- **Question 2 not answered.** If `left_out_edges` is not empty, or the audit ranks no gap for F1, F2, W or X, the report says that question 2 was not answered. It does not say that the predictions held.
+- **Question 2 not answered.** If `left_out_edges` is not empty, or the audit ranks no gap for any one of F1, F2, W and X, the report says that question 2 was not answered. It does not say that the predictions held.
 - **Wrong predictions.** A count that differs from [PREDICTIONS.md](PREDICTIONS.md) is listed as a wrong prediction. It is a failure of the tool only if the table above says so.
 
-One failure is enough for the study to report that the answer to its question is no. A failure caused by a bug is reported as a failure first. The bug is then fixed in a pull request of its own, and both results stay in the report. A bug that could be used against untrusted input goes through a private advisory instead, before anything is published.
+One failure is enough for the study to report that the answer to the question in that row is no. A failure caused by a bug is reported as a failure first. The bug is then fixed in a pull request of its own, and both results stay in the report. A bug that could be used against untrusted input goes through a private advisory instead, before anything is published.
 
 Precision is a count over 105 pairs (21 units, 5 withdrawals) that depend on each other. It gets no confidence interval and no claim beyond this pipeline.
 
