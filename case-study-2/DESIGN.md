@@ -158,3 +158,15 @@ All Python stays in `case-study-2/`. The Go module gets no new dependency. The d
 - The ground truth shares no code with the tool, but it has the same author and one assumption in common: a model uses everything that its input file was built from.
 - The ground truth says what changes in this pipeline. It is not a legal judgement on what a withdrawal requires.
 - Lineage that no step recorded is outside the question, except for the no-uri arm, which shows one such case.
+
+## Deviations
+
+- **2027-01-02, before any measurement.** Rules for cases the text above leaves open:
+  - Question 2 is also "not answered" when the audit ranks gaps for one of F1, F2, W and X but none of them can be filled, because then no prediction was tested there. A ranked gap that cannot be filled is listed with the reason.
+  - A version of `weather_features.csv` that the audit lists under `not_ranked` is not filled: such a gap carries no prediction.
+  - Each attestation is a file of its own, and the public key is kept as `public-key.pem`. The analysis writes the trust file from it.
+  - An error of the tool does not stop the measurement. It is kept with its message and counts as a failure: of question 1 if, in the main arm, the import or `impact` fails, or the graph lacks the edge of a training step, its valid signature, the link from the weather file a model was trained on to its place, or a delivery; of question 2 if the audit, or the import, `impact` or `verify` of a fill, fails. An `audit` that exits 4 has not failed: its report is complete, and the code repeats what `verify` found, which is scored by itself. After a failed `impact`, every truly affected unit counts as missed. The audit is not run then, so question 2 fails as well. Errors of the no-uri arm are reported and decide nothing. If the audit fails, the versions of `weather_features.csv` it does not name are not filled, because it named nothing. A crash of the study's own code, or a command line the tool refuses as wrong usage (exit 2), gives no result; it is listed here with its fix.
+  - `left_out_edges` must be empty after every fill as well. If it is not, question 2 is "not answered", unless there is a failure.
+  - If some ranked gaps can be filled and others cannot, a "yes" to question 2 says how many predictions were not tested.
+  - The report gives a cause only for the over-marked units the predictions foresaw. Any other is listed as having no cause foreseen.
+  - The first paragraph of this page was true when it was written. The pipeline has been built since (#217); nothing has been measured.
