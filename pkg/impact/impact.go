@@ -307,6 +307,8 @@ const Schema = "origin-trace/impact/v1"
 // WriteJSON writes the report as indented JSON, exactly as json.Encoder
 // with SetIndent("", "  ") writes it, but one finding at a time: the paths
 // of all findings together can be much larger than the graph (#35).
+// It keeps the encoded hops in the report, so two goroutines must not write
+// the same report at once.
 func (r *Report) WriteJSON(w io.Writer) error {
 	sp, err := jsonstream.New()
 	if err != nil {

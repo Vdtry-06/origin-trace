@@ -2831,9 +2831,15 @@ func newCandidates(a *gapAnalysis) *candidates {
 }
 
 // add adds the touched nodes: artifacts (step 1) or support nodes, whose
-// "reached" layer is the artifact's (step 2). nil means every node.
+// "reached" layer is the artifact's (step 2). nil means every node. So does
+// a large share of the graph, as labels on a large cycle reach: visiting
+// every finding then costs less than collecting and sorting those touched,
+// and a finding no pass touched adds nothing.
 func (c *candidates) add(touched []int32, step int) {
-	if touched == nil {
+	if c.all {
+		return
+	}
+	if touched == nil || len(touched) > max(16, len(c.a.nr)/8) {
 		c.all = true
 		return
 	}

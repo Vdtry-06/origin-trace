@@ -151,3 +151,25 @@ func TestFindComponents(t *testing.T) {
 		}
 	}
 }
+
+// TestCandidates: a pass that touched few nodes gives only the needs_review
+// findings among them, in report order; one that touched many gives them all.
+func TestCandidates(t *testing.T) {
+	const n = 400
+	a := &gapAnalysis{order: make([]string, n)}
+	for f := n - 1; f >= 0; f -= 2 { // the odd artifacts, in reverse
+		a.nr = append(a.nr, f)
+	}
+	few := newCandidates(a)
+	few.add([]int32{2 * 7, 2*9 + 1, 2 * 10, 2 * 31}, 2)
+	few.add([]int32{5, 7, 8}, 1)
+	if got := few.findings(); !slices.Equal(got, []int{31, 7, 5}) {
+		t.Errorf("few touched: %v, want [31 7 5]", got)
+	}
+	many := newCandidates(a)
+	many.add([]int32{5}, 1)
+	many.add(make([]int32, len(a.nr)/8+1), 2)
+	if got := many.findings(); !slices.Equal(got, a.nr) {
+		t.Errorf("many touched: %d findings, want all %d", len(got), len(a.nr))
+	}
+}

@@ -526,7 +526,7 @@ At 1,000,000 nodes, run [53248135784](https://github.com/Vdtry-06/origin-trace/a
 
 At 100,000 nodes the first round of A was the slowest of its three in every row, by far with one lift (14.28–37.01 s, against 1.84–1.96 s in B); the medians do not rest on it. There the rounds of `RankGaps` and of lifts=0 overlap: the gap ranking without such a gap is not shown to be faster at that size. In every other row, and in all three at 1,000,000 nodes, every round of B was faster than every round of A. `Impact` allocates 15% more at 100,000 nodes and 14% more at 1,000,000. Part of it is the second slice that sorting by position moves the findings through; the rest was not traced. Since `Impact` gained more than the ranking, the ranking now takes more times `Impact`: on B 6.0 times with trigger `use` and 15.7 with both policies at 100,000 nodes (3.7 and 9.9 on A), 4.4 and 11.1 at 1,000,000 (3.2 and 7.6 on A). On B each further lift with no limit costs about 0.48 s, 3.7 times `Impact`.
 
-**[#175](https://github.com/Vdtry-06/origin-trace/issues/175).** Table scope can add a support edge that points back in the topological order, as the `by_name` gaps of this benchmark do. One such edge sent every chunk of 64 gaps through a pass over the whole graph. The pass now visits the strongly connected components of the support graph in order and repeats only inside a component, and only where a gap's labels reach. This graph shows the gain for edges that point back without closing large cycles; a graph with a large cycle was not measured. `BenchmarkRankGapsExact` above 100,000 nodes was run once, on B, on the development machine (Ryzen 7 6800H, Windows), not in perf-compare: at 1,000,000 nodes 23.4 s with lifts=0, 41.2 s with lifts=1 and 30.6 s with one lift and the default limit (N=0).
+**[#175](https://github.com/Vdtry-06/origin-trace/issues/175).** Table scope can add a support edge that points back in the topological order, as the `by_name` gaps of this benchmark do. One such edge sent every chunk of 64 gaps through a pass over the whole graph. The pass now visits the strongly connected components of the support graph in order and repeats only inside a component, and only where a gap's labels reach. This graph shows the gain for edges that point back without closing large cycles; long cycles and chains are [below](#long-cycles-and-chains). `BenchmarkRankGapsExact` above 100,000 nodes was run once, on B, on the development machine (Ryzen 7 6800H, Windows), not in perf-compare: at 1,000,000 nodes 23.4 s with lifts=0, 41.2 s with lifts=1 and 30.6 s with one lift and the default limit (N=0).
 
 **Whole processes.** The Go benchmarks do not cover the JSON writer. Binaries built from the same two commits, on the development machine (Ryzen 7 6800H, 16 threads, Windows, go1.27.5), in turn, 3 rounds; the graphs are those of the benchmarks. The first three rows discard the output; the last writes its 345 MB to a file, and one of its rounds of B took 18 s, which was not explained:
 
@@ -538,3 +538,17 @@ At 100,000 nodes the first round of A was the slowest of its three in every row,
 | `audit -format json`, 100,000 nodes, one `by_name` gap as above | 67.31, 68.29, 69.50 s | 7.25, 7.09, 18.10 s | 0.11 | 1.25 → 1.28 GiB |
 
 A and B wrote the same bytes in every case, except `generated_at` in `audit`. The gain of `impact` is smaller in `audit`, which spends most of its time elsewhere.
+
+### Long cycles and chains
+
+The passes take time in the number of artifacts a gap's labels reach, for every chunk of 64 gaps, so on a graph that is one long path or one long cycle they grow with the square of its length. Measured on the development machine (Ryzen 7 6800H, Windows, go1.27.5) on generated graphs where every edge is a gap of influence evidence, one influence policy, N = 0; A is main at `7638255`, B is this change with the last paragraph's fix. The cycle is closed by one table whose version is the last artifact of the chain it starts.
+
+| Graph | A | B | Allocated, A → B |
+|---|---:|---:|---:|
+| one cycle, 20,000 nodes, medians of 3 rounds in turn | 1.86 s | 2.06 s | 441 → 335 MB |
+| one cycle, 40,000 nodes, medians of 3 rounds in turn | 7.12 s | 8.00 s | 1,079 → 676 MB |
+| one cycle, 100,000 nodes, one run each, not in turn | 42.8 s | 47.3 s | 4.09 → 1.67 GB |
+| one chain, 20,000 nodes, one run | 2.22 s | 1.79 s | 622 → 403 MB |
+| one chain, 40,000 nodes, one run | 8.81 s | 7.06 s | 1,855 → 1,008 MB |
+
+So on one large cycle the ranking is about 10% slower than before, with the same output. `impact` on the same chains took 40 and 94 ms in B. At first B was slower still (9.73 s on the cycle of 40,000 nodes, medians as above): it collected and sorted the artifacts a pass touched even when they were most of the graph. Above one eighth of the `needs_review` findings it now visits them all.
